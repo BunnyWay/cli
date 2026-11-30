@@ -652,6 +652,7 @@ bunny storage zones credentials my-zone --connection http --save-env     # write
 # Files: list, upload, download, delete (paths are relative to the zone root)
 bunny storage files list --zone my-zone
 bunny storage files list images/                       # linked zone
+bunny storage files list images/ --max-results 1000    # bounded listing; reports truncation
 bunny storage files upload ./photo.png --to images/
 bunny storage files upload ./photo.png --checksum --content-type image/png
 bunny storage files download images/photo.png --out ./local.png
@@ -668,7 +669,7 @@ bunny storage zones domains remove cdn.example.com my-zone
 bunny storage docs
 ```
 
-A trailing slash on a `files` path denotes a directory: `files list images/` lists that directory, and `files remove images/` deletes it and its contents recursively. Edge Storage file operations are powered by the [`@bunny.net/storage-sdk`](https://github.com/BunnyWay/edge-script-sdk/tree/main/libs/bunny-storage).
+A trailing slash on a `files` path denotes a directory: `files list images/` lists that directory, and `files remove images/` deletes it and its contents recursively. Pass `--max-results` (1-500,000) to opt into a bounded listing; text output says when more entries exist, while JSON becomes `{ files, truncated }`. A `null` `truncated` value means the storage server did not expose the header and may have ignored the cap. Without the flag, JSON remains the existing bare array. Edge Storage file operations are powered by the [`@bunny.net/storage-sdk`](https://github.com/BunnyWay/edge-script-sdk/tree/main/libs/bunny-storage).
 
 bunny.net's S3-compatible API is in preview and is opt-in per zone at creation (`zones create --s3`); it cannot be enabled on an existing zone. When a zone has it, `bunny storage zones show` surfaces its S3 endpoint, and `bunny storage zones credentials --connection s3` emits the endpoint, region, access key (the zone name), and secret (the zone password) as a table, as JSON (`--output json`), or as ready-to-use config for `rclone`, the AWS CLI, `s3cmd`, or your shell (`--format`). The table and JSON output mask the secret by default; pass `--show-secret` to reveal it (the S3 tool formats always emit it in full, since they're meant to be consumed by tools, and under `--output json` the config rides along in a `config` field). The access key and secret are the zone's existing name and password, so there's nothing new to rotate beyond the zone's own credentials.
 

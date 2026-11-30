@@ -6,6 +6,7 @@ import {
   deleteFile,
   isZoneRoot,
   listFiles,
+  listFilesWithLimit,
 } from "./files-api.ts";
 
 const ZONE: StorageZoneModel = {
@@ -109,13 +110,17 @@ const ENTRY = {
 
 let lastInit: RequestInit | undefined;
 
-function respondWith(body: unknown, status = 200): () => URL {
+function respondWith(
+  body: unknown,
+  status = 200,
+  headers?: Record<string, string>,
+): () => URL {
   let requested = new URL("https://unset.invalid");
   lastInit = undefined;
   globalThis.fetch = (async (input: URL, init?: RequestInit) => {
     requested = input;
     lastInit = init;
-    return new Response(JSON.stringify(body), { status });
+    return new Response(JSON.stringify(body), { status, headers });
   }) as unknown as typeof fetch;
   return () => requested;
 }
@@ -149,6 +154,34 @@ test("listFiles normalises a nested directory path", async () => {
   expect(requested().toString()).toBe(
     "https://ny.storage.bunnycdn.com/my-zone/images/",
   );
+});
+
+test("listFiles sends maxResults and reports a truncated listing", async () => {
+  const requested = respondWith([ENTRY], 200, {
+    "X-Bunny-List-Truncated": "true",
+  });
+  const listing = await listFilesWithLimit(
+    connectStorageZone(ZONE),
+    "/images",
+    1,
+  );
+  expect(requested().toString()).toBe(
+    "https://ny.storage.bunnycdn.com/my-zone/images/?maxResults=1",
+  );
+  expect(listing.files).toHaveLength(1);
+  expect(listing.truncated).toBe(true);
+});
+
+test("listFiles reports a complete capped listing", async () => {
+  respondWith([], 200, { "X-Bunny-List-Truncated": "false" });
+  const listing = await listFilesWithLimit(connectStorageZone(ZONE), "", 100);
+  expect(listing.truncated).toBe(false);
+});
+
+test("listFiles distinguishes an older server that ignored maxResults", async () => {
+  respondWith([]);
+  const listing = await listFilesWithLimit(connectStorageZone(ZONE), "", 100);
+  expect(listing.truncated).toBeNull();
 });
 
 test("listFiles reports an unauthorized zone", async () => {

@@ -25,6 +25,12 @@ export interface StorageFile {
   contentType: string;
 }
 
+export interface StorageFileListing {
+  files: StorageFile[];
+  /** Null means the server did not expose the header and may have ignored maxResults. */
+  truncated: boolean | null;
+}
+
 interface StorageFileResponse {
   Guid: string;
   UserId: string;
@@ -98,33 +104,53 @@ function listError(zone: StorageZone, status: number, dir: string): UserError {
   );
 }
 
-export async function listFiles(
+export async function listFilesWithLimit(
   zone: StorageZone,
   dir: string,
-): Promise<StorageFile[]> {
+  maxResults?: number,
+): Promise<StorageFileListing> {
   const [header, value] = BunnyStorage.zone.key(zone);
-  const response = await fetch(objectUrl(zone, dir, true), {
+  const url = objectUrl(zone, dir, true);
+  if (maxResults !== undefined) {
+    url.searchParams.set("maxResults", String(maxResults));
+  }
+
+  const response = await fetch(url, {
     headers: { Accept: "application/json", [header]: value },
   });
   if (!response.ok) throw listError(zone, response.status, dir);
 
   const entries = (await response.json()) as StorageFileResponse[];
-  return entries.map((entry) => ({
-    guid: entry.Guid,
-    userId: entry.UserId,
-    lastChanged: new Date(entry.LastChanged),
-    dateCreated: new Date(entry.DateCreated),
-    storageZoneName: entry.StorageZoneName,
-    storageZoneId: entry.StorageZoneId,
-    path: entry.Path,
-    objectName: entry.ObjectName,
-    length: entry.Length,
-    isDirectory: entry.IsDirectory,
-    serverId: entry.ServerId,
-    checksum: entry.Checksum,
-    replicatedZones: splitZones(entry.ReplicatedZones),
-    contentType: entry.ContentType,
-  }));
+  const truncatedHeader = response.headers.get("X-Bunny-List-Truncated");
+  return {
+    files: entries.map((entry) => ({
+      guid: entry.Guid,
+      userId: entry.UserId,
+      lastChanged: new Date(entry.LastChanged),
+      dateCreated: new Date(entry.DateCreated),
+      storageZoneName: entry.StorageZoneName,
+      storageZoneId: entry.StorageZoneId,
+      path: entry.Path,
+      objectName: entry.ObjectName,
+      length: entry.Length,
+      isDirectory: entry.IsDirectory,
+      serverId: entry.ServerId,
+      checksum: entry.Checksum,
+      replicatedZones: splitZones(entry.ReplicatedZones),
+      contentType: entry.ContentType,
+    })),
+    truncated:
+      maxResults === undefined || truncatedHeader === null
+        ? null
+        : truncatedHeader.toLowerCase() === "true",
+  };
+}
+
+export async function listFiles(
+  zone: StorageZone,
+  dir: string,
+): Promise<StorageFile[]> {
+  return (await listFilesWithLimit(zone, dir)).files;
 }
 
 function splitZones(value: string | null): string[] | null {

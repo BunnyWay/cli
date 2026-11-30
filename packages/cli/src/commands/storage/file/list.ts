@@ -1,13 +1,14 @@
 import { createCoreClient } from "@bunny.net/openapi-client";
 import {
   connectStorageZone,
-  listFiles,
+  listFilesWithLimit,
   type StorageFile,
 } from "@/commands/storage/files-api.ts";
 import { resolveStorageZoneInteractive } from "@/commands/storage/interactive.ts";
 import { resolveConfig } from "@/config/index.ts";
 import { clientOptions } from "@/core/client-options.ts";
 import { defineCommand } from "@/core/define-command.ts";
+import { UserError } from "@/core/errors.ts";
 import { formatBytes, formatTable } from "@/core/format.ts";
 import { logger } from "@/core/logger.ts";
 import { spinner } from "@/core/ui.ts";
@@ -15,6 +16,23 @@ import { spinner } from "@/core/ui.ts";
 interface ListArgs {
   path?: string;
   zone?: string;
+  maxResults?: number;
+}
+
+export const MAX_LIST_RESULTS = 500_000;
+
+export function validateMaxResults(value: number | undefined): void {
+  if (
+    value !== undefined &&
+    (typeof value !== "number" ||
+      !Number.isInteger(value) ||
+      value <= 0 ||
+      value > MAX_LIST_RESULTS)
+  ) {
+    throw new UserError(
+      `--max-results must be an integer between 1 and ${MAX_LIST_RESULTS.toLocaleString("en-US")}.`,
+    );
+  }
 }
 
 export const storageFileListCommand = defineCommand<ListArgs>({
@@ -37,9 +55,23 @@ export const storageFileListCommand = defineCommand<ListArgs>({
         alias: "z",
         type: "string",
         describe: "Storage zone name or ID (defaults to the linked zone)",
+      })
+      .option("max-results", {
+        type: "number",
+        describe: "Maximum entries to return (1-500,000)",
       }),
 
-  handler: async ({ path, zone: ref, profile, output, verbose, apiKey }) => {
+  preRun: async ({ maxResults }) => validateMaxResults(maxResults),
+
+  handler: async ({
+    path,
+    zone: ref,
+    maxResults,
+    profile,
+    output,
+    verbose,
+    apiKey,
+  }) => {
     const config = resolveConfig(profile, apiKey, verbose);
     const client = createCoreClient(clientOptions(config, verbose));
 
@@ -52,15 +84,32 @@ export const storageFileListCommand = defineCommand<ListArgs>({
     const spin = spinner("Listing files...");
     spin.start();
     let files: StorageFile[];
+    let truncated: boolean | null;
     try {
-      files = await listFiles(connection, path ?? "");
+      ({ files, truncated } = await listFilesWithLimit(
+        connection,
+        path ?? "",
+        maxResults,
+      ));
     } finally {
       spin.stop();
     }
 
     if (output === "json") {
-      logger.log(JSON.stringify(files, null, 2));
+      logger.log(
+        JSON.stringify(
+          maxResults === undefined ? files : { files, truncated },
+          null,
+          2,
+        ),
+      );
       return;
+    }
+
+    if (maxResults !== undefined && truncated === null) {
+      logger.warn(
+        "The storage server did not apply --max-results; the listing is uncapped.",
+      );
     }
 
     if (files.length === 0) {
@@ -87,5 +136,11 @@ export const storageFileListCommand = defineCommand<ListArgs>({
         output,
       ),
     );
+
+    if (truncated) {
+      logger.dim(
+        `Showing the first ${files.length.toLocaleString("en-US")} entries; this directory contains more.`,
+      );
+    }
   },
 });
