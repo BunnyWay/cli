@@ -1,5 +1,12 @@
 # @bunny.net/config
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [[`498da20`](https://github.com/BunnyWay/cli/commit/498da2047eae92de2e8e064c411f900989c38682)]:
+  - @bunny.net/openapi-client@0.3.3
+
 ## 0.2.0
 
 ### Minor Changes
