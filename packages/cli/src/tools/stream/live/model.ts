@@ -251,7 +251,12 @@ export const LiveIngestSchema = z.object({
   rtmps: IngestPairSchema.nullable(),
   /** Null when SRT ingest isn't configured or the stream was auto-created. */
   srt: IngestPairSchema.nullable(),
-  /** Set when part of the settings couldn't be read, e.g. the endpoints right after a key rotation. */
+  /**
+   * For the auto-create ingest only: whether the library's auto-create is on.
+   * The endpoints are returned either way. Absent when the library doesn't say.
+   */
+  autoCreateEnabled: z.boolean().optional(),
+  /** Set when part of the settings couldn't be read, e.g. the endpoints right after a key rotation, or when they won't work as is. */
   warning: z.string().optional(),
 });
 export type LiveIngest = z.infer<typeof LiveIngestSchema>;
@@ -493,6 +498,13 @@ export function redactEndpoint(endpoint: string): string {
  * platform, so it is never input: the input names the environment variable
  * that holds it, and the tool reads it from `ctx.env`.
  */
+/**
+ * The prefix every `streamKeyEnv` must carry. The name is caller input, so an
+ * open selector would let it read any variable (an AWS secret, the bunny.net
+ * API key) and send it to an endpoint of its choosing.
+ */
+export const RTMP_OUTPUT_KEY_ENV_PREFIX = "BUNNY_STREAM_RTMP_OUTPUT_KEY_";
+
 export const OutputInputSchema = z.strictObject({
   endpoint: z
     .string()
@@ -508,9 +520,12 @@ export const OutputInputSchema = z.strictObject({
   streamKeyEnv: z
     .string()
     .trim()
-    .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "must be an environment variable name")
+    .regex(
+      new RegExp(`^${RTMP_OUTPUT_KEY_ENV_PREFIX}[A-Za-z0-9_]+$`),
+      `must be an environment variable named ${RTMP_OUTPUT_KEY_ENV_PREFIX}<name>`,
+    )
     .describe(
-      "Name of the environment variable that holds the destination's stream key, e.g. `YOUTUBE_STREAM_KEY`. The key itself is never input.",
+      `Name of the environment variable that holds the destination's stream key; it must start with \`${RTMP_OUTPUT_KEY_ENV_PREFIX}\`, e.g. \`${RTMP_OUTPUT_KEY_ENV_PREFIX}YOUTUBE\`. The key itself is never input.`,
     ),
 });
 export type OutputInput = z.infer<typeof OutputInputSchema>;

@@ -3,7 +3,7 @@ import { ApiError, UserError } from "@bunny.net/openapi-client";
 import { z } from "zod";
 import type { StreamClient, ToolContext } from "@/tools/context.ts";
 import { defineTool } from "@/tools/define-tool.ts";
-import { fetchLibrary } from "@/tools/stream/api.ts";
+import { fetchLibrary, type VideoLibraryModel } from "@/tools/stream/api.ts";
 import {
   assertLiveSettings,
   type BitrateHistory,
@@ -64,6 +64,15 @@ async function openLiveLibrary(ctx: ToolContext, library: number) {
     );
   }
   return { model, client: ctx.clients.streamLibrary(model.ApiKey) };
+}
+
+/** Whether the library's auto-create is on; undefined when the model doesn't say. */
+function autoCreateEnabled(model: VideoLibraryModel): boolean | undefined {
+  // Not in the checked-in core spec yet, but returned by GET /videolibrary/{id}.
+  const live = (model as { Live?: { AutoCreate?: { Enabled?: unknown } } })
+    .Live;
+  const enabled = live?.AutoCreate?.Enabled;
+  return typeof enabled === "boolean" ? enabled : undefined;
 }
 
 /** Open a Stream client on one library, authenticated with that library's own key. */
@@ -414,7 +423,7 @@ export const streamLiveIngest = defineTool({
   name: "stream.live.ingest",
   title: "Get live ingest settings",
   description:
-    "Get where an encoder publishes: RTMP, RTMPS and SRT primary and backup URLs, plus the stream key. Without `stream`, returns the auto-create ingest: the video library stream key and its URLs, where publishing creates and starts a new stream (the key is null when SRT isn't configured, since the API carries it only in the SRT URLs). The stream key is a publishing credential.",
+    "Get where an encoder publishes: RTMP, RTMPS and SRT primary and backup URLs, plus the stream key. Without `stream`, returns the auto-create ingest: the video library stream key and its URLs, where publishing creates and starts a new stream (the key is null when SRT isn't configured, since the API carries it only in the SRT URLs). The endpoints come back even when the library's auto-create is off; `autoCreateEnabled` says which, and `warning` is set when it is off. The stream key is a publishing credential.",
   schema: z.strictObject({
     library: libraryId,
     stream: streamId
@@ -427,11 +436,24 @@ export const streamLiveIngest = defineTool({
   sensitive: true,
   resultSchema: LiveIngestSchema,
   run: async (ctx, { library, stream }): Promise<LiveIngest> => {
-    const client = await liveClient(ctx, library);
+    const { model: libraryModel, client } = await openLiveLibrary(ctx, library);
     ctx.progress("Fetching ingest settings...");
     if (!stream) {
       const endpoints = await fetchIngestEndpoints(ctx, client, library);
-      return toLiveIngest(library, null, null, endpoints);
+      const ingest = toLiveIngest(library, null, null, endpoints);
+      // The API returns these endpoints whether or not auto-create is on.
+      const enabled = autoCreateEnabled(libraryModel);
+      if (enabled === undefined) return ingest;
+      return {
+        ...ingest,
+        autoCreateEnabled: enabled,
+        ...(enabled
+          ? {}
+          : {
+              warning:
+                "Auto-create is turned off for this video library: publishing with this key creates no stream until it is turned on in the library's live settings.",
+            }),
+      };
     }
     const model = await fetchStream(ctx, client, library, stream);
     const endpoints =

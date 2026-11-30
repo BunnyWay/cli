@@ -26,6 +26,7 @@ import {
   type LiveStatus,
   type LiveStream,
   MAX_DVR_WINDOW_SECONDS,
+  RTMP_OUTPUT_KEY_ENV_PREFIX,
   redactEndpoint,
   STREAM_TYPES,
   type StreamType,
@@ -319,7 +320,7 @@ function rtmpOutputDestinations(
 
 /** The environment variable that carries the stream key of the nth `--rtmp-output` output to the tool. */
 export function rtmpOutputKeyEnv(index: number): string {
-  return `BUNNY_STREAM_RTMP_OUTPUT_KEY_${index + 1}`;
+  return `${RTMP_OUTPUT_KEY_ENV_PREFIX}${index + 1}`;
 }
 
 /**
@@ -622,7 +623,7 @@ export function formatIngest(
   );
   const key = ingest.streamId
     ? `\nStream key: ${ingest.streamKey ?? "(none: auto-created streams publish with the video library stream key)"}`
-    : `\nVideo library stream key: ${ingest.streamKey ?? "(not returned: the API only carries it in the SRT URLs, and SRT isn't configured for this library)"}`;
+    : `\nVideo library stream key: ${ingest.streamKey ?? (ingest.autoCreateEnabled === false ? "(none: auto-create is turned off for this library)" : "(not returned: the API only carries it in the SRT URLs, and SRT isn't configured for this library)")}`;
   return `${table}${key}`;
 }
 
