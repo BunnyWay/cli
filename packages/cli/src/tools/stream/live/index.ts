@@ -445,7 +445,7 @@ export const streamLiveRotateKey = defineTool({
   name: "stream.live.rotatekey",
   title: "Regenerate a live stream key",
   description:
-    "Replace a live stream's stream key and return the new ingest settings. Encoders using the old key are disconnected within seconds; a live stream keeps going if they reconnect with the new key within the reconnect window. Every preview token signed with the old key stops working. Not allowed once the stream has ended.",
+    "Replace a live stream's stream key and return the new ingest settings. Encoders using the old key are disconnected within seconds; a live stream keeps going if they reconnect with the new key within the reconnect window. Every preview token signed with the old key stops working. Not allowed once the stream has ended. If the endpoints can't be read back after the rotation, the result keeps the new key, leaves SRT out and sets `warning`: `stream.live.ingest` returns the full settings.",
   schema: z.strictObject({ library: libraryId, stream: streamId }),
   kind: "destructive",
   sensitive: true,
@@ -479,7 +479,7 @@ export const streamLiveRotateKey = defineTool({
       };
       return {
         ...toLiveIngest(library, stream, model.streamKey, endpoints),
-        warning: `The key was rotated, but the ingest endpoints couldn't be read back (${err instanceof Error ? err.message : String(err)}), so SRT is left out. Run \`bunny stream live ingest ${stream}\` for the full settings.`,
+        warning: `The key was rotated, but the ingest endpoints couldn't be read back (${err instanceof Error ? err.message : String(err)}), so SRT is left out. Read the ingest settings again for the full set.`,
       };
     }
   },
@@ -770,7 +770,7 @@ export const streamLiveStats = defineTool({
   name: "stream.live.stats",
   title: "Get live encoding statistics",
   description:
-    "Get a library's live encoding seconds over a time range (14 days by default), split into primary and backup encoders and broken down by stream, codec and resolution.",
+    "Get a library's live encoding seconds over a time range (14 days by default), split into primary and backup encoders and broken down by stream, codec and resolution. Each breakdown's `chart` holds the seconds per daily (or, with `hourly`, hourly) UTC bucket.",
   schema: z.strictObject({
     library: libraryId,
     from: isoTime.optional().describe("Start of the range, ISO 8601 UTC."),

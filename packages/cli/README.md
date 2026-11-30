@@ -1342,7 +1342,7 @@ bunny stream live bitrate 0f4e5d6c-... --since 15m   # ingest bitrate history, p
 bunny stream live stop 0f4e5d6c-...                  # end it; the VOD, if on, is saved. Can't be undone
 bunny stream live list                               # ID, title, status, type, schedule, duration
 bunny stream live show 0f4e5d6c-...                  # settings, playback URL, RTMP outputs, and any issues it ran into
-bunny stream live stats --from 2026-11-01            # live encoding minutes by encoder, stream, codec and resolution
+bunny stream live stats --from 2026-11-01            # live encoding minutes per day (--hourly: per hour), by encoder, stream, codec and resolution
 bunny stream live thumbnail 0f4e5d6c-... --file ./poster.jpg
 bunny stream live rotate-key 0f4e5d6c-...            # new stream key; connected encoders are disconnected
 bunny stream live delete 0f4e5d6c-...                # confirms first; --force skips it. Deletes its VOD too

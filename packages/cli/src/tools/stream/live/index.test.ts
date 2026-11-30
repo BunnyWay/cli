@@ -19,6 +19,7 @@ import {
   streamLiveStop,
   streamLiveThumbnailRemove,
   streamLiveUpdate,
+  toLiveEncodingStats,
   toLiveIngest,
   toLiveStream,
   toSamples,
@@ -550,6 +551,8 @@ test("stream.live.rotatekey keeps the new key when the endpoints can't be read b
   );
   expect(ingest.srt).toBeNull();
   expect(ingest.warning).toContain("couldn't be read back");
+  // Host-neutral: the CLI adds its own command.
+  expect(ingest.warning).not.toContain("bunny ");
 });
 
 test("stream.live.thumbnail.remove tells a missing thumbnail from a missing stream", async () => {
@@ -577,4 +580,15 @@ test("stream.live.thumbnail.remove tells a missing thumbnail from a missing stre
       stream: MODEL.guid,
     }),
   ).rejects.toThrow(`Live stream ${MODEL.guid} not found.`);
+});
+
+test("toLiveEncodingStats reads offset-less chart buckets as UTC", () => {
+  const stats = toLiveEncodingStats(12345, {
+    hourly: true,
+    total: {
+      totalEncodingSeconds: 60,
+      encodingSecondsChart: { "2026-11-26T20:00:00": 60 },
+    },
+  } as Parameters<typeof toLiveEncodingStats>[1]);
+  expect(stats.total.chart).toEqual({ "2026-11-26T20:00:00Z": 60 });
 });

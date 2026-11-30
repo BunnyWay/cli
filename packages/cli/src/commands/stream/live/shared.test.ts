@@ -15,6 +15,7 @@ import {
   rtmpOutputEnv,
   streamRef,
 } from "./shared.ts";
+import { formatEncodingChart } from "./stats.ts";
 import { statusHint } from "./status.ts";
 
 const NOW = Date.parse("2026-11-23T12:00:00Z");
@@ -380,4 +381,29 @@ test("formatPingAgo reads seconds while recent, then the largest unit", () => {
   expect(formatPingAgo(45_000)).toBe("45s ago");
   expect(formatPingAgo(125_000)).toBe("2m ago");
   expect(formatPingAgo(584_184_000)).toBe("6d ago");
+});
+
+// --hourly had no visible effect: the chart was only in the JSON.
+test("live stats renders the encoding chart by hour or day", () => {
+  const total = {
+    totalSeconds: 5400,
+    chart: { "2026-11-26T01:00:00Z": 1800, "2026-11-26T00:00:00Z": 3600 },
+    byStream: {},
+    byCodec: {},
+    byResolution: {},
+  };
+  const hourly = formatEncodingChart({ hourly: true, total }, "text") ?? "";
+  expect(hourly).toStartWith("Encoding minutes by hour (UTC):");
+  expect(hourly.indexOf("00:00")).toBeLessThan(hourly.indexOf("01:00"));
+  expect(hourly).toContain("60");
+  expect(hourly).toContain("30");
+  expect(formatEncodingChart({ hourly: false, total }, "text")).toStartWith(
+    "Encoding minutes by day (UTC):",
+  );
+  expect(
+    formatEncodingChart(
+      { hourly: false, total: { ...total, chart: {} } },
+      "text",
+    ),
+  ).toBeNull();
 });

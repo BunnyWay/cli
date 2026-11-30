@@ -1,7 +1,12 @@
 import { defineToolCommand } from "@/core/define-tool-command.ts";
 import { formatKeyValue, formatTable } from "@/core/format.ts";
 import { logger } from "@/core/logger.ts";
-import { streamLiveStats } from "@/tools/stream/index.ts";
+import { formatBucketLabel, renderBarChart } from "@/core/stats.ts";
+import type { OutputFormat } from "@/core/types.ts";
+import {
+  type LiveEncodingStats,
+  streamLiveStats,
+} from "@/tools/stream/index.ts";
 import {
   LIVE_DOCS_EPILOGUE,
   parseTimeFlag,
@@ -19,11 +24,37 @@ function sortedRows(values: Record<string, number>): string[][] {
     .map(([key, seconds]) => [key, minutes(seconds)]);
 }
 
+/** The encoding minutes per daily or hourly UTC bucket, oldest first; null when there are none. */
+export function formatEncodingChart(
+  stats: Pick<LiveEncodingStats, "hourly" | "total">,
+  output: OutputFormat,
+): string | null {
+  const buckets = Object.entries(stats.total.chart).sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+  if (buckets.length === 0) return null;
+  const title = `Encoding minutes by ${stats.hourly ? "hour" : "day"} (UTC):`;
+  const body =
+    output === "text"
+      ? renderBarChart(
+          buckets.map(([bucket, seconds]) => [
+            formatBucketLabel(bucket, stats.hourly),
+            Math.round(seconds / 6) / 10,
+          ]),
+        )
+      : formatTable(
+          [stats.hourly ? "Hour" : "Day", "Encoding"],
+          buckets.map(([bucket, seconds]) => [bucket, minutes(seconds)]),
+          output,
+        );
+  return `${title}\n${body}`;
+}
+
 export const streamLiveStatsCommand = defineToolCommand({
   tool: streamLiveStats,
   command: "stats",
   describe:
-    "Show a library's live encoding minutes, split by primary and backup encoder, stream, codec and resolution.",
+    "Show a library's live encoding minutes per day (or hour), split by primary and backup encoder, stream, codec and resolution.",
   examples: [
     ["$0 stream live stats", "The last 14 days for the linked library"],
     ["$0 stream live stats --from 2026-11-01 --to 2026-11-30", "A date range"],
@@ -93,6 +124,11 @@ export const streamLiveStatsCommand = defineToolCommand({
         output,
       ),
     );
+    const chart = formatEncodingChart(stats, output);
+    if (chart) {
+      logger.log();
+      logger.log(chart);
+    }
     for (const [title, header, values] of [
       ["By stream", "Live stream", stats.total.byStream],
       ["By resolution", "Resolution", stats.total.byResolution],

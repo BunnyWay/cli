@@ -435,7 +435,12 @@ function breakdown(
 ): z.infer<typeof LiveEncodingBreakdownSchema> {
   return {
     totalSeconds: model?.totalEncodingSeconds ?? 0,
-    chart: model?.encodingSecondsChart ?? {},
+    // Bucket keys are UTC; offset-less ones would otherwise be read as local time.
+    chart: Object.fromEntries(
+      Object.entries(model?.encodingSecondsChart ?? {}).map(
+        ([time, seconds]) => [utcTimestamp(time), seconds],
+      ),
+    ),
     byStream: model?.encodingSecondsByLiveStream ?? {},
     byCodec: model?.encodingSecondsByVideoCodec ?? {},
     byResolution: model?.encodingSecondsByResolution ?? {},
