@@ -75,6 +75,21 @@ test("option 1 builds the player URLs from the API's query string", async () => 
   });
 });
 
+// The Live API returns offset-less UTC timestamps; read raw, they'd shift by the machine's offset.
+test("option 1 normalizes the expiry as UTC", async () => {
+  const ctx = context({
+    "GET /library/{libraryId}/live/{streamId}/preview": {
+      playerQueryParameters: "previewToken=HS256-abc&previewExpires=1800000000",
+      expiresAt: "2027-01-15T08:00:00",
+    },
+  });
+  const access = await streamLivePreview.invoke(ctx, {
+    library: 12345,
+    stream: ID,
+  });
+  expect(access.expiresAt).toBe("2027-01-15T08:00:00Z");
+});
+
 test("option 1 explains a 409: the stream is public or ended", async () => {
   const ctx = context({
     "GET /library/{libraryId}/live/{streamId}/preview": () => {

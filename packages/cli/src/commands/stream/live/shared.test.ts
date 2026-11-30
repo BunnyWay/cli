@@ -109,6 +109,34 @@ test("a trailing slash doesn't unmask the RTMP output key", () => {
   expect(message).not.toContain("real-key");
 });
 
+// URL-level credentials would land in the tool input and in every later show/list.
+test("an --rtmp-output with credentials in the URL is refused without echoing them", () => {
+  for (const value of [
+    "rtmps://alice:hunter2@rtmp.example.com/app/real-key",
+    "rtmp://rtmp.example.com/app?auth=hunter2/real-key",
+  ]) {
+    let message = "";
+    try {
+      parseRtmpOutput(value);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toContain("credentials in the URL");
+    expect(message).not.toContain("hunter2");
+    expect(message).not.toContain("real-key");
+  }
+  expect(maskRtmpOutput("rtmps://alice:hunter2@host/app/real-key")).toBe(
+    "rtmps://•••@host/app/•••",
+  );
+  // A query string on the key segment is part of the key, which stays secret.
+  expect(
+    parseRtmpOutput("rtmp://rtmp.example.com/app/real-key?auth=x"),
+  ).toEqual({
+    endpoint: "rtmp://rtmp.example.com/app",
+    streamKey: "real-key?auth=x",
+  });
+});
+
 test("a scheduled start wins over auto-start in the next steps", () => {
   const stream = toLiveStream({
     videoLibraryId: 12345,

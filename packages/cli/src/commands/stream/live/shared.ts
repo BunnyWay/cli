@@ -18,6 +18,7 @@ import type { OutputFormat } from "@/core/types.ts";
 import { isInteractive, prompts, withSpinner } from "@/core/ui.ts";
 import type { ToolContext } from "@/tools/index.ts";
 import {
+  endpointHasCredentials,
   LIVE_STATUS_LABELS,
   type LibrarySummary,
   type LiveIngest,
@@ -25,6 +26,7 @@ import {
   type LiveStatus,
   type LiveStream,
   MAX_DVR_WINDOW_SECONDS,
+  redactEndpoint,
   STREAM_TYPES,
   type StreamType,
   streamLiveList,
@@ -258,7 +260,8 @@ export function maskRtmpOutput(value: string): string {
   const slash = body.lastIndexOf("/");
   // No path at all: the whole value may be a pasted key.
   if (slash === -1) return "•••";
-  return `${body.slice(0, slash + 1)}•••${trailing}`;
+  // Userinfo and a query string carry credentials too.
+  return redactEndpoint(`${body.slice(0, slash + 1)}•••${trailing}`);
 }
 
 /**
@@ -276,6 +279,12 @@ export function parseRtmpOutput(value: string): {
     throw new UserError(
       `Invalid --rtmp-output "${maskRtmpOutput(value)}".`,
       "Pass the destination's full RTMP(S) URL ending in its stream key, e.g. rtmps://a.rtmp.youtube.com/live2/<key>.",
+    );
+  }
+  if (endpointHasCredentials(match[1])) {
+    throw new UserError(
+      `Invalid --rtmp-output "${maskRtmpOutput(value)}": credentials in the URL (user:password@ or a query string) aren't supported.`,
+      "Pass the destination's RTMP(S) URL with only its stream key as the last path segment.",
     );
   }
   return { endpoint: match[1], streamKey: match[2] };

@@ -276,6 +276,40 @@ test("stream.live.create takes no RTMP output key as input", () => {
   ).toThrow();
 });
 
+// An output set up elsewhere can carry URL-level auth; the normalized stream isn't sensitive.
+test("toLiveStream masks credentials embedded in output endpoints", () => {
+  const stream = toLiveStream({
+    ...MODEL,
+    outputs: [
+      {
+        endpoint: "rtmps://alice:hunter2@rtmp.example.com/app",
+        streamKey: "k",
+      },
+      { endpoint: "rtmp://rtmp.example.com/app?auth=hunter2", streamKey: "k" },
+    ],
+  });
+  expect(stream.outputs.map((o) => o.endpoint)).toEqual([
+    "rtmps://•••@rtmp.example.com/app",
+    "rtmp://rtmp.example.com/app?•••",
+  ]);
+  expect(JSON.stringify(stream)).not.toContain("hunter2");
+});
+
+test("stream.live.create and update refuse endpoints that carry credentials", () => {
+  for (const endpoint of [
+    "rtmps://alice:hunter2@rtmp.example.com/app",
+    "rtmp://rtmp.example.com/app?auth=hunter2",
+  ]) {
+    const outputs = [{ endpoint, streamKeyEnv: "KEY" }];
+    expect(() =>
+      streamLiveCreate.schema.parse({ library: 12345, title: "x", outputs }),
+    ).toThrow("must not carry credentials");
+    expect(() =>
+      streamLiveUpdate.schema.parse({ library: 12345, stream: "abc", outputs }),
+    ).toThrow("must not carry credentials");
+  }
+});
+
 // On create the API reads an empty list as "inherit the library's outputs", so [] can't mean "none".
 test("stream.live.create refuses an empty output list; update takes it as clearing", () => {
   expect(() =>
