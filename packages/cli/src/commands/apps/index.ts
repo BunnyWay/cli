@@ -1,5 +1,6 @@
 import { defineNamespace } from "@/core/define-namespace.ts";
 import { withPreviewNotice } from "@/core/preview-notice.ts";
+import { appsConsoleCommand } from "./console.ts";
 import { appsDeleteCommand } from "./delete.ts";
 import { appsDeployCommand } from "./deploy.ts";
 import { appsEndpointsNamespace } from "./endpoints/index.ts";
@@ -24,6 +25,7 @@ export const appsNamespace = withPreviewNotice(
     appsDeployCommand,
     appsEndpointsNamespace,
     appsEnvNamespace,
+    appsConsoleCommand,
     appsInitCommand,
     appsLinkCommand,
     appsListCommand,
