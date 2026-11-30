@@ -5,7 +5,9 @@ import type { StorageZoneModel } from "./api.ts";
 // The SDK types its upload body as a node:stream/web stream; borrow that exact type so casts stay in sync.
 type UploadStream = Parameters<typeof BunnyStorage.file.upload>[2];
 
-export type StorageZone = BunnyStorage.zone.StorageZone;
+export type StorageZone = BunnyStorage.zone.StorageZone & {
+  hostname?: string;
+};
 export type UploadOptions = BunnyStorage.file.UploadOptions;
 
 export interface StorageFile {
@@ -66,11 +68,14 @@ export function connectStorageZone(zone: StorageZoneModel): StorageZone {
     throw new UserError(`Unsupported storage region "${zone.Region}".`);
   }
 
-  return BunnyStorage.zone.connect_with_accesskey(
-    code as BunnyStorage.regions.StorageRegion,
-    zone.Name,
-    zone.Password,
-  );
+  return {
+    ...BunnyStorage.zone.connect_with_accesskey(
+      code as BunnyStorage.regions.StorageRegion,
+      zone.Name,
+      zone.Password,
+    ),
+    hostname: zone.StorageHostname ?? undefined,
+  };
 }
 
 function normalizePath(path: string): string {
@@ -82,7 +87,9 @@ export function isZoneRoot(path: string): boolean {
 }
 
 function objectUrl(zone: StorageZone, path: string, directory: boolean): URL {
-  const url = BunnyStorage.zone.addr(zone);
+  const url = zone.hostname
+    ? new URL(`https://${zone.hostname}/${zone.name}/`)
+    : BunnyStorage.zone.addr(zone);
   let clean = normalizePath(path);
   if (directory && clean !== "" && !clean.endsWith("/")) clean = `${clean}/`;
   url.pathname = `${url.pathname}${clean}`;

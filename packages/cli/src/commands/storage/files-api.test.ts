@@ -156,6 +156,18 @@ test("listFiles normalises a nested directory path", async () => {
   );
 });
 
+test("listFiles honors the hostname returned by the Core API", async () => {
+  const requested = respondWith([]);
+  await listFiles(
+    connectStorageZone({
+      ...ZONE,
+      StorageHostname: "storage.example.test",
+    }),
+    "",
+  );
+  expect(requested().toString()).toBe("https://storage.example.test/my-zone/");
+});
+
 test("listFiles sends maxResults and reports a truncated listing", async () => {
   const requested = respondWith([ENTRY], 200, {
     "X-Bunny-List-Truncated": "true",
