@@ -63,13 +63,15 @@ export const streamLiveIngestCommand = defineToolCommand({
     const { output } = args;
     logger.log(formatIngest(showSecret ? ingest : maskIngest(ingest), output));
     logger.log();
-    if (!ingest.streamId) {
+    if (ingest.warning) logger.warn(ingest.warning);
+    else if (!ingest.streamId) {
       logger.warn(
         "Anyone with the video library stream key can create and start live streams in this library.",
       );
     }
     if (showSecret) logger.warn("Treat the stream key like a password.");
-    else logger.dim("Key masked. Pass --show-secret to reveal it.");
+    else if (ingest.streamKey)
+      logger.dim("Key masked. Pass --show-secret to reveal it.");
     for (const tip of ENCODER_TIPS) logger.dim(tip);
   },
 });

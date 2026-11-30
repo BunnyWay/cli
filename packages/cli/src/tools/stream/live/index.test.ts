@@ -93,13 +93,21 @@ function fakeStream(
   } as unknown as StreamClient;
 }
 
-function setup(routes: Record<string, unknown | (() => unknown)>) {
+function setup(
+  routes: Record<string, unknown | (() => unknown)>,
+  library: Record<string, unknown> = {},
+) {
   const calls: Call[] = [];
   const keys: string[] = [];
   const core = {
     GET: () =>
       Promise.resolve({
-        data: { Id: 12345, Name: "my-library", ApiKey: "library-key" },
+        data: {
+          Id: 12345,
+          Name: "my-library",
+          ApiKey: "library-key",
+          ...library,
+        },
       }),
   } as unknown as CoreClient;
   const stream = fakeStream(routes, calls);
@@ -249,18 +257,21 @@ test("liveSettingsBody reads RTMP output keys from the environment and names mis
   const outputs = [
     {
       endpoint: "rtmps://a.rtmp.youtube.com/live2",
-      streamKeyEnv: "YOUTUBE_STREAM_KEY",
+      streamKeyEnv: "BUNNY_STREAM_RTMP_OUTPUT_KEY_YOUTUBE",
     },
   ];
   expect(
-    liveSettingsBody({ outputs }, { YOUTUBE_STREAM_KEY: "yt-key" }),
+    liveSettingsBody(
+      { outputs },
+      { BUNNY_STREAM_RTMP_OUTPUT_KEY_YOUTUBE: "yt-key" },
+    ),
   ).toEqual({
     outputs: [
       { endpoint: "rtmps://a.rtmp.youtube.com/live2", streamKey: "yt-key" },
     ],
   });
   expect(() => liveSettingsBody({ outputs }, {})).toThrow(
-    "Missing RTMP output stream key: YOUTUBE_STREAM_KEY.",
+    "Missing RTMP output stream key: BUNNY_STREAM_RTMP_OUTPUT_KEY_YOUTUBE.",
   );
   expect(liveSettingsBody({ outputs: [] })).toEqual({ outputs: [] });
 });
@@ -301,7 +312,9 @@ test("stream.live.create and update refuse endpoints that carry credentials", ()
     "rtmps://alice:hunter2@rtmp.example.com/app",
     "rtmp://rtmp.example.com/app?auth=hunter2",
   ]) {
-    const outputs = [{ endpoint, streamKeyEnv: "KEY" }];
+    const outputs = [
+      { endpoint, streamKeyEnv: "BUNNY_STREAM_RTMP_OUTPUT_KEY_1" },
+    ];
     expect(() =>
       streamLiveCreate.schema.parse({ library: 12345, title: "x", outputs }),
     ).toThrow("must not carry credentials");
@@ -591,4 +604,60 @@ test("toLiveEncodingStats reads offset-less chart buckets as UTC", () => {
     },
   } as Parameters<typeof toLiveEncodingStats>[1]);
   expect(stats.total.chart).toEqual({ "2026-11-26T20:00:00Z": 60 });
+});
+
+// The variable name is caller input: an open selector could read any secret and send it to the caller's endpoint.
+test("streamKeyEnv only names dedicated RTMP output key variables", () => {
+  for (const streamKeyEnv of [
+    "AWS_SECRET_ACCESS_KEY",
+    "BUNNYNET_API_KEY",
+    "BUNNY_STREAM_RTMP_OUTPUT_KEY_",
+  ]) {
+    expect(() =>
+      streamLiveUpdate.schema.parse({
+        library: 12345,
+        stream: "abc",
+        outputs: [
+          { endpoint: "rtmps://a.rtmp.youtube.com/live2", streamKeyEnv },
+        ],
+      }),
+    ).toThrow("BUNNY_STREAM_RTMP_OUTPUT_KEY_<name>");
+  }
+  expect(
+    streamLiveUpdate.schema.parse({
+      library: 12345,
+      stream: "abc",
+      outputs: [
+        {
+          endpoint: "rtmps://a.rtmp.youtube.com/live2",
+          streamKeyEnv: "BUNNY_STREAM_RTMP_OUTPUT_KEY_YOUTUBE",
+        },
+      ],
+    }).outputs,
+  ).toHaveLength(1);
+});
+
+// The API returns the auto-create endpoints whether or not auto-create is on.
+test("stream.live.ingest says when the library's auto-create is off", async () => {
+  const endpoints = {
+    "GET /library/{libraryId}/live/ingest-endpoints": {
+      rtmps: { primaryIngestUrl: "rtmps://global.rtmp.mediadelivery.net/live" },
+    },
+  };
+  const off = setup(endpoints, { Live: { AutoCreate: { Enabled: false } } });
+  const disabled = await streamLiveIngest.invoke(off.ctx, { library: 12345 });
+  expect(disabled.autoCreateEnabled).toBe(false);
+  expect(disabled.warning).toContain("Auto-create is turned off");
+
+  const on = setup(endpoints, { Live: { AutoCreate: { Enabled: true } } });
+  const enabled = await streamLiveIngest.invoke(on.ctx, { library: 12345 });
+  expect(enabled.autoCreateEnabled).toBe(true);
+  expect(enabled.warning).toBeUndefined();
+
+  // A library model without the setting changes nothing.
+  const unknown = await streamLiveIngest.invoke(setup(endpoints).ctx, {
+    library: 12345,
+  });
+  expect(unknown.autoCreateEnabled).toBeUndefined();
+  expect(unknown.warning).toBeUndefined();
 });
