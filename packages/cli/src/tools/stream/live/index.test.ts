@@ -18,6 +18,7 @@ import {
   streamLiveStatus,
   streamLiveStop,
   streamLiveThumbnailRemove,
+  streamLiveThumbnailSet,
   streamLiveUpdate,
   toLiveEncodingStats,
   toLiveIngest,
@@ -660,4 +661,26 @@ test("stream.live.ingest says when the library's auto-create is off", async () =
   });
   expect(unknown.autoCreateEnabled).toBeUndefined();
   expect(unknown.warning).toBeUndefined();
+});
+
+// The URL is model-facing input; a presigned or userinfo URL is a credential.
+test("stream.live.thumbnail.set refuses URLs that carry credentials", () => {
+  const parse = (url: string) =>
+    streamLiveThumbnailSet.schema.safeParse({
+      library: 12345,
+      stream: "abc",
+      url,
+    }).success;
+  expect(
+    parse(
+      "https://bucket.s3.amazonaws.com/poster.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=abc",
+    ),
+  ).toBe(false);
+  expect(parse("https://alice:hunter2@example.com/poster.jpg")).toBe(false);
+  expect(
+    parse("https://acct.blob.core.windows.net/c/poster.jpg?sv=1&sig=abc"),
+  ).toBe(false);
+  expect(parse("https://example.com/poster.jpg?token=abc")).toBe(false);
+  expect(parse("https://example.com/poster.jpg")).toBe(true);
+  expect(parse("https://example.com/poster.jpg?w=1200&format=webp")).toBe(true);
 });

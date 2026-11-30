@@ -407,3 +407,25 @@ test("live stats renders the encoding chart by hour or day", () => {
     ),
   ).toBeNull();
 });
+
+// A malformed scheme used to skip URL parsing, and with it the userinfo mask.
+test("a malformed --rtmp-output never echoes its userinfo", () => {
+  for (const value of [
+    "rtmp:/alice:hunter2@host/app/real-key",
+    "alice:hunter2@host/app/real-key",
+    "rtmp:/host/app?auth=hunter2/real-key",
+  ]) {
+    let message = "";
+    try {
+      parseRtmpOutput(value);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toContain("Invalid --rtmp-output");
+    expect(message).not.toContain("hunter2");
+    expect(message).not.toContain("real-key");
+  }
+  expect(maskRtmpOutput("rtmp:/alice:hunter2@host/app/real-key")).toBe(
+    "rtmp:/•••@host/app/•••",
+  );
+});

@@ -33,6 +33,7 @@ import {
   toLiveIngest,
   toLiveStream,
   toSamples,
+  urlHasCredentials,
   utcTimestamp,
 } from "./model.ts";
 
@@ -708,8 +709,14 @@ export const streamLiveThumbnailSet = defineTool({
         .describe("Local image file to upload."),
       url: z
         .url()
+        .refine(
+          (url) => !urlHasCredentials(url),
+          "must be a public URL, without user:password@ or a signed or secret query parameter; upload the image with `file` instead",
+        )
         .optional()
-        .describe("Public image URL for bunny.net to fetch."),
+        .describe(
+          "Public image URL for bunny.net to fetch. A URL that carries credentials (userinfo, a presigned signature, a token) is refused: use `file`.",
+        ),
     })
     .refine((input) => Boolean(input.file) !== Boolean(input.url), {
       message: "pass exactly one of `file` or `url`",

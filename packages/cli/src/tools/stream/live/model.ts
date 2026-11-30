@@ -494,6 +494,37 @@ export function redactEndpoint(endpoint: string): string {
 }
 
 /**
+ * Mask anything in a user-supplied URL that could be a credential, without
+ * relying on it parsing as a URL: userinfo (whatever precedes an `@` in a
+ * segment) and everything from the first `?` or `#`. For error messages that
+ * echo a rejected value.
+ */
+export function maskUrlSecrets(value: string): string {
+  return value.replace(/[^/@\s]+@/g, "•••@").replace(/([?#]).*$/s, "$1•••");
+}
+
+// Query parameter names that carry a signature or credential: S3/GCS presigned URLs, CloudFront, Azure SAS, token auth.
+const SECRET_PARAM =
+  /^x-(amz|goog)-|sig|token|key|secret|passw|pwd|credential|auth|policy|session/i;
+
+/**
+ * Whether a URL authenticates by itself: userinfo, or a signed or secret-named
+ * query parameter. Such a URL is a credential, so it can't be tool input.
+ */
+export function urlHasCredentials(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return false;
+  }
+  if (parsed.username || parsed.password) return true;
+  return [...parsed.searchParams.keys()].some((name) =>
+    SECRET_PARAM.test(name),
+  );
+}
+
+/**
  * An RTMP output. Its stream key is a credential for another
  * platform, so it is never input: the input names the environment variable
  * that holds it, and the tool reads it from `ctx.env`.

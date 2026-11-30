@@ -8,6 +8,7 @@ import { defineCommand } from "@/core/define-command.ts";
 import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
 import { withSpinner } from "@/core/ui.ts";
+import { maskUrlSecrets, urlHasCredentials } from "@/tools/stream/index.ts";
 
 interface ThumbnailArgs {
   video?: string;
@@ -37,7 +38,14 @@ export function thumbnailSource(
   }
   if (wantedUrl) {
     if (!/^https?:\/\/\S/i.test(wantedUrl)) {
-      throw new UserError(`Not an http(s) URL: ${url}`);
+      throw new UserError(`Not an http(s) URL: ${maskUrlSecrets(wantedUrl)}`);
+    }
+    // bunny.net fetches it anonymously, and a credential-bearing URL is a secret on the command line and in tool input.
+    if (urlHasCredentials(wantedUrl)) {
+      throw new UserError(
+        `--url carries credentials: ${maskUrlSecrets(wantedUrl)}`,
+        "Pass a public image URL, without user:password@ or a signed or secret query parameter, or upload the image with --file.",
+      );
     }
     return { url: wantedUrl };
   }

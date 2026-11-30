@@ -37,9 +37,9 @@ const REDACTED = "[redacted]";
 // Any scheme, not just http(s): SRT ingest URLs carry a stream key in their query.
 const URL_SCHEME = /[a-z][a-z0-9+.-]*:\/\//i;
 // A `name=value` pair in a bare query string, such as Stream Live's `playerQueryParameters`.
-const QUERY_PARAM = /(^|[?&;])([^=&?;#\s]+)=([^&;#\s]*)/g;
+const QUERY_PARAM = /(^|[?&;#])([^=&?;#\s]+)=([^&;#\s]*)/g;
 
-// A URL's query string is where pre-signed credentials live (X-Amz-Signature, bearer params), so it goes wholesale, as does any userinfo.
+// A URL's query string is where pre-signed credentials live (X-Amz-Signature, bearer params), so it goes wholesale, as do any userinfo and fragment.
 function redactUrl(token: string): string {
   const scheme = token.search(URL_SCHEME);
   if (scheme === -1) return token;
@@ -49,14 +49,14 @@ function redactUrl(token: string): string {
   const at = token.lastIndexOf("@", end - 1);
   const authority =
     at >= host ? `${REDACTED}${token.slice(at, end)}` : token.slice(host, end);
-  let rest = token.slice(end);
-  const query = rest.indexOf("?");
-  const hash = rest.indexOf("#");
-  if (query !== -1 && (hash === -1 || query < hash)) {
-    rest = `${rest.slice(0, query)}?${REDACTED}${hash === -1 ? "" : rest.slice(hash)}`;
-  }
-
-  return `${token.slice(0, host)}${authority}${rest}`;
+  const rest = token.slice(end);
+  const cut = rest.search(/[?#]/);
+  if (cut === -1) return `${token.slice(0, host)}${authority}${rest}`;
+  // A fragment can carry a credential too (`#token=...`, an OAuth implicit grant).
+  const hasQuery = rest.charAt(cut) === "?";
+  const hasFragment = rest.includes("#", cut);
+  const tail = `${hasQuery ? `?${REDACTED}` : ""}${hasFragment ? `#${REDACTED}` : ""}`;
+  return `${token.slice(0, host)}${authority}${rest.slice(0, cut)}${tail}`;
 }
 
 /** Redact the values of secret-named parameters in a query string without a URL (`previewToken=...&expires=...`). */

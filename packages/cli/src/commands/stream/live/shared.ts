@@ -26,8 +26,8 @@ import {
   type LiveStatus,
   type LiveStream,
   MAX_DVR_WINDOW_SECONDS,
+  maskUrlSecrets,
   RTMP_OUTPUT_KEY_ENV_PREFIX,
-  redactEndpoint,
   STREAM_TYPES,
   type StreamType,
   streamLiveList,
@@ -261,8 +261,8 @@ export function maskRtmpOutput(value: string): string {
   const slash = body.lastIndexOf("/");
   // No path at all: the whole value may be a pasted key.
   if (slash === -1) return "•••";
-  // Userinfo and a query string carry credentials too.
-  return redactEndpoint(`${body.slice(0, slash + 1)}•••${trailing}`);
+  // Userinfo and a query string carry credentials too; mask them even when the value isn't a well-formed URL.
+  return maskUrlSecrets(`${body.slice(0, slash + 1)}•••${trailing}`);
 }
 
 /**
