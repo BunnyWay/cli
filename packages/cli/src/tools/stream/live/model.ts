@@ -215,7 +215,7 @@ export function toLiveStream(model: LiveStreamModel): LiveStream {
     peakViewers: model.peakConcurrentViewers ?? null,
     totalViewerSeconds: model.totalViewerSeconds ?? null,
     outputs: outputs.map((output) => ({
-      endpoint: output.endpoint ?? "",
+      endpoint: redactEndpoint(output.endpoint ?? ""),
       hasStreamKey: Boolean(output.streamKey),
     })),
     issues: (model.transcodingMessages ?? []).map((message) => ({
@@ -455,6 +455,34 @@ export function toLiveEncodingStats(
   };
 }
 
+const URL_PARTS = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)(.*)$/is;
+
+/**
+ * Whether an RTMP endpoint carries credentials of its own: userinfo
+ * (`user:password@host`) or a query string or fragment, where URL-level auth
+ * parameters live.
+ */
+export function endpointHasCredentials(endpoint: string): boolean {
+  const parts = URL_PARTS.exec(endpoint.trim());
+  if (!parts) return false;
+  return (parts[2] ?? "").includes("@") || /[?#]/.test(parts[3] ?? "");
+}
+
+/**
+ * An RTMP endpoint with its userinfo and query string masked. Outputs aren't
+ * secret, but one set up outside the CLI can carry URL-level credentials.
+ */
+export function redactEndpoint(endpoint: string): string {
+  const parts = URL_PARTS.exec(endpoint);
+  if (!parts) return endpoint;
+  const [, scheme = "", authority = "", rest = ""] = parts;
+  const at = authority.lastIndexOf("@");
+  const host = at === -1 ? authority : `•••${authority.slice(at)}`;
+  const query = rest.search(/[?#]/);
+  const path = query === -1 ? rest : `${rest.slice(0, query + 1)}•••`;
+  return `${scheme}${host}${path}`;
+}
+
 /**
  * An RTMP output. Its stream key is a credential for another
  * platform, so it is never input: the input names the environment variable
@@ -465,6 +493,10 @@ export const OutputInputSchema = z.strictObject({
     .string()
     .trim()
     .regex(/^rtmps?:\/\//i, "must start with rtmp:// or rtmps://")
+    .refine(
+      (endpoint) => !endpointHasCredentials(endpoint),
+      "must not carry credentials (user:password@ or a query string)",
+    )
     .describe(
       "Destination ingest URL without the key, e.g. `rtmps://a.rtmp.youtube.com/live2`.",
     ),

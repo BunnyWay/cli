@@ -601,7 +601,7 @@ export const streamLivePreview = defineTool({
         ...previewPlayerUrls(library, stream, query),
         playerQuery: query,
         playlistUrl: data.playlistUrl || null,
-        expiresAt: data.expiresAt,
+        expiresAt: utcTimestamp(data.expiresAt),
         viewTokenMissing: false,
       };
     } catch (err) {
