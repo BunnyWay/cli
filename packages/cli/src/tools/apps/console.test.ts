@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { ApiError, createMcClient } from "@bunny.net/openapi-client";
 import { createToolContext, type McClient } from "@/tools/context.ts";
-import { appsExec, appsPodsList } from "./exec.ts";
+import { appsConsole, appsPodsList } from "./console.ts";
 
 const OVERVIEW = {
   regions: [
@@ -46,15 +46,15 @@ function mcStub(post: (body: unknown) => Promise<unknown>) {
   return { mc, calls };
 }
 
-test("apps.exec sends the pod name and the container's ID", async () => {
+test("apps.console sends the pod name and the container's ID", async () => {
   const { mc, calls } = mcStub(() =>
     Promise.resolve({
-      data: { url: "wss://exec.example/s/abc", token: "tok" },
+      data: { url: "wss://console.example/s/abc", token: "tok" },
     }),
   );
   const ctx = createToolContext({ clients: { mc } });
 
-  const session = await appsExec.invoke(ctx, {
+  const session = await appsConsole.invoke(ctx, {
     app: "app1",
     pod: "app-de-1",
     container: "worker",
@@ -70,15 +70,15 @@ test("apps.exec sends the pod name and the container's ID", async () => {
     app: "app1",
     pod: "app-de-1",
     container: { id: "ct-worker", name: "worker" },
-    url: "wss://exec.example/s/abc",
+    url: "wss://console.example/s/abc",
     token: "tok",
   });
 });
 
-test("apps.exec names the existing pods when the pod is unknown", async () => {
+test("apps.console names the existing pods when the pod is unknown", async () => {
   const { mc, calls } = mcStub(() => Promise.resolve({}));
   const ctx = createToolContext({ clients: { mc } });
-  const error = await appsExec
+  const error = await appsConsole
     .invoke(ctx, { app: "app1", pod: "nope", container: "api" })
     .catch((e) => e);
   expect(error.message).toBe("Pod nope not found in app app1.");
@@ -86,33 +86,33 @@ test("apps.exec names the existing pods when the pod is unknown", async () => {
   expect(calls).toHaveLength(0);
 });
 
-test("apps.exec names the pod's containers when the container is unknown", async () => {
+test("apps.console names the pod's containers when the container is unknown", async () => {
   const { mc } = mcStub(() => Promise.resolve({}));
   const ctx = createToolContext({ clients: { mc } });
-  const error = await appsExec
+  const error = await appsConsole
     .invoke(ctx, { app: "app1", pod: "app-de-1", container: "db" })
     .catch((e) => e);
   expect(error.message).toBe("Container db not found in pod app-de-1.");
   expect(error.hint).toBe("Containers: api, worker.");
 });
 
-test("apps.exec explains a 403 as exec not being enabled", async () => {
+test("apps.console explains a 403 as the console not being enabled", async () => {
   const { mc } = mcStub(() => Promise.reject(new ApiError("Forbidden", 403)));
   const ctx = createToolContext({ clients: { mc } });
   await expect(
-    appsExec.invoke(ctx, { app: "a", pod: "app-de-1", container: "api" }),
-  ).rejects.toThrow("Exec isn't available for this account.");
+    appsConsole.invoke(ctx, { app: "a", pod: "app-de-1", container: "api" }),
+  ).rejects.toThrow("The console isn't available for this account.");
 });
 
 test.each([
   ["no URL", { token: "tok" }],
   ["no token", { url: "wss://x" }],
-])("apps.exec fails when the API returns %s", async (_, data) => {
+])("apps.console fails when the API returns %s", async (_, data) => {
   const { mc } = mcStub(() => Promise.resolve({ data }));
   const ctx = createToolContext({ clients: { mc } });
   await expect(
-    appsExec.invoke(ctx, { app: "a", pod: "app-de-1", container: "api" }),
-  ).rejects.toThrow("The API did not return an exec session.");
+    appsConsole.invoke(ctx, { app: "a", pod: "app-de-1", container: "api" }),
+  ).rejects.toThrow("The API did not return a console session.");
 });
 
 test("apps.pods.list flattens pods out of their regions", async () => {
@@ -125,20 +125,20 @@ test("apps.pods.list flattens pods out of their regions", async () => {
   ]);
 });
 
-test("apps.exec passes on the API's explanation of a 404", async () => {
+test("apps.console passes on the API's explanation of a 404", async () => {
   const { mc } = mcStub(() =>
     Promise.reject(new ApiError("Pod app-de-1 not found.", 404)),
   );
   const ctx = createToolContext({ clients: { mc } });
   await expect(
-    appsExec.invoke(ctx, { app: "a", pod: "app-de-1", container: "api" }),
+    appsConsole.invoke(ctx, { app: "a", pod: "app-de-1", container: "api" }),
   ).rejects.toThrow(
     "Couldn't open a session in api on pod app-de-1: Pod app-de-1 not found.",
   );
 });
 
 // Runs through the real middleware, so it covers the empty-body fallback message the check relies on.
-test("apps.exec explains a real empty 404 without blaming the route", async () => {
+test("apps.console explains a real empty 404 without blaming the route", async () => {
   const server = Bun.serve({
     port: 0,
     fetch: (req) =>
@@ -153,7 +153,7 @@ test("apps.exec explains a real empty 404 without blaming the route", async () =
     });
     const ctx = createToolContext({ clients: { mc } });
     await expect(
-      appsExec.invoke(ctx, { app: "a", pod: "app-de-1", container: "api" }),
+      appsConsole.invoke(ctx, { app: "a", pod: "app-de-1", container: "api" }),
     ).rejects.toThrow("(not found)");
   } finally {
     server.stop(true);

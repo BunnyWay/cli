@@ -34,7 +34,7 @@ export interface TerminalOutput {
   rows?: number;
 }
 
-export interface ExecSessionOptions {
+export interface ConsoleSessionOptions {
   stdin?: TerminalInput;
   stdout?: TerminalOutput;
   /** Called once the socket is open, before any output, e.g. to print how to disconnect. */
@@ -44,7 +44,7 @@ export interface ExecSessionOptions {
   closeGraceMs?: number;
 }
 
-export interface ExecSessionEnd {
+export interface ConsoleSessionEnd {
   code: number;
   reason: string;
   /** True when the user pressed Ctrl-] to leave. */
@@ -56,12 +56,12 @@ export function terminate(socket: WebSocket): void {
   (socket as WebSocket & { terminate?: () => void }).terminate?.();
 }
 
-/** Bridge the local terminal to an exec WebSocket until either side closes it; the token must be the first frame. */
-export function runExecSession(
+/** Bridge the local terminal to a console WebSocket until either side closes it; the token must be the first frame. */
+export function runConsoleSession(
   url: string,
   token: string,
-  options: ExecSessionOptions = {},
-): Promise<ExecSessionEnd> {
+  options: ConsoleSessionOptions = {},
+): Promise<ConsoleSessionEnd> {
   const stdin = options.stdin ?? process.stdin;
   const stdout = options.stdout ?? process.stdout;
 
@@ -116,7 +116,7 @@ export function runExecSession(
     };
 
     // Every way out goes through here, so the terminal is restored exactly once.
-    const settle = (outcome: ExecSessionEnd | UserError) => {
+    const settle = (outcome: ConsoleSessionEnd | UserError) => {
       if (settled) return;
       settled = true;
       cleanup();
@@ -149,7 +149,7 @@ export function runExecSession(
     const connectTimer = setTimeout(() => {
       settle(
         new UserError(
-          "Timed out connecting to the exec session.",
+          "Timed out connecting to the console session.",
           "Check your connection and try again.",
         ),
       );
@@ -190,7 +190,7 @@ export function runExecSession(
       if (!opened) {
         settle(
           new UserError(
-            "Couldn't connect to the exec session.",
+            "Couldn't connect to the console session.",
             event.reason || "The session may have expired; try again.",
           ),
         );

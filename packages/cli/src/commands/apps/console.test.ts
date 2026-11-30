@@ -5,13 +5,13 @@ import { join } from "node:path";
 import promptsLib from "prompts";
 import { logger } from "@/core/logger.ts";
 import { createToolContext, type McClient } from "@/tools/context.ts";
-import { endedNormally, resolveApp, resolveTarget } from "./exec.ts";
+import { endedNormally, resolveApp, resolveTarget } from "./console.ts";
 
 // The repo itself is linked to an app, so app resolution runs from an empty directory.
 const originalCwd = process.cwd();
 let dir: string;
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "apps-exec-"));
+  dir = mkdtempSync(join(tmpdir(), "apps-console-"));
   process.chdir(dir);
 });
 afterEach(() => {

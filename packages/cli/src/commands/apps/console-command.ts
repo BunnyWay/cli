@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { UserError } from "@/core/errors.ts";
 import { shellQuoteIfNeeded } from "@/core/shell.ts";
-import { CONNECT_TIMEOUT_MS, terminate } from "./exec-session.ts";
+import { CONNECT_TIMEOUT_MS, terminate } from "./console-session.ts";
 
 // A session is a shell, so a command is typed into it between printf markers; typed as `\036` escapes, they never match the shell's echo.
 
@@ -99,7 +99,7 @@ function normalize(text: string): string {
   return text.replaceAll("\r\n", "\n");
 }
 
-export interface ExecCommandOptions {
+export interface ConsoleCommandOptions {
   /** Receives the command's output as it arrives. */
   write: (text: string) => void;
   /** Terminal size to give the remote command, when there is one. */
@@ -114,12 +114,12 @@ export interface ExecCommandOptions {
   nonce?: string;
 }
 
-/** Run one command in the exec session's shell and resolve with its exit code. */
-export function runExecCommand(
+/** Run one command in the console session's shell and resolve with its exit code. */
+export function runConsoleCommand(
   url: string,
   token: string,
   argv: string[],
-  options: ExecCommandOptions,
+  options: ConsoleCommandOptions,
 ): Promise<number> {
   const nonce = options.nonce ?? randomBytes(NONCE_BYTES).toString("hex");
   const output = new MarkedOutput(nonce);
@@ -166,7 +166,7 @@ export function runExecCommand(
     const connectTimer = setTimeout(() => {
       finish(
         new UserError(
-          "Timed out connecting to the exec session.",
+          "Timed out connecting to the console session.",
           "Check your connection and try again.",
         ),
       );
@@ -215,7 +215,7 @@ export function runExecCommand(
       if (!opened) {
         finish(
           new UserError(
-            "Couldn't connect to the exec session.",
+            "Couldn't connect to the console session.",
             event.reason || "The session may have expired; try again.",
           ),
         );

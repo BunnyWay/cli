@@ -5,8 +5,8 @@ import {
   commandLine,
   MAX_LINE_BYTES,
   MarkedOutput,
-  runExecCommand,
-} from "./exec-command.ts";
+  runConsoleCommand,
+} from "./console-command.ts";
 
 const RS = "\x1e";
 
@@ -62,7 +62,7 @@ afterEach(() => {
   server = undefined;
 });
 
-// Acts like the exec endpoint's shell: echoes the typed line, then answers with the marked output.
+// Acts like the console endpoint's shell: echoes the typed line, then answers with the marked output.
 function fakeShell(
   reply: (ws: ServerWebSocket<undefined>) => void,
   onText?: (ws: ServerWebSocket<undefined>, text: string) => void,
@@ -97,7 +97,7 @@ test("sends the token first, runs the command, and resolves with its exit code",
   });
   let output = "";
 
-  const code = await runExecCommand(url, "tok", ["whoami"], {
+  const code = await runConsoleCommand(url, "tok", ["whoami"], {
     write: (text) => {
       output += text;
     },
@@ -119,12 +119,12 @@ test("sends the token first, runs the command, and resolves with its exit code",
 test("fails when the session closes before the command reports back", async () => {
   const { url } = fakeShell((ws) => {
     ws.send(new TextEncoder().encode(`${RS}Bn${RS}partial`));
-    ws.close(1000, "exec ended");
+    ws.close(1000, "console ended");
   });
   let output = "";
 
   await expect(
-    runExecCommand(url, "tok", ["exit"], {
+    runConsoleCommand(url, "tok", ["exit"], {
       write: (text) => {
         output += text;
       },
@@ -144,7 +144,7 @@ test("aborting sends Ctrl-C, prints what still arrives, and resolves with 130", 
   );
   let output = "";
 
-  const code = await runExecCommand(url, "tok", ["sleep", "100"], {
+  const code = await runConsoleCommand(url, "tok", ["sleep", "100"], {
     write: (text) => {
       output += text;
       controller.abort();
@@ -162,7 +162,7 @@ test("aborting sends Ctrl-C, prints what still arrives, and resolves with 130", 
 test("gives up when the shell never starts the command", async () => {
   const { url } = fakeShell(() => {});
   await expect(
-    runExecCommand(url, "tok", ["whoami"], {
+    runConsoleCommand(url, "tok", ["whoami"], {
       write: () => {},
       startTimeoutMs: 50,
       nonce: "n",
@@ -190,7 +190,7 @@ test("aborting before the socket opens leaves no session open", async () => {
     },
   });
 
-  const run = runExecCommand(
+  const run = runConsoleCommand(
     `ws://localhost:${server.port}`,
     "tok",
     ["whoami"],

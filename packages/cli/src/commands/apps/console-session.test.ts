@@ -4,10 +4,10 @@ import { EventEmitter } from "node:events";
 import type { Server, ServerWebSocket } from "bun";
 import {
   DETACH_BYTE,
-  runExecSession,
+  runConsoleSession,
   type TerminalInput,
   type TerminalOutput,
-} from "./exec-session.ts";
+} from "./console-session.ts";
 
 // Plain emitters stand in for stdin/stdout: no pty is involved.
 class FakeInput extends EventEmitter implements TerminalInput {
@@ -58,7 +58,7 @@ afterEach(() => {
   server = undefined;
 });
 
-// A stand-in for the exec endpoint: records what the client sends and lets the test drive the server side.
+// A stand-in for the console endpoint: records what the client sends and lets the test drive the server side.
 function startServer(onOpen: (ws: ServerWebSocket<undefined>) => void) {
   const received: Received = { text: [], binary: [] };
   let notify = () => {};
@@ -99,7 +99,7 @@ test("bridges keystrokes, output, and resizes until the server closes", async ()
   });
   let opened = false;
 
-  const session = runExecSession(url, TOKEN, {
+  const session = runConsoleSession(url, TOKEN, {
     stdin,
     stdout,
     onOpen: () => {
@@ -149,7 +149,7 @@ test("Ctrl-] sends what came before it, then disconnects", async () => {
   const stdout = new FakeOutput();
   const { url, received, changed } = startServer(() => {});
 
-  const session = runExecSession(url, TOKEN, { stdin, stdout });
+  const session = runConsoleSession(url, TOKEN, { stdin, stdout });
   await until(() => received.text.length === 1, changed);
 
   stdin.type([...Buffer.from("top"), DETACH_BYTE, ...Buffer.from("after")]);
@@ -170,7 +170,7 @@ test("Ctrl-C is forwarded as a byte, not handled locally", async () => {
     socket = ws;
   });
 
-  const session = runExecSession(url, TOKEN, { stdin, stdout });
+  const session = runConsoleSession(url, TOKEN, { stdin, stdout });
   await until(() => received.text.length === 1, changed);
   stdin.type([0x03]);
   await until(() => received.binary.length === 1, changed);
@@ -190,7 +190,7 @@ test("skips raw mode and resizes when not attached to a terminal", async () => {
     socket = ws;
   });
 
-  const session = runExecSession(url, TOKEN, { stdin, stdout });
+  const session = runConsoleSession(url, TOKEN, { stdin, stdout });
   // No resize frame announces the open socket, so wait for the input listener instead.
   while (stdin.listenerCount("data") === 0) await Bun.sleep(5);
   stdin.type("echo hi\n");
@@ -211,8 +211,11 @@ test("rejects when the socket can't be opened", async () => {
   });
 
   await expect(
-    runExecSession(`ws://localhost:${server.port}`, TOKEN, { stdin, stdout }),
-  ).rejects.toThrow("Couldn't connect to the exec session.");
+    runConsoleSession(`ws://localhost:${server.port}`, TOKEN, {
+      stdin,
+      stdout,
+    }),
+  ).rejects.toThrow("Couldn't connect to the console session.");
   expect(stdin.raw).toEqual([]);
 });
 
@@ -245,7 +248,7 @@ test("Ctrl-] returns at once even when the remote never acknowledges", async () 
   const stdin = new FakeInput();
   const stdout = new FakeOutput();
   try {
-    const session = runExecSession(peer.url, TOKEN, {
+    const session = runConsoleSession(peer.url, TOKEN, {
       stdin,
       stdout,
       closeGraceMs: 10,
@@ -268,12 +271,12 @@ test("gives up when the socket never opens", async () => {
   const stdin = new FakeInput();
   try {
     await expect(
-      runExecSession(peer.url, TOKEN, {
+      runConsoleSession(peer.url, TOKEN, {
         stdin,
         stdout: new FakeOutput(),
         connectTimeoutMs: 50,
       }),
-    ).rejects.toThrow("Timed out connecting to the exec session.");
+    ).rejects.toThrow("Timed out connecting to the console session.");
     expect(stdin.raw).toEqual([]);
   } finally {
     peer.stop();

@@ -121,7 +121,7 @@ export function findContainer(pod: Pod, ref: string): PodContainer {
 }
 
 // `POST /apps/{appId}/exec` has no generated types, so it is typed here by hand.
-interface ExecClient {
+interface ConsoleClient {
   POST(
     path: "/apps/{appId}/exec",
     init: {
@@ -132,7 +132,7 @@ interface ExecClient {
   ): Promise<{ data?: { url?: string; token?: string } }>;
 }
 
-const ExecSessionSchema = z.object({
+const ConsoleSessionSchema = z.object({
   app: z.string(),
   pod: z.string(),
   container: z.object({ id: z.string(), name: z.string() }),
@@ -140,13 +140,13 @@ const ExecSessionSchema = z.object({
   token: z.string(),
 });
 
-export type ExecSession = z.infer<typeof ExecSessionSchema>;
+export type ConsoleSession = z.infer<typeof ConsoleSessionSchema>;
 
-export const appsExec = defineTool({
-  name: "apps.exec",
-  title: "Open an exec session",
+export const appsConsole = defineTool({
+  name: "apps.console",
+  title: "Open a console session",
   description:
-    'Start an interactive exec session in a running container of a Magic Containers app. Returns a short-lived WebSocket URL and token. Send the token as the first text frame; after that binary frames are stdin and output, and a text frame `{"type":"resize","cols":N,"rows":N}` sets the terminal size.',
+    'Start an interactive console session in a running container of a Magic Containers app. Returns a short-lived WebSocket URL and token. Send the token as the first text frame; after that binary frames are stdin and output, and a text frame `{"type":"resize","cols":N,"rows":N}` sets the terminal size.',
   schema: z.strictObject({
     app: z.string().min(1).describe("App ID."),
     pod: z.string().min(1).describe("Pod (instance) name."),
@@ -155,21 +155,21 @@ export const appsExec = defineTool({
   kind: "write",
   // The token authorizes a shell in the container on its own.
   sensitive: true,
-  resultSchema: ExecSessionSchema,
+  resultSchema: ConsoleSessionSchema,
   examples: [
     [
       { app: "abc123", pod: "abc123-7f9c-x2k4q", container: "api" },
       "Open a shell in the api container",
     ],
   ],
-  run: async (ctx, input): Promise<ExecSession> => {
+  run: async (ctx, input): Promise<ConsoleSession> => {
     ctx.progress("Finding container...");
     const pods = await fetchPods(ctx.clients.mc, input.app, ctx.signal);
     const pod = findPod(pods, input.app, input.pod);
     const container = findContainer(pod, input.container);
 
-    ctx.progress("Starting exec session...");
-    const client = ctx.clients.mc as unknown as ExecClient;
+    ctx.progress("Starting console session...");
+    const client = ctx.clients.mc as unknown as ConsoleClient;
     let url: string | undefined;
     let token: string | undefined;
     try {
@@ -184,8 +184,8 @@ export const appsExec = defineTool({
     } catch (error) {
       if (error instanceof ApiError && error.status === 403) {
         throw new UserError(
-          "Exec isn't available for this account.",
-          "Contact bunny.net support to enable container exec.",
+          "The console isn't available for this account.",
+          "Contact bunny.net support to enable the container console.",
         );
       }
       if (error instanceof ApiError && error.status === 404) {
@@ -193,7 +193,7 @@ export const appsExec = defineTool({
         if (error.message === NOT_FOUND_MESSAGE) {
           throw new UserError(
             `Couldn't open a session in ${container.name} on pod ${pod.name} (not found).`,
-            "The pod may have been replaced; run the command again. If it keeps happening, exec may not be available on this API.",
+            "The pod may have been replaced; run the command again. If it keeps happening, the console may not be available on this API.",
           );
         }
         throw new UserError(
@@ -205,7 +205,7 @@ export const appsExec = defineTool({
     }
 
     if (!url || !token) {
-      throw new UserError("The API did not return an exec session.");
+      throw new UserError("The API did not return a console session.");
     }
     return {
       app: input.app,

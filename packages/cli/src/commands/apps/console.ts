@@ -4,10 +4,10 @@ import { logger } from "@/core/logger.ts";
 import { isInteractive, prompts, spinner } from "@/core/ui.ts";
 import {
   type AppSummary,
-  appsExec,
+  appsConsole,
   appsList,
   appsPodsList,
-  type ExecSession,
+  type ConsoleSession,
   findContainer,
   findPod,
   type Pod,
@@ -15,15 +15,15 @@ import {
 } from "@/tools/apps/index.ts";
 import type { ToolContext } from "@/tools/context.ts";
 import { findLinkedAppId } from "./config.ts";
-import { assertTypeable, runExecCommand } from "./exec-command.ts";
-import { runExecSession } from "./exec-session.ts";
+import { assertTypeable, runConsoleCommand } from "./console-command.ts";
+import { runConsoleSession } from "./console-session.ts";
 
 /** Close codes that end a session normally; 1006 is included because exiting the shell can't be told apart from a network drop. */
 export function endedNormally(code: number): boolean {
   return code === 1000 || code === 1005 || code === 1006;
 }
 
-interface ExecArgs {
+interface ConsoleArgs {
   id?: string;
   /** The command after a `--` separator, populated by yargs. */
   "--"?: string[];
@@ -169,7 +169,7 @@ async function pickContainer(
 export async function resolveTarget(
   ctx: ToolContext,
   appId: string,
-  args: Pick<ExecArgs, "pod" | "container">,
+  args: Pick<ConsoleArgs, "pod" | "container">,
   interactive: boolean,
 ): Promise<{ pod: string; container: string }> {
   if (args.pod && args.container) {
@@ -196,7 +196,7 @@ export async function resolveTarget(
 
 /** Run one command and exit with its status; JSON output collects it and never includes the token. */
 async function runCommand(
-  session: ExecSession,
+  session: ConsoleSession,
   command: string[],
   json: boolean,
 ): Promise<void> {
@@ -207,7 +207,7 @@ async function runCommand(
   let output = "";
   let exitCode: number;
   try {
-    exitCode = await runExecCommand(session.url, session.token, command, {
+    exitCode = await runConsoleCommand(session.url, session.token, command, {
       write: (text) => {
         if (json) output += text;
         else process.stdout.write(text);
@@ -241,25 +241,25 @@ async function runCommand(
   process.exitCode = exitCode;
 }
 
-export const appsExecCommand = defineToolCommand({
-  tool: appsExec,
-  command: "exec",
+export const appsConsoleCommand = defineToolCommand({
+  tool: appsConsole,
+  command: "console",
   describe:
     "Open an interactive shell in a running container, or run one command with `-- <command>`.",
-  progress: "Starting exec session...",
+  progress: "Starting console session...",
   examples: [
-    ["$0 apps exec", "Pick a pod and container, then open a shell"],
+    ["$0 apps console", "Pick a pod and container, then open a shell"],
     [
-      "$0 apps exec --pod <pod> --container api",
+      "$0 apps console --pod <pod> --container api",
       "Open a shell in the api container of one pod",
     ],
-    ["$0 apps exec -- whoami", "Run one command and print its output"],
+    ["$0 apps console -- whoami", "Run one command and print its output"],
     [
-      "$0 apps exec --container api -- sh -c 'ls /app | head'",
+      "$0 apps console --container api -- sh -c 'ls /app | head'",
       "Run a pipeline through the container's shell",
     ],
     [
-      "$0 apps exec --pod <pod> --container api --output json",
+      "$0 apps console --pod <pod> --container api --output json",
       "Print the session's WebSocket URL instead of connecting",
     ],
   ],
@@ -281,32 +281,32 @@ export const appsExecCommand = defineToolCommand({
       }),
 
   // Checked before any API call, so a piped run fails fast instead of starting a session nobody can type into.
-  preRun: async (args: ExecArgs & { output?: string }) => {
+  preRun: async (args: ConsoleArgs & { output?: string }) => {
     const command = args["--"];
     if (command) {
       assertTypeable(command);
       return;
     }
-    // Both ends must be a terminal: `apps exec | tee log` would otherwise write escape codes into the log.
+    // Both ends must be a terminal: `apps console | tee log` would otherwise write escape codes into the log.
     if (
       args.output !== "json" &&
       !(process.stdin.isTTY && process.stdout.isTTY)
     ) {
       throw new UserError(
-        "apps exec needs an interactive terminal.",
-        "Run one command with `bunny apps exec -- <command>`, or pass --output json to get the session URL for another client.",
+        "apps console needs an interactive terminal.",
+        "Run one command with `bunny apps console -- <command>`, or pass --output json to get the session URL for another client.",
       );
     }
   },
 
-  prepare: async (args: ExecArgs & { output?: string }, ctx) => {
+  prepare: async (args: ConsoleArgs & { output?: string }, ctx) => {
     const interactive = isInteractive(args.output);
     const app = await resolveApp(ctx, args.id, interactive);
     const target = await resolveTarget(ctx, app, args, interactive);
     return { input: { app, ...target } };
   },
 
-  after: async (session, args: ExecArgs & { output?: string }) => {
+  after: async (session, args: ConsoleArgs & { output?: string }) => {
     const command = args["--"];
     if (command) {
       await runCommand(session, command, args.output === "json");
@@ -316,9 +316,9 @@ export const appsExecCommand = defineToolCommand({
 
     const spin = spinner("Connecting...");
     spin.start();
-    let end: Awaited<ReturnType<typeof runExecSession>>;
+    let end: Awaited<ReturnType<typeof runConsoleSession>>;
     try {
-      end = await runExecSession(session.url, session.token, {
+      end = await runConsoleSession(session.url, session.token, {
         onOpen: () => {
           spin.stop();
           logger.dim(
@@ -343,7 +343,7 @@ export const appsExecCommand = defineToolCommand({
   },
 
   // The session or command already printed; only a bare session prints itself as JSON.
-  emit: (_session, args: ExecArgs & { output?: string }) =>
+  emit: (_session, args: ConsoleArgs & { output?: string }) =>
     Boolean(args["--"]) || args.output !== "json",
   render: () => {},
 });
