@@ -83,7 +83,14 @@ export const streamLiveRotateKeyCommand = defineToolCommand({
     const showSecret = args["show-secret"];
     const { output } = args;
     logger.success("Stream key rotated.");
-    if (ingest.warning) logger.warn(ingest.warning);
+    if (ingest.warning) {
+      logger.warn(ingest.warning);
+      // The tool's warning is host-neutral; name the CLI command here.
+      if (ingest.streamId)
+        logger.dim(
+          `Get the full settings with: bunny stream live ingest ${streamRef(ingest.streamId, ingest.libraryId)}${showSecret ? " --show-secret" : ""}`,
+        );
+    }
     logger.log(formatIngest(showSecret ? ingest : maskIngest(ingest), output));
     if (showSecret) logger.warn("Treat the stream key like a password.");
     else if (ingest.streamId)
