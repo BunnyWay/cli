@@ -467,10 +467,24 @@ test("redacts credentials from debug bodies", async () => {
   expect(traced).not.toContain("xkey123");
   expect(traced).not.toMatch(/urltok|pw123|qsig/);
   expect(traced).toContain(
-    "pull from https://[redacted]@git.example.com/r.git?[redacted]#top",
+    "pull from https://[redacted]@git.example.com/r.git?[redacted]#[redacted]",
   );
   expect(traced).toContain(
     "https://bucket.s3.amazonaws.com/clip.mp4?[redacted]",
   );
   expect(traced).toContain("notrab");
+});
+
+// Stream Live endpoints configured outside the CLI can carry a token in the fragment.
+test("redactSecrets redacts URL fragments and fragment parameters", () => {
+  expect(redactSecrets("rtmps://host/app#token=secret")).toBe(
+    "rtmps://host/app#[redacted]",
+  );
+  expect(redactSecrets("rtmp://host/app?a=1#token=secret")).toBe(
+    "rtmp://host/app?[redacted]#[redacted]",
+  );
+  expect(redactSecrets("rtmp://host/app")).toBe("rtmp://host/app");
+  expect(redactSecrets("expires=1#token=secret")).toBe(
+    "expires=1#token=[redacted]",
+  );
 });

@@ -14,3 +14,23 @@ test("thumbnailSource needs a real source: blank is missing, --url must be http(
     /Not an http\(s\) URL/,
   );
 });
+
+test("thumbnailSource refuses a credential-bearing --url without echoing the secret", () => {
+  for (const url of [
+    "https://alice:hunter2@example.com/t.jpg",
+    "https://bucket.s3.amazonaws.com/t.jpg?X-Amz-Signature=hunter2",
+    "ftp://alice:hunter2@example.com/t.jpg",
+  ]) {
+    let message = "";
+    try {
+      thumbnailSource(url, undefined);
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).not.toBe("");
+    expect(message).not.toContain("hunter2");
+  }
+  expect(
+    thumbnailSource("https://example.com/t.jpg?w=1200", undefined),
+  ).toEqual({ url: "https://example.com/t.jpg?w=1200" });
+});
