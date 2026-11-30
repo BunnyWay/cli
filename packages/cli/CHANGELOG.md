@@ -1,5 +1,15 @@
 # @bunny.net/cli
 
+## 0.24.0
+
+### Minor Changes
+
+- [#310](https://github.com/BunnyWay/cli/pull/310) [`498da20`](https://github.com/BunnyWay/cli/commit/498da2047eae92de2e8e064c411f900989c38682) Thanks [@amir-at-bunny](https://github.com/amir-at-bunny)! - feat(apps): add `apps console` to open an interactive shell in a running container, or run one command with `apps console -- <command>`, picking the app, pod, and container when they aren't passed
+
+### Patch Changes
+
+- [#326](https://github.com/BunnyWay/cli/pull/326) [`d8d6ad9`](https://github.com/BunnyWay/cli/commit/d8d6ad92d8d84aed88b52b8762d484c4f23bc861) Thanks [@NathanZBunny](https://github.com/NathanZBunny)! - Byte sizes now divide by 1000 to match their SI labels (KB, MB, GB, TB), so a 1,000,000-byte file shows as "1.0 MB" instead of "977 KB".
+
 ## 0.23.0
 
 ### Minor Changes
