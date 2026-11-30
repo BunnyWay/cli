@@ -1,4 +1,13 @@
-export { fetchApp } from "./app.ts";
+export type { AppSummary } from "./app.ts";
+export { appsList, fetchApp } from "./app.ts";
+export type { ConsoleSession, Pod, PodContainer } from "./console.ts";
+export {
+  appsConsole,
+  appsPodsList,
+  fetchPods,
+  findContainer,
+  findPod,
+} from "./console.ts";
 export { fetchAllApps, fetchAllRegions } from "./paged.ts";
 export type {
   ContainerRegistryModel,
