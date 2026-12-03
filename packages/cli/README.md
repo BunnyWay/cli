@@ -780,7 +780,7 @@ bunny scripts deploy dist/index.js 12345
 | ---------------- | ------------------------------ |
 | `--skip-publish` | Upload code without publishing |
 
-After publishing, the live URL and any custom domains are printed.
+After publishing, the live URL and any custom domains are printed. A pull zone whose hostnames cannot be read gives a warning; when no address could be read at all, the default hostname of the script's first pull zone is printed instead. Under `--output json` the command prints `{ "id": …, "file": …, "published": … }` and no address.
 
 > **Note:** `bunny scripts deploy` works regardless of how the script was created or whether GitHub Actions is configured. The last deployment always wins — whether triggered by a GitHub Action or a manual CLI deploy.
 
@@ -957,7 +957,7 @@ In text mode, when the script is serving a release, the addresses it is live at 
 
 ##### `bunny scripts deployments publish`
 
-Publish (roll back to) a past deployment by its release ID, as shown in `deployments list`. `bunny scripts deploy` already uploads and publishes in one step; use this to re-publish an earlier release without touching the current code. Uses the linked script if no ID is provided.
+Publish (roll back to) a past deployment by its release ID, as shown in `deployments list`. `bunny scripts deploy` already uploads and publishes in one step; use this to re-publish an earlier release without touching the current code. Uses the linked script if no ID is provided. Asks for confirmation unless `--force`; under `--output json`, and wherever there is no terminal to answer, `--force` is required.
 
 ```bash
 bunny scripts deployments publish <release-id>
