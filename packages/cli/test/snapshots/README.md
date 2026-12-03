@@ -46,8 +46,8 @@ A declared change is a difference in what a command does that the owner accepted
 | D16    | An answer that does not decode fails the command                                                                                           |
 | D17    | An id that is not a positive whole number is refused before any request                                                                    |
 | D19    | An answer sent as JSON that does not parse is an error quoting none of it, exit 1                                                          |
-| D20    | Not a change of the CLI: the fake API's answer changed when it was aligned with a recording                              |
-| D21    | A correction: a moved command keeps the `field` of the API's error body on a missing script                                    |
+| D20    | Not a change of the CLI: the fake API's answer changed when it was aligned with a recording                                                |
+| D21    | A correction: a moved command keeps the `field` of the API's error body on a missing script                                                |
 
 D20 is the exception in kind, and the owner has not ruled on it yet. It fits a scenario when no file a command runs is in the change and the fake's new answer is tied to a recording. `reviewer/cli.md` holds the rulings, with their reasons. D3, D4, D5, D11, D12 and D14 belong to commands that have not moved yet. That file does not name them by number, and the row above is what the scenarios are held to.
 
@@ -89,7 +89,7 @@ This is the harness half of what must exist before any command is rewritten. The
 
 - The fake API answers the Compute routes as the script session recorded on production on 2026-11-23 did (`conformance/fixtures/script.json`; the same session on staging, 2026-11-18, gave the same findings), and the conformance test fails on any difference. The pull-zone routes and `GET /dnszone` are still written from the OpenAPI spec; the test prints that list on every run. The pull-zone session has not been recorded, on any deployment.
 - Which command may migrate is not decided. It depends on what the recordings show: date formats, the status of each write, error bodies, paging, name rules.
-- No command migrates before that is decided for it, with two exceptions the owner made. On 2026-11-16 `env list` moved to Effect in the tree, and on 2026-11-18 `list`, `show`, `stats` and `deployments list` followed, all five checked against the fake API only. **None of the five may be released before the recordings show that the routes it calls decode**:
+- No command migrates before that is decided for it, with two exceptions the owner made. On 2026-11-16 `env list` moved to Effect in the tree, and on 2026-11-18 `list`, `show`, `stats` and `deployments list` followed, all five checked against the fake API only. The five were held from release until the real API was shown to answer in a form they decode, on these routes:
 
   | Command            | Routes                                                                                                       |
   | ------------------ | ------------------------------------------------------------------------------------------------------------ |
@@ -99,7 +99,7 @@ This is the harness half of what must exist before any command is rewritten. The
   | `stats`            | `GET /compute/script`, `GET /compute/script/{id}`, `GET /compute/script/{id}/statistics`                     |
   | `deployments list` | `GET /compute/script`, `GET /compute/script/{id}`, `GET /compute/script/{id}/releases`, `GET /pullzone/{id}` |
 
-  On 2026-11-23 the production recording showed that the five Compute routes decode: the adapters read every read answer of the session, the listing of a real account among them: scripts of both kinds, with and without a linked pull zone, released and never released, some tied to a repository by id. No answer carried the nested `Integration` object, so that part is still read from the fake alone. `GET /pullzone/{id}` is not recorded on production, so `show` and `deployments list` still wait on it; `env list`, `list` and `stats` wait on nothing but the owner's word. `GET /compute/script` is the picker's listing, for the commands that have one. Each of the two changesets carries a HOLD sentence saying the same.
+  On 2026-11-23 the production recording showed that the five Compute routes decode: the adapters read every read answer of the session, the listing of a real account among them: scripts of both kinds, with and without a linked pull zone, released and never released, some tied to a repository by id. No answer carried the nested `Integration` object, so that part is still read from the fake alone. `GET /pullzone/{id}` is not recorded on production; the owner ran `show` and `deployments list` from source against production instead, and both read their pull zones. The hold was lifted that day. `GET /compute/script` is the picker's listing, for the commands that have one.
 
 - Two things about these commands are known from the recordings (staging, 2026-11-18, and production, 2026-11-23): a script that was never released carries `CurrentReleaseId: -1`, which the fake now sends, and a date arrives without a zone and means UTC. That a date may arrive as `null` or as the zero date is what the fake's seeded scripts hold, not something recorded: neither was seen. `conformance/README.md` lists what the seeded account holds beyond the recording.
 - An API that cannot be reached at all has no scenario.

@@ -2,7 +2,7 @@
 "@bunny.net/cli": minor
 ---
 
-feat(scripts): `scripts list`, `show`, `stats` and `deployments list` move to the new Effect foundations, and their `--output json` documents change. HOLD: do not release this before the recordings of the real API show that the routes these commands call decode (see `packages/cli/test/snapshots/README.md`, "What is still open"). Delete this sentence when the hold is lifted: a changeset's text is copied into `CHANGELOG.md`.
+feat(scripts): `scripts list`, `show`, `stats` and `deployments list` move to the new Effect foundations, and their `--output json` documents change.
 
 **Breaking for scripts that read the JSON output.** These four commands printed the API's own body. They now print documents the CLI defines: camelCase keys, dates as UTC instants (`2026-03-04T05:06:07.891Z`), words where the API has numbers, and `null` for a missing value. `packages/cli/README.md` shows each one.
 

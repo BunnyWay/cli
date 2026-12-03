@@ -2,7 +2,7 @@
 "@bunny.net/cli": patch
 ---
 
-refactor(scripts): `scripts env list` moves to the new Effect foundations. HOLD: do not release this before the recordings of the real API show that the routes it calls decode (see `packages/cli/test/snapshots/README.md`, "What is still open"). Delete this sentence when the hold is lifted: a changeset's text is copied into `CHANGELOG.md`.
+refactor(scripts): `scripts env list` moves to the new Effect foundations.
 
 Its table and its JSON document are unchanged. What changes:
 
