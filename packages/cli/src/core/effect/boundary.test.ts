@@ -702,7 +702,7 @@ const legacyRule = (
  * name; a test below holds it to every file of the CLI outside this family
  * that calls `Bun.spawn`, so a new one fails until it is listed, but a
  * package from the registry that spawns is not seen); a file that reaches the old browser opener through an
- * excepted file, as `create.ts` does through `api.ts` until it moves; and
+ * excepted file, as `init.ts` does through `api.ts` until it moves; and
  * whatever reaches `Bun` or `process` through `any`. A command on the
  * bridge that imports the old stack is caught by `legacyRule` first.
  */

@@ -1,8 +1,15 @@
 import { existsSync } from "node:fs";
 import { basename, resolve } from "node:path";
+import {
+  createComputeClient,
+  createCoreClient,
+} from "@bunny.net/openapi-client";
+import { autoLinkDnsZone } from "@/commands/dns/interactive.ts";
+import { resolveConfig } from "@/config/index.ts";
+import { clientOptions } from "@/core/client-options.ts";
 import { defineCommand } from "@/core/define-command.ts";
 import { UserError } from "@/core/errors.ts";
-import { normalizeHostname } from "@/core/hostnames/index.ts";
+import { normalizeHostname, setupHostname } from "@/core/hostnames/index.ts";
 import { logger } from "@/core/logger.ts";
 import { saveManifestAt } from "@/core/manifest.ts";
 import {
@@ -20,7 +27,99 @@ import {
   TEMPLATES,
   type Template,
 } from "./constants.ts";
-import { createScript, setupCustomDomain } from "./create.ts";
+
+interface CreatedScript {
+  id: number;
+  name: string;
+  scriptType: EdgeScriptTypes;
+  hostname?: string;
+  pullZoneId?: number;
+}
+
+/**
+ * Create the remote Edge Script via the compute API.
+ *
+ * Returns the created script's id, name, type, and (if a pull zone was
+ * created) its default hostname. Used by `init` alone; it goes when
+ * `init` moves to Effect.
+ */
+async function createScript(opts: {
+  profile: string;
+  apiKey?: string;
+  verbose: boolean;
+  name: string;
+  scriptType: EdgeScriptTypes;
+  createLinkedPullZone: boolean;
+  linkedPullZoneName?: string;
+}): Promise<CreatedScript> {
+  const config = resolveConfig(opts.profile, opts.apiKey, opts.verbose);
+  const client = createComputeClient(clientOptions(config, opts.verbose));
+
+  const spin = spinner(`Creating script "${opts.name}"...`);
+  spin.start();
+
+  const { data: script } = await client.POST("/compute/script", {
+    body: {
+      Name: opts.name,
+      ScriptType: opts.scriptType,
+      CreateLinkedPullZone: opts.createLinkedPullZone,
+      ...(opts.linkedPullZoneName
+        ? { LinkedPullZoneName: opts.linkedPullZoneName }
+        : {}),
+    },
+  });
+
+  spin.stop();
+
+  if (!script || script.Id == null) {
+    throw new UserError("Failed to create Edge Script.");
+  }
+
+  return {
+    id: script.Id,
+    name: script.Name ?? opts.name,
+    scriptType: opts.scriptType,
+    hostname: script.LinkedPullZones?.[0]?.DefaultHostname ?? undefined,
+    pullZoneId: script.LinkedPullZones?.[0]?.Id ?? undefined,
+  };
+}
+
+/**
+ * Attach a custom domain to the new script's pull zone, print the DNS
+ * instructions, and (when interactive) offer to wait for DNS and enable
+ * HTTPS. A failure to add the domain is a warning, not an error — the
+ * script itself was already created.
+ *
+ * Returns true when an SSL certificate was issued for the domain. It goes
+ * when `init` moves.
+ */
+async function setupCustomDomain(opts: {
+  profile: string;
+  apiKey?: string;
+  verbose: boolean;
+  pullZoneId: number;
+  domain: string;
+  scriptId: number;
+  linked: boolean;
+  interactive: boolean;
+}): Promise<boolean> {
+  const config = resolveConfig(opts.profile, opts.apiKey, opts.verbose);
+  const coreClient = createCoreClient(clientOptions(config, opts.verbose));
+  const idSuffix = opts.linked ? "" : ` --id ${opts.scriptId}`;
+
+  return setupHostname({
+    coreClient,
+    pullZoneId: opts.pullZoneId,
+    domain: opts.domain,
+    sslHint: `bunny scripts domains ssl ${opts.domain}${idSuffix}`,
+    retryHint: `bunny scripts domains add ${opts.domain}${idSuffix}`,
+    forceSsl: true,
+    interactive: opts.interactive,
+    verbose: opts.verbose,
+    // Only link the directory when this is a linked script project.
+    onBunnyDnsZone: opts.linked ? autoLinkDnsZone : undefined,
+  });
+}
 
 const COMMAND = "init";
 const DESCRIPTION = "Create a new Edge Script project.";

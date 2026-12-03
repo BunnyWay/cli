@@ -1,0 +1,13 @@
+scenario: create/type-cancelled
+
+--- stdout
+
+--- stderr
+✖ Script type is required.
+Pass --type standalone or --type middleware.
+
+--- prompts
+select: Script type:
+  - Standalone — handles requests independently
+  - Middleware — processes requests before/after origin
+--- end

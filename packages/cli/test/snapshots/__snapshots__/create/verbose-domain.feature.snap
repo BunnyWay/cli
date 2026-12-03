@@ -34,5 +34,5 @@ json document, keys sorted:
     "id": 9001,
     "linked": true,
     "name": "my-script",
-    "scriptType": 1
+    "type": "standalone"
   }

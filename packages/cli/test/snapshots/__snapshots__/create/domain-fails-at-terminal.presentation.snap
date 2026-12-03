@@ -1,0 +1,25 @@
+scenario: create/domain-fails-at-terminal
+
+--- stdout
+
+ Key        Value                                
+ ID         9001                                 
+ Name       my-script                            
+ Type       Standalone                           
+ Hostname   https://my-script-zone.bunny-run.test
+
+
+
+
+--- stderr
+- Creating script "my-script"...
+✓ Created script "my-script" (9001).
+✓ Linked .bunny/script.json → 9001.
+- Adding shop.example.com...
+⚠ Couldn't add shop.example.com: The hostname is already registered.
+  Retry: bunny scripts domains add shop.example.com
+  Make changes locally, then run `bunny scripts deploy <file>` to publish.
+
+--- prompts
+confirm: Open script in browser? (initial: false)
+--- end

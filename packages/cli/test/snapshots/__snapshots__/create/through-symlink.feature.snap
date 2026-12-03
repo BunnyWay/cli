@@ -1,9 +1,9 @@
 scenario: create/through-symlink
 harness: spawned
 argv: scripts create my-script --type standalone --output json
-declared changes: D1, D13, D20
+declared changes: D13
 
-exit: 0
+exit: 1
 
 writes, in order:
   POST /compute/script
@@ -15,20 +15,8 @@ network refused: (none)
 processes started: (none)
 files:
   .bunny -> <SANDBOX>/outside
-files outside the project:
-  script.json 600
-      | {
-      |   "id": 9001,
-      |   "name": "my-script",
-      |   "scriptType": 1
-      | }
-      | 
 json document, keys sorted:
   {
-    "customDomain": null,
-    "hostname": "https://my-script-zone.bunny-run.test",
-    "id": 9001,
-    "linked": true,
-    "name": "my-script",
-    "scriptType": 1
+    "error": "<wording>",
+    "hint": "<wording>"
   }

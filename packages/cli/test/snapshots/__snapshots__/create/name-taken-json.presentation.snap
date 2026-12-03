@@ -4,7 +4,7 @@ scenario: create/name-taken-json
 {
   "id": 9001,
   "name": "alpha-standalone",
-  "scriptType": 1,
+  "type": "standalone",
   "hostname": null,
   "linked": true,
   "customDomain": null

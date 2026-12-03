@@ -4,7 +4,7 @@ scenario: create/type-from-manifest
 {
   "id": 9001,
   "name": "my-script",
-  "scriptType": 2,
+  "type": "middleware",
   "hostname": "https://my-script-zone.bunny-run.test",
   "linked": true,
   "customDomain": null

@@ -62,6 +62,13 @@ export const LEGACY_IMPORTS: ReadonlyArray<LegacyImport> = [
       "Offers to point a DNS record at the pull zone and writes it, asking and printing through the old stack, behind the BunnyDns service. Goes when the DNS family moves.",
   },
   {
+    file: SEAM,
+    module: "@/commands/dns/interactive.ts",
+    symbol: "autoLinkDnsZone",
+    reason:
+      "Links the working directory to a Bunny DNS zone found while a custom domain is set up, asking first when it is linked to another, behind the BunnyDns service. Writes a file and sends nothing. Goes when the DNS family moves.",
+  },
+  {
     file: LIVE,
     module: "@/core/hostnames/client.ts",
     symbol: "probeTlsCertificate",

@@ -28,6 +28,7 @@ import {
 } from "../../testing/over-fake.ts";
 import {
   ReleaseId,
+  ScriptCreationUnread,
   ScriptId,
   ScriptNotFound,
   VariableId,
@@ -39,11 +40,256 @@ import { ScriptRepository } from "../ports/script-repository.ts";
 
 const scriptPath = (id: number) => `/compute/script/${id}`;
 
+/** A script to create, for a case that needs one and does not care which. */
+const NEW_SCRIPT = {
+  name: "adapter-made",
+  kind: "standalone",
+  pullZone: Option.none(),
+} as const;
+
+/** A created script as the API answers it, with the key it must not print. */
+const CREATED_ANSWER = {
+  Id: 9500,
+  Name: "adapter-made",
+  LastModified: "2026-03-05T10:20:30.1234567Z",
+  ScriptType: 1,
+  CurrentReleaseId: -1,
+  EdgeScriptVariables: [],
+  Deleted: false,
+  LinkedPullZones: [],
+  Integration: null,
+  DefaultHostname: null,
+  SystemHostname: null,
+  DeploymentKey: CANARY.deploymentKey,
+  RepositoryId: null,
+  IntegrationId: null,
+  MonthlyCost: 0,
+  MonthlyRequestCount: 0,
+  MonthlyCpuTime: 0,
+};
+
 /** A value no failure may carry. */
 const SECRET_VALUE = "CANARY-secret-value-do-not-print";
 
 for (const mount of MOUNTS) {
   describe(`the HTTP adapters, ${mount}`, () => {
+    effectTest(
+      "create sends one request: the name, the kind as the API's number, and a pull zone only when one is asked for, named only when a name is given",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          const scripts = Context.get(services, ScriptRepository);
+          yield* scripts.create(NEW_SCRIPT);
+          yield* scripts.create({
+            name: "adapter-zoned",
+            kind: "middleware",
+            pullZone: Option.some({ name: Option.none() }),
+          });
+          yield* scripts.create({
+            name: "adapter-named",
+            kind: "standalone",
+            pullZone: Option.some({ name: Option.some("named-zone") }),
+          });
+          expect(
+            fake.log.map((request) => [
+              request.method,
+              request.path,
+              request.body,
+            ]),
+          ).toEqual([
+            [
+              "POST",
+              "/compute/script",
+              {
+                Name: "adapter-made",
+                ScriptType: 1,
+                CreateLinkedPullZone: false,
+              },
+            ],
+            [
+              "POST",
+              "/compute/script",
+              {
+                Name: "adapter-zoned",
+                ScriptType: 2,
+                CreateLinkedPullZone: true,
+              },
+            ],
+            [
+              "POST",
+              "/compute/script",
+              {
+                Name: "adapter-named",
+                ScriptType: 1,
+                CreateLinkedPullZone: true,
+                LinkedPullZoneName: "named-zone",
+              },
+            ],
+          ]);
+        }),
+    );
+
+    effectTest(
+      "a creation answered with a script under a success status the spec does not declare is read",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          fake.faults.push({
+            method: "POST",
+            path: "/compute/script",
+            status: 200,
+            body: CREATED_ANSWER,
+          });
+          const created = yield* Context.get(services, ScriptRepository).create(
+            NEW_SCRIPT,
+          );
+          expect(created).toMatchObject({
+            id: ScriptId.make(9500),
+            name: "adapter-made",
+            kind: "standalone",
+          });
+        }),
+    );
+
+    for (const status of [201, 200]) {
+      effectTest(
+        `a creation answered ${status} with a date of six fractional digits, or of seven, is read: both are the same instant`,
+        () =>
+          Effect.gen(function* () {
+            const { fake, services } = yield* scriptingOverFake(mount);
+            const scripts = Context.get(services, ScriptRepository);
+            // Recorded: the creation answers a zoned date with six or seven fractional digits.
+            const dates = [];
+            for (const LastModified of [
+              "2026-03-05T10:20:30.123456Z",
+              "2026-03-05T10:20:30.1234567Z",
+            ]) {
+              fake.faults.push({
+                method: "POST",
+                path: "/compute/script",
+                status,
+                body: { ...CREATED_ANSWER, LastModified },
+                times: 1,
+              });
+              dates.push((yield* scripts.create(NEW_SCRIPT)).lastModified);
+            }
+            expect(dates).toEqual([
+              Option.some(new Date("2026-03-05T10:20:30.123Z")),
+              Option.some(new Date("2026-03-05T10:20:30.123Z")),
+            ]);
+          }),
+      );
+    }
+
+    for (const [what, answer] of [
+      [
+        "a body that is not a script, under the declared status",
+        { status: 201, body: { ...CREATED_ANSWER, Id: undefined } },
+      ],
+      [
+        "a body that is not a script, under another success status",
+        { status: 200, body: { Message: CANARY.deploymentKey } },
+      ],
+      [
+        "a page of text",
+        {
+          status: 201,
+          body: `<html>${CANARY.deploymentKey}</html>`,
+          contentType: "text/html",
+        },
+      ],
+      [
+        "JSON cut short",
+        {
+          status: 201,
+          body: `{"Id":9500,"DeploymentKey":"${CANARY.deploymentKey}","Na`,
+          contentType: "application/json",
+        },
+      ],
+      [
+        "a script whose key field is of the wrong kind",
+        {
+          status: 201,
+          body: {
+            ...CREATED_ANSWER,
+            DeploymentKey: { nested: CANARY.deploymentKey },
+          },
+        },
+      ],
+      ["no body at all", { status: 204 }],
+    ] as const) {
+      effectTest(
+        `a creation answered with success and ${what} is ScriptCreationUnread, naming the script and nothing of the answer, after one request`,
+        () =>
+          Effect.gen(function* () {
+            const { fake, services } = yield* scriptingOverFake(mount);
+            fake.faults.push({
+              method: "POST",
+              path: "/compute/script",
+              ...answer,
+            });
+            const failure = yield* Effect.flip(
+              Context.get(services, ScriptRepository).create(NEW_SCRIPT),
+            );
+            expect(failure).toEqual(
+              new ScriptCreationUnread({ name: "adapter-made" }),
+            );
+            expect(JSON.stringify(failure)).not.toContain("CANARY");
+            expect(Bun.inspect(failure)).not.toContain("CANARY");
+            // It is not sent again: the script may exist.
+            expect(fake.log).toHaveLength(1);
+          }),
+      );
+    }
+
+    effectTest(
+      "a creation the API refuses, or fails, is a rejection that keeps its status and field, not ScriptCreationUnread",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          const scripts = Context.get(services, ScriptRepository);
+          fake.faults.push({
+            method: "POST",
+            path: "/compute/script",
+            status: 400,
+            body: {
+              ErrorKey: "script.name_invalid",
+              Field: "Name",
+              Message: "The script name is invalid.",
+            },
+            times: 1,
+          });
+          expect(yield* Effect.flip(scripts.create(NEW_SCRIPT))).toMatchObject({
+            _tag: "ApiRejected",
+            status: 400,
+            field: "Name",
+            message: "The script name is invalid.",
+          });
+          // A refusal whose own body is cut short is still a refusal: nothing was created, so nothing "may exist".
+          fake.faults.push({
+            method: "POST",
+            path: "/compute/script",
+            status: 400,
+            body: '{"ErrorKey":"script.na',
+            contentType: "application/json",
+            times: 1,
+          });
+          expect(yield* Effect.flip(scripts.create(NEW_SCRIPT))).toMatchObject({
+            _tag: "ApiGarbled",
+            status: 400,
+          });
+          fake.faults.push({
+            method: "POST",
+            path: "/compute/script",
+            status: 500,
+          });
+          expect(yield* Effect.flip(scripts.create(NEW_SCRIPT))).toMatchObject({
+            _tag: "ApiRejected",
+            status: 500,
+          });
+        }),
+    );
+
     effectTest(
       "list asks for the two creatable kinds, with linked pull zones, in one request",
       () =>
@@ -139,6 +385,9 @@ for (const mount of MOUNTS) {
               ),
             ),
             yield* Effect.flip(
+              Context.get(services, ScriptRepository).create(NEW_SCRIPT),
+            ),
+            yield* Effect.flip(
               Context.get(services, ScriptRepository).delete(SEEDED.gamma),
             ),
             yield* Effect.flip(
@@ -222,7 +471,7 @@ for (const mount of MOUNTS) {
               failure._tag,
               "status" in failure ? failure.status : undefined,
             ]),
-          ).toEqual(Array(19).fill(["ApiRejected", 401]));
+          ).toEqual(Array(20).fill(["ApiRejected", 401]));
         }),
     );
 
@@ -824,6 +1073,9 @@ describe("without a credential", () => {
             Context.get(services, ScriptRepository).get(SEEDED.alpha),
           ),
           yield* Effect.flip(
+            Context.get(services, ScriptRepository).create(NEW_SCRIPT),
+          ),
+          yield* Effect.flip(
             Context.get(services, EnvironmentRepository).listSecrets(
               SEEDED.alpha,
             ),
@@ -920,7 +1172,7 @@ describe("without a credential", () => {
           ),
         ];
         expect(failures.map((failure) => failure._tag)).toEqual(
-          Array(19).fill("NotLoggedIn"),
+          Array(20).fill("NotLoggedIn"),
         );
         // Every port of the two layers is asked above: a port added without a line here fails this count.
         expect(services.unsafeMap.size).toBe(6);

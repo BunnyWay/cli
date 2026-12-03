@@ -10,7 +10,12 @@ import { failurePresentation, scripts } from "@/commands/scripts/family.ts";
 import { Interactivity } from "@/core/effect/interactivity.ts";
 import { Output } from "@/core/effect/output.ts";
 import type { GlobalArgs } from "@/core/types.ts";
-import { type BunnyDnsFailed, bunnyDnsFailedMessage } from "./bunny-dns.ts";
+import {
+  type BunnyDnsFailed,
+  bunnyDnsFailedMessage,
+  type DnsZoneLinkFailed,
+  dnsZoneLinkFailedMessage,
+} from "./bunny-dns.ts";
 import {
   type AttemptFailure,
   attemptMessage,
@@ -253,6 +258,11 @@ export const addErrors = {
       hint: read.hint === undefined ? added : `${added} ${read.hint}`,
     };
   },
+  // Not reached: `domains add` never links the directory to a DNS zone. Worded for the table to be whole.
+  DnsZoneLinkFailed: (failure: DnsZoneLinkFailed) => ({
+    message: dnsZoneLinkFailedMessage(failure),
+    unexpected: true as const,
+  }),
   // A thrown exception on the old stack, which exits 2; the exit code stays.
   BunnyDnsFailed: (failure: BunnyDnsFailed) => ({
     message: bunnyDnsFailedMessage(failure),

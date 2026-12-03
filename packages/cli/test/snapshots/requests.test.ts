@@ -196,3 +196,19 @@ test("`domains add` sends no certificate request for a name its listing does not
     "GET /pullzone/loadFreeCertificate",
   ]);
 });
+
+test("`create --domain` creates the script, then adds the name and reads the new zone once", async () => {
+  expect(await requestsOf("create/domain-json")).toEqual([
+    "POST /compute/script",
+    "POST /pullzone/9002/addHostname",
+    "GET /pullzone/9002",
+  ]);
+  // Without a domain the creation is the one request: the script is not read back.
+  expect(await requestsOf("create/standalone-json")).toEqual([
+    "POST /compute/script",
+  ]);
+  // An answer that cannot be read is not followed by a second creation, nor by anything else.
+  expect(await requestsOf("create/answer-drift-json")).toEqual([
+    "POST /compute/script",
+  ]);
+});

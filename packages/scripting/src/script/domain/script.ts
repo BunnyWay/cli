@@ -138,6 +138,32 @@ export interface ScriptOverview extends ScriptSummary {
   readonly monthly: MonthlyUsage;
 }
 
+/** A script to create: its name, its kind, and whether a pull zone is made for it, under a name of its own or the API's. */
+export interface NewScript {
+  readonly name: string;
+  readonly kind: CreatableKind;
+  /** None for a script without a pull zone. */
+  readonly pullZone: Option.Option<{ readonly name: Option.Option<string> }>;
+}
+
+/** The pull zone to make with a script, under the name given: an empty name is no name, and the API then names the zone itself. */
+export const pullZoneNamed = (
+  name: string | undefined,
+): { readonly name: Option.Option<string> } => ({
+  name: Option.filter(Option.fromNullable(name), (given) => given !== ""),
+});
+
+/**
+ * The API answered a creation with success and what it sent cannot be read
+ * as a script: the script may exist, and its id is not known. Creating
+ * again may make a second one.
+ */
+export class ScriptCreationUnread extends Data.TaggedError(
+  "ScriptCreationUnread",
+)<{
+  readonly name: string;
+}> {}
+
 /** A script as the family's own listing holds it: never a DNS one. */
 export interface ListedScript extends ScriptOverview {
   readonly kind: CreatableKind;

@@ -1,0 +1,15 @@
+scenario: create/zone-name-without-zone-json
+
+--- stdout
+{
+  "id": 9001,
+  "name": "my-script",
+  "type": "standalone",
+  "hostname": null,
+  "linked": false,
+  "customDomain": null
+}
+
+--- stderr
+
+--- end

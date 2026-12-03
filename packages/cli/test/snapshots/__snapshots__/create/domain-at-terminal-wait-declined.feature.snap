@@ -1,0 +1,35 @@
+scenario: create/domain-at-terminal-wait-declined
+harness: in-process
+argv: scripts create my-script --type standalone --domain shop.example.net
+declared changes: (none)
+terminal: yes
+answers: [false,false]
+prompts opened, in order:
+  confirm: Wait for DNS and enable HTTPS now?
+  confirm: Open script in browser?
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":1}
+  POST /pullzone/9002/addHostname
+    body: {"Hostname":"shop.example.net"}
+reads, as a set:
+  GET /dnszone?page=1&perPage=1000
+  GET /pullzone/9002
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused:
+  refuse dns example.net
+  refuse dns net
+  refuse dns shop.example.net
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 9001,
+      |   "name": "my-script",
+      |   "scriptType": 1
+      | }
+      | 

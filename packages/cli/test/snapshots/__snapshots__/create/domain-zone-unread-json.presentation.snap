@@ -1,0 +1,16 @@
+scenario: create/domain-zone-unread-json
+
+--- stdout
+{
+  "id": 9001,
+  "name": "my-script",
+  "type": "standalone",
+  "hostname": "https://my-script-zone.bunny-run.test",
+  "linked": true,
+  "customDomain": null,
+  "customDomainError": "Added shop.example.net to pull zone 9002, but couldn't read the zone afterwards: Internal server error."
+}
+
+--- stderr
+
+--- end

@@ -1,0 +1,21 @@
+scenario: create/replace-link-cancelled
+
+--- stdout
+
+ Key        Value                                
+ ID         9001                                 
+ Name       my-script                            
+ Type       Standalone                           
+ Hostname   https://my-script-zone.bunny-run.test
+
+
+--- stderr
+- Creating script "my-script"...
+✓ Created script "my-script" (9001).
+  Make changes locally, then run `bunny scripts deploy <file>` to publish.
+
+--- prompts
+confirm: Replace existing link to gamma-bare? (initial: false)
+text: Custom domain (leave blank to skip):
+confirm: Open script in browser? (initial: false)
+--- end

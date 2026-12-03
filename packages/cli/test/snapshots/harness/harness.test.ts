@@ -477,17 +477,17 @@ describe("the snapshots", () => {
     expect(counts).toEqual({ env: 0, flag: 0, profile: 0 });
   });
 
-  test("certificate keys are never printed; the deployment key and release code only where today's documents print them (D1)", () => {
+  test("certificate keys, the deployment key and release code are never printed", () => {
     const leaks: string[] = [];
     for (const path of files) {
       const text = readFileSync(path, "utf-8");
-      const declared = byId.get(idOf(path))?.declared ?? [];
       if (count(text, CANARY.certificateKey) > 0)
         leaks.push(`${path}: certificate key`);
       if (count(text, CANARY.zonePassword) > 0)
         leaks.push(`${path}: zone password`);
       for (const canary of [CANARY.deploymentKey, CANARY.releaseCode]) {
-        if (count(text, canary) > 0 && !declared.includes("D1")) {
+        // No scenario is exempt any more: the commands that printed these in their documents have moved (D1).
+        if (count(text, canary) > 0) {
           leaks.push(`${path}: ${canary}`);
         }
       }

@@ -4,7 +4,7 @@ scenario: create/pull-zone-name
 {
   "id": 9001,
   "name": "my-script",
-  "scriptType": 1,
+  "type": "standalone",
   "hostname": "https://custom-zone.bunny-run.test",
   "linked": true,
   "customDomain": null

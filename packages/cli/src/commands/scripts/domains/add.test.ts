@@ -180,6 +180,8 @@ const world = (options: Options = {}) => {
           return Option.none();
         }),
       offerZone: () => Effect.dieMessage("no zone is offered in these cases"),
+      linkDirectory: () =>
+        Effect.dieMessage("domains add never links the directory to a zone"),
       offerRecord: ({ hostname, pullZone, zone }) =>
         Effect.suspend(() => {
           dnsCalls.push(`offerRecord ${hostname} to ${pullZone}`);

@@ -53,6 +53,16 @@ export class BunnyDnsFailed extends Data.TaggedError("BunnyDnsFailed")<{
   readonly code: string;
 }> {}
 
+/**
+ * The working directory could not be linked to a DNS zone: the link file
+ * could not be written. Not a request, and not worded as one. `code` is
+ * the system's code for it, or a fixed word.
+ */
+export class DnsZoneLinkFailed extends Data.TaggedError("DnsZoneLinkFailed")<{
+  readonly domain: string;
+  readonly code: string;
+}> {}
+
 /** How a confirmed write fails: the API's refusal as the old stack words it, a failure with a code, or no credential. */
 export type BunnyDnsWriteFailure =
   | LegacyFailure
@@ -82,6 +92,10 @@ export interface BunnyDnsService {
     readonly pullZone: number;
     readonly zone: FoundDnsZone;
   }) => Effect.Effect<DnsRecordOutcome, BunnyDnsWriteFailure>;
+  /** Links the working directory to the zone, for the DNS commands run there later; asks first when it is linked to another zone. Writes a file and sends nothing. */
+  readonly linkDirectory: (
+    zone: FoundDnsZone,
+  ) => Effect.Effect<void, LegacyFailure | DnsZoneLinkFailed>;
 }
 
 export class BunnyDns extends Context.Tag("@bunny.net/cli/BunnyDns")<
@@ -92,3 +106,7 @@ export class BunnyDns extends Context.Tag("@bunny.net/cli/BunnyDns")<
 /** The sentence for a `BunnyDnsFailed`, where a command prints one. */
 export const bunnyDnsFailedMessage = (failure: BunnyDnsFailed): string =>
   `The Bunny DNS request could not be completed (${failure.code}).`;
+
+/** The sentence for a `DnsZoneLinkFailed`, where a command prints one. */
+export const dnsZoneLinkFailedMessage = (failure: DnsZoneLinkFailed): string =>
+  `Could not link this directory to DNS zone ${failure.domain} (${failure.code}).`;

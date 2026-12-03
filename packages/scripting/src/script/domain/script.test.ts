@@ -8,6 +8,7 @@ import {
   kindWithCode,
   type LinkedPullZone,
   LinkedPullZoneId,
+  pullZoneNamed,
   pullZoneOf,
   ScriptId,
   type ScriptKind,
@@ -136,5 +137,15 @@ describe("the pull zone of a script", () => {
         Either.getOrThrow(Either.flip(pullZoneOf(held, Option.some(99))))._tag,
       ).toBe("PullZoneNotLinked");
     }
+  });
+});
+
+describe("a pull zone's name", () => {
+  test("an empty name, like none, is no name: the API names the zone", () => {
+    expect(pullZoneNamed(undefined)).toEqual({ name: Option.none() });
+    expect(pullZoneNamed("")).toEqual({ name: Option.none() });
+    expect(pullZoneNamed("custom-zone")).toEqual({
+      name: Option.some("custom-zone"),
+    });
   });
 });

@@ -18,7 +18,11 @@ export {
   OUTSIDE_ROUTES,
 } from "./fake-api/handler.ts";
 export * from "./fake-api/seed.ts";
-export type { MemoryAccount } from "./memory/account.ts";
+export {
+  type MemoryAccount,
+  type MemoryStore,
+  memoryStore,
+} from "./memory/account.ts";
 export { memoryEnvironmentRepository } from "./memory/environment-repository.ts";
 export { memoryScripting } from "./memory/layer.ts";
 export {

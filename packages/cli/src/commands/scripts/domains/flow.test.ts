@@ -50,6 +50,7 @@ import {
   type BunnyDnsService,
   BunnyDnsUnavailable,
   type DnsRecordOutcome,
+  type DnsZoneLinkFailed,
   type FoundDnsZone,
 } from "./bunny-dns.ts";
 import {
@@ -59,6 +60,7 @@ import {
   DnsNotPropagated,
   offerBunnyDnsThenSsl,
   offerWaitThenSsl,
+  setupHostname,
   stopsTheWait,
   waitErrors,
   waitForCertificate,
@@ -99,6 +101,8 @@ interface DnsScript {
   readonly zone?: Option.Option<FoundDnsZone> | BunnyDnsUnavailable;
   readonly candidate?: Option.Option<string> | BunnyDnsUnavailable;
   readonly offeredZone?: Option.Option<FoundDnsZone> | LegacyFailure;
+  /** What linking the directory fails with; it works when left out. */
+  readonly link?: LegacyFailure | DnsZoneLinkFailed;
   readonly record?:
     | "created"
     | "updated"
@@ -175,6 +179,13 @@ const world = (options: Options = {}) => {
           isLegacy,
         ),
       ),
+    linkDirectory: (zone) =>
+      Effect.suspend(() => {
+        dnsCalls.push(`linkDirectory ${zone.domain}`);
+        return options.bunnyDns?.link === undefined
+          ? Effect.void
+          : Effect.fail(options.bunnyDns.link);
+      }),
     offerRecord: ({ hostname, pullZone, zone }) =>
       Effect.zipRight(
         Effect.suspend(() => {
@@ -1061,7 +1072,7 @@ describe("the Bunny DNS branch", () => {
   );
 
   effectTest.clocked(
-    "a zone created on the offer goes on to the record, the caller told of it first, and a record that is set to the certificate with no look at DNS",
+    "a zone created on the offer goes on to the record, the directory linked to it first when that is asked, and a record that is set to the certificate with no look at DNS",
     () =>
       Effect.gen(function* () {
         const w = world({
@@ -1072,25 +1083,23 @@ describe("the Bunny DNS branch", () => {
             record: "created",
           },
         });
-        const told: string[] = [];
         const { exit, at } = yield* ending(
           offerBunnyDnsThenSsl({
             ...INPUT,
             verbose: false,
-            onZone: (zone) =>
-              Effect.sync(() => {
-                told.push(`${zone.domain} after ${w.dnsCalls.length} calls`);
-              }),
+            linkDirectory: true,
           }),
           w,
         );
-        expect(told).toEqual(["example.org after 3 calls"]);
+        // Linked once the zone was made, before the record was offered.
+        expect(w.dnsCalls.indexOf("linkDirectory example.org")).toBe(3);
         expect(exit).toEqual(Exit.succeed(Option.some(true)));
         expect(at).toBe(0);
         expect(w.dnsCalls).toEqual([
           "findZone plain.example.org",
           "findDelegatedCandidate plain.example.org",
           "offerZone plain.example.org in example.org",
+          "linkDirectory example.org",
           "offerRecord plain.example.org to 2001 in example.org",
         ]);
         expect(w.looks).toEqual([]);
@@ -1123,27 +1132,27 @@ describe("the Bunny DNS branch", () => {
   }
 
   effectTest.clocked(
-    "the record declined: the caller goes on with the CNAME, having been told of the zone first",
+    "the record declined: the caller goes on with the CNAME, the directory linked to the zone all the same",
     () =>
       Effect.gen(function* () {
         const w = world({
           bunnyDns: { zone: Option.some(ZONE), record: "declined" },
         });
-        const told: string[] = [];
         const { exit } = yield* ending(
           offerBunnyDnsThenSsl({
             ...INPUT,
             verbose: false,
-            onZone: (zone) =>
-              Effect.sync(() => {
-                told.push(`${zone.domain} after ${w.dnsCalls.length} calls`);
-              }),
+            linkDirectory: true,
           }),
           w,
         );
         expect(exit).toEqual(Exit.succeed(Option.none()));
-        // Told once the zone was found, before the record was offered.
-        expect(told).toEqual(["example.org after 1 calls"]);
+        // Linked once the zone was found, before the record was offered, and so also when it is declined.
+        expect(w.dnsCalls).toEqual([
+          "findZone plain.example.org",
+          "linkDirectory example.org",
+          "offerRecord plain.example.org to 2001 in example.org",
+        ]);
         expect(w.memory.calls).toEqual([]);
       }),
   );
@@ -1218,6 +1227,81 @@ describe("the Bunny DNS branch", () => {
         const { exit, at } = yield* ending(branch(), w);
         expect(failureOf(exit)?._tag).toBe("CertificateNotIssuedOnceLive");
         expect(at).toBe(20_000);
+      }),
+  );
+});
+
+describe("the setup flow, where a zone just made cannot take it", () => {
+  const setup = (name = NAME, interactive = false) =>
+    setupHostname({
+      zone: SEEDED_ZONES.alpha,
+      name,
+      sslHint: SSL_HINT,
+      retryHint: "bunny scripts domains add plain.example.org",
+      interactive,
+      verbose: false,
+      linkDirectory: false,
+    });
+
+  effectTest.clocked(
+    "a name the zone already has is not a failed add: said as already there, and the setup goes on to the CNAME and the hint",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          faults: [
+            {
+              operation: "add",
+              failure: rejected(400, "The hostname is already registered."),
+            },
+          ],
+        });
+        const { exit } = yield* ending(setup(), w);
+        expect(exit).toEqual(Exit.succeed(false));
+        expect(w.captured.lines()).toEqual([
+          {
+            channel: "info",
+            text: "plain.example.org is already on pull zone 2001; finishing setup.",
+          },
+          { channel: "log", text: "" },
+          {
+            channel: "log",
+            text: "Point your DNS at bunny.net to activate it:",
+          },
+          {
+            channel: "accent",
+            text: `  CNAME  plain.example.org  ->  ${TARGET}`,
+          },
+          { channel: "log", text: "" },
+          { channel: "log", text: "Then enable HTTPS once DNS is live:" },
+          { channel: "accent", text: `  ${SSL_HINT}` },
+        ]);
+      }),
+  );
+
+  effectTest.clocked(
+    "a zone without a system hostname ends the setup after the added line: no CNAME, no hint, nothing asked, even with someone reading",
+    () =>
+      Effect.gen(function* () {
+        const seed = seededPullZones();
+        const w = world({
+          zones: new Map(seed).set(
+            SEEDED_ZONES.alpha,
+            (seed.get(SEEDED_ZONES.alpha) ?? []).filter(
+              (hostname) => !hostname.system,
+            ),
+          ),
+        });
+        const fresh = domainNamed("fresh.example.net");
+        const { exit } = yield* ending(setup(fresh, true), w);
+        expect(exit).toEqual(Exit.succeed(false));
+        expect(w.captured.lines()).toEqual([
+          {
+            channel: "success",
+            text: "Added fresh.example.net to pull zone 2001.",
+          },
+        ]);
+        expect(w.dnsCalls).toEqual([]);
+        expect(w.scripted.asked()).toEqual([]);
       }),
   );
 });

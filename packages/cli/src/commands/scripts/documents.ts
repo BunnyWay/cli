@@ -1,4 +1,5 @@
 import type {
+  CreatableKind,
   Integration,
   ScriptKind,
   ScriptOverview,
@@ -75,6 +76,41 @@ export const scriptDocument = (script: ScriptOverview) => ({
   monthlyRequests: script.monthly.requests,
   monthlyCpuTimeMs: script.monthly.cpuTimeMs,
   monthlyCost: script.monthly.cost,
+});
+
+/**
+ * A script as `create` prints the one it made. `type` is the kind asked
+ * for, as a word. `hostname` is where the script answers, with its scheme;
+ * `customDomain` holds bare hosts. `customDomainError` is there only when
+ * a custom domain was asked for and could not be added: the one key of
+ * the family's documents that may be absent, kept so for those who read it.
+ */
+export const createdDocument = (created: {
+  readonly script: Pick<ScriptOverview, "id" | "name">;
+  readonly kind: CreatableKind;
+  readonly hostname: Option.Option<string>;
+  readonly linked: boolean;
+  readonly customDomain: Option.Option<{
+    readonly hostname: string;
+    readonly cnameTarget: Option.Option<string>;
+  }>;
+  readonly customDomainError: Option.Option<string>;
+}) => ({
+  id: created.script.id,
+  name: created.script.name,
+  type: created.kind,
+  hostname: orNull(created.hostname),
+  linked: created.linked,
+  customDomain: orNull(
+    Option.map(created.customDomain, (domain) => ({
+      hostname: domain.hostname,
+      cnameTarget: orNull(domain.cnameTarget),
+    })),
+  ),
+  ...Option.match(created.customDomainError, {
+    onNone: () => ({}),
+    onSome: (customDomainError) => ({ customDomainError }),
+  }),
 });
 
 /** A hostname as `show` prints each one. No certificate material: the model holds none. */

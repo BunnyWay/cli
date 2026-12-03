@@ -32,10 +32,15 @@ export {
 export { removeEntry } from "./environment/usecases/remove-entry.ts";
 export { setScriptEntry } from "./environment/usecases/set-entry.ts";
 export { type ScriptingServices, scriptingLayer } from "./live.ts";
-export { NoLinkedScript } from "./project/domain/link.ts";
+export {
+  linkedElsewhere,
+  NoLinkedScript,
+  rememberedKind,
+} from "./project/domain/link.ts";
 export {
   linkDirectory,
   linkedScript,
+  linkFileText,
   resolveScript,
 } from "./project/usecases/project-link.ts";
 export {
@@ -61,14 +66,20 @@ export {
 } from "./release/usecases/publish-release.ts";
 export {
   AmbiguousPullZone,
+  CREATABLE_KINDS,
+  type CreatableKind,
+  codeOfKind,
   type Integration,
   type LinkedPullZone,
   type ListedScript,
+  type NewScript,
   NoLinkedPullZone,
   PullZoneNotLinked,
+  pullZoneNamed,
   pullZoneOf,
   ReleaseId,
   type Script,
+  ScriptCreationUnread,
   ScriptId,
   type ScriptKind,
   ScriptNotFound,

@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { ProfileNotFound } from "@bunny.net/effect-kit/api";
 import { effectTest } from "@bunny.net/effect-kit/testing";
 import { Effect, Exit, Layer, Option, Redacted } from "effect";
@@ -9,6 +11,7 @@ import {
 } from "@/commands/scripts/domains/bunny-dns.ts";
 import { RECORD_TYPES } from "@/core/dns-record-types.ts";
 import { ApiCredential } from "@/core/effect/credential.ts";
+import { temporaryDirectory } from "@/core/effect/testing/temporary-directory.ts";
 import { VERSION } from "@/core/version.ts";
 import { bunnyDnsLive, detectionFailure, writeFailure } from "./index.ts";
 
@@ -548,6 +551,64 @@ describe("a record write refused after it was confirmed", () => {
           status: 400,
         });
       }),
+  );
+});
+
+describe("linking the directory to a DNS zone, through the seam", () => {
+  const zone = {
+    id: 77,
+    domain: "example.com",
+    delegated: true,
+    nameservers: [],
+  };
+  /** Run with the working directory moved to a temporary one, and moved back. */
+  const inDirectory = <A, E>(use: (directory: string) => Effect.Effect<A, E>) =>
+    Effect.gen(function* () {
+      const directory = yield* temporaryDirectory("seam-link");
+      const before = process.cwd();
+      yield* Effect.acquireRelease(
+        Effect.sync(() => process.chdir(directory)),
+        () => Effect.sync(() => process.chdir(before)),
+      );
+      return yield* use(directory);
+    });
+
+  effectTest(
+    "writes the zone's id and domain to the directory's DNS link file, and sends nothing",
+    () =>
+      inDirectory((directory) =>
+        Effect.gen(function* () {
+          refused.length = 0;
+          yield* withSeam(seam(Option.none()), (dns) =>
+            dns.linkDirectory(zone),
+          );
+          expect(
+            JSON.parse(
+              readFileSync(join(directory, ".bunny/dns.json"), "utf-8"),
+            ),
+          ).toEqual({ id: 77, domain: "example.com" });
+          expect(refused).toEqual([]);
+        }),
+      ),
+  );
+
+  effectTest(
+    "a link file that cannot be written is a failure with the system's code and the zone's domain, not a defect and not a Bunny DNS request's",
+    () =>
+      inDirectory((directory) =>
+        Effect.gen(function* () {
+          // A file where the state directory should be: the directory cannot be made.
+          writeFileSync(join(directory, ".bunny"), "in the way");
+          const failure = yield* Effect.flip(
+            withSeam(seam(Option.none()), (dns) => dns.linkDirectory(zone)),
+          );
+          expect(failure).toMatchObject({
+            _tag: "DnsZoneLinkFailed",
+            domain: "example.com",
+            code: expect.stringMatching(A_WORD),
+          });
+        }),
+      ),
   );
 });
 

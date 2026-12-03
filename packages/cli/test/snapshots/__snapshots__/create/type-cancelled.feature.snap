@@ -1,0 +1,17 @@
+scenario: create/type-cancelled
+harness: in-process
+argv: scripts create my-script
+declared changes: (none)
+terminal: yes
+answers: [{"cancelled":"<the prompt is cancelled>"}]
+prompts opened, in order:
+  select: Script type:
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files: (none)

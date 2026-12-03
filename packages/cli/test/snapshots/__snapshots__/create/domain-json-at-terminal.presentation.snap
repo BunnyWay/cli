@@ -1,0 +1,20 @@
+scenario: create/domain-json-at-terminal
+
+--- stdout
+{
+  "id": 9001,
+  "name": "my-script",
+  "type": "standalone",
+  "hostname": "https://my-script-zone.bunny-run.test",
+  "linked": true,
+  "customDomain": {
+    "hostname": "shop.example.net",
+    "cnameTarget": "my-script-zone.b-cdn.test"
+  }
+}
+
+--- stderr
+- Creating script "my-script"...
+
+--- prompts
+--- end

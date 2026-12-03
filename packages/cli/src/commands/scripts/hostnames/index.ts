@@ -1,10 +1,13 @@
 // TODO(effect-migration): the old core client, for the Bunny DNS functions below; it goes when the DNS family moves to Effect.
 import { createCoreClient } from "@bunny.net/openapi-client";
 import { Effect, Layer, Option, Redacted } from "effect";
+// TODO(effect-migration): linking a directory to a DNS zone is the DNS family's, its question included; it moves with that family.
+import { autoLinkDnsZone } from "@/commands/dns/interactive.ts";
 import {
   BunnyDns,
   BunnyDnsFailed,
   BunnyDnsUnavailable,
+  DnsZoneLinkFailed,
   type FoundDnsZone,
 } from "@/commands/scripts/domains/bunny-dns.ts";
 import {
@@ -190,6 +193,27 @@ export const bunnyDnsLive = (args: {
           ).pipe(
             Effect.map((match) =>
               Option.map(Option.fromNullable(match), found),
+            ),
+          ),
+        linkDirectory: (zone) =>
+          Effect.tryPromise({
+            try: () => autoLinkDnsZone({ id: zone.id, domain: zone.domain }),
+            catch: (thrown) => thrown,
+          }).pipe(
+            Effect.catchAll(
+              (
+                thrown,
+              ): Effect.Effect<never, LegacyFailure | DnsZoneLinkFailed> => {
+                const legacy = legacyFailureFrom(thrown);
+                if (Option.isSome(legacy)) return Effect.fail(legacy.value);
+                const code = codeOf(thrown);
+                // A file that cannot be written has a code; anything else is a bug.
+                return code === undefined
+                  ? Effect.die(thrown)
+                  : Effect.fail(
+                      new DnsZoneLinkFailed({ domain: zone.domain, code }),
+                    );
+              },
             ),
           ),
         offerRecord: ({ hostname, pullZone, zone }) =>

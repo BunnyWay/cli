@@ -1,11 +1,47 @@
+import { CANCEL } from "../harness/scenario.ts";
 import { atTerminal, fault, LINKED_GAMMA, spawned } from "./helpers.ts";
 
 /**
- * Not covered here, and why: a custom domain given at a terminal enters the
- * Bunny DNS lookup and the DNS wait, which query real resolvers. Those paths
- * are specified from `core/hostnames/flow.ts` and tested under a scripted
- * resolver when they are rewritten.
+ * A custom domain given at a terminal enters the Bunny DNS lookup: the
+ * account's DNS zones, read from the fake, then the nameserver check, whose
+ * name lookups the guard refuses (they are in the feature snapshot). Each
+ * such scenario declines the wait.
+ *
+ * Not covered here, and why: the wait itself asks real resolvers through
+ * functions the guard does not see. It is tested under a scripted resolver
+ * and `TestClock`, in `commands/scripts/domains/flow.test.ts` and
+ * `commands/scripts/create.test.ts`.
  */
+/** A created script as the API answers it, without a pull zone. Ids from 9001 are the fake's next ones. */
+const CREATED = {
+  Id: 9001,
+  Name: "my-script",
+  LastModified: "2026-03-05T10:20:30.1234567Z",
+  ScriptType: 1,
+  CurrentReleaseId: -1,
+  EdgeScriptVariables: [],
+  Deleted: false,
+  LinkedPullZones: [],
+  Integration: null,
+  DefaultHostname: null,
+  SystemHostname: null,
+  DeploymentKey: "CANARY-deployment-key-do-not-print",
+  RepositoryId: null,
+  IntegrationId: null,
+  MonthlyCost: 0,
+  MonthlyRequestCount: 0,
+  MonthlyCpuTime: 0,
+};
+
+/** The zone the fake makes for the first script created: its id follows the script's. */
+const NEW_ZONE = "/pullzone/9002";
+
+const creation = (answer: {
+  status: number;
+  body: unknown;
+  contentType?: string;
+}) => fault({ method: "POST", path: "/compute/script", ...answer });
+
 export const createScenarios = [
   spawned(
     "create/standalone",
@@ -15,7 +51,7 @@ export const createScenarios = [
   spawned(
     "create/standalone-json",
     "scripts create my-script --type standalone --output json",
-    "Today's document prints `scriptType` as a number (D1 prints `type` as a word).",
+    "The document: `type` is the kind as a word (D1). Before the move, `scriptType` as a number.",
     { declared: ["D1", "D20"] },
   ),
   spawned(
@@ -154,17 +190,18 @@ export const createScenarios = [
   spawned(
     "create/verbose-domain",
     "scripts create my-script --type standalone --domain shop.example.net --verbose --output json",
-    "Both clients under --verbose: today the credential line prints once per client built.",
+    "Under --verbose with a custom domain: one credential line. Before the move there were two, one per client built.",
     { declared: ["D1", "D20"] },
   ),
   spawned(
     "create/through-symlink",
     "scripts create my-script --type standalone --output json",
-    "Today `.bunny` as a link out of the project is written through (D13 refuses it).",
+    "`.bunny` as a link out of the project: the link file is refused (D13), after the creation, so the error names the script that exists, exit 1. Before the move it was written through the link.",
     {
       links: { ".bunny": "{SANDBOX}/outside" },
       outside: true,
-      declared: ["D1", "D13", "D20"],
+      // No D1: it prints an error now, not the document. Its target under `targets/` is kept, unread: a target is never changed or removed without the owner's ruling.
+      declared: ["D13"],
     },
   ),
   atTerminal(
@@ -191,8 +228,8 @@ export const createScenarios = [
     "create/browser-accepted",
     "scripts create my-script --type standalone",
     ["", true],
-    "The browser offer accepted: the opener is started with the https URL.",
-    { declared: ["D20"] },
+    "The browser offer accepted: the opener is started with the https URL, and without the CLI's credentials in its environment (D12). Before the move it was given the API key.",
+    { declared: ["D12", "D20"] },
   ),
   atTerminal(
     "create/no-pull-zone-at-terminal",
@@ -229,6 +266,306 @@ export const createScenarios = [
           mode: 0o600,
         },
       },
+    },
+  ),
+  // `create` on Effect: each scenario below was recorded on the old command first, unless its description says it was recorded after the move only.
+  spawned(
+    "create/empty-name-logged-out",
+    ["scripts", "create", "", "--type", "standalone"],
+    "An empty name is refused before the login is checked.",
+    { auth: "none" },
+  ),
+  spawned(
+    "create/answer-drift",
+    "scripts create my-script --type standalone",
+    "The creation answers 201 with a script that has no name: the script may exist and cannot be read, so the command fails saying so, with how to check, and links nothing (D16). Before the move the name asked for stood in for the missing one and the command went on.",
+    {
+      api: creation({ status: 201, body: { ...CREATED, Name: undefined } }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "create/answer-drift-json",
+    "scripts create my-script --type standalone --output json",
+    "The same under JSON: an error and a hint, no status, exit 1 (D16). Before the move, the document and exit 0.",
+    {
+      api: creation({ status: 201, body: { ...CREATED, Name: undefined } }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "create/answer-broken-json",
+    "scripts create my-script --type standalone --verbose --output json",
+    "The creation answers 201 with JSON cut short, under --verbose and JSON: the same failure, which quotes none of it, exit 1 (D16, D19). Before the move, the runtime's parse error and exit 2.",
+    {
+      api: creation({
+        status: 201,
+        body: '{"Id":9001,"Name":"my-script","DeploymentKey":"CANARY-deployment-key-do-not-print","Sc',
+        contentType: "application/json",
+      }),
+      declared: ["D16", "D19"],
+    },
+  ),
+  spawned(
+    "create/answer-text",
+    "scripts create my-script --type standalone",
+    "The creation answers 201 with a page of text: the same failure (D16). Before the move, the old client's sentence quoting the page.",
+    {
+      api: creation({
+        status: 201,
+        body: "<html>CANARY-proxy-page</html>",
+        contentType: "text/html",
+      }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "create/answer-text-json",
+    "scripts create my-script --type standalone --output json",
+    "The same under JSON: a `hint` and no `status` (D16). Before the move, `status: 201`.",
+    {
+      api: creation({
+        status: 201,
+        body: "<html>CANARY-proxy-page</html>",
+        contentType: "text/html",
+      }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "create/answer-key-of-wrong-kind-verbose",
+    "scripts create my-script --type standalone --verbose --output json",
+    "The creation answers 201 with a deployment key that is an object holding the key: the answer cannot be read, and neither the error nor the --verbose trace prints the key. Recorded after the move only.",
+    {
+      api: creation({
+        status: 201,
+        body: {
+          ...CREATED,
+          DeploymentKey: { nested: "CANARY-deployment-key-do-not-print" },
+        },
+      }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "create/answer-200-unread-verbose",
+    "scripts create my-script --type standalone --verbose --output json",
+    "The creation answers 200, a status the spec does not declare, with a body that is no script and holds the key: the answer cannot be read; the error prints nothing of it, and the --verbose trace prints the body with the key redacted. Recorded after the move only.",
+    {
+      api: creation({
+        status: 200,
+        // The key under its own name, in a body that is no script: under another name the trace could not know it for a key.
+        body: {
+          Id: "not a number",
+          DeploymentKey: "CANARY-deployment-key-do-not-print",
+        },
+      }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "create/answer-200-json",
+    "scripts create my-script --type standalone --no-link --output json",
+    "The creation answers 200, a success status the spec does not declare, with a script: it is read, before the move and after it.",
+    { api: creation({ status: 200, body: CREATED }), declared: ["D1"] },
+  ),
+  spawned(
+    "create/answer-without-id-json",
+    "scripts create my-script --type standalone --no-link --output json",
+    "The creation answers 201 with a body that has no id: the script may exist and cannot be read (D16). Before the move, `Failed to create Edge Script.`.",
+    {
+      api: creation({ status: 201, body: { ...CREATED, Id: undefined } }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "create/domain-no-zone",
+    "scripts create my-script --type standalone --domain shop.example.net",
+    "--domain on a script the API gave no pull zone: one warning, and the deploy hint.",
+    { api: creation({ status: 201, body: CREATED }) },
+  ),
+  spawned(
+    "create/domain-no-zone-json",
+    "scripts create my-script --type standalone --domain shop.example.net --output json",
+    "The same under JSON: `customDomain: null`, no error key, exit 0.",
+    { api: creation({ status: 201, body: CREATED }), declared: ["D1"] },
+  ),
+  spawned(
+    "create/domain-add-500-json",
+    "scripts create my-script --type standalone --domain shop.example.net --output json",
+    "--domain under JSON with the add answering 500: the script is created and linked, `customDomainError` is the API's sentence, exit 1.",
+    {
+      api: fault({ method: "POST", path: /\/addHostname$/, status: 500 }),
+      declared: ["D1"],
+    },
+  ),
+  spawned(
+    "create/domain-add-500",
+    "scripts create my-script --type standalone --domain shop.example.net",
+    "The same in text: a warning with a retry hint, exit 0.",
+    { api: fault({ method: "POST", path: /\/addHostname$/, status: 500 }) },
+  ),
+  spawned(
+    "create/domain-zone-unread-json",
+    "scripts create my-script --type standalone --domain shop.example.net --output json",
+    "--domain under JSON where the add works and the new zone cannot be read afterwards: `customDomainError` says the domain was added and the zone could not be read, exit 1 (D27). Before the move it was the read's sentence alone, as if the add had failed.",
+    {
+      api: fault({ method: "GET", path: NEW_ZONE, status: 500 }),
+      declared: ["D1", "D27"],
+    },
+  ),
+  spawned(
+    "create/domain-zone-unread",
+    "scripts create my-script --type standalone --domain shop.example.net",
+    "The same in text: the warning says the domain was added, exit 0. Before the move it read `Couldn't add …`.",
+    { api: fault({ method: "GET", path: NEW_ZONE, status: 500 }) },
+  ),
+  spawned(
+    "create/domain-add-text-answer-json",
+    "scripts create my-script --type standalone --domain shop.example.net --output json",
+    "--domain under JSON with the add answered 200 with a page of text: not the API's yes; `customDomainError` is the family's sentence for an answer it cannot read (D16). Before the move, the old client's sentence quoting the page.",
+    {
+      api: fault({
+        method: "POST",
+        path: /\/addHostname$/,
+        status: 200,
+        body: "<html>CANARY-proxy-page</html>",
+        contentType: "text/html",
+      }),
+      declared: ["D1", "D16"],
+    },
+  ),
+  spawned(
+    "create/no-domain",
+    "scripts create my-script --type standalone --no-domain",
+    "--no-domain is no domain: the script is created as without the flag. Recorded after the move only.",
+  ),
+  spawned(
+    "create/no-pull-zone-name",
+    "scripts create my-script --type standalone --no-pull-zone-name",
+    "--no-pull-zone-name is no name for the pull zone: the script is created as without the flag. Recorded after the move only.",
+  ),
+  spawned(
+    "create/no-name-logged-out",
+    "scripts create --no-name --type standalone",
+    "--no-name gives no name: the name is required, before the login is checked. Recorded after the move only.",
+    { auth: "none" },
+  ),
+  spawned(
+    "create/domain-twice",
+    "scripts create my-script --type standalone --domain a.example.net --domain b.example.net",
+    "--domain given twice is refused by name before anything is sent, exit 1. Before the move it was an unexpected error, exit 2. Recorded after the move only.",
+  ),
+  spawned(
+    "create/zone-name-without-zone-json",
+    "scripts create my-script --type standalone --pull-zone-name custom-zone --no-pull-zone --no-link --output json",
+    "--pull-zone-name with --no-pull-zone: no pull zone is asked for, and no name for one is sent. Before the move the name was sent all the same, beside `CreateLinkedPullZone: false`. Recorded after the move only.",
+    { declared: ["D1"] },
+  ),
+  spawned(
+    "create/domain-zone-drift-json",
+    "scripts create my-script --type standalone --domain shop.example.net --output json",
+    "--domain under JSON where the add works and the new zone's answer does not decode (a hostname without an id): `customDomainError` says the domain was added and the zone could not be read, exit 1 (D16, D27). Before the move the document held the custom domain, with a null CNAME target, and the exit code was 0. Recorded after the move only.",
+    {
+      api: fault({
+        method: "GET",
+        path: NEW_ZONE,
+        status: 200,
+        body: {
+          Id: 9002,
+          Name: "my-script-zone",
+          Hostnames: [{ Value: "my-script-zone.b-cdn.test" }],
+        },
+      }),
+      declared: ["D1", "D16", "D27"],
+    },
+  ),
+  atTerminal(
+    "create/domain-json-at-terminal",
+    "scripts create my-script --type standalone --domain shop.example.net --output json",
+    [],
+    "--domain under JSON at a terminal: added and nothing more; nobody is asked and Bunny DNS is not looked at.",
+    { declared: ["D1"] },
+  ),
+  atTerminal(
+    "create/domain-at-terminal-wait-declined",
+    "scripts create my-script --type standalone --domain shop.example.net",
+    [false, false],
+    "--domain at a terminal: added, Bunny DNS looked at (the account's zones, then the nameservers, whose lookups the guard refuses), the CNAME with `->`, the offer to wait declined, then the browser offer declined.",
+  ),
+  atTerminal(
+    "create/domain-typed-wait-declined",
+    "scripts create my-script --type standalone",
+    [" https://Shop.Example.net/ ", false, false],
+    "The custom domain typed at the question, with a scheme, a slash and spaces: those are dropped, and the domain is set up with its capitals as typed.",
+  ),
+  atTerminal(
+    "create/domain-fails-at-terminal",
+    "scripts create my-script --type standalone --domain shop.example.com",
+    [false],
+    "A domain that cannot be added, at a terminal: the warning and the retry hint end the setup; the browser is still offered for the script's own address.",
+  ),
+  atTerminal(
+    "create/type-cancelled",
+    "scripts create my-script",
+    [CANCEL],
+    "The type question cancelled: the type is required, nothing is created.",
+  ),
+  atTerminal(
+    "create/domain-cancelled",
+    "scripts create my-script --type standalone",
+    [CANCEL, false],
+    "The custom-domain question cancelled: a blank answer; the command goes on to the browser offer, exit 0.",
+  ),
+  atTerminal(
+    "create/replace-link-cancelled",
+    "scripts create my-script --type standalone",
+    [CANCEL, "", false],
+    "The replace-link question cancelled: a no; the existing link is kept and no link line is printed.",
+    { files: LINKED_GAMMA },
+  ),
+  atTerminal(
+    "create/no-link-at-terminal",
+    "scripts create my-script --type standalone --no-link",
+    ["", false],
+    "--no-link at a terminal in a directory linked to another script: nothing is asked about the link, and it is left as it was.",
+    { files: LINKED_GAMMA },
+  ),
+  atTerminal(
+    "create/domain-no-zone-at-terminal",
+    "scripts create my-script --type standalone --domain shop.example.net",
+    [],
+    "--domain at a terminal on a script the API gave no pull zone: the warning, nothing asked, and the deploy hint in place of the browser offer.",
+    { api: creation({ status: 201, body: CREATED }) },
+  ),
+  spawned(
+    "create/linked-elsewhere-text",
+    "scripts create my-script --type standalone",
+    "Without a terminal an existing link to another script is replaced without a question, in text as under JSON.",
+    { files: LINKED_GAMMA },
+  ),
+  spawned(
+    "create/link-with-text-id",
+    "scripts create my-script --output json",
+    "A link file whose kind is the number as text is not a remembered kind: the type is required.",
+    {
+      files: {
+        ".bunny/script.json": {
+          content: '{ "id": "1003", "name": 7, "scriptType": "2" }\n',
+          mode: 0o600,
+        },
+      },
+    },
+  ),
+  spawned(
+    "create/link-not-json",
+    "scripts create my-script --type middleware --output json",
+    "A link file that is not JSON is no link: the flag's kind is used and the file is replaced.",
+    {
+      files: {
+        ".bunny/script.json": { content: "not json\n", mode: 0o600 },
+      },
+      declared: ["D1"],
     },
   ),
 ];

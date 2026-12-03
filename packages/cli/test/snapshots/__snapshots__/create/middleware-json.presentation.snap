@@ -4,7 +4,7 @@ scenario: create/middleware-json
 {
   "id": 9001,
   "name": "my-middleware",
-  "scriptType": 2,
+  "type": "middleware",
   "hostname": "https://my-middleware-zone.bunny-run.test",
   "linked": true,
   "customDomain": null

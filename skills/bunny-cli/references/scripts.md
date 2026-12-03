@@ -73,6 +73,8 @@ bunny scripts create my-script --domain shop.example.com
 | `--link`           | Link this directory to the new script (default: true). Use `--no-link` to skip.          |
 | `--domain`         | Add a custom domain to the new script's pull zone (prompted when interactive)            |
 
+`create --output json` asks nothing and prints `id`, `name`, `type` (`standalone` or `middleware`), `hostname`, `linked`, `customDomain`. It needs a type: `--type`, or the one `bunny scripts init` wrote to `.bunny/script.json`; with neither it fails before creating anything. With `--domain` the domain is added and nothing more; if that fails the document gains `customDomainError` and the exit code is 1, and the script exists: do not create it again. An error saying the script "may exist" means the API's answer could not be read: check `bunny scripts list` before retrying, since a second `create` may make a second script of the same name.
+
 ---
 
 ## `bunny scripts deploy` — Upload and publish code

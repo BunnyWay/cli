@@ -1,20 +1,34 @@
 import type { Secret } from "../../environment/domain/env-entry.ts";
+import type {
+  PullZoneId,
+  ZoneHostname,
+} from "../../pullzone/domain/hostname.ts";
 import type { Release } from "../../release/domain/release.ts";
 import type { Script, ScriptId } from "../../script/domain/script.ts";
 import type { StatisticsReport } from "../../statistics/domain/statistics.ts";
 
+/** Pull zones held in memory: each zone's hostnames, in any order. */
+export type MemoryPullZones = ReadonlyMap<
+  PullZoneId,
+  ReadonlyArray<ZoneHostname>
+>;
+
 /**
  * An account that changes: what the in-memory adapters read and write.
  * Adapters built over one store see each other's writes, as the ports of one
- * API do. Each write replaces `account`; the seed it started from is not touched.
+ * API do: a script created with a pull zone has a zone the hostnames port
+ * reads. Each write replaces `account` or `zones`; the seeds they started
+ * from are not touched.
  */
 export interface MemoryStore {
   account: MemoryAccount;
+  zones: MemoryPullZones;
 }
 
-export const memoryStore = (account: MemoryAccount): MemoryStore => ({
-  account,
-});
+export const memoryStore = (
+  account: MemoryAccount,
+  zones: MemoryPullZones = new Map(),
+): MemoryStore => ({ account, zones: new Map(zones) });
 
 /** An adapter given a plain account keeps a store of its own. */
 export const storeOf = (source: MemoryAccount | MemoryStore): MemoryStore =>

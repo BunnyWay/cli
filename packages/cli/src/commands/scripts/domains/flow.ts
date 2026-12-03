@@ -1,9 +1,11 @@
 import { Progress } from "@bunny.net/effect-kit";
 import {
+  addHostname,
   type CertificateNotIssued,
   type DomainName,
   enableSsl,
   findAttached,
+  type HostnameAddedZoneUnread,
   type HostnameNotOnZone,
   type PullZoneId,
 } from "@bunny.net/scripting/pullzone";
@@ -12,7 +14,12 @@ import { failureMessage } from "@/commands/scripts/family.ts";
 import { DnsResolver } from "@/core/effect/dns-resolver.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
-import { BunnyDns, type FoundDnsZone } from "./bunny-dns.ts";
+import {
+  BunnyDns,
+  bunnyDnsFailedMessage,
+  dnsZoneLinkFailedMessage,
+  type FoundDnsZone,
+} from "./bunny-dns.ts";
 import { reportIssued } from "./https-check.ts";
 
 /**
@@ -273,11 +280,11 @@ export const offerWaitThenSsl = (
  * Only looking for the zone falls back. Once the person has confirmed a
  * write, its failure is the command's, not a reason to print a CNAME.
  */
-export const offerBunnyDnsThenSsl = <E = never, R = never>(
+export const offerBunnyDnsThenSsl = (
   input: WaitInput & {
     readonly verbose: boolean;
-    /** Told about the zone as soon as one is found, before the record is offered. */
-    readonly onZone?: (zone: FoundDnsZone) => Effect.Effect<void, E, R>;
+    /** Link the working directory to the zone as soon as one is found, before the record is offered. */
+    readonly linkDirectory?: boolean;
   },
 ) =>
   Effect.gen(function* () {
@@ -311,7 +318,7 @@ export const offerBunnyDnsThenSsl = <E = never, R = never>(
         : Option.none<FoundDnsZone>();
     if (Option.isNone(zone)) return Option.none<boolean>();
 
-    if (input.onZone) yield* input.onZone(zone.value);
+    if (input.linkDirectory === true) yield* dns.linkDirectory(zone.value);
 
     const record = yield* dns.offerRecord({
       hostname: input.name,
@@ -346,4 +353,112 @@ export const offerBunnyDnsThenSsl = <E = never, R = never>(
     return Option.some(
       yield* offerWaitThenSsl({ ...input, dnsAlreadyLive: true }),
     );
+  });
+
+/** How the setup flow, the wait or the Bunny DNS branch can fail once the name is on the zone. */
+export type SetupFailure = Effect.Effect.Error<
+  ReturnType<typeof offerBunnyDnsThenSsl>
+>;
+
+/** A failure of the setup in one sentence, for the command that reports it as a warning and goes on. */
+export const setupFailureMessage = (failure: SetupFailure): string => {
+  switch (failure._tag) {
+    case "DnsNotPropagated":
+      return waitErrors.DnsNotPropagated(failure).message;
+    case "CertificateNotIssuedOnceLive":
+      return waitErrors.CertificateNotIssuedOnceLive(failure).message;
+    case "LegacyFailure":
+      return failure.message;
+    case "BunnyDnsFailed":
+      return bunnyDnsFailedMessage(failure);
+    case "DnsZoneLinkFailed":
+      return dnsZoneLinkFailedMessage(failure);
+    default:
+      return attemptMessage(failure);
+  }
+};
+
+/** A name that is on the zone, and whose zone could not be read afterwards, in one sentence: the same in the setup's warning and in a document. */
+export const addedButUnreadMessage = (
+  failure: HostnameAddedZoneUnread,
+): string =>
+  `Added ${failure.name} to pull zone ${failure.zone}, but couldn't read the zone afterwards: ${failureMessage(failure.cause)}`;
+
+/**
+ * The custom-domain setup of `create` and `init`: puts the name on the new
+ * script's pull zone, then wires up DNS and a certificate. It is not
+ * `domains add`: a failed add is a warning and ends the setup, the CNAME
+ * line is written with `->`, and without a terminal it prints the hint and
+ * stops.
+ *
+ * True when a certificate was issued. What fails after the add (the wait,
+ * a Bunny DNS write) fails this effect: the caller turns it into its own
+ * warning.
+ */
+export const setupHostname = (input: {
+  readonly zone: PullZoneId;
+  readonly name: DomainName;
+  /** The command to run later for the certificate. */
+  readonly sslHint: string;
+  /** The command to run again when the add fails. */
+  readonly retryHint: string;
+  /** Someone reads the output: Bunny DNS is looked at and the wait is offered. */
+  readonly interactive: boolean;
+  readonly verbose: boolean;
+  /** Link the working directory to the Bunny DNS zone, when one is found. */
+  readonly linkDirectory: boolean;
+}) =>
+  Effect.gen(function* () {
+    const output = yield* Output;
+    const added = yield* Effect.either(
+      Progress.step(`Adding ${input.name}...`)(
+        addHostname(input.zone, input.name),
+      ),
+    );
+    if (Either.isLeft(added)) {
+      const failure = added.left;
+      // The name is on the zone when only the read after the add failed: said as that, not as an add that failed.
+      yield* output.warn(
+        failure._tag === "HostnameAddedZoneUnread"
+          ? addedButUnreadMessage(failure)
+          : `Couldn't add ${input.name}: ${failureMessage(failure)}`,
+      );
+      yield* output.dim(`  Retry: ${input.retryHint}`);
+      return false;
+    }
+    if (added.right.alreadyAttached) {
+      yield* output.info(
+        `${input.name} is already on pull zone ${input.zone}; finishing setup.`,
+      );
+    } else {
+      yield* output.success(`Added ${input.name} to pull zone ${input.zone}.`);
+    }
+    if (Option.isNone(added.right.cnameTarget)) return false;
+
+    const wait = {
+      zone: input.zone,
+      name: input.name,
+      forceSsl: true,
+      sslHint: input.sslHint,
+      cnameTarget: added.right.cnameTarget.value,
+    };
+    if (input.interactive) {
+      const viaBunnyDns = yield* offerBunnyDnsThenSsl({
+        ...wait,
+        verbose: input.verbose,
+        linkDirectory: input.linkDirectory,
+      });
+      if (Option.isSome(viaBunnyDns)) return viaBunnyDns.value;
+    }
+
+    yield* output.log();
+    yield* output.log("Point your DNS at bunny.net to activate it:");
+    yield* output.accent(`  CNAME  ${input.name}  ->  ${wait.cnameTarget}`);
+    yield* output.log();
+
+    if (!input.interactive) {
+      yield* printSslHint(input.sslHint);
+      return false;
+    }
+    return yield* offerWaitThenSsl(wait);
   });

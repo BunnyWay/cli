@@ -1,0 +1,16 @@
+scenario: create/domain-add-500-json
+
+--- stdout
+{
+  "id": 9001,
+  "name": "my-script",
+  "type": "standalone",
+  "hostname": "https://my-script-zone.bunny-run.test",
+  "linked": true,
+  "customDomain": null,
+  "customDomainError": "Internal server error."
+}
+
+--- stderr
+
+--- end

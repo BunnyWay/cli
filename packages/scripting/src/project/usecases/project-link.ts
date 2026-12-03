@@ -23,6 +23,17 @@ export const linkedScript: Effect.Effect<
   return Option.flatMap(text, linkedScriptId);
 });
 
+/** The text of the link file of the working directory, or of a directory above it; none when there is no such file. */
+export const linkFileText: Effect.Effect<
+  Option.Option<string>,
+  never,
+  ProjectDirectory
+> = Effect.gen(function* () {
+  const directory = yield* ProjectDirectory;
+  const { root } = yield* directory.locate(SCRIPT_LINK_FILE);
+  return yield* directory.read(root, SCRIPT_LINK_FILE);
+});
+
 /**
  * Which script a command means: the id it was given, else the one the
  * directory is linked to.

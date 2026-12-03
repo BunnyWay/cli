@@ -4,7 +4,7 @@ scenario: create/no-pull-zone-no-link
 {
   "id": 9001,
   "name": "my-script",
-  "scriptType": 1,
+  "type": "standalone",
   "hostname": null,
   "linked": false,
   "customDomain": null

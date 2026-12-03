@@ -1,0 +1,15 @@
+scenario: create/link-not-json
+
+--- stdout
+{
+  "id": 9001,
+  "name": "my-script",
+  "type": "middleware",
+  "hostname": "https://my-script-zone.bunny-run.test",
+  "linked": true,
+  "customDomain": null
+}
+
+--- stderr
+
+--- end

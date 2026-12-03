@@ -759,6 +759,8 @@ bunny scripts create my-script --domain shop.example.com
 | `--link`           | Link this directory to the new script (default: true). Use `--no-link` to skip.          |
 | `--domain`         | Add a custom domain to the new script's pull zone (prompted when interactive)            |
 
+`--output json` prints `id`, `name`, `type` (`standalone` or `middleware`), `hostname`, `linked` and `customDomain`, and asks nothing. With `--domain` the domain is added and nothing more: no certificate, no wait. When it cannot be added the document gains `customDomainError` and the exit code is 1; the script exists all the same.
+
 When run interactively, `create` also asks for an optional custom domain. If that domain is already in one of your Bunny DNS zones, it offers to add (or repoint) the DNS record for you — declining, or any record it would overwrite, always prompts first, and nothing is changed without confirmation. With the record in place, DNS is live on bunny's resolvers immediately, so it skips straight to issuing the free SSL certificate. Otherwise it prints the `CNAME` record to create and offers to wait while DNS propagates, issuing the certificate automatically once the domain points at bunny.net — the same flow as `bunny scripts domains add --wait`.
 
 #### `bunny scripts deploy`

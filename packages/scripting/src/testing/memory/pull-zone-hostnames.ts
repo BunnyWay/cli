@@ -11,12 +11,9 @@ import {
   type ZoneHostname,
 } from "../../pullzone/domain/hostname.ts";
 import type { PullZoneHostnamesService } from "../../pullzone/ports/pull-zone-hostnames.ts";
+import type { MemoryPullZones, MemoryStore } from "./account.ts";
 
-/** Pull zones held in memory: each zone's hostnames, in any order. */
-export type MemoryPullZones = ReadonlyMap<
-  PullZoneId,
-  ReadonlyArray<ZoneHostname>
->;
+export type { MemoryPullZones } from "./account.ts";
 
 type Operation = keyof PullZoneHostnamesService;
 
@@ -60,9 +57,11 @@ const outsideThePromise = (what: string) =>
  * steer it. A failure leaves the zones as they were.
  */
 export const memoryPullZones = (
-  seed: MemoryPullZones,
+  source: MemoryPullZones | MemoryStore,
 ): MemoryPullZoneHostnames => {
-  let zones: MemoryPullZones = new Map(seed);
+  // Over a store, the zones are the store's: a zone a script's creation made is read here. Over a seed, a copy of its own.
+  const store: Pick<MemoryStore, "zones"> =
+    "account" in source ? source : { zones: new Map(source) };
   const faults: MemoryFault[] = [];
   const seen = new Map<MemoryFault, number>();
   const calls: Operation[] = [];
@@ -100,7 +99,11 @@ export const memoryPullZones = (
   /** The zone's entry for an attached hostname, as the zone stands now. */
   const current = (hostname: AttachedHostname) =>
     Option.map(
-      attachedTo(hostname.zone, zones.get(hostname.zone) ?? [], hostname.name),
+      attachedTo(
+        hostname.zone,
+        store.zones.get(hostname.zone) ?? [],
+        hostname.name,
+      ),
       ({ entry }) => entry,
     );
 
@@ -108,7 +111,10 @@ export const memoryPullZones = (
     zone: PullZoneId,
     change: (held: ReadonlyArray<ZoneHostname>) => ReadonlyArray<ZoneHostname>,
   ): void => {
-    zones = new Map(zones).set(zone, change(zones.get(zone) ?? []));
+    store.zones = new Map(store.zones).set(
+      zone,
+      change(store.zones.get(zone) ?? []),
+    );
   };
 
   const change = (
@@ -126,7 +132,9 @@ export const memoryPullZones = (
     HostnameId.make(
       Math.max(
         0,
-        ...[...zones.values()].flatMap((held) => held.map(({ id }) => id)),
+        ...[...store.zones.values()].flatMap((held) =>
+          held.map(({ id }) => id),
+        ),
       ) + 1,
     );
 
@@ -135,7 +143,7 @@ export const memoryPullZones = (
       call(
         "list",
         Effect.suspend(() => {
-          const held = zones.get(zone);
+          const held = store.zones.get(zone);
           return held === undefined
             ? Effect.fail(new PullZoneNotFound({ zone }))
             : Effect.succeed([...held].sort(systemFirst));
@@ -145,12 +153,12 @@ export const memoryPullZones = (
       call(
         "add",
         Effect.suspend(() => {
-          if (!zones.has(zone)) {
+          if (!store.zones.has(zone)) {
             return outsideThePromise(
               `an add to zone ${zone}, which is not there`,
             );
           }
-          const taken = [...zones.entries()].some(([id, held]) =>
+          const taken = [...store.zones.entries()].some(([id, held]) =>
             Option.isSome(attachedTo(id, held, name)),
           );
           if (taken) {
@@ -244,10 +252,16 @@ export const memoryPullZones = (
       ),
   };
 
-  return { hostnames, faults, certificateSilent, zones: () => zones, calls };
+  return {
+    hostnames,
+    faults,
+    certificateSilent,
+    zones: () => store.zones,
+    calls,
+  };
 };
 
 /** `PullZoneHostnames` over zones held in memory. */
 export const memoryPullZoneHostnames = (
-  zones: MemoryPullZones,
-): PullZoneHostnamesService => memoryPullZones(zones).hostnames;
+  source: MemoryPullZones | MemoryStore,
+): PullZoneHostnamesService => memoryPullZones(source).hostnames;

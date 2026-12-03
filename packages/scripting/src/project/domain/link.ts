@@ -1,5 +1,6 @@
 import { Data, Option, Schema } from "effect";
 import {
+  type CreatableKind,
   codeOfKind,
   ScriptId,
   type ScriptSummary,
@@ -42,3 +43,40 @@ export const linkFileFor = (script: ScriptSummary): string =>
     null,
     2,
   )}\n`;
+
+/** A link file as loosely as the commands that run before a script exists read it: any JSON object, else nothing. */
+const fieldsOf = (text: string): Readonly<Record<string, unknown>> => {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null ? { ...parsed } : {};
+  } catch {
+    return {};
+  }
+};
+
+/**
+ * The kind a link file remembers for a script that does not exist yet:
+ * `init` writes it before anything is created, and `create` takes it as
+ * the default. None unless the file holds the API's number for one of the
+ * two kinds this family creates, as a number.
+ */
+export const rememberedKind = (text: string): Option.Option<CreatableKind> => {
+  const { scriptType } = fieldsOf(text);
+  if (scriptType === codeOfKind("standalone")) return Option.some("standalone");
+  if (scriptType === codeOfKind("middleware")) return Option.some("middleware");
+  return Option.none();
+};
+
+/**
+ * What to call the script a link file already points at, when it is not
+ * `script`: its name, else its id. None when the file links nothing, or
+ * links `script` itself. For the question asked before a link is replaced.
+ */
+export const linkedElsewhere = (
+  text: string,
+  script: ScriptId,
+): Option.Option<string> => {
+  const { id, name } = fieldsOf(text);
+  // Loosely: any id that is there and is not this script's counts, whatever its form (a number, text).
+  return id && id !== script ? Option.some(String(name ?? id)) : Option.none();
+};

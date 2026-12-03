@@ -29,6 +29,15 @@ const ADDED_WITH_THE_RECORDING =
  */
 const NO_TARGET: Record<string, string> = {
   "stats/zoned-date-json": ADDED_LATER,
+  "create/answer-200-json": ADDED_LATER,
+  "create/domain-no-zone-json": ADDED_LATER,
+  "create/domain-add-500-json": ADDED_LATER,
+  "create/domain-zone-unread-json": ADDED_LATER,
+  "create/domain-add-text-answer-json": ADDED_LATER,
+  "create/domain-json-at-terminal": ADDED_LATER,
+  "create/link-not-json": ADDED_LATER,
+  "create/zone-name-without-zone-json": ADDED_LATER,
+  "create/domain-zone-drift-json": ADDED_LATER,
   "stats/not-hourly": ADDED_LATER,
   "stats/quiet-json": ADDED_WITH_THE_RECORDING,
   "stats/quiet-hourly-json": ADDED_WITH_THE_RECORDING,
@@ -63,6 +72,18 @@ const REACHED: ReadonlyArray<string> = [
   "domains-list/hidden-hostnames-alias",
   "domains-list/pull-zone-chosen",
   "domains-list/http01-zone-json",
+  "create/standalone-json",
+  "create/middleware-json",
+  "create/name-from-directory",
+  "create/type-from-manifest",
+  "create/no-pull-zone-no-link",
+  "create/pull-zone-name",
+  "create/relinks-without-terminal",
+  "create/name-taken-json",
+  "create/domain-json",
+  "create/domain-fails-json",
+  "create/verbose-domain",
+  "create/json-at-terminal",
 ];
 
 const targeted = SCENARIOS.filter(
@@ -202,6 +223,7 @@ describe("target documents (D1)", () => {
       "stats",
       "deployments list",
       "domains list",
+      "create",
     ];
     const checked: string[] = [];
     for (const scenario of SCENARIOS) {

@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
 import { ScriptId } from "../../script/domain/script.ts";
-import { linkedScriptId, linkFileFor } from "./link.ts";
+import {
+  linkedElsewhere,
+  linkedScriptId,
+  linkFileFor,
+  rememberedKind,
+} from "./link.ts";
 
 describe("reading a link file", () => {
   test("the id of the script it names", () => {
@@ -67,5 +72,76 @@ describe("writing a link file", () => {
         linkedScriptId(linkFileFor({ id, name: "alpha", kind: "standalone" })),
       ),
     ).toBe(id);
+  });
+});
+
+describe("the kind a link file remembers", () => {
+  test("the API's number for one of the two kinds this family creates, as a number", () => {
+    expect(rememberedKind('{"scriptType":1}')).toEqual(
+      Option.some("standalone"),
+    );
+    expect(rememberedKind('{"id":7,"name":"x","scriptType":2}')).toEqual(
+      Option.some("middleware"),
+    );
+  });
+
+  test.each([
+    ["a DNS script's number", '{"scriptType":0}'],
+    ["the number as text", '{"scriptType":"2"}'],
+    ["the first kind's number as text", '{"scriptType":"1"}'],
+    [
+      "a boolean, which is loosely the first kind's number",
+      '{"scriptType":true}',
+    ],
+    ["the kind as a word", '{"scriptType":"middleware"}'],
+    ["another number", '{"scriptType":3}'],
+    ["no kind", '{"id":7}'],
+    ["not JSON", "not json"],
+    ["an empty file", ""],
+    ["JSON that is no object", "null"],
+    ["a list", "[1]"],
+  ])("nothing for %s", (_name, text) => {
+    expect(rememberedKind(text)).toEqual(Option.none());
+  });
+});
+
+describe("the script a link file already points at", () => {
+  const made = ScriptId.make(9001);
+
+  test("its name, when the file links another script", () => {
+    expect(linkedElsewhere('{"id":1003,"name":"gamma-bare"}', made)).toEqual(
+      Option.some("gamma-bare"),
+    );
+  });
+
+  test("its id, when the file gives no name", () => {
+    expect(linkedElsewhere('{"id":1003}', made)).toEqual(Option.some("1003"));
+    expect(linkedElsewhere('{"id":1003,"name":null}', made)).toEqual(
+      Option.some("1003"),
+    );
+  });
+
+  test("an id in any form counts, as it did: text is another script than a number, and a name that is no text is printed as it is", () => {
+    expect(linkedElsewhere('{"id":"9001"}', made)).toEqual(Option.some("9001"));
+    expect(linkedElsewhere('{"id":"1003","name":7}', made)).toEqual(
+      Option.some("7"),
+    );
+  });
+
+  test("an empty name is still the name, as it was: only a missing one gives way to the id", () => {
+    expect(linkedElsewhere('{"id":1003,"name":""}', made)).toEqual(
+      Option.some(""),
+    );
+  });
+
+  test.each([
+    ["the same script", '{"id":9001,"name":"mine"}'],
+    ["no id", '{"scriptType":2,"name":"only a name"}'],
+    ["an id of zero", '{"id":0}'],
+    ["an empty id", '{"id":""}'],
+    ["not JSON", "not json"],
+    ["JSON that is no object", "7"],
+  ])("nothing for %s", (_name, text) => {
+    expect(linkedElsewhere(text, made)).toEqual(Option.none());
   });
 });

@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 /**
  * Whether an answer the client did not accept is the API saying yes in its
@@ -32,6 +32,29 @@ const isUndeclaredSuccess = (failure: { readonly _tag: string }): boolean => {
 };
 
 /**
+ * The body the API sent with a 2xx of a status the spec does not declare,
+ * when it is JSON: what an adapter reads in place of the declared answer,
+ * for a write whose answer it needs (a creation's, which holds the new
+ * id). None for any other failure, and for a body that is text.
+ *
+ * It hands the body over undecoded: the caller reads it with its own
+ * schema, and fails with a drift of its own when it does not fit.
+ */
+export const undeclaredSuccessBody = (failure: {
+  readonly _tag: string;
+}): Option.Option<unknown> => {
+  if (!isUndeclaredSuccess(failure)) return Option.none();
+  const cause: unknown = "cause" in failure ? failure.cause : undefined;
+  return typeof cause === "object" &&
+    cause !== null &&
+    "_tag" in cause &&
+    cause._tag === "BunnyUnexpectedStatusError" &&
+    "body" in cause
+    ? Option.some(cause.body)
+    : Option.none();
+};
+
+/**
  * A write whose answer is not read is done on any 2xx the API sends. The
  * generated operations declare one success status each (204 for a delete),
  * and the runtime reports another as an answer it does not expect; but the
@@ -43,9 +66,10 @@ const isUndeclaredSuccess = (failure: { readonly _tag: string }): boolean => {
  * It names no API and no model: every family's adapters use it for a write
  * whose answer they do not read.
  *
- * This is the one place an adapter looks inside a drift's cause, and only
- * at the kind of its body: a 2xx that carries text is left a failure, since
- * a proxy answers 200 with a page for a request that never reached the API.
+ * This file is the one place an adapter looks inside a drift's cause: here
+ * only at the kind of its body, and in `undeclaredSuccessBody` to hand a
+ * JSON body over. A 2xx that carries text is left a failure, since a proxy
+ * answers 200 with a page for a request that never reached the API.
  */
 export const doneOnAnySuccess = <E extends { readonly _tag: string }, R>(
   effect: Effect.Effect<unknown, E, R>,

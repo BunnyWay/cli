@@ -19,6 +19,8 @@ const FILES = [
   "live.ts",
   "bunny-dns.ts",
   "../hostnames/index.ts",
+  "../create.ts",
+  "../browser-offer.ts",
 ] as const;
 
 for (const file of FILES) {
