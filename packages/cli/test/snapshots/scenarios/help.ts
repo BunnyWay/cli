@@ -58,13 +58,19 @@ export const helpScenarios = [
   spawned(
     "docs/text",
     "scripts docs",
-    "`docs` starts the browser opener with the documentation URL.",
-    { auth: "none" },
+    "`docs` starts the browser opener with the documentation URL, logged out, and without the CLI's API URL in its environment (D12). Before the move the opener was given the caller's whole environment.",
+    { auth: "none", declared: ["D12"] },
+  ),
+  spawned(
+    "docs/logged-in",
+    "scripts docs",
+    "Logged in: the opener is started without the API key in its environment (D12). Before the move it was given the key.",
+    { declared: ["D12"] },
   ),
   spawned(
     "docs/json",
     "scripts docs --output json",
-    "Under JSON `docs` prints no document and still starts the opener.",
-    { auth: "none" },
+    "Under JSON `docs` still starts the opener, and prints the page's address as a document (D1). Before the move it printed no document.",
+    { auth: "none", declared: ["D1", "D12"] },
   ),
 ];

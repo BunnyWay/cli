@@ -200,7 +200,7 @@ export const createScenarios = [
     {
       links: { ".bunny": "{SANDBOX}/outside" },
       outside: true,
-      // No D1: it prints an error now, not the document. Its target under `targets/` is kept, unread: a target is never changed or removed without the owner's ruling.
+      // No D1: it prints an error now, not the document. It has no target under `targets/`: no run can reach a success document.
       declared: ["D13"],
     },
   ),

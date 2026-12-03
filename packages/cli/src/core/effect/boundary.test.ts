@@ -802,8 +802,7 @@ const legacyRule = (
  * is not one of the CLI's own files (`SPAWNING_MODULES` is a list by
  * name; a test below holds it to every file of the CLI outside this family
  * that calls `Bun.spawn`, so a new one fails until it is listed, but a
- * package from the registry that spawns is not seen); a file that reaches the old browser opener through an
- * excepted file; and whatever reaches `Bun` or `process` through `any`. A command on the
+ * package from the registry that spawns is not seen); and whatever reaches `Bun` or `process` through `any`. A command on the
  * bridge that imports the old stack is caught by `legacyRule` first.
  */
 const SPAWNING_MODULES: ReadonlyArray<string> = [
@@ -827,13 +826,8 @@ const PROCESS_BUILTINS: ReadonlyArray<string> = [
   "node:cluster",
 ];
 
-/** Files that still do, each until its command moves. The tree test fails an entry that no longer offends. */
-const PROCESS_EXCEPTIONS: ReadonlyMap<string, string> = new Map([
-  [
-    `${CLI_SRC}/commands/scripts/docs.ts`,
-    "opens the documentation with the old opener",
-  ],
-]);
+/** Files excepted from the rule: none since `scripts docs` moved. The tree test fails an entry that does not offend. */
+const PROCESS_EXCEPTIONS: ReadonlyMap<string, string> = new Map();
 
 const processRule = (file: SourceFile): ReadonlyArray<string> => {
   if (isTest(file.path)) return [];
@@ -1056,7 +1050,7 @@ describe("the tree", () => {
     expect(legacyRule(commandFiles(), LEGACY_IMPORTS)).toEqual([]);
   });
 
-  test("nothing in the scripting commands or the scripting package starts a process or opens a browser itself in a spelling the guard knows, but the files listed", () => {
+  test("nothing in the scripting commands or the scripting package starts a process or opens a browser itself in a spelling the guard knows", () => {
     const files = processGuarded().filter((file) => !isTest(file.path));
     expect(files.length).toBeGreaterThan(80);
     expect(

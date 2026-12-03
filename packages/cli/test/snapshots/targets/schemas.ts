@@ -179,6 +179,9 @@ export const initDocument = z
   })
   .strict();
 
+/** `docs`: the page it opens. It printed no document before it moved, so it has no target. */
+const docsDocument = z.object({ url: z.string().url() }).strict();
+
 export const DOCUMENTS = {
   list: listDocument,
   show: showDocument,
@@ -187,6 +190,7 @@ export const DOCUMENTS = {
   "domains list": domainsListDocument,
   create: createDocument,
   init: initDocument,
+  docs: docsDocument,
 } as const;
 
 export type DocumentName = keyof typeof DOCUMENTS;

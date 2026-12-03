@@ -2,7 +2,7 @@
 
 The Edge Scripting model behind `bunny scripts`: what a script, its releases, its environment, its statistics and a project link are, the ports that reach the account, the ports that reach the machine to make a new project, and the use cases over them. It also houses a second, separate context: pull zones and their hostnames, behind an entry point of its own. It is headless: no prompt, no printing, no `yargs`, no `Bun` API. It is private to this repository, and the CLI consumes it as source.
 
-It holds what every command of `bunny scripts` runs on, `scripts docs` aside, which opens the documentation and needs none of it.
+It holds what the commands of `bunny scripts` run on. `scripts docs` is the one that uses none of it: it only opens the documentation.
 
 ## Layout
 

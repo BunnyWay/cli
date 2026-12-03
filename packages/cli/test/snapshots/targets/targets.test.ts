@@ -20,6 +20,9 @@ const TARGETS_DIR = join(import.meta.dir, "__snapshots__");
 const ADDED_LATER =
   "Added with its command, after the targets were written. Its document is held to its schema by the test of every migrated document below.";
 
+const DOCUMENT_ADDED_LATER =
+  "The scenario is older than the targets; its command printed no document until it moved. Its document is held to its schema by the test of every migrated document below.";
+
 const ADDED_WITH_THE_RECORDING =
   "Added when the fake API was aligned with a recording, after the targets were written: the answer it prints did not exist in the fake before. Its document is held to its schema by the test of every migrated document below.";
 
@@ -39,6 +42,7 @@ const NO_TARGET: Record<string, string> = {
   "create/zone-name-without-zone-json": ADDED_LATER,
   "create/domain-zone-drift-json": ADDED_LATER,
   "init/install-fails-json": ADDED_LATER,
+  "docs/json": DOCUMENT_ADDED_LATER,
   "stats/not-hourly": ADDED_LATER,
   "stats/quiet-json": ADDED_WITH_THE_RECORDING,
   "stats/quiet-hourly-json": ADDED_WITH_THE_RECORDING,
@@ -232,6 +236,7 @@ describe("target documents (D1)", () => {
       "domains list",
       "create",
       "init",
+      "docs",
     ];
     const checked: string[] = [];
     for (const scenario of SCENARIOS) {
@@ -254,6 +259,7 @@ describe("target documents (D1)", () => {
     expect(checked).toContain("stats/zoned-date-json");
     expect(checked).toContain("domains-list/http01-zone-json");
     expect(checked).toContain("init/install-flag-json");
+    expect(checked).toContain("docs/json");
     expect(checked.length).toBeGreaterThan(20);
   });
 

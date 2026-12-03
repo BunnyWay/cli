@@ -1386,10 +1386,11 @@ describe("scripts init: creating the script", () => {
         const exit = yield* ending(DEPLOY, w);
         expect(Exit.isSuccess(exit)).toBe(true);
         expect(texts(w).slice(2, 4)).toEqual([
-          'Could not create script on bunny.net: bunny.net answered the creation of "my-script" with success, in a form this version of the CLI cannot read: the script may exist.',
+          'Could not confirm the script on bunny.net: bunny.net answered the creation of "my-script" with success, in a form this version of the CLI cannot read: the script may exist.',
           "  Run `bunny scripts list` before creating it again: a second script of that name may be made.",
         ]);
         expect(texts(w).join("\n")).not.toContain("bunny scripts create");
+        expect(texts(w).join("\n")).not.toContain("Could not create script");
       }),
   );
 

@@ -278,7 +278,7 @@ bunny scripts domains remove shop.example.com --force
 
 ## `bunny scripts docs`
 
-Open the Edge Scripts documentation in your browser.
+Open the Edge Scripts documentation in your browser. No login is needed. With `--output json` the browser is opened all the same, and the document is `{ "url": "https://bunny.net/docs/scripting" }`.
 
 ```bash
 bunny scripts docs

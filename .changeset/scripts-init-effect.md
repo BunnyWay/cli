@@ -2,7 +2,7 @@
 "@bunny.net/cli": minor
 ---
 
-feat(scripts): `scripts init` moves to the new Effect foundations. With it every command of `bunny scripts` that reaches the API is on them; `scripts docs`, which opens the documentation, is the one that has not moved.
+feat(scripts): `scripts init` moves to the new Effect foundations.
 
 The wizard asks the same questions in the same order, and a run with `--name` makes the same project. What changes:
 
@@ -18,7 +18,7 @@ The wizard asks the same questions in the same order, and a run with `--name` ma
 - `--name` naming a symbolic link that leads nowhere is `Directory "<name>" already exists.`; it was `Could not clone template.` with git's own words.
 - If stripping the template's `.git`, `.changeset` and `.github` fails or is interrupted, the half-made directory is removed; it used to stay, with the template's history.
 - With `--deploy`, a creation the API answers with success in a form the CLI cannot read is a warning that says the script may exist, with the hint to run `bunny scripts list` before creating it again. Before, there were three outcomes: an answer without an id was the warning `Failed to create Edge Script.` with the hint to run `bunny scripts create`, which could make a second script; a page of text, or JSON cut short, was a warning quoting it; an answer with an id and no name was reported as a script created.
-- With `--deploy`, the reason in `Could not create script on bunny.net: …` is the CLI's own sentence when the API cannot be reached, and `API request failed (<status>).` when the API refuses with a body that carries no message the CLI knows how to read; a refusal with a message is printed as the API sent it, as before.
+- With `--deploy`, a creation whose answer cannot be read is reported as `Could not confirm the script on bunny.net: …`, since the script may exist; a creation that failed keeps `Could not create script on bunny.net: …`, and its reason is the CLI's own sentence when the API cannot be reached, and `API request failed (<status>).` when the API refuses with a body that carries no message the CLI knows how to read; a refusal with a message is printed as the API sent it, as before.
 - With `--deploy`, a project that cannot be linked to the script just created (a link file the system refuses, or one that would be written outside the project) is a warning that names the script and its ID, with `bunny scripts link --id <id>` as the next step; the script is still in the JSON document.
 - A defect inside the creation step ends the command as an unexpected error with exit code 2; it was printed as the warning `Could not create script on bunny.net: …`.
 - In the custom-domain step after `--deploy`, the reasons printed in the warnings are the CLI's own sentences, and the wait for DNS stops at once on a failure that waiting cannot fix, as in `scripts create`.

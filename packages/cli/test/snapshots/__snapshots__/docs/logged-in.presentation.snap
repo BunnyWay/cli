@@ -1,0 +1,8 @@
+scenario: docs/logged-in
+
+--- stdout
+
+--- stderr
+ℹ Opening https://bunny.net/docs/scripting
+
+--- end

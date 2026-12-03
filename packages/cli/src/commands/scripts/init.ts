@@ -501,9 +501,12 @@ export const runInit = (
       if (Either.isRight(created)) {
         script = Option.some(created.right);
       } else {
-        yield* output.warn(
-          `Could not create script on bunny.net: ${creationFailureMessage(created.left)}`,
-        );
+        // An answer that cannot be read is no refusal: the script may have been created.
+        const lead =
+          created.left._tag === "ScriptCreationUnread"
+            ? "Could not confirm the script on bunny.net"
+            : "Could not create script on bunny.net";
+        yield* output.warn(`${lead}: ${creationFailureMessage(created.left)}`);
         yield* output.dim(
           created.left._tag === "ScriptCreationUnread"
             ? // Creating again may make a second script: look first.

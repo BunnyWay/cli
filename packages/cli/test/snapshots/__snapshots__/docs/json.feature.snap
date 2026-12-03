@@ -1,7 +1,7 @@
 scenario: docs/json
 harness: spawned
 argv: scripts docs --output json
-declared changes: (none)
+declared changes: D1, D12
 
 exit: 0
 
@@ -10,8 +10,9 @@ reads, as a set: (none)
 credentials seen by the API: (none)
 network refused: (none)
 processes started:
-  <browser opener> https://bunny.net/docs/scripting | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=present SNAPSHOT_CALLER_VAR=absent
+  <browser opener> https://bunny.net/docs/scripting | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=absent
 files: (none)
 json document, keys sorted:
-  (stdout is not one JSON document)
-
+  {
+    "url": "https://bunny.net/docs/scripting"
+  }
