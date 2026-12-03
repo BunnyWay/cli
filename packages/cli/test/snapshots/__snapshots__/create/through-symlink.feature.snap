@@ -1,7 +1,7 @@
 scenario: create/through-symlink
 harness: spawned
 argv: scripts create my-script --type standalone --output json
-declared changes: D13, D29
+declared changes: D13
 
 exit: 1
 
@@ -17,6 +17,6 @@ files:
   .bunny -> <SANDBOX>/outside
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Hint": "<wording>"
+    "error": "<wording>",
+    "hint": "<wording>"
   }

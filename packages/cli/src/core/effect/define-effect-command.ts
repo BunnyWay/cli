@@ -5,9 +5,8 @@ import {
 } from "@bunny.net/effect-kit/api";
 import { Cause, Effect, Exit, type Layer, Option, type Scope } from "effect";
 import type { Argv, CommandModule } from "yargs";
-import { profileExists } from "@/config/index.ts";
 import { defineCommand } from "@/core/define-command.ts";
-import { ApiError, UserError, unauthorizedError } from "@/core/errors.ts";
+import { ApiError, UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
 import type { GlobalArgs } from "@/core/types.ts";
 import type { Browser } from "./browser.ts";
@@ -24,7 +23,8 @@ export interface Tagged {
  * What the user sees for one failure. With a `status` it is presented as an
  * API error: the JSON error document carries `status`, `field` and
  * `validationErrors`, and a 401 or 403 gets the credential hint. Without
- * one it is a usage error. Either way the command exits 1, unless
+ * one it is a refusal of the command's own, with its message and its hint.
+ * Either way the command exits 1, unless
  * `unexpected` is set.
  */
 export interface ErrorPresentation {
@@ -162,9 +162,11 @@ export interface EffectFamily<R, EL extends Tagged, Table extends AnyTable> {
   /** The entries every command of the family shares. Start from `sharedErrors`. */
   readonly errors: Table;
   /**
-   * How the keys of everything the family prints under `--output json` are
-   * written: its documents and its error documents. Left out, they are
-   * printed as built, and an error document is `defineCommand`'s.
+   * How the keys of the documents the family prints under `--output json`
+   * are written. Left out, a document is printed as built. An error
+   * document is `defineCommand`'s either way, with its lower-case keys
+   * (`error`, `hint`, `status`, `field`, `validationErrors`): errors read
+   * the same across the CLI.
    */
   readonly documentKeys?: "pascal";
 }
@@ -339,8 +341,9 @@ export const toThrown = (presentation: ErrorPresentation): Error => {
  * depth. It is what `JSON.stringify` would print that is rewritten, not the
  * value handed in: a `Date` is its instant and an `Option` its JSON form
  * before any key is looked at, as they would be printed without this.
- * Values are untouched, a word that names a kind included. So a document
- * never uses data as a key: a variable's name would be rewritten.
+ * Values are untouched, a word that names a kind included. A document
+ * must therefore not use data as a key: a variable's name would be
+ * rewritten.
  */
 export const pascalKeys = (value: unknown): unknown => {
   const printed = JSON.stringify(value);
@@ -362,39 +365,13 @@ const capitalised = (value: unknown): unknown => {
 /** What a family's `documentKeys` does to a document. */
 type Keys = (document: unknown) => unknown;
 
-/**
- * The error document `defineCommand` prints under `--output json`, for the
- * error it would be given: the same message, hint, status, field and
- * validation errors, by the same rules (a 401 or a 403 gets the credential
- * hint, and a 401 its message). A family that writes its keys its own way
- * prints this itself, since `defineCommand` writes them one way.
- */
-export const errorDocument = (
-  error: Error,
-  args: GlobalArgs,
-): { readonly document: Record<string, unknown>; readonly exitCode: 1 | 2 } => {
-  const isUser = error instanceof UserError;
-  const api = error instanceof ApiError ? error : undefined;
-  const rejected =
-    api !== undefined && (api.status === 401 || api.status === 403)
-      ? unauthorizedError({ ...args, hasProfile: profileExists(args.profile) })
-      : undefined;
-  const hint =
-    rejected?.hint ?? (error instanceof UserError ? error.hint : undefined);
-  const document: Record<string, unknown> = {
-    error:
-      (api?.status === 401 ? rejected?.message : undefined) ?? error.message,
-  };
-  if (isUser && hint) document.hint = hint;
-  if (api !== undefined) {
-    document.status = api.status;
-    if (api.field) document.field = api.field;
-    if (api.validationErrors?.length) {
-      document.validationErrors = api.validationErrors;
-    }
-  }
-  return { document, exitCode: isUser ? 1 : 2 };
-};
+/** One entry per style a family may ask for: a style added to the option and not here does not compile. */
+const KEYS: Readonly<
+  Record<
+    NonNullable<EffectFamily<never, never, AnyTable>["documentKeys"]>,
+    Keys
+  >
+> = { pascal: pascalKeys };
 
 const UNEXPECTED = "An unexpected error occurred.";
 
@@ -441,21 +418,8 @@ const run = async <E extends Tagged, R>(
   effect: Effect.Effect<0 | 1, E, R | Scope.Scope>,
   layer: Layer.Layer<R, Tagged>,
   table: AnyTable,
-  mode: {
-    readonly verbose: boolean;
-    readonly json: boolean;
-    /** Set when the family writes its keys its own way: the error document is then printed here. */
-    readonly keys?: Keys;
-    readonly args: GlobalArgs;
-  },
+  mode: { readonly verbose: boolean; readonly json: boolean },
 ): Promise<void> => {
-  /** Ends the command on `error`: thrown for `defineCommand` to print, or printed here with the family's keys. */
-  const end = (error: Error): never => {
-    if (!mode.json || mode.keys === undefined) throw error;
-    const { document, exitCode } = errorDocument(error, mode.args);
-    console.log(JSON.stringify(mode.keys(document)));
-    return process.exit(exitCode);
-  };
   const interrupt = new AbortController();
   const onSigint = () => {
     // A second Ctrl-C does not wait for the finalizers of the first.
@@ -483,7 +447,7 @@ const run = async <E extends Tagged, R>(
     if (presentation.detail !== undefined) {
       logger.debug(presentation.detail, mode.verbose);
     }
-    return end(toThrown(presentation));
+    throw toThrown(presentation);
   }
   // Under JSON with `--verbose`, the best-effort description goes to stderr as a debug line, never into the document.
   if (mode.json) {
@@ -494,7 +458,7 @@ const run = async <E extends Tagged, R>(
       mode.verbose,
     );
   }
-  return end(toDefect(exit.cause, mode.json));
+  throw toDefect(exit.cause, mode.json);
 };
 
 const print = <Result>(
@@ -514,7 +478,9 @@ const print = <Result>(
 /**
  * The bridge from a yargs command to an Effect program, for one command
  * family. It is built on `defineCommand`, unchanged, so help, flag
- * grouping and the way an error is printed are the CLI's.
+ * grouping and the way an error is printed are the CLI's, under
+ * `--output json` too. One thing a family may set apart is `documentKeys`:
+ * its documents are then printed with the keys the family asks for.
  *
  * A command's effects run in one scope, closed when the command ends, so
  * a stage may acquire what a later stage uses.
@@ -530,8 +496,10 @@ export const effectCommands = <
 >(
   family: EffectFamily<R, EL, Table> & NamedEntries<Table>,
 ): EffectCommands<R, EL, Table> => {
-  const keys = family.documentKeys === "pascal" ? pascalKeys : undefined;
-  const written: Keys = keys ?? ((document) => document);
+  const written: Keys =
+    family.documentKeys === undefined
+      ? (document) => document
+      : KEYS[family.documentKeys];
   return {
     staged:
       <A = NoArguments>() =>
@@ -572,12 +540,7 @@ export const effectCommands = <
               }),
               family.layer(args),
               { ...family.errors, ...def.errors },
-              {
-                verbose: args.verbose,
-                json: args.output === "json",
-                keys,
-                args,
-              },
+              { verbose: args.verbose, json: args.output === "json" },
             ),
         }),
 
@@ -603,12 +566,7 @@ export const effectCommands = <
               }),
               family.layer(args),
               { ...family.errors, ...def.errors },
-              {
-                verbose: args.verbose,
-                json: args.output === "json",
-                keys,
-                args,
-              },
+              { verbose: args.verbose, json: args.output === "json" },
             ),
         }),
   };

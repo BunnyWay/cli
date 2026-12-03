@@ -1,7 +1,7 @@
 scenario: domains-add/zone-broken-json
 
 --- stdout
-{"Error":"API returned a 200 response that is not valid JSON.","Hint":"new.example.net was added to pull zone 2001 before this error.","Status":200}
+{"error":"API returned a 200 response that is not valid JSON.","hint":"new.example.net was added to pull zone 2001 before this error.","status":200}
 
 --- stderr
 

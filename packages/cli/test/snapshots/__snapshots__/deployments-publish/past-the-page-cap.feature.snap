@@ -1,7 +1,7 @@
 scenario: deployments-publish/past-the-page-cap
 harness: spawned
 argv: scripts deployments publish 3004 1001 --force --output json
-declared changes: D23, D29
+declared changes: D23
 
 exit: 1
 
@@ -65,6 +65,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Hint": "<wording>"
+    "error": "<wording>",
+    "hint": "<wording>"
   }

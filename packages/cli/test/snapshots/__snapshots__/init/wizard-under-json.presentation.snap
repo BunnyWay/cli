@@ -1,7 +1,7 @@
 scenario: init/wizard-under-json
 
 --- stdout
-{"Error":"Directory name is required.","Hint":"Pass --name <directory>."}
+{"error":"Directory name is required.","hint":"Pass --name <directory>."}
 
 --- stderr
 

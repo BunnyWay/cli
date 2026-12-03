@@ -56,6 +56,8 @@ Bun workspace monorepo. Run `ls packages/` for the authoritative list; the platf
 | `@bunny.net/database-openapi`     | no        | OpenAPI description of the REST surface.                                                     |
 | `@bunny.net/database-studio`      | no        | Local web UI served by `db studio`.                                                          |
 | `@bunny.net/config`               | no        | Zod schemas, types, and JSON Schema for `bunny.jsonc`.                                       |
+| `@bunny.net/effect-kit`           | no        | Headless foundations for command families on Effect: API failures, clients, host services.   |
+| `@bunny.net/scripting`            | no        | The Edge Scripting model behind `bunny scripts` on Effect, and the pull-zone context.        |
 | `@bunny.net/stream-import`        | yes       | Headless Stream import engine: discovery, dedup, collection mapping, fetch, resumable state. |
 | `@bunny.net/stream-import-<src>`  | yes       | One source adapter per package: vimeo, s3, wistia, mux, cloudflare, jwplayer, brightcove.    |
 
@@ -81,10 +83,10 @@ packages/cli/src/
 - **Namespaces are directories** with an `index.ts` calling `defineNamespace()`. Leaf commands are `.ts` files calling `defineCommand()`.
 - **Top-level commands** (`login`, `logout`, `whoami`, `open`, `docs`, `api`) register directly in `cli.ts`.
 - **Import CLI-internal modules with `@/`, not `../`.** The root `tsconfig.json` maps `@/*` to `packages/cli/src/*`; `bun run`, `bun test`, `bun build --compile`, and `tsc` all honour it. Repo-root assets the CLI embeds at bundle time have their own mappings, `@templates/*` and `@skills/*`, so no import climbs out of the package on a `../` chain. Same-directory `./` imports stay relative, and so does the CLI's own `package.json`. The aliases are CLI-only: the published packages emit through `tsc`, which does not rewrite `paths` on emit.
-- **`commands/` do not create API clients.** API work goes in `tools/`; see "Tools layer". `core/tools-boundary.test.ts` ratchets the remaining direct uses down.
+- **`commands/` do not create API clients.** API work goes in `tools/`, or, in a family that has moved to Effect, in the family's package; see "Tools layer" and "Effect commands". `core/tools-boundary.test.ts` ratchets the remaining direct uses down.
 - **`core/` never imports from `commands/`.** Layering is one-way. When two domains need the same vocabulary, lift it into `core/` and re-export, do not import upward or duplicate.
 - **Keep `core/` mostly flat.** A cohesive reusable feature spanning several files may take a subdirectory (`core/hostnames/`).
-- **Error classes live in the SDK.** `UserError` and `ApiError` come from `@bunny.net/openapi-client` because the SDK needs them; `core/errors.ts` re-exports them and adds the CLI-only helpers (`unauthorizedError`, `errorMessage`). Throw `UserError` with a hint rather than adding subclasses.
+- **Error classes live in the SDK.** `UserError` and `ApiError` come from `@bunny.net/openapi-client` because the SDK needs them; `core/errors.ts` re-exports them and adds the CLI-only helpers (`unauthorizedError`, `errorMessage`). Throw `UserError` with a hint rather than adding subclasses. Commands on the Effect bridge do not throw them: see "Effect commands".
 
 ---
 
@@ -135,7 +137,9 @@ Groups subcommands and enforces `demandCommand(1)`, so a bare namespace shows he
 
 `packages/cli/src/tools/` holds the work; `commands/` holds the experience. It was a separate `@bunny.net/tools` package, folded into the CLI because the CLI was its only host; keep the boundary clean so it can be extracted again if an MCP or other tool host ships.
 
-**Target architecture.** Every remote operation lives in a tool; a CLI command is glue: flags in, prompts and confirmations, tool invocation, rendering out. Command modules must not create API clients or call endpoints directly. `packages/cli/src/core/tools-boundary.test.ts` enforces this with an explicit `PENDING_MIGRATION` allowlist: new direct client use fails the test, and migrating a family removes its entries (the list only shrinks). Currently migrated: `apps registries`, `registry`, `stream import`. Host-inherent flows stay in the CLI even at the end state: `auth login` (browser plus loopback callback), docker build/push in `apps deploy`, interactive pickers, and `.env`/`bunny.jsonc` writes.
+**The rule.** A CLI command is glue: flags in, prompts and confirmations, a call to headless work, rendering out. Command modules must not create API clients or call endpoints directly. `packages/cli/src/core/tools-boundary.test.ts` enforces this with an explicit `PENDING_MIGRATION` allowlist: new direct client use fails the test, and migrating a family removes its entries (the list only shrinks). Host-inherent flows stay in the CLI even at the end state: `auth login` (browser plus loopback callback), docker build/push in `apps deploy`, interactive pickers, and `.env`/`bunny.jsonc` writes.
+
+**Two mechanisms hold the headless work; Effect is where the CLI is going.** This section describes the first: tools, with Zod schemas, on the `openapi-fetch` clients. The commands defined with `defineToolCommand`, and those that call `tool.invoke`, are on it; `PENDING_MIGRATION` lists the command files that still create their own clients. The second is Effect (see "Effect commands" below): typed failures, the generated Effect clients, and a domain model per family in its own package. The whole CLI is meant to move there, one family at a time, and `bunny scripts` is the first: every one of its commands is on Effect since 2026-11-27, and a new command in it is defined on the bridge (`scripts.staged` or `scripts.flow`). The one scripting file left on `PENDING_MIGRATION` is the seam to the old Bunny DNS functions, which goes when the DNS family moves. A family that has not moved keeps what it uses today, and a new command in it uses `defineToolCommand`. No second family has started on Effect; when one does, and which, is the owner's decision.
 
 ### `defineTool(def)`
 
@@ -198,6 +202,113 @@ Commands that orchestrate several tools stay on `defineCommand` and call `tool.i
 2. Put shared API calls in the namespace's `api.ts` and the normalized shape in `model.ts`. If the CLI already has that helper, move it and re-export from the CLI module so existing call sites keep working.
 3. Wrap it with `defineToolCommand` in `packages/cli/src/commands/...`.
 4. When the wrap removes a command's last direct client use, delete its entry from `PENDING_MIGRATION` in `core/tools-boundary.test.ts`.
+
+---
+
+## Effect commands
+
+`packages/cli/src/core/effect/` is the CLI's edge for command families on Effect v3, and `@bunny.net/effect-kit` holds what such a family needs below the CLI. Neither names a family: `core/effect/fixture/` is a family that is not scripting, mounted only by its test, and it must keep working without an edit to the shared code.
+
+### `effectCommands(family)`
+
+A family calls it once with its layer and the error entries its commands share, and defines each command through the result. Both forms are built on `defineCommand`, unchanged, so help, flag grouping and the way an error is printed are the same for every command of the CLI, under `--output json` too.
+
+```typescript
+const family = effectCommands({
+  layer: (args) => Layer.provideMerge(widgetsLayer(zoneAccess), edgeLayer(args)),
+  errors: {
+    ...sharedErrors,
+    WidgetNotFound: (failure: WidgetNotFound) => ({
+      message: `Widget ${failure.id} not found.`,
+      status: 404,
+    }),
+  },
+});
+
+export const showCommand = family.staged<{ id: number }>()({
+  command: "show <id>",
+  describe: "Show a widget.",
+  builder: (yargs) => yargs.positional("id", { type: "number", demandOption: true }),
+  prepare: (args) => Effect.as(requireLogin, args.id), // flags in; may prompt, may read
+  program: (id) => Effect.flatMap(Widgets, (widgets) => widgets.get(id)), // the use case: no prompt, no output
+  render: (widget) =>
+    Effect.flatMap(Output, (output) => output.log(`${widget.Id}  ${widget.Name}`)),
+  json: (widget) => ({ id: widget.Id, name: widget.Name }),
+  errors: {},
+});
+```
+
+The snippet is the fixture's `show`, shortened; `core/effect/fixture/widgets.ts` has the whole family. The fixture keeps its adapter layer beside its commands and hands the client's own type through its service; a real family keeps the layer in its package and returns its own domain types.
+
+- **`staged`** is a command that is one use case: `prepare` turns flags into the input (it may prompt and read, and returns `Declined` when the person declines a confirmation), `program` is the use case, `render` prints text, `json` builds the `--output json` document, `exitCode` may return 1 to exit non-zero after the output is printed in full, and `after` runs once the output is printed, in every format but JSON. One exception is recorded, not a pattern to copy: `scripts show` reads its hostnames in `prepare`, because a warning about a pull zone that cannot be read has to reach stderr in every format and no stage after `program` may print under `--output json`. A second command that needs this is the moment to give the bridge a way to carry warnings in the result and print them in every format.
+- **`flow`** is for a command that interleaves prompts, output and several use cases (`create`, `init`): one effect that prints its own text and returns the result `json` builds the document from.
+- **Use cases never prompt and never print**, and the types hold it: `program` is not accepted if it requires `Prompt`, `Output`, `Browser` or `Interactivity`. Prompting, confirming and offering are stages around a use case, in the command.
+- **One layer per invocation, built once**, and one scope: what a stage acquires is released before the process exits.
+- **A command reaches an API through its family's package**, never by importing a generated client, `@effect/platform` or `@bunny.net/effect-kit/api`. For `bunny scripts` that package is `@bunny.net/scripting`, and `commands/scripts/family.ts` holds the family: its layer, the error-table entries its commands share, and the two failures that belong to the CLI stage and not to the model (`InvalidScriptId`, `NoScriptsToPick`). A command that has moved is defined with `scripts.staged` or `scripts.flow` from it; `commands/scripts/select-script.ts` is the picker and the link offer for those commands, `documents.ts` builds the JSON documents they share, and `interactive.ts`, the picker of the old stack, is gone since the last command that used it moved. `selector-flags.ts` holds the `[id]` and `--link` flags. Pull zones and hostnames are a second context in the same package, behind its own entry point, `@bunny.net/scripting/pullzone`; the family's layer merges the two, and a command joins them.
+- **Effect `Schema` is the contract inside the Effect packages**: a family's package decodes what it reads (a manifest, a flag that becomes an identifier) and describes its values with `Schema`, where the tools layer uses Zod. The `--output json` document is built by the command's `json` from domain values, so its shape is the command's and is pinned by the snapshots, not derived from an API model.
+- **`documentKeys` sets how the keys of a family's JSON documents are written.** A family may set `documentKeys: "pascal"` on `effectCommands`: the bridge then prints every key of its documents with a capital first letter. `bunny scripts` sets it, on the owner's ruling of 2026-11-27, made so that the commands that used to print the API's PascalCase body and the ones that printed the CLI's camelCase documents read alike. Its `json` functions build camelCase objects, and a document must not use data as a key, since the key would be rewritten. An error document is not a family's: it keeps `{ "error", "hint", "status", "field", "validationErrors" }` from `defineCommand`, whatever the family sets (owner, 2026-12-01).
+
+### How a command ends
+
+| Ending                                           | Printed                                                            | Exit |
+| ------------------------------------------------ | ------------------------------------------------------------------ | ---- |
+| A result                                         | the output, on stdout                                              | 0    |
+| A result for which `exitCode` returns 1          | the output, in full, on stdout                                     | 1    |
+| A declined confirmation (`prepare` → `Declined`) | `Cancelled.` on stdout                                             | 0    |
+| A failure                                        | the error, as below: on stderr, or as the JSON document on stdout  | 1    |
+| A defect                                         | the unexpected error, on stderr, or as the JSON document on stdout | 2    |
+| An interrupt (Ctrl-C)                            | nothing more                                                       | 130  |
+
+One failure exits 2: `ApiUnreachable`, below.
+
+On Ctrl-C the bridge interrupts the program, waits for its finalizers, and exits 130 itself; a second Ctrl-C exits at once. While a prompt holds the terminal, Ctrl-C is a key, not a signal: the prompt ends unanswered, which is a failure for a pick and a "no" for a confirmation, as on the rest of the CLI.
+
+### Failures and the error table
+
+An expected failure is a `Data.TaggedError` in the error channel, never a thrown `UserError`. What the user sees for it is decided in one place, the error table: an entry per failure tag, giving `message`, and optionally `hint`, `status`, `field`, `validationErrors`, `detail` (a line printed under `--verbose` only) and `unexpected` (present it as an unexpected error, exit 2). An entry with a `status` is printed as an `ApiError` (so the JSON error document carries `status`, and a 401 or 403 gets the credential hint); one without is printed as a `UserError`.
+
+The table is total, and the compiler checks it: a failure tag with no entry does not compile, in `prepare`, `program`, `after`, a flow or the layer; a failure that is not a tagged error, or whose tag is any string, is refused; and a command's own table may hold only the entries the family's lacks. `sharedErrors` holds the entries every family shares: `NotLoggedIn` and `ProfileNotFound`, the kit's API failures, and `LegacyFailure`. A family that keeps a property out of its `--verbose` output though it is no secret (a script's source, for `bunny scripts`) names it once and gives that list to both `edgeLayer(args, { withhold })` and `sharedErrorsFor(withhold)`: the first covers the traced bodies, the second the detail of a failure, and a list given to one alone leaves the other printing it. `PromptUnanswered` is not among them: a command that prompts carries its own entry, since a cancelled pick and an unanswerable gate read differently.
+
+`@bunny.net/effect-kit/api` maps what a generated client fails with to these failures, matched on `_tag`:
+
+| Failure            | When                                                                                               |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| `ApiRejected`      | An error status. The message is the API's when the body is one of Bunny's error shapes             |
+| `ApiDrift`         | A success the spec does not describe: a body the schema rejects, an undeclared status              |
+| `ApiGarbled`       | An answer that is not JSON where JSON was due, on any status                                       |
+| `ApiUnreachable`   | No answer. Printed as an unexpected error, exit 2, as a thrown `fetch` failure is on the old stack |
+| `ApiInputRejected` | The input does not fit the operation; nothing was sent                                             |
+
+A command on Effect that guards a destructive action calls `requireConfirmable` from `core/effect/confirm.ts` before its gate: with `--force` nothing is asked, and where nobody can answer (the output is JSON, or either end is not a terminal) it fails with `ConfirmationNeedsForce`, which the command words.
+
+A write that ends in `ApiDrift` has usually happened, and the adapters do not leave one there when they can tell: where a write's answer is not read, any 2xx whose body is JSON or absent is taken as done (`doneOnAnySuccess` in the kit's `api` entry; a declared 2xx that can carry a body, the certificate request's 200, is read by its adapter for the same reason), and what stays `ApiDrift` is a 2xx carrying text, which is a proxy's page for a request that may never have arrived. A decode failure quotes the response it failed on and an input failure quotes the request, so **no message, hint or JSON error document is built from a cause**: `describeCause` in the kit builds what `--verbose` prints, from field paths and what the schema expected, never the value found.
+
+### Old code inside a flow
+
+`fromLegacy(() => promise)` runs code still on the old stack: a thrown `UserError` or `ApiError` becomes the failure `LegacyFailure`, presented exactly as that code would have presented it, and anything else stays a defect. It takes a function, not a promise, so the old code starts when the effect runs. `core/effect/legacy-imports.ts` lists every import a command on the bridge (one that imports the edge or the scripting package, or a command file that does) still takes from `commands/scripts/api.ts` or `interactive.ts` (the old helpers of the scripting commands: both are gone and stay guarded names), `@/core/hostnames/`, `@/commands/dns/`, a client factory of `@bunny.net/openapi-client` or `clientOptions`, each with its reason and a `// TODO(effect-migration):` comment above the import. The list only shrinks. One file is the seam between the two stacks for API work: `commands/scripts/hostnames/index.ts` builds the old core client from `ApiCredential` (the run's one credential, so `--verbose` prints one credential line and both stacks send one key to one host) and gives Bunny DNS over it as the `BunnyDns` service (finding a zone, its two offers, and linking the directory to a zone). It is the one place the account key is turned back into a string outside the generated client. Nothing on the legacy list adds a hostname, issues a certificate or sets force SSL: those go through the pull-zone context.
+
+### The edge's services
+
+| Service         | What it is                                                                                     |
+| --------------- | ---------------------------------------------------------------------------------------------- |
+| `Prompt`        | `core/ui.ts`, unchanged. A gate and an offer are different operations: they decide exit codes  |
+| `Output`        | `logger`                                                                                       |
+| `Interactivity` | The questions commands ask about the terminal, which differ when one end is piped              |
+| `Browser`       | Opens a URL                                                                                    |
+| `ApiCredential` | `resolveConfig`, resolved once per run and only when a command asks; the key stays `Redacted`  |
+| `HttpClient`    | The kit's transport, with the CLI's user agent and the `--verbose` lines                       |
+| `TlsProbe`      | One HTTPS handshake with a hostname: a certificate that verifies, one that does not, no answer |
+| `DnsResolver`   | Whether a hostname is seen pointing at a target, from this machine and a public resolver       |
+
+`TlsProbe` and `DnsResolver` are tags only in `core/effect/`: until the shared hostnames module moves, their live implementations wrap its functions and so sit with the family that uses them (`commands/scripts/domains/live.ts`), on the legacy list.
+
+The kit's host services (`ProjectDirectory`, `ProcessRunner`, `Progress`, `EnvFile`) have their live implementations in `core/effect/host/`. `ProjectDirectory` owns every write under `.bunny/`: mode `0o600`, and no write through a symbolic link that leaves the project. `ProcessRunner` starts a child without the CLI's own credentials in its environment. So a file in `commands/scripts/` or in the scripting package does not start a process or open a browser itself: the process guard in the boundary test refuses `Bun.spawn`, `Bun.$`, the process built-ins, the modules named in its `SPAWNING_MODULES` and `openBrowser` of `core/ui.ts` there, excepts no file since `scripts docs` moved, and says in its docblock what it does not see.
+
+### What guards it
+
+`core/effect/boundary.test.ts` reads the imports each file really makes, under whichever spelling (`@/`, relative, or a package name; with or without the file's extension, and through `..` or a doubled slash), and fails when: a command imports a generated client, `@effect/platform`, the kit's `api` entry or a package's `testing` entry; the kit uses `Bun` outside `testing/`, its tests and its contract files, or imports the scripting package, the CLI or `prompts`; the scripting package (`packages/scripting/`) imports the CLI, `yargs` or `prompts`, uses `Bun`, or points a layer outward (`domain/` imports only `effect` and other domain files; `ports/` and `usecases/` import no generated client, no built-in module, no adapter and nothing else of the package outside the three model layers; type-only imports count, since a generated type in a port's signature is what the layers are there to refuse), or lets the pull-zone context (`pullzone/`) and the scripting model import each other, in either direction; a service of the scripting package is declared outside `<module>/ports/`, or has no contract run in memory and over HTTP (a host port, which reaches the machine and not the API, runs its contract in memory and on its real adapter instead, in the test the rule's list names); `core/effect/` imports the scripting package, a client factory of the old stack or `clientOptions`; anything in the kit or the edge reveals a redacted value outside a test; a file of the scripting package or of `commands/scripts` reveals one, other than the adapter that sends a script secret and the seam that hands the account key to the old client; a host service's contract is not run both in memory and live; the `[install]` table of `bunfig.toml` says anything but the release age and the three excluded client packages; or the legacy list and the tree disagree, in either direction. Each rule has planted offenders in the same file. The package rules name scripting, the one family so far; a second family adds its package to the test.
+
+A port has a `<port>.contract.ts` beside it, stating its behaviour once, and every implementation runs it from a `*.contract.test.ts`. For the kit's host services that is two files per port, because the kit cannot import the CLI: the kit runs the contract in memory, and `core/effect/host/` runs the same contract against the live implementation. A port of a family's package has both files in the package, and its contract runs against the in-memory adapter and against the HTTP adapter over the fake API, in memory and on a loopback socket; the boundary test fails when a port of `packages/scripting/` has no contract, or a run that leaves out either one. A port of a package that reaches the machine and not the API (a host port: `TemplateSource`, `ProjectFiles`, `PackageManagers`) has no HTTP adapter: its contract runs in memory beside it and on its real adapter, in the package when the adapter can be run on a temporary directory, and in the CLI when it needs the CLI's own process runner, as `git clone` does. The boundary test holds the list of host ports and where each one's adapter run is. `@bunny.net/effect-kit/testing` has the runner, `effectTest` for `bun test`, the in-memory host services, and `fakeApi(handler)`, which mounts one request handler both in memory and on a loopback socket, behind the real transport.
 
 ---
 
@@ -277,11 +388,14 @@ Under `--output json` the error payload carries all available context (`error`, 
 
 `defineCommand()` also normalizes every 401 to one message with a hint naming the credential source (flag, env, or profile) and the matching `bunny login` command, and rejects `NaN` on any `type: "number"` option or positional before the handler runs, so a typo like `--ttl abc` never reaches the API.
 
-| Exit code | Meaning                                           |
-| --------- | ------------------------------------------------- |
-| 0         | Success                                           |
-| 1         | User error (bad input, missing config, API error) |
-| 2         | Unexpected/internal error                         |
+A command on Effect does not throw these: its failures are tagged errors, and its family's error table says how each is printed (see "Effect commands"). The table's entries are thrown as `UserError` or `ApiError` at the edge, so what reaches the user, and the JSON error document, have one shape across the CLI. The generated Effect clients do not go through `authMiddleware()`; `@bunny.net/effect-kit/api` reads the same error shapes and gives the same default message per status.
+
+| Exit code | Meaning                                                 |
+| --------- | ------------------------------------------------------- |
+| 0         | Success                                                 |
+| 1         | User error (bad input, missing config, API error)       |
+| 2         | Unexpected/internal error                               |
+| 130       | Interrupted with Ctrl-C (commands on the Effect bridge) |
 
 ---
 
@@ -363,7 +477,7 @@ The CLI must be fully usable by agents, scripts, and pipelines.
 
 - **Prompt for what can be asked for.** A required value the user could type or pick in a prompt (a name, an ID, a local file, a URL) is an optional positional (`[file]`, not `<file>`), asked for interactively and rejected with a usage hint otherwise. A bare `<arg>` lets yargs fail with "Not enough non-option arguments" before the handler can prompt. `localFileArg()` in `core/file-arg.ts` handles local file paths.
 - **Every prompt has a flag equivalent.** Confirmations get `--force`; text and password input get a named flag. If a required value is missing and no flag supplied it, **error immediately rather than blocking on stdin**.
-- **Under `--output json`**: valid JSON on stdout, one object or array per command. Errors are JSON too (`{ "error": ..., "hint": ... }`), handled by `defineCommand()`. No spinners, no colors, no tables, no blank lines. Exit codes still apply.
+- **Under `--output json`**: valid JSON on stdout, one object or array per command. Errors are JSON too (`{ "error": ..., "hint": ... }`), handled by `defineCommand()`, for every family: a family's `documentKeys` reaches its documents, never its errors. No spinners, no colors, no tables, no blank lines. Exit codes still apply.
 - **Prompts are suppressed entirely under `--output json`**, so flags become the only way to opt into follow-up behaviour. Commands with interactive follow-ups expose paired flags (`--link`/`--no-link`, `--token`/`--no-token`, `--save-env`/`--no-save-env`) and report what happened in the JSON payload.
 
 ### Agent skill installer
@@ -469,7 +583,19 @@ handler: async ({ profile, apiKey, verbose }) => {
 
 **Import from `@bunny.net/openapi-client`, never relative paths.** Import generated types from the per-API entrypoints (`@bunny.net/openapi-client/core`); the older `generated/<spec>.d.ts` paths still work.
 
+### Effect clients
+
+A family on Effect uses the generated Effect 3 clients (`@bunny.net/api-client-effect-*`) instead of the factories above. The two stacks coexist until every family has moved; a command file uses one or the other, and a piece left on the old one inside an Effect command is on the legacy list.
+
+- **Build a client with `apiClient(Tag, access)`** from `@bunny.net/effect-kit/api`, in the family's adapter layer. `access` yields the credential and the base URL together; for the account key it is `accountAccess(BUNNY_API_URL)` from `core/effect/credential.ts`. Nothing is built on a client's `Default` layer, which would send a test's request to the real host, or on `BunnyCredentials.fromEnv()`, which ignores `--api-key` and the profile.
+- **Each client gets its own credential.** Every generated client reads the same `BunnyCredentials` tag, so one credentials layer under two clients would send the account key to a host whose credential is something else (Storage takes a zone password).
+- **Map failures with `withApiFailures`** at the adapter, and to a domain error where a use case reacts to the refusal.
+- **Read an answer into the model with `readAnswer(schema, operation, status)`**: the specs mark most fields optional, so an adapter states with its own schema what its model cannot do without, and an answer that lacks it is `ApiDrift`, described by field and never by value.
+- **Transport is the CLI's one `HttpClient` layer**: the user agent and the `--verbose` lines live there. A header set per call, or a second client built in a command, is wrong.
+
 ### Type conventions
+
+In a family's model on Effect, the vocabulary is the other way round on purpose: the domain defines its own types, a generated type appears only in an adapter, and the adapter maps between them. The one other place is the package's fake of the API under `testing/`, which stands on the wire's side: it types its answers by the generated schemas so that a client upgrade that changes one fails a test. The rule below is for command code on the `openapi-fetch` clients.
 
 Prefer generated schema types over inline primitives:
 
@@ -616,14 +742,14 @@ Publish jobs for independently versioned packages are gated on a version bump de
 3. Merge the Release PR to bump versions.
 4. The release workflow builds all platforms, publishes platform packages then the CLI, and creates the GitHub release.
 
-CI runs `bun run typecheck` and `bun test` on every PR.
+CI runs `bun run typecheck`, the scripting scope check (`scripts/check-scripting-scope.ts`) and `bun test` on every PR.
 
 ---
 
 ## Adding a new command
 
 1. Create a directory under `packages/cli/src/commands/` for the domain.
-2. `index.ts` with `defineNamespace()` for a group; a `.ts` file per leaf with `defineToolCommand()` over a tool in `packages/cli/src/tools/` (or `defineCommand()` calling `tool.invoke()` when one command orchestrates several tools).
+2. `index.ts` with `defineNamespace()` for a group: a namespace is a directory whose `index.ts` calls it. A `.ts` file per leaf with `defineToolCommand()` over a tool in `packages/cli/src/tools/` (or `defineCommand()` calling `tool.invoke()` when one command orchestrates several tools). In a family that has moved to Effect, the leaf is `family.staged()` or `family.flow()` over a use case in the family's package, and steps 7 to 10 are the edge's: `requireLogin` checks that a key is configured (the key itself reaches the client through `accountAccess`, see "Effect clients"), output is `Output`, an expected failure is a tagged error with an entry in the error table, and a confirmation is `Prompt.gate`.
 3. Define flags in `builder`. Use positionals for required arguments (`command: "create <name>"`).
 4. **Add a flag equivalent for every prompt** so the command is fully scriptable.
 5. Use `preRun` for validation that should block execution.
@@ -634,6 +760,7 @@ CI runs `bun run typecheck` and `bun test` on every PR.
 10. Guard destructive confirmations with `requireConfirmable`.
 11. Register the command in `packages/cli/src/cli.ts`.
 12. Update `packages/cli/README.md`. Update this file only if you changed a **rule**, not a command.
+13. Regenerate the help snapshots. `packages/cli/test/snapshots/` pins the root help, each namespace's help and the completion script, so a new, moved or re-described command fails `bun test` until you run `UPDATE_SNAPSHOTS=1 bun test packages/cli/test/snapshots/snapshots.test.ts` and commit the changed snapshots after reading their diff. For a command under `bunny scripts`, add scenarios too: `packages/cli/test/snapshots/README.md` says how. `scripts/check-scripting-scope.ts` runs in CI and fails a change to scripting code that moves a scenario's feature snapshot without a declared change, or touches files outside its allowlist.
 
 ---
 

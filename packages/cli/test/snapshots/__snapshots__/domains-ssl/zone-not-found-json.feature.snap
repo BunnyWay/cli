@@ -1,7 +1,7 @@
 scenario: domains-ssl/zone-not-found-json
 harness: spawned
 argv: scripts domains ssl plain.example.org 1001 --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 1
 
@@ -16,7 +16,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Field": "PullZone",
-    "Status": 404
+    "error": "<wording>",
+    "field": "PullZone",
+    "status": 404
   }

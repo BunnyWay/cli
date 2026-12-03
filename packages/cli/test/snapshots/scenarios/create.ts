@@ -51,7 +51,7 @@ export const createScenarios = [
   spawned(
     "create/standalone-json",
     "scripts create my-script --type standalone --output json",
-    "The document: `type` is the kind as a word (D1). Before the move, `scriptType` as a number.",
+    "The document: `Type` is the kind as a word (D1). Before the move, `scriptType` as a number.",
     { declared: ["D1", "D20"] },
   ),
   spawned(
@@ -83,7 +83,7 @@ export const createScenarios = [
   spawned(
     "create/no-pull-zone-no-link",
     "scripts create my-script --type standalone --no-pull-zone --no-link --output json",
-    "--no-pull-zone and --no-link: no zone asked for, no manifest written, `hostname: null`.",
+    "--no-pull-zone and --no-link: no zone asked for, no manifest written, `Hostname: null`.",
     { declared: ["D1"] },
   ),
   spawned(
@@ -163,7 +163,7 @@ export const createScenarios = [
   spawned(
     "create/domain-fails-json",
     "scripts create my-script --type standalone --domain shop.example.com --output json",
-    "A result with exit 1: the script is created and linked, the document carries `customDomainError`.",
+    "A result with exit 1: the script is created and linked, the document carries `CustomDomainError`.",
     { declared: ["D1", "D20"] },
   ),
   spawned(
@@ -406,13 +406,13 @@ export const createScenarios = [
   spawned(
     "create/domain-no-zone-json",
     "scripts create my-script --type standalone --domain shop.example.net --output json",
-    "The same under JSON: `customDomain: null`, no error key, exit 0.",
+    "The same under JSON: `CustomDomain: null`, no error key, exit 0.",
     { api: creation({ status: 201, body: CREATED }), declared: ["D1"] },
   ),
   spawned(
     "create/domain-add-500-json",
     "scripts create my-script --type standalone --domain shop.example.net --output json",
-    "--domain under JSON with the add answering 500: the script is created and linked, `customDomainError` is the API's sentence, exit 1.",
+    "--domain under JSON with the add answering 500: the script is created and linked, `CustomDomainError` is the API's sentence, exit 1.",
     {
       api: fault({ method: "POST", path: /\/addHostname$/, status: 500 }),
       declared: ["D1"],
@@ -427,7 +427,7 @@ export const createScenarios = [
   spawned(
     "create/domain-zone-unread-json",
     "scripts create my-script --type standalone --domain shop.example.net --output json",
-    "--domain under JSON where the add works and the new zone cannot be read afterwards: `customDomainError` says the domain was added and the zone could not be read, exit 1 (D27). Before the move it was the read's sentence alone, as if the add had failed.",
+    "--domain under JSON where the add works and the new zone cannot be read afterwards: `CustomDomainError` says the domain was added and the zone could not be read, exit 1 (D27). Before the move it was the read's sentence alone, as if the add had failed.",
     {
       api: fault({ method: "GET", path: NEW_ZONE, status: 500 }),
       declared: ["D1", "D27"],
@@ -442,7 +442,7 @@ export const createScenarios = [
   spawned(
     "create/domain-add-text-answer-json",
     "scripts create my-script --type standalone --domain shop.example.net --output json",
-    "--domain under JSON with the add answered 200 with a page of text: not the API's yes; `customDomainError` is the family's sentence for an answer it cannot read (D16). Before the move, the old client's sentence quoting the page.",
+    "--domain under JSON with the add answered 200 with a page of text: not the API's yes; `CustomDomainError` is the family's sentence for an answer it cannot read (D16). Before the move, the old client's sentence quoting the page.",
     {
       api: fault({
         method: "POST",
@@ -484,7 +484,7 @@ export const createScenarios = [
   spawned(
     "create/domain-zone-drift-json",
     "scripts create my-script --type standalone --domain shop.example.net --output json",
-    "--domain under JSON where the add works and the new zone's answer does not decode (a hostname without an id): `customDomainError` says the domain was added and the zone could not be read, exit 1 (D16, D27). Before the move the document held the custom domain, with a null CNAME target, and the exit code was 0. Recorded after the move only.",
+    "--domain under JSON where the add works and the new zone's answer does not decode (a hostname without an id): `CustomDomainError` says the domain was added and the zone could not be read, exit 1 (D16, D27). Before the move the document held the custom domain, with a null CNAME target, and the exit code was 0. Recorded after the move only.",
     {
       api: fault({
         method: "GET",

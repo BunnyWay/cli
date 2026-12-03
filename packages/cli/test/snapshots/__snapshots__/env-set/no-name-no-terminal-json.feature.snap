@@ -1,7 +1,7 @@
 scenario: env-set/no-name-no-terminal-json
 harness: spawned
 argv: scripts env set --id 1001 --output json
-declared changes: D4, D29
+declared changes: D4
 
 exit: 1
 
@@ -13,6 +13,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Hint": "<wording>"
+    "error": "<wording>",
+    "hint": "<wording>"
   }

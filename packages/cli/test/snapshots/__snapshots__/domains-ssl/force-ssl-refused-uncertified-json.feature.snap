@@ -1,7 +1,7 @@
 scenario: domains-ssl/force-ssl-refused-uncertified-json
 harness: spawned
 argv: scripts domains ssl plain.example.org 1001 --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 1
 
@@ -19,7 +19,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Field": "Hostname",
-    "Status": 400
+    "error": "<wording>",
+    "field": "Hostname",
+    "status": 400
   }

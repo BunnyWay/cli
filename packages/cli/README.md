@@ -693,7 +693,7 @@ The same command also serves the two protocols every zone has: `--connection htt
 
 Manage Edge Scripts.
 
-With `--output json`, every key these commands print is PascalCase (`Id`, `Name`, `PullZones`), in a command's document and in an error it reports (`{ "Error": …, "Hint": …, "Status": … }`). An error in how the command was written keeps lower-case keys, `{ "error": …, "hint": … }`: an unknown flag or subcommand, a missing argument, a value that is not a number where one is expected (`scripts show abc`, `--limit abc`), or one outside a flag's choices (`--type bogus`). It is printed by code all `bunny` commands share, before the command runs. So read `Error`, and fall back on `error`.
+With `--output json`, every key of the document these commands print is PascalCase (`Id`, `Name`, `PullZones`). An error is printed as for every `bunny` command, with lower-case keys: `{ "error": …, "hint": …, "status": … }`.
 
 #### `bunny scripts init`
 
@@ -860,7 +860,7 @@ bunny scripts list --output json
 ]
 ```
 
-`Type` is `standalone` or `middleware`. `DefaultHostname`, `SystemHostname` and a pull zone's `Hostname` are printed exactly as the API reports them for a script. The API has been seen to report them with their scheme (`https://`), so check for one before adding it. `Integration` is `null`, or `Id`, `RepositoryId`, `Repository` (`Id`, `Name`, `Private`, `TemplateUrl`) and `deploy` (`Branch`, `InstallCommand`, `BuildCommand`, `EntryFile`, `CreateWorkflow`).
+`Type` is `standalone` or `middleware`. `DefaultHostname`, `SystemHostname` and a pull zone's `Hostname` are printed exactly as the API reports them for a script. The API has been seen to report them with their scheme (`https://`), so check for one before adding it. `Integration` is `null`, or `Id`, `RepositoryId`, `Repository` (`Id`, `Name`, `Private`, `TemplateUrl`) and `Deploy` (`Branch`, `InstallCommand`, `BuildCommand`, `EntryFile`, `CreateWorkflow`).
 
 #### `bunny scripts show`
 

@@ -1,7 +1,7 @@
 scenario: show/not-found-no-field-json
 
 --- stdout
-{"Error":"Edge Script 1999 not found.","Status":404}
+{"error":"Edge Script 1999 not found.","status":404}
 
 --- stderr
 

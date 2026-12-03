@@ -1,7 +1,7 @@
 scenario: deployments-publish/refused-without-body-json
 
 --- stdout
-{"Error":"API request failed (400).","Status":400}
+{"error":"API request failed (400).","status":400}
 
 --- stderr
 

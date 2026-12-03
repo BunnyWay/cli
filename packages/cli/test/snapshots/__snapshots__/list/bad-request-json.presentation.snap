@@ -1,7 +1,7 @@
 scenario: list/bad-request-json
 
 --- stdout
-{"Error":"Invalid type.","Status":400,"Field":"Type"}
+{"error":"Invalid type.","status":400,"field":"Type"}
 
 --- stderr
 

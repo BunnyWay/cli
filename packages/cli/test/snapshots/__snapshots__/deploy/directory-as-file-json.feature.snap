@@ -1,7 +1,7 @@
 scenario: deploy/directory-as-file-json
 harness: spawned
 argv: scripts deploy dist 1001 --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 2
 
@@ -16,5 +16,5 @@ files:
       | 
 json document, keys sorted:
   {
-    "Error": "<wording>"
+    "error": "<wording>"
   }

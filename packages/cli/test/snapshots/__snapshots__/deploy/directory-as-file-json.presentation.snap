@@ -1,7 +1,7 @@
 scenario: deploy/directory-as-file-json
 
 --- stdout
-{"Error":"Directories cannot be read like files"}
+{"error":"Directories cannot be read like files"}
 
 --- stderr
 

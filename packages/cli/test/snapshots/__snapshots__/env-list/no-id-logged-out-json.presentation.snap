@@ -1,7 +1,7 @@
 scenario: env-list/no-id-logged-out-json
 
 --- stdout
-{"Error":"Not logged in.","Hint":"Run \"bunny login\" to authenticate."}
+{"error":"Not logged in.","hint":"Run \"bunny login\" to authenticate."}
 
 --- stderr
 

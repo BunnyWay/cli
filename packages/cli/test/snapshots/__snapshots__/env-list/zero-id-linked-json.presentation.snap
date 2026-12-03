@@ -1,7 +1,7 @@
 scenario: env-list/zero-id-linked-json
 
 --- stdout
-{"Error":"0 is not an Edge Script ID.","Hint":"An ID is a positive whole number; `bunny scripts list` shows them."}
+{"error":"0 is not an Edge Script ID.","hint":"An ID is a positive whole number; `bunny scripts list` shows them."}
 
 --- stderr
 

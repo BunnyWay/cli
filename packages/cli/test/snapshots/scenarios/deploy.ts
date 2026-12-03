@@ -32,7 +32,7 @@ export const deployScenarios = [
   spawned(
     "deploy/skip-publish-json",
     `scripts deploy dist/index.js ${ALPHA} --skip-publish --output json`,
-    "Upload only, `published: false`.",
+    "Upload only, `Published: false`.",
     { files: BUILD },
   ),
   spawned(

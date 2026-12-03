@@ -1,7 +1,7 @@
 scenario: delete/fails-json
 harness: spawned
 argv: scripts delete 1003 --force --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 1
 
@@ -16,6 +16,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Status": 500
+    "error": "<wording>",
+    "status": 500
   }

@@ -1,7 +1,7 @@
 scenario: env-set/from-file-json
 
 --- stdout
-{"Error":"Nothing chose which variables to push: the picker needs a terminal, and --all was not given.","Hint":"Run `bunny scripts env push .env --all` to push every variable in the file."}
+{"error":"Nothing chose which variables to push: the picker needs a terminal, and --all was not given.","hint":"Run `bunny scripts env push .env --all` to push every variable in the file."}
 
 --- stderr
 

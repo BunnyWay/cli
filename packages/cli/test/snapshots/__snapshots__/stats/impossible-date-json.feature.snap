@@ -1,7 +1,7 @@
 scenario: stats/impossible-date-json
 harness: spawned
 argv: scripts stats 1001 --from 2026-02-30 --output json
-declared changes: D10, D29
+declared changes: D10
 
 exit: 1
 
@@ -13,6 +13,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Hint": "<wording>"
+    "error": "<wording>",
+    "hint": "<wording>"
   }

@@ -1,7 +1,7 @@
 scenario: domains-add/malformed-json
 
 --- stdout
-{"Error":"An error has occurred.","Status":500}
+{"error":"An error has occurred.","status":500}
 
 --- stderr
 

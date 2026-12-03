@@ -1,7 +1,7 @@
 scenario: env-set/from-file-one-fails-json
 harness: spawned
 argv: scripts env set --from-file .env --id 1001 --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 1
 
@@ -22,6 +22,6 @@ files:
       | 
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Hint": "<wording>"
+    "error": "<wording>",
+    "hint": "<wording>"
   }

@@ -1,7 +1,7 @@
 scenario: env-list/server-error-message-json
 
 --- stdout
-{"Error":"Database is down for maintenance.","Status":500}
+{"error":"Database is down for maintenance.","status":500}
 
 --- stderr
 

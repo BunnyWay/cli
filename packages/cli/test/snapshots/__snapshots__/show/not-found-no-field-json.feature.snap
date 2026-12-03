@@ -1,7 +1,7 @@
 scenario: show/not-found-no-field-json
 harness: spawned
 argv: scripts show 1999 --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 1
 
@@ -15,6 +15,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Status": 404
+    "error": "<wording>",
+    "status": 404
   }

@@ -1,7 +1,7 @@
 scenario: list/rejected-key-json
 
 --- stdout
-{"Error":"Unauthorized. Your API key was rejected.","Hint":"The key came from --api-key. Fix it, or drop the flag and run `bunny login`.","Status":401}
+{"error":"Unauthorized. Your API key was rejected.","hint":"The key came from --api-key. Fix it, or drop the flag and run `bunny login`.","status":401}
 
 --- stderr
 

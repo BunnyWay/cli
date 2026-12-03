@@ -1,7 +1,7 @@
 scenario: list/bad-request-json
 harness: spawned
 argv: scripts list --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 1
 
@@ -15,7 +15,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Field": "Type",
-    "Status": 400
+    "error": "<wording>",
+    "field": "Type",
+    "status": 400
   }

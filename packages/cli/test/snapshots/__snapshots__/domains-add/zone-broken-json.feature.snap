@@ -1,7 +1,7 @@
 scenario: domains-add/zone-broken-json
 harness: spawned
 argv: scripts domains add new.example.net 1001 --output json
-declared changes: D19, D29
+declared changes: D19
 
 exit: 1
 
@@ -18,7 +18,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Hint": "<wording>",
-    "Status": 200
+    "error": "<wording>",
+    "hint": "<wording>",
+    "status": 200
   }

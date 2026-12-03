@@ -1,7 +1,7 @@
 scenario: domains-add/already-attached-zone-drift-json
 
 --- stdout
-{"Error":"The hostname is already registered.","Status":400,"Field":"Hostname"}
+{"error":"The hostname is already registered.","status":400,"field":"Hostname"}
 
 --- stderr
 

@@ -1,7 +1,7 @@
 scenario: domains-add/script-not-found-json
 harness: spawned
 argv: scripts domains add new.example.net 1999 --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 1
 
@@ -15,7 +15,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Field": "EdgeScript",
-    "Status": 404
+    "error": "<wording>",
+    "field": "EdgeScript",
+    "status": 404
   }

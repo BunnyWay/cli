@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import type { Scenario } from "../harness/scenario.ts";
 import { snapshotPaths, wantsJson } from "../harness/snapshot.ts";
 import { SCENARIOS } from "../scenarios/index.ts";
+import { PASCAL_DOCUMENTS } from "../scenarios/pascal-documents.ts";
 import {
   DROPPED,
   documentOf,
@@ -246,12 +247,8 @@ describe("target documents (D1)", () => {
       if (document === undefined || !migrated.includes(document)) continue;
       if (!wantsJson(scenario.args)) continue;
       const { json } = snapshot(scenario.id);
-      // An error document is not the command's document. A command's own error has `Error`; a usage error is printed by the CLI's shared code, which writes `error`.
-      if (
-        json !== null &&
-        typeof json === "object" &&
-        ("Error" in json || "error" in json)
-      )
+      // An error document is not the command's document.
+      if (json !== null && typeof json === "object" && "error" in json)
         continue;
       const parsed = DOCUMENTS[document].safeParse(json);
       expect([scenario.id, parsed.error?.issues ?? []]).toEqual([
@@ -314,6 +311,52 @@ describe("target documents (D1)", () => {
       if (REACHED.includes(scenario.id)) continue;
       expect(sorted(after)).toEqual(sorted(before));
     }
+  });
+});
+
+describe("PascalCase keys (D29)", () => {
+  const keysOf = (value: unknown): string[] =>
+    Array.isArray(value)
+      ? value.flatMap(keysOf)
+      : value !== null && typeof value === "object"
+        ? Object.entries(value).flatMap(([key, held]) => [key, ...keysOf(held)])
+        : [];
+  // Either spelling: an error printed with the family's keys must read as an error here, and fail below.
+  const isError = (json: unknown): boolean =>
+    json !== null &&
+    typeof json === "object" &&
+    !Array.isArray(json) &&
+    ("error" in json || "Error" in json);
+  const underJson = SCENARIOS.filter(
+    (scenario) => scenario.args[0] === "scripts" && wantsJson(scenario.args),
+  );
+
+  test("the list of scenarios that print a document of the family is the snapshots', both ways", () => {
+    const printing = underJson
+      .filter((scenario) => {
+        const { json } = snapshot(scenario.id);
+        return !isError(json) && keysOf(json).length > 0;
+      })
+      .map((scenario) => scenario.id);
+    expect([...PASCAL_DOCUMENTS].sort()).toEqual(printing.sort());
+    expect(printing.length).toBeGreaterThan(100);
+  });
+
+  test("every key of a document starts with a capital, at every depth, and every key of an error document does not", () => {
+    for (const scenario of underJson) {
+      const { json } = snapshot(scenario.id);
+      const wrong = keysOf(json).filter((key) =>
+        isError(json) ? /^[A-Z]/.test(key) : !/^[A-Z]/.test(key),
+      );
+      expect([scenario.id, wrong]).toEqual([scenario.id, []]);
+    }
+  });
+
+  test("D29 is declared on the listed scenarios and on no other, of any command and in any format", () => {
+    const declaring = SCENARIOS.filter((scenario) =>
+      scenario.declared?.includes("D29"),
+    ).map((scenario) => scenario.id);
+    expect(declaring.sort()).toEqual([...PASCAL_DOCUMENTS].sort());
   });
 });
 

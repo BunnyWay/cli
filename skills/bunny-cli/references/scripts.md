@@ -6,6 +6,8 @@ All Edge Script commands live under `bunny scripts`. Most accept an optional `SC
 2. `.bunny/script.json` manifest (written by `bunny scripts link`, `bunny scripts create`, or `bunny scripts init --deploy`)
 3. Interactive prompt (suppressed in `--output json` mode — pass an ID or link the directory in CI)
 
+Under `--output json` every key of a command's document is PascalCase. An error keeps the CLI's lower-case keys: `{ "error", "hint", "status", "field", "validationErrors" }` (all but the first only when they apply).
+
 When the script is chosen via the interactive prompt, these commands (`show`, `stats`, `env`, `deployments`) offer to link the directory to it. Pass `--link` to link without the prompt, or `--no-link` to skip it.
 
 ## Typical workflows
@@ -50,9 +52,9 @@ bunny scripts init --template-repo https://github.com/owner/my-template         
 | `--install`                 | Install dependencies without asking (runs the template's install scripts)            |
 
 - `--repo`/`--template-repo` without `--type` defaults to `standalone`.
-- `init --output json` asks nothing: pass `--name`, and `--type` unless `--template-repo` is given. It prints `directory`, `type` (`standalone` or `middleware`), `template` (`Custom` for a repository), `githubActions`, `dependenciesInstalled`, and `script` (`id`, `name`, `hostname`) only when `--deploy` created one. Progress lines go to stderr.
-- A custom repository's dependencies are installed only with `--install` (or a yes at the terminal): without it, a scripted run skips the install and reports `dependenciesInstalled: false`. A catalogue template is installed without asking when `--name` is given; the wizard asks. `--no-install` is `--skip-install`; `--install --skip-install` is refused.
-- `init --deploy` never fails on the creation: the project is made, a warning says why, and the exit code is 0. `script` is absent from the document when no script was created; it is present when the script was created and only linking the project to it failed, and the warning then gives the `bunny scripts link --id <id>` to run. `dependenciesInstalled: false` does not mean that no code of the template ran. If the warning says the script "may exist", check `bunny scripts list` before creating one.
+- `init --output json` asks nothing: pass `--name`, and `--type` unless `--template-repo` is given. It prints `Directory`, `Type` (`standalone` or `middleware`), `Template` (`Custom` for a repository), `GithubActions`, `DependenciesInstalled`, and `Script` (`Id`, `Name`, `Hostname`) only when `--deploy` created one. Progress lines go to stderr.
+- A custom repository's dependencies are installed only with `--install` (or a yes at the terminal): without it, a scripted run skips the install and reports `DependenciesInstalled: false`. A catalogue template is installed without asking when `--name` is given; the wizard asks. `--no-install` is `--skip-install`; `--install --skip-install` is refused.
+- `init --deploy` never fails on the creation: the project is made, a warning says why, and the exit code is 0. `Script` is absent from the document when no script was created; it is present when the script was created and only linking the project to it failed, and the warning then gives the `bunny scripts link --id <id>` to run. `DependenciesInstalled: false` does not mean that no code of the template ran. If the warning says the script "may exist", check `bunny scripts list` before creating one.
 - With `--github-actions`, git is initialized automatically and the `SCRIPT_ID` to add as a GitHub repo secret is printed after script creation.
 - The interactive wizard offers an optional custom domain after creating the script (same DNS + HTTPS flow as `domains add`). If the domain is in one of the account's Bunny DNS zones, it offers — after confirmation — to add or repoint the DNS record, then issues SSL straight away since DNS is already live on bunny's resolvers. A domain delegated to bunny's nameservers with no zone in the account gets an offer to create the zone first.
 
@@ -77,7 +79,7 @@ bunny scripts create my-script --domain shop.example.com
 | `--link`           | Link this directory to the new script (default: true). Use `--no-link` to skip.          |
 | `--domain`         | Add a custom domain to the new script's pull zone (prompted when interactive)            |
 
-`create --output json` asks nothing and prints `id`, `name`, `type` (`standalone` or `middleware`), `hostname`, `linked`, `customDomain`. It needs a type: `--type`, or the one `bunny scripts init` wrote to `.bunny/script.json`; with neither it fails before creating anything. With `--domain` the domain is added and nothing more; if that fails the document gains `customDomainError` and the exit code is 1, and the script exists: do not create it again. An error saying the script "may exist" means the API's answer could not be read: check `bunny scripts list` before retrying, since a second `create` may make a second script of the same name.
+`create --output json` asks nothing and prints `Id`, `Name`, `Type` (`standalone` or `middleware`), `Hostname`, `Linked`, `CustomDomain`. It needs a type: `--type`, or the one `bunny scripts init` wrote to `.bunny/script.json`; with neither it fails before creating anything. With `--domain` the domain is added and nothing more; if that fails the document gains `CustomDomainError` and the exit code is 1, and the script exists: do not create it again. An error saying the script "may exist" means the API's answer could not be read: check `bunny scripts list` before retrying, since a second `create` may make a second script of the same name.
 
 ---
 
@@ -119,7 +121,7 @@ bunny scripts show <script-id>                        # details incl. hostnames 
 bunny scripts show                                    # linked script
 ```
 
-`--output json` prints documents the CLI defines: camelCase keys, UTC instants, `null` for a missing value. `list` is an array sorted by name; each script has `id`, `name`, `type` (`standalone`, `middleware`), `lastModified`, `defaultHostname`, `systemHostname`, `currentReleaseId`, `pullZones` (`id`, `name`, `hostname`), `integration`, `monthlyRequests`, `monthlyCpuTimeMs`, `monthlyCost`. `show` adds `variables` (`id`, `name`, `defaultValue`, `required`) and `hostnames` (`id`, `hostname`, `system`, `managed`, `ssl`, `forceSSL`, `certificateProvisionType`, `certificateKeyType`). `show` can also print `type: "dns"`. The deployment key is not printed. If the hostnames of a linked pull zone cannot be read, `show` still succeeds: it prints a warning on stderr in every format and lists the hostnames it could read.
+`--output json` prints documents the CLI defines: PascalCase keys, UTC instants, `null` for a missing value. `list` is an array sorted by name; each script has `Id`, `Name`, `Type` (`standalone`, `middleware`), `LastModified`, `DefaultHostname`, `SystemHostname`, `CurrentReleaseId`, `PullZones` (`Id`, `Name`, `Hostname`), `Integration`, `MonthlyRequests`, `MonthlyCpuTimeMs`, `MonthlyCost`. `show` adds `Variables` (`Id`, `Name`, `DefaultValue`, `Required`) and `Hostnames` (`Id`, `Hostname`, `System`, `Managed`, `Ssl`, `ForceSSL`, `CertificateProvisionType`, `CertificateKeyType`). `show` can also print `Type: "dns"`. The deployment key is not printed. If the hostnames of a linked pull zone cannot be read, `show` still succeeds: it prints a warning on stderr in every format and lists the hostnames it could read.
 
 ---
 
@@ -144,7 +146,7 @@ bunny scripts stats --no-link                         # interactive pick without
 
 Dates are UTC: `2026-05-01` is midnight UTC, `2026-05-01T10:00` is UTC unless it carries a zone (`Z`, `+02:00`). Other forms (`2026/05/01`, `May 1 2026`) are refused before any request.
 
-`--output json` prints `from`, `to` (the instants asked for, or `null`), `hourly`, `totalRequests`, `totalCpuTimeMs`, `averageCpuTimeMs`, `totalMonthlyCost` and `buckets` (`time`, `requests`, `averageCpuTimeMs`, `totalCpuTimeMs`; `null` where the API reported nothing for that step).
+`--output json` prints `From`, `To` (the instants asked for, or `null`), `Hourly`, `TotalRequests`, `TotalCpuTimeMs`, `AverageCpuTimeMs`, `TotalMonthlyCost` and `Buckets` (`Time`, `Requests`, `AverageCpuTimeMs`, `TotalCpuTimeMs`; `null` where the API reported nothing for that step).
 
 ---
 
@@ -171,7 +173,7 @@ bunny scripts deployments list --limit 10            # at most ten, newest first
 bunny scripts deployments list --output json
 ```
 
-Without `--limit` it shows what the API returns in one request. With it, it shows at most that many, newest first; a bare or repeated `--limit` is an error. `--output json` prints an array, newest first: `id`, `uuid`, `status` (`live`, `archived`), `author`, `authorEmail`, `note`, `commitSha`, `releasedAt`, `publishedAt` (`null` when never published). The release's code is not printed.
+Without `--limit` it shows what the API returns in one request. With it, it shows at most that many, newest first; a bare or repeated `--limit` is an error. `--output json` prints an array, newest first: `Id`, `Uuid`, `Status` (`live`, `archived`), `Author`, `AuthorEmail`, `Note`, `CommitSha`, `ReleasedAt`, `PublishedAt` (`null` when never published). The release's code is not printed.
 
 ### `bunny scripts deployments publish` — Roll back to a past release
 
@@ -212,7 +214,7 @@ bunny scripts env set API_KEY secret-value --secret   # encrypted secret
 
 ### `bunny scripts env remove`
 
-Interactive picker when no name is given; confirms unless `--force`. Under `--output json` pass the name and `--force`; with nothing to remove it prints `{ "removed": false }`.
+Interactive picker when no name is given; confirms unless `--force`. Under `--output json` pass the name and `--force`; with nothing to remove it prints `{ "Removed": false }`.
 
 ```bash
 bunny scripts env remove MY_VAR
@@ -253,7 +255,7 @@ bunny scripts domains add shop.example.com 12345      # non-linked script
 | `--no-force-ssl` | When issuing SSL, keep serving HTTP instead of redirecting to HTTPS     |
 | `--pull-zone`    | Pull zone ID (required if the script has multiple linked zones)         |
 
-`domains add --output json` asks nothing and prints `hostname`, `pullZoneId`, `cnameTarget`, `ssl`, `forceSSL`, `sslError`. Exit code 1 with that document printed means the domain was added and a certificate asked for with `--ssl` or `--wait` was not issued; `sslError` says why. Any other failure prints an error document (`error`) instead, and the domain may not have been added. `--wait` gives up after 10 minutes, and at once on a failure waiting cannot fix (a rejected API key, a hostname no longer on the pull zone).
+`domains add --output json` asks nothing and prints `Hostname`, `PullZoneId`, `CnameTarget`, `Ssl`, `ForceSSL`, `SslError`. Exit code 1 with that document printed means the domain was added and a certificate asked for with `--ssl` or `--wait` was not issued; `SslError` says why. Any other failure prints an error document (`error`) instead, and the domain may not have been added. `--wait` gives up after 10 minutes, and at once on a failure waiting cannot fix (a rejected API key, a hostname no longer on the pull zone).
 
 ### `bunny scripts domains ssl`
 
@@ -272,13 +274,13 @@ bunny scripts domains remove shop.example.com         # system hostnames cannot 
 bunny scripts domains remove shop.example.com --force
 ```
 
-`domains list --output json` is an array of hostnames with the keys `show` uses for them: `id`, `hostname`, `system`, `managed`, `ssl`, `forceSSL`, `certificateProvisionType`, `certificateKeyType`. `domains remove --output json` asks nothing, so it needs `--force`.
+`domains list --output json` is an array of hostnames with the keys `show` uses for them: `Id`, `Hostname`, `System`, `Managed`, `Ssl`, `ForceSSL`, `CertificateProvisionType`, `CertificateKeyType`. `domains remove --output json` asks nothing, so it needs `--force`.
 
 ---
 
 ## `bunny scripts docs`
 
-Open the Edge Scripts documentation in your browser. No login is needed. With `--output json` the browser is opened all the same, and the document is `{ "url": "https://bunny.net/docs/scripting" }`.
+Open the Edge Scripts documentation in your browser. No login is needed. With `--output json` the browser is opened all the same, and the document is `{ "Url": "https://bunny.net/docs/scripting" }`.
 
 ```bash
 bunny scripts docs

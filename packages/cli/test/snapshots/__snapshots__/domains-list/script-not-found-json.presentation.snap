@@ -1,7 +1,7 @@
 scenario: domains-list/script-not-found-json
 
 --- stdout
-{"Error":"Edge Script 1999 not found.","Status":404,"Field":"EdgeScript"}
+{"error":"Edge Script 1999 not found.","status":404,"field":"EdgeScript"}
 
 --- stderr
 

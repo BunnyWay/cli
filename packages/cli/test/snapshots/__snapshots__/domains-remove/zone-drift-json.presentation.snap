@@ -1,7 +1,7 @@
 scenario: domains-remove/zone-drift-json
 
 --- stdout
-{"Error":"The API answered pullZonePublicIndex with HTTP 200 in a form this version of the CLI does not expect.","Hint":"Check for a newer version of the CLI. --verbose names the fields that do not fit."}
+{"error":"The API answered pullZonePublicIndex with HTTP 200 in a form this version of the CLI does not expect.","hint":"Check for a newer version of the CLI. --verbose names the fields that do not fit."}
 
 --- stderr
 

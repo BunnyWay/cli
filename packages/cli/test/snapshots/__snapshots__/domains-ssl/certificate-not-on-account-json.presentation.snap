@@ -1,7 +1,7 @@
 scenario: domains-ssl/certificate-not-on-account-json
 
 --- stdout
-{"Error":"The requested hostname was not found","Status":404,"Field":"hostname"}
+{"error":"The requested hostname was not found","status":404,"field":"hostname"}
 
 --- stderr
 

@@ -1,7 +1,7 @@
 scenario: create/state-directory-is-a-file
 
 --- stdout
-{"Error":"Created script \"my-script\" (9001), but did not link this directory: could not write <SANDBOX>/work/.bunny/script.json (EEXIST).","Hint":"The script exists: do not create it again. Run `bunny scripts link --id 9001` once the directory can be linked."}
+{"error":"Created script \"my-script\" (9001), but did not link this directory: could not write <SANDBOX>/work/.bunny/script.json (EEXIST).","hint":"The script exists: do not create it again. Run `bunny scripts link --id 9001` once the directory can be linked."}
 
 --- stderr
 

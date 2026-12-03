@@ -1,7 +1,7 @@
 scenario: list/forbidden-json
 harness: spawned
 argv: scripts list --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 1
 
@@ -15,7 +15,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Hint": "<wording>",
-    "Status": 403
+    "error": "<wording>",
+    "hint": "<wording>",
+    "status": 403
   }

@@ -1,7 +1,7 @@
 scenario: init/type-twice
 
 --- stdout
-{"Error":"--type was given more than once.","Hint":"Pass it once."}
+{"error":"--type was given more than once.","hint":"Pass it once."}
 
 --- stderr
 

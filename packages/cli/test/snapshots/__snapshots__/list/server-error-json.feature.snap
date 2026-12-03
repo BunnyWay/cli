@@ -1,7 +1,7 @@
 scenario: list/server-error-json
 harness: spawned
 argv: scripts list --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 1
 
@@ -15,6 +15,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Status": 500
+    "error": "<wording>",
+    "status": 500
   }

@@ -1,7 +1,7 @@
 scenario: init/no-type-no-terminal-json
 
 --- stdout
-{"Error":"Script type is required.","Hint":"Pass --type standalone or --type middleware."}
+{"error":"Script type is required.","hint":"Pass --type standalone or --type middleware."}
 
 --- stderr
 

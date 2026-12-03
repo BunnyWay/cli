@@ -171,7 +171,7 @@ export const domainsScenarios = [
   spawned(
     "domains-add/json",
     `scripts domains add new.example.net ${ALPHA} --output json`,
-    "The add document: `ssl: false`, `forceSSL: false`, `sslError: null`.",
+    "The add document: `Ssl: false`, `ForceSSL: false`, `SslError: null`.",
   ),
   spawned(
     "domains-add/normalised",
@@ -232,7 +232,7 @@ export const domainsScenarios = [
   spawned(
     "domains-add/ssl-json",
     `scripts domains add new.example.net ${ALPHA} --ssl --output json`,
-    "The same under JSON: `ssl: true`, `forceSSL: true`; no HTTPS check.",
+    "The same under JSON: `Ssl: true`, `ForceSSL: true`; no HTTPS check.",
   ),
   spawned(
     "domains-add/ssl-no-force-json",
@@ -247,7 +247,7 @@ export const domainsScenarios = [
   spawned(
     "domains-add/ssl-refused-json",
     `scripts domains add plain.example.org ${ALPHA} --ssl --output json`,
-    "A result with exit 1: the document with `sslError`, exit 1.",
+    "A result with exit 1: the document with `SslError`, exit 1.",
     { declared: ["D20"] },
   ),
   spawned(
@@ -829,7 +829,7 @@ export const domainsScenarios = [
   spawned(
     "domains-add/ssl-force-refused-uncertified-json",
     `scripts domains add plain.example.org ${ALPHA} --ssl --output json`,
-    "With --ssl: accepted, no certificate lands, the check cannot be read, and force SSL is refused as recorded: the document with `sslError`, exit 1.",
+    "With --ssl: accepted, no certificate lands, the check cannot be read, and force SSL is refused as recorded: the document with `SslError`, exit 1.",
     {
       api: (fake) => {
         fake.state.certificateRefused.clear();
@@ -1129,7 +1129,7 @@ export const domainsScenarios = [
   spawned(
     "domains-add/no-system-hostname-json",
     `scripts domains add new.example.net ${ALPHA} --output json`,
-    "The same under JSON: `cnameTarget: null`.",
+    "The same under JSON: `CnameTarget: null`.",
     { api: withoutSystemHostname },
   ),
   spawned(
@@ -1164,7 +1164,7 @@ export const domainsScenarios = [
   spawned(
     "domains-add/listing-lacks-name-ssl-json",
     `scripts domains add new.example.net ${ALPHA} --ssl --output json`,
-    "The same with --ssl under JSON: no certificate is asked for, `sslError` is what `domains ssl` says of a name that is not on the zone, exit 1.",
+    "The same with --ssl under JSON: no certificate is asked for, `SslError` is what `domains ssl` says of a name that is not on the zone, exit 1.",
     { api: fault(LISTING_WITHOUT_THE_NAME) },
   ),
   spawned(
@@ -1202,7 +1202,7 @@ export const domainsScenarios = [
   spawned(
     "domains-add/ssl-refused-echo-verbose-json",
     `scripts domains add new.example.net ${ALPHA} --ssl --verbose --output json`,
-    "The certificate request is refused with a body that also carries a hostname's certificate and its key, under --verbose and JSON: `sslError` is the API's sentence, and the body printed for --verbose has both redacted. Recorded after the move only.",
+    "The certificate request is refused with a body that also carries a hostname's certificate and its key, under --verbose and JSON: `SslError` is the API's sentence, and the body printed for --verbose has both redacted. Recorded after the move only.",
     { api: fault({ ...CERTIFICATE_ECHO, status: 400 }) },
   ),
   spawned(
@@ -1257,7 +1257,7 @@ export const domainsScenarios = [
   spawned(
     "domains-add/ssl-refused-page-json",
     `scripts domains add new.example.net ${ALPHA} --ssl --output json`,
-    "The certificate request is refused with a page that is not JSON: `sslError` names the content type and the start of the page, exit 1. Before the move it read `API request failed (400).`. Recorded after the move only: the old command was run on this input by hand, and no recording of that run is kept.",
+    "The certificate request is refused with a page that is not JSON: `SslError` names the content type and the start of the page, exit 1. Before the move it read `API request failed (400).`. Recorded after the move only: the old command was run on this input by hand, and no recording of that run is kept.",
     {
       api: fault({
         method: "GET",

@@ -1,7 +1,7 @@
 scenario: domains-add/taken-elsewhere-json
 harness: spawned
 argv: scripts domains add beta-zone-a.b-cdn.test 1001 --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 1
 
@@ -18,7 +18,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Field": "Hostname",
-    "Status": 400
+    "error": "<wording>",
+    "field": "Hostname",
+    "status": 400
   }

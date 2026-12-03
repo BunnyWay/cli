@@ -1,7 +1,7 @@
 scenario: delete/zero-id-linked-json
 harness: spawned
 argv: scripts delete 0 --force --output json
-declared changes: D17, D29
+declared changes: D17
 
 exit: 1
 
@@ -20,6 +20,6 @@ files:
       | 
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Hint": "<wording>"
+    "error": "<wording>",
+    "hint": "<wording>"
   }

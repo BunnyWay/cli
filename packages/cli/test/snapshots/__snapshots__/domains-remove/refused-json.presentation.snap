@@ -1,7 +1,7 @@
 scenario: domains-remove/refused-json
 
 --- stdout
-{"Error":"The requested hostname was not found","Status":400,"Field":"Hostname"}
+{"error":"The requested hostname was not found","status":400,"field":"Hostname"}
 
 --- stderr
 

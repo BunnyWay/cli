@@ -1,7 +1,7 @@
 scenario: env-list/no-id-logged-out-json
 harness: spawned
 argv: scripts env list --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 1
 
@@ -13,6 +13,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Hint": "<wording>"
+    "error": "<wording>",
+    "hint": "<wording>"
   }

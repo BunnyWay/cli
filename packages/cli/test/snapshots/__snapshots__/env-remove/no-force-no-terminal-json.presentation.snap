@@ -1,7 +1,7 @@
 scenario: env-remove/no-force-no-terminal-json
 
 --- stdout
-{"Error":"Removing \"GREETING\" needs a confirmation prompt.","Hint":"Re-run with --force to remove it non-interactively."}
+{"error":"Removing \"GREETING\" needs a confirmation prompt.","hint":"Re-run with --force to remove it non-interactively."}
 
 --- stderr
 

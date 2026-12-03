@@ -1,7 +1,7 @@
 scenario: deployments-list/limit-fraction-json
 
 --- stdout
-{"Error":"--limit takes a positive whole number, not 1.5."}
+{"error":"--limit takes a positive whole number, not 1.5."}
 
 --- stderr
 

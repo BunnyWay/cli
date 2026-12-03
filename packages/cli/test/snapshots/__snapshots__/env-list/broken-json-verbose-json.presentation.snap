@@ -1,7 +1,7 @@
 scenario: env-list/broken-json-verbose-json
 
 --- stdout
-{"Error":"API returned a 200 response that is not valid JSON.","Status":200}
+{"error":"API returned a 200 response that is not valid JSON.","status":200}
 
 --- stderr
 [debug] API key loaded from BUNNYNET_API_KEY

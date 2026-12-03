@@ -1,7 +1,7 @@
 scenario: env-remove/unknown-name-json
 harness: spawned
 argv: scripts env remove NOPE --id 1001 --force --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 1
 
@@ -16,5 +16,5 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>"
+    "error": "<wording>"
   }

@@ -1,7 +1,7 @@
 scenario: deploy/not-found-json
 harness: spawned
 argv: scripts deploy dist/index.js 1999 --output json
-declared changes: D20, D29
+declared changes: D20
 
 exit: 1
 
@@ -19,7 +19,7 @@ files:
       | 
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Field": "EdgeScript",
-    "Status": 404
+    "error": "<wording>",
+    "field": "EdgeScript",
+    "status": 404
   }

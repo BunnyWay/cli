@@ -1,7 +1,7 @@
 scenario: create/answer-200-unread-verbose
 harness: spawned
 argv: scripts create my-script --type standalone --verbose --output json
-declared changes: D16, D29
+declared changes: D16
 
 exit: 1
 
@@ -16,6 +16,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Hint": "<wording>"
+    "error": "<wording>",
+    "hint": "<wording>"
   }

@@ -1,7 +1,7 @@
 scenario: domains-ssl/zone-read-500-json
 harness: spawned
 argv: scripts domains ssl plain.example.org 1001 --output json
-declared changes: D29
+declared changes: (none)
 
 exit: 1
 
@@ -16,6 +16,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "Error": "<wording>",
-    "Status": 500
+    "error": "<wording>",
+    "status": 500
   }

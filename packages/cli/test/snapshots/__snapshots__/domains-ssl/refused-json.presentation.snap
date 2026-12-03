@@ -1,7 +1,7 @@
 scenario: domains-ssl/refused-json
 
 --- stdout
-{"Error":"The domain plain.example.org is not pointing to our servers.","Status":400,"Field":"hostname"}
+{"error":"The domain plain.example.org is not pointing to our servers.","status":400,"field":"hostname"}
 
 --- stderr
 

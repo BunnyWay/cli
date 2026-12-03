@@ -1,7 +1,7 @@
 scenario: env-set/asked-under-json
 
 --- stdout
-{"Error":"A variable name is required under --output json.","Hint":"Pass the name and the value: `bunny scripts env set <name> <value>`."}
+{"error":"A variable name is required under --output json.","hint":"Pass the name and the value: `bunny scripts env set <name> <value>`."}
 
 --- stderr
 

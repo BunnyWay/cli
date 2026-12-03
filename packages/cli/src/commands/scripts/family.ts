@@ -101,7 +101,7 @@ export const scripts = effectCommands({
       edgeLayer(args, { withhold: WITHHELD }),
     ),
   errors: familyErrors,
-  // Every document of the family, an error's included, has PascalCase keys (owner, 2026-11-27).
+  // Every document of the family has PascalCase keys (owner, 2026-11-27). Errors keep the CLI's lower-case keys (owner, 2026-12-01).
   documentKeys: "pascal",
 });
 

@@ -1,7 +1,7 @@
 scenario: deployments-publish/release-deleted-json
 
 --- stdout
-{"Error":"Release 3002 not found for script 1001.","Hint":"Run `bunny scripts deployments list` to see available releases."}
+{"error":"Release 3002 not found for script 1001.","hint":"Run `bunny scripts deployments list` to see available releases."}
 
 --- stderr
 

@@ -38,7 +38,7 @@ export const initScenarios = [
   spawned(
     "init/defaults-json",
     "scripts init --name my-script --type standalone --output json",
-    "The document: `type` as a word and `dependenciesInstalled` (D1); the narration still goes to stderr. Before the move, `scriptType` as a number.",
+    "The document: `Type` as a word and `DependenciesInstalled` (D1); the narration still goes to stderr. Before the move, `scriptType` as a number.",
     { ...base, declared: ["D1", "D4", "D12"] },
   ),
   spawned(
@@ -166,7 +166,7 @@ export const initScenarios = [
   spawned(
     "init/custom-repo-no-terminal-json",
     "scripts init --name my-script --repo example-org/custom-template --output json",
-    "The same under JSON, with the `--repo` alias: nothing is asked, nothing installed, `dependenciesInstalled: false` (D4).",
+    "The same under JSON, with the `--repo` alias: nothing is asked, nothing installed, `DependenciesInstalled: false` (D4).",
     { ...custom, declared: ["D1", "D4"] },
   ),
   spawned(
@@ -197,7 +197,7 @@ export const initScenarios = [
   spawned(
     "init/install-flag-json",
     "scripts init --name my-script --template-repo example-org/custom-template --install --output json",
-    "`--install` with a custom repository under JSON: the install runs, `dependenciesInstalled: true` (D11).",
+    "`--install` with a custom repository under JSON: the install runs, `DependenciesInstalled: true` (D11).",
     { ...custom, declared: ["D11"] },
   ),
   atTerminal(
@@ -216,7 +216,7 @@ export const initScenarios = [
   spawned(
     "init/install-flag-no-package-json",
     "scripts init --name my-script --template-repo example-org/custom-template --install --output json",
-    "`--install` on a template with no package.json: nothing to install, no package manager started, `dependenciesInstalled: false` (D11).",
+    "`--install` on a template with no package.json: nothing to install, no package manager started, `DependenciesInstalled: false` (D11).",
     {
       templates: { "custom-template": TEMPLATE_WITHOUT_PACKAGE },
       clones: true,
@@ -226,19 +226,19 @@ export const initScenarios = [
   spawned(
     "init/install-flag-install-fails",
     "scripts init --name my-script --template-repo example-org/custom-template --install --output json",
-    "`--install` with an install that fails: a warning, exit 0, `dependenciesInstalled: false` (D11).",
+    "`--install` with an install that fails: a warning, exit 0, `DependenciesInstalled: false` (D11).",
     { ...custom, installExitCode: 1, declared: ["D11"] },
   ),
   spawned(
     "init/install-flag-no-package-manager",
     "scripts init --name my-script --template-repo example-org/custom-template --install --output json",
-    "`--install` with no package manager on PATH: a warning, exit 0, `dependenciesInstalled: false` (D11).",
+    "`--install` with no package manager on PATH: a warning, exit 0, `DependenciesInstalled: false` (D11).",
     { ...custom, packageManagers: [], declared: ["D11"] },
   ),
   spawned(
     "init/install-fails-json",
     "scripts init --name my-script --type standalone --output json",
-    "A catalogue install that fails, under JSON: a warning, exit 0, `dependenciesInstalled: false` (D1).",
+    "A catalogue install that fails, under JSON: a warning, exit 0, `DependenciesInstalled: false` (D1).",
     { ...base, installExitCode: 1, declared: ["D1", "D4", "D12"] },
   ),
   spawned(
@@ -265,7 +265,7 @@ export const initScenarios = [
     "init/custom-repo-asked-under-json",
     "scripts init --name my-script --template-repo example-org/custom-template --output json",
     [],
-    "A custom repository under JSON, at a terminal: nothing is asked and nothing is installed, `dependenciesInstalled: false` (D4). Before the move the question opened.",
+    "A custom repository under JSON, at a terminal: nothing is asked and nothing is installed, `DependenciesInstalled: false` (D4). Before the move the question opened.",
     { ...custom, declared: ["D1", "D4"] },
   ),
   atTerminal(
@@ -303,7 +303,7 @@ export const initScenarios = [
   spawned(
     "init/deploy-fails-json",
     "scripts init --name my-script --type standalone --deploy --skip-install --output json",
-    "The same with a 500 under JSON: exit 0, no `script` in the document.",
+    "The same with a 500 under JSON: exit 0, no `Script` in the document.",
     {
       ...base,
       api: fault({ method: "POST", path: "/compute/script", status: 500 }),

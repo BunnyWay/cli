@@ -1,7 +1,7 @@
 scenario: env-list/invalid-id-json
 
 --- stdout
-{"Error":"1.5 is not an Edge Script ID.","Hint":"An ID is a positive whole number; `bunny scripts list` shows them."}
+{"error":"1.5 is not an Edge Script ID.","hint":"An ID is a positive whole number; `bunny scripts list` shows them."}
 
 --- stderr
 

@@ -1,7 +1,7 @@
 scenario: link/picker-under-json
 
 --- stdout
-{"Error":"A script ID is required under --output json.","Hint":"Pass --id <id>; `bunny scripts list` shows them."}
+{"error":"A script ID is required under --output json.","hint":"Pass --id <id>; `bunny scripts list` shows them."}
 
 --- stderr
 
