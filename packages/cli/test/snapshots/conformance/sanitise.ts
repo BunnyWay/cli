@@ -73,10 +73,24 @@ const QUERY_NAMES: ReadonlyArray<string> = [
 /**
  * Error messages kept word for word. A message is free text from the API and
  * can name a zone, a person or a script, so none is kept unless it is on this
- * list, exactly. It starts empty: every message is replaced until the owner
- * has read one in a raw capture and added it here.
+ * list, exactly: every other message is replaced. For a sentence the session
+ * did not send, this list is the only control. A sentence is added only once
+ * the owner has seen it in full and it names nothing of an account, and the
+ * Security reviewer reads every added sentence before it is committed.
+ * `sanitise.test.ts` pins the list, so an addition fails a test until that
+ * test is changed too.
+ *
+ * These four are the fixed sentences Compute sends for something that is not
+ * there and for a refused key (the script session, on staging on 2026-11-18 and on production on 2026-11-23).
+ * The fake API sends the same ones, and the conformance test compares a kept
+ * message with the fake's word for word.
  */
-export const KEPT_ERROR_MESSAGES: ReadonlyArray<string> = [];
+export const KEPT_ERROR_MESSAGES: ReadonlyArray<string> = [
+  "The requested Edge Script was not found",
+  "The requested environment variable was not found",
+  "The requested secret was not found",
+  "Authentication is required.",
+];
 
 /** `ErrorKey` and `Field` are kept when they are a code, not prose: letters, joined by `.` or `_`. */
 const ERROR_CODE = /^[A-Za-z]+(?:[._][A-Za-z]+)+$/;

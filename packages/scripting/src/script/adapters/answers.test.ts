@@ -118,6 +118,24 @@ describe("get", () => {
   }
 
   effectTest(
+    "a script tied to a repository by its ids alone, as production lists them, has an integration with neither of its parts",
+    () =>
+      Effect.gen(function* () {
+        const { scripts } = yield* answered(
+          ALPHA,
+          script({ IntegrationId: 7, RepositoryId: 9, Integration: null }),
+        );
+        const integration = Option.getOrThrow(
+          (yield* scripts.get(SEEDED.alpha)).integration,
+        );
+        expect(integration.id).toBe(7);
+        expect(Option.getOrThrow(integration.repositoryId)).toBe(9);
+        expect(Option.isNone(integration.repository)).toBe(true);
+        expect(Option.isNone(integration.deploy)).toBe(true);
+      }),
+  );
+
+  effectTest(
     "what the API leaves out of a script reads as nothing, nought or no: dates, hostnames, zones, usage, and an integration's flags",
     () =>
       Effect.gen(function* () {

@@ -7,9 +7,26 @@
  * stores what is written: a write is visible to the next read.
  *
  * It answers as the API was recorded to answer (the script session, on
- * staging, 2026-11-18). Where no answer is recorded yet, the reply is written
+ * staging on 2026-11-18 and on production on 2026-11-23). Where no answer is recorded yet, the reply is written
  * from the OpenAPI spec and its route is listed in `FROM_SPEC`.
  */
+import {
+  CreateEdgeScriptEndpointAddScriptResponseStatus201,
+  EdgeScriptStatisticsEndpointGetEdgeScriptStatisticsEndpointResponseStatus200,
+  GetEdgeScriptByIdEndpointGetEdgeScriptByIdResponseStatus200,
+  GetEdgeScriptReleaseEndpointGetReleasesResponseStatus200,
+  ListEdgeScriptSecretsEndpointListEdgeScriptSecretsResponseStatus200,
+  ListEdgeScriptsEndpointListEdgeScriptsByAccountResponseStatus200,
+  UpsertEdgeScriptSecretEndpointUpsertEdgeScriptSecretResponseStatus200,
+  UpsertEdgeScriptVariableEndpointUpsertEdgeScriptVariableResponseStatus200,
+} from "@bunny.net/api-client-effect-compute";
+import {
+  DnsZonePublicIndexResponseStatus200,
+  PullZonePublicIndexResponseStatus200,
+  StorageZonePublicIndexAllResponseStatus200,
+  StorageZonePublicIndexResponseStatus200,
+} from "@bunny.net/api-client-effect-core";
+import type { Schema } from "effect";
 import {
   DEFAULT_CODE,
   type FakePullZone,
@@ -94,6 +111,49 @@ function json(status: number, body: unknown): Response {
     status,
     headers: { "content-type": JSON_TYPE },
   });
+}
+
+const SPEC = new WeakMap<Response, Schema.Schema.AnyNoContext>();
+
+/** The generated schema an answer was written against, when it was: `spec.test.ts` decodes each such answer with it. */
+export function specOf(
+  response: Response,
+): Schema.Schema.AnyNoContext | undefined {
+  return SPEC.get(response);
+}
+
+/**
+ * A success answer with a body. Its body is typed by the generated
+ * client's schema for that operation and status: a value of the wrong kind
+ * does not compile, nor does a key spelt wrong or unknown in a literal
+ * written in the call. A key that arrives through a variable or a nested
+ * value compiles, and `spec.test.ts` catches it by refusing unknown keys. A key left out is caught by neither,
+ * since the spec makes every key optional: the tests of each answer in
+ * `fake-api.test.ts` hold that. The status is not tied to the schema either.
+ */
+function answer<S extends Schema.Schema.AnyNoContext>(
+  schema: S,
+  status: number,
+  body: Schema.Schema.Encoded<S>,
+): Response {
+  const response = json(status, body);
+  SPEC.set(response, schema);
+  return response;
+}
+
+/**
+ * An answer that holds what the spec does not allow, on purpose (see
+ * `Beyond` in `wire.ts`). Its body is not typed. It is still tied to its
+ * schema, and `spec.test.ts` names each value that does not decode.
+ */
+function answerBeyondSpec(
+  schema: Schema.Schema.AnyNoContext,
+  status: number,
+  body: unknown,
+): Response {
+  const response = json(status, body);
+  SPEC.set(response, schema);
+  return response;
 }
 
 function empty(status: number): Response {
@@ -288,7 +348,11 @@ const routes: Array<[string, RegExp, Route]> = [
           ...script,
           LinkedPullZones: withZones ? script.LinkedPullZones : null,
         }));
-      return json(200, page(items, url));
+      return answer(
+        ListEdgeScriptsEndpointListEdgeScriptsByAccountResponseStatus200,
+        200,
+        page(items, url),
+      );
     },
   ],
   [
@@ -377,14 +441,23 @@ const routes: Array<[string, RegExp, Route]> = [
         code: DEFAULT_CODE,
       });
       // The one answer whose date carries a zone.
-      return json(201, { ...script, LastModified: `${NOW_WITH_FRACTION}Z` });
+      return answer(CreateEdgeScriptEndpointAddScriptResponseStatus201, 201, {
+        ...script,
+        LastModified: `${NOW_WITH_FRACTION}Z`,
+      });
     },
   ],
   [
     "GET",
     /^\/compute\/script\/(\d+)$/,
     ({ state, params }) =>
-      withScript(state, params[0], (entry) => json(200, entry.script)),
+      withScript(state, params[0], (entry) =>
+        answer(
+          GetEdgeScriptByIdEndpointGetEdgeScriptByIdResponseStatus200,
+          200,
+          entry.script,
+        ),
+      ),
   ],
   [
     "DELETE",
@@ -427,7 +500,12 @@ const routes: Array<[string, RegExp, Route]> = [
     /^\/compute\/script\/(\d+)\/releases$/,
     ({ state, params, url }) =>
       withScript(state, params[0], (entry) =>
-        json(200, releaseListing(entry, url, state.pagedReleases)),
+        // A release never published holds `DatePublished: null`.
+        answerBeyondSpec(
+          GetEdgeScriptReleaseEndpointGetReleasesResponseStatus200,
+          200,
+          releaseListing(entry, url, state.pagedReleases),
+        ),
       ),
   ],
   [
@@ -435,12 +513,14 @@ const routes: Array<[string, RegExp, Route]> = [
     /^\/compute\/script\/(\d+)\/statistics$/,
     ({ state, params, url }) =>
       withScript(state, params[0], (entry) => {
-        if (!entry.statistics) return json(200, quietStatistics(url));
-        return json(
+        return answer(
+          EdgeScriptStatisticsEndpointGetEdgeScriptStatisticsEndpointResponseStatus200,
           200,
-          url.searchParams.get("hourly") === "true"
-            ? entry.statistics.hourly
-            : entry.statistics.daily,
+          !entry.statistics
+            ? quietStatistics(url)
+            : url.searchParams.get("hourly") === "true"
+              ? entry.statistics.hourly
+              : entry.statistics.daily,
         );
       }),
   ],
@@ -449,13 +529,17 @@ const routes: Array<[string, RegExp, Route]> = [
     /^\/compute\/script\/(\d+)\/secrets$/,
     ({ state, params }) =>
       withScript(state, params[0], (entry) =>
-        json(200, {
-          Secrets: entry.secrets.map(({ Id, Name, LastModified }) => ({
-            Id,
-            Name,
-            LastModified,
-          })),
-        }),
+        answer(
+          ListEdgeScriptSecretsEndpointListEdgeScriptSecretsResponseStatus200,
+          200,
+          {
+            Secrets: entry.secrets.map(({ Id, Name, LastModified }) => ({
+              Id,
+              Name,
+              LastModified,
+            })),
+          },
+        ),
       ),
   ],
   [
@@ -483,7 +567,11 @@ const routes: Array<[string, RegExp, Route]> = [
           DefaultValue: typeof value === "string" ? value : null,
         };
         entry.script.EdgeScriptVariables.push(created);
-        return json(200, created);
+        return answer(
+          UpsertEdgeScriptVariableEndpointUpsertEdgeScriptVariableResponseStatus200,
+          200,
+          created,
+        );
       }),
   ],
   [
@@ -511,11 +599,11 @@ const routes: Array<[string, RegExp, Route]> = [
         }
         const id = state.nextId++;
         entry.secrets.push({ Id: id, Name: name, LastModified: NOW, value });
-        return json(200, {
-          Id: id,
-          Name: name,
-          LastModified: NOW_WITH_FRACTION,
-        });
+        return answer(
+          UpsertEdgeScriptSecretEndpointUpsertEdgeScriptSecretResponseStatus200,
+          200,
+          { Id: id, Name: name, LastModified: NOW_WITH_FRACTION },
+        );
       }),
   ],
   [
@@ -577,7 +665,9 @@ const routes: Array<[string, RegExp, Route]> = [
     "GET",
     /^\/pullzone\/(\d+)$/,
     ({ state, params }) =>
-      withZone(state, params[0], (zone) => json(200, zone)),
+      withZone(state, params[0], (zone) =>
+        answer(PullZonePublicIndexResponseStatus200, 200, zone),
+      ),
   ],
   [
     "POST",
@@ -662,7 +752,8 @@ const routes: Array<[string, RegExp, Route]> = [
     /^\/storagezone$/,
     ({ state, url }) => {
       const search = url.searchParams.get("search")?.toLowerCase();
-      return json(
+      return answer(
+        StorageZonePublicIndexAllResponseStatus200,
         200,
         state.storageZones.filter(
           (zone) => !search || zone.Name.toLowerCase().includes(search),
@@ -677,7 +768,9 @@ const routes: Array<[string, RegExp, Route]> = [
       const zone = state.storageZones.find(
         (candidate) => candidate.Id === Number(params[0]),
       );
-      return zone ? json(200, zone) : empty(404);
+      return zone
+        ? answer(StorageZonePublicIndexResponseStatus200, 200, zone)
+        : empty(404);
     },
   ],
   [
@@ -688,7 +781,7 @@ const routes: Array<[string, RegExp, Route]> = [
       const items = state.dnsZones.filter(
         (zone) => !search || zone.Domain.toLowerCase().includes(search),
       );
-      return json(200, page(items, url));
+      return answer(DnsZonePublicIndexResponseStatus200, 200, page(items, url));
     },
   ],
 ];
@@ -705,6 +798,12 @@ function findHostname(
   }
   return undefined;
 }
+
+/** Each route as method and path pattern, for a test that must reach them all. */
+export const ROUTE_PATTERNS: ReadonlyArray<{
+  method: string;
+  pattern: RegExp;
+}> = routes.map(([method, pattern]) => ({ method, pattern }));
 
 async function readBody(request: Request): Promise<unknown> {
   const text = await request.text();

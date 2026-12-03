@@ -74,7 +74,39 @@
               "Id": 1,
               "Name": "string",
               "LastModified": "2001-02-03T04:05:06",
-              "ScriptType": 2,
+              "ScriptType": 1,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [
+                {
+                  "Id": 1,
+                  "Name": "string",
+                  "Required": false,
+                  "DefaultValue": "string"
+                }
+              ],
+              "Deleted": false,
+              "LinkedPullZones": [
+                {
+                  "Id": 1,
+                  "PullZoneName": "string",
+                  "DefaultHostname": "string"
+                }
+              ],
+              "Integration": null,
+              "DefaultHostname": "string",
+              "SystemHostname": "string",
+              "DeploymentKey": "string",
+              "RepositoryId": null,
+              "IntegrationId": null,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 1,
               "CurrentReleaseId": 1,
               "EdgeScriptVariables": [],
               "Deleted": false,
@@ -99,7 +131,7 @@
               "Id": 1,
               "Name": "string",
               "LastModified": "2001-02-03T04:05:06",
-              "ScriptType": 1,
+              "ScriptType": 2,
               "CurrentReleaseId": 1,
               "EdgeScriptVariables": [],
               "Deleted": false,
@@ -145,25 +177,6 @@
               "Integration": null,
               "DefaultHostname": "string",
               "SystemHostname": "string",
-              "DeploymentKey": "string",
-              "RepositoryId": null,
-              "IntegrationId": null,
-              "MonthlyCost": 1,
-              "MonthlyRequestCount": 1,
-              "MonthlyCpuTime": 1
-            },
-            {
-              "Id": 1,
-              "Name": "string",
-              "LastModified": "2001-02-03T04:05:06",
-              "ScriptType": 1,
-              "CurrentReleaseId": 1,
-              "EdgeScriptVariables": [],
-              "Deleted": false,
-              "LinkedPullZones": [],
-              "Integration": null,
-              "DefaultHostname": null,
-              "SystemHostname": null,
               "DeploymentKey": null,
               "RepositoryId": null,
               "IntegrationId": null,
@@ -178,57 +191,6 @@
               "ScriptType": 1,
               "CurrentReleaseId": 1,
               "EdgeScriptVariables": [],
-              "Deleted": false,
-              "LinkedPullZones": [
-                {
-                  "Id": 1,
-                  "PullZoneName": "string",
-                  "DefaultHostname": "string"
-                }
-              ],
-              "Integration": null,
-              "DefaultHostname": "string",
-              "SystemHostname": "string",
-              "DeploymentKey": null,
-              "RepositoryId": null,
-              "IntegrationId": null,
-              "MonthlyCost": 1,
-              "MonthlyRequestCount": 1,
-              "MonthlyCpuTime": 1
-            },
-            {
-              "Id": 1,
-              "Name": "string",
-              "LastModified": "2001-02-03T04:05:06",
-              "ScriptType": 1,
-              "CurrentReleaseId": 1,
-              "EdgeScriptVariables": [],
-              "Deleted": false,
-              "LinkedPullZones": [],
-              "Integration": null,
-              "DefaultHostname": null,
-              "SystemHostname": null,
-              "DeploymentKey": "string",
-              "RepositoryId": null,
-              "IntegrationId": null,
-              "MonthlyCost": 1,
-              "MonthlyRequestCount": 1,
-              "MonthlyCpuTime": 1
-            },
-            {
-              "Id": 1,
-              "Name": "string",
-              "LastModified": "2001-02-03T04:05:06",
-              "ScriptType": 1,
-              "CurrentReleaseId": 1,
-              "EdgeScriptVariables": [
-                {
-                  "Id": 1,
-                  "Name": "string",
-                  "Required": false,
-                  "DefaultValue": "string"
-                }
-              ],
               "Deleted": false,
               "LinkedPullZones": [
                 {
@@ -263,6 +225,31 @@
               "RepositoryId": null,
               "IntegrationId": null,
               "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 1,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [],
+              "Deleted": false,
+              "LinkedPullZones": [
+                {
+                  "Id": 1,
+                  "PullZoneName": "string",
+                  "DefaultHostname": "string"
+                }
+              ],
+              "Integration": null,
+              "DefaultHostname": "string",
+              "SystemHostname": "string",
+              "DeploymentKey": "string",
+              "RepositoryId": null,
+              "IntegrationId": null,
+              "MonthlyCost": 1.5,
               "MonthlyRequestCount": 1,
               "MonthlyCpuTime": 1
             },
@@ -286,7 +273,153 @@
               "SystemHostname": "string",
               "DeploymentKey": "string",
               "RepositoryId": 1,
+              "IntegrationId": 1,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 1,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [
+                {
+                  "Id": 1,
+                  "Name": "string",
+                  "Required": false,
+                  "DefaultValue": "string"
+                }
+              ],
+              "Deleted": false,
+              "LinkedPullZones": [
+                {
+                  "Id": 1,
+                  "PullZoneName": "string",
+                  "DefaultHostname": "string"
+                }
+              ],
+              "Integration": null,
+              "DefaultHostname": "string",
+              "SystemHostname": "string",
+              "DeploymentKey": "string",
+              "RepositoryId": 1,
+              "IntegrationId": 1,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 1,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [],
+              "Deleted": false,
+              "LinkedPullZones": [],
+              "Integration": null,
+              "DefaultHostname": null,
+              "SystemHostname": null,
+              "DeploymentKey": "string",
+              "RepositoryId": null,
               "IntegrationId": null,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 1,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [
+                {
+                  "Id": 1,
+                  "Name": "string",
+                  "Required": true,
+                  "DefaultValue": "string"
+                }
+              ],
+              "Deleted": false,
+              "LinkedPullZones": [
+                {
+                  "Id": 1,
+                  "PullZoneName": "string",
+                  "DefaultHostname": "string"
+                }
+              ],
+              "Integration": null,
+              "DefaultHostname": "string",
+              "SystemHostname": "string",
+              "DeploymentKey": "string",
+              "RepositoryId": null,
+              "IntegrationId": null,
+              "MonthlyCost": 1.5,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 2,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [],
+              "Deleted": false,
+              "LinkedPullZones": [],
+              "Integration": null,
+              "DefaultHostname": null,
+              "SystemHostname": null,
+              "DeploymentKey": null,
+              "RepositoryId": null,
+              "IntegrationId": null,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 2,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [],
+              "Deleted": false,
+              "LinkedPullZones": [
+                {
+                  "Id": 1,
+                  "PullZoneName": "string",
+                  "DefaultHostname": "string"
+                }
+              ],
+              "Integration": null,
+              "DefaultHostname": "string",
+              "SystemHostname": "string",
+              "DeploymentKey": null,
+              "RepositoryId": null,
+              "IntegrationId": null,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 2,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [],
+              "Deleted": false,
+              "LinkedPullZones": [],
+              "Integration": null,
+              "DefaultHostname": null,
+              "SystemHostname": null,
+              "DeploymentKey": "string",
+              "RepositoryId": 1,
+              "IntegrationId": 1,
               "MonthlyCost": 1,
               "MonthlyRequestCount": 1,
               "MonthlyCpuTime": 1
@@ -327,7 +460,7 @@
         "body": {
           "ErrorKey": "string",
           "Field": null,
-          "Message": "string"
+          "Message": "Authentication is required."
         }
       }
     },
@@ -381,7 +514,7 @@
         "body": {
           "ErrorKey": "string",
           "Field": "string",
-          "Message": "string"
+          "Message": "The requested Edge Script was not found"
         }
       }
     },
@@ -617,7 +750,7 @@
               "Author": "string",
               "AuthorEmail": "string",
               "CommitSha": null,
-              "Status": 1,
+              "Status": 0,
               "DateReleased": "2001-02-03T04:05:06",
               "DatePublished": "2001-02-03T04:05:06"
             },
@@ -630,7 +763,7 @@
               "Author": "string",
               "AuthorEmail": "string",
               "CommitSha": null,
-              "Status": 0,
+              "Status": 1,
               "DateReleased": "2001-02-03T04:05:06",
               "DatePublished": "2001-02-03T04:05:06"
             }
@@ -674,7 +807,7 @@
               "Author": "string",
               "AuthorEmail": "string",
               "CommitSha": null,
-              "Status": 1,
+              "Status": 0,
               "DateReleased": "2001-02-03T04:05:06",
               "DatePublished": "2001-02-03T04:05:06"
             },
@@ -687,7 +820,7 @@
               "Author": "string",
               "AuthorEmail": "string",
               "CommitSha": null,
-              "Status": 0,
+              "Status": 1,
               "DateReleased": "2001-02-03T04:05:06",
               "DatePublished": "2001-02-03T04:05:06"
             }
@@ -731,7 +864,7 @@
               "Author": "string",
               "AuthorEmail": "string",
               "CommitSha": null,
-              "Status": 1,
+              "Status": 0,
               "DateReleased": "2001-02-03T04:05:06",
               "DatePublished": "2001-02-03T04:05:06"
             },
@@ -744,7 +877,7 @@
               "Author": "string",
               "AuthorEmail": "string",
               "CommitSha": null,
-              "Status": 0,
+              "Status": 1,
               "DateReleased": "2001-02-03T04:05:06",
               "DatePublished": "2001-02-03T04:05:06"
             }
@@ -789,6 +922,19 @@
               "AuthorEmail": "string",
               "CommitSha": null,
               "Status": 0,
+              "DateReleased": "2001-02-03T04:05:06",
+              "DatePublished": "2001-02-03T04:05:06"
+            },
+            {
+              "Id": 1,
+              "Deleted": false,
+              "Code": "string",
+              "Uuid": "string",
+              "Note": null,
+              "Author": "string",
+              "AuthorEmail": "string",
+              "CommitSha": null,
+              "Status": 1,
               "DateReleased": "2001-02-03T04:05:06",
               "DatePublished": "2001-02-03T04:05:06"
             }
@@ -1580,7 +1726,7 @@
         "body": {
           "ErrorKey": "string",
           "Field": "string",
-          "Message": "string"
+          "Message": "The requested environment variable was not found"
         }
       }
     },
@@ -1616,7 +1762,7 @@
         "body": {
           "ErrorKey": "string",
           "Field": "string",
-          "Message": "string"
+          "Message": "The requested secret was not found"
         }
       }
     },
@@ -1652,7 +1798,7 @@
         "body": {
           "ErrorKey": "string",
           "Field": "string",
-          "Message": "string"
+          "Message": "The requested Edge Script was not found"
         }
       }
     },
@@ -1672,7 +1818,7 @@
         "body": {
           "ErrorKey": "string",
           "Field": "string",
-          "Message": "string"
+          "Message": "The requested Edge Script was not found"
         }
       }
     }

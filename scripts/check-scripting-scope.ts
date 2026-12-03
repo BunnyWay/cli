@@ -1,5 +1,5 @@
 /**
- * The scope check of the scripting rewrite (plan section 8.5): nothing outside
+ * The scope check of the scripting rewrite: nothing outside
  * `bunny scripts` changes, and the snapshots only move under a declared change.
  *
  *   bun scripts/check-scripting-scope.ts [--base <ref>] [--working-tree]
@@ -16,7 +16,7 @@
  * pull request. Comparing with the fetched tip of the base branch instead is
  * wrong once the base has moved: its newer commits appear in the diff in
  * reverse, and a scripting commit merged meanwhile made an unrelated pull
- * request fail (measured in the Phase 0 compliance review).
+ * request fail.
  *
  * When `<ref>` and HEAD share no ancestor in the history at hand (a shallow
  * checkout), it compares with `<ref>` itself and says so.

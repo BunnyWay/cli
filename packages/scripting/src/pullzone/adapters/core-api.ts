@@ -25,7 +25,7 @@ import { Effect, Schema } from "effect";
  * what the API sends. The generated operation decodes the whole pull
  * zone, some two hundred properties with twenty closed lists of numbers
  * among them, and refuses all of it when one is out of its list. Real
- * zones are (recorded on staging, 2026-11-18: `EdgeScriptExecutionPhase:
+ * zones are (seen on staging by a read-only probe, 2026-11-18: `EdgeScriptExecutionPhase:
  * 3`, where the spec lists 0 to 2), and with them went the hostnames,
  * which is all this context reads. So the answer is declared here as its
  * hostnames and nothing else; whatever else a zone carries is not looked

@@ -555,6 +555,17 @@ describe("the comparison fails on each planted mismatch", () => {
     ).toEqual([
       "body.ErrorKey: the recorded text differs from the fake's (recorded 14 characters, the fake sends 12)",
     ]);
+    // A message is compared whole and by case: a longer one and one in other letters both differ.
+    for (const other of ["Nothing to publish.", "nothing to publish"]) {
+      expect(
+        compareResponses(
+          refusal("script.nothing", "Nothing to publish"),
+          refusal("script.nothing", other),
+        ),
+      ).toEqual([
+        `body.Message: the recorded text differs from the fake's (recorded 18 characters, the fake sends ${other.length})`,
+      ]);
+    }
     // A text the sanitiser replaced says nothing, so nothing is compared.
     expect(
       compareResponses(

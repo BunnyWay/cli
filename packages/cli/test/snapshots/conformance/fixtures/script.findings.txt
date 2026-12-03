@@ -94,26 +94,26 @@ Fields seen null:
   POST /compute/script SystemHostname
 
 Numbers seen with a fraction:
-  (none)
+  GET /compute/script Items[].MonthlyCost
 
 Error text:
   script/delete/again ErrorKey: replaced (not a plain code, or something the session sent)
   script/delete/again Field: replaced (not a plain code, or something the session sent)
-  script/delete/again Message: replaced (not on the list of kept messages)
+  script/delete/again Message: kept
   script/get/after-delete ErrorKey: replaced (not a plain code, or something the session sent)
   script/get/after-delete Field: replaced (not a plain code, or something the session sent)
-  script/get/after-delete Message: replaced (not on the list of kept messages)
+  script/get/after-delete Message: kept
   script/get/missing ErrorKey: replaced (not a plain code, or something the session sent)
   script/get/missing Field: replaced (not a plain code, or something the session sent)
-  script/get/missing Message: replaced (not on the list of kept messages)
+  script/get/missing Message: kept
   scripts/list/rejected-key ErrorKey: replaced (not a plain code, or something the session sent)
-  scripts/list/rejected-key Message: replaced (not on the list of kept messages)
+  scripts/list/rejected-key Message: kept
   secret/delete/again ErrorKey: replaced (not a plain code, or something the session sent)
   secret/delete/again Field: replaced (not a plain code, or something the session sent)
-  secret/delete/again Message: replaced (not on the list of kept messages)
+  secret/delete/again Message: kept
   variable/delete/again ErrorKey: replaced (not a plain code, or something the session sent)
   variable/delete/again Field: replaced (not a plain code, or something the session sent)
-  variable/delete/again Message: replaced (not on the list of kept messages)
+  variable/delete/again Message: kept
 
 Keys the spec does not name, replaced by key-N (read them in the raw capture):
   (none)

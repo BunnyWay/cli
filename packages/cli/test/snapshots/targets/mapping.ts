@@ -1,8 +1,9 @@
 /**
  * The reference mapping from the document a command prints today to the one
- * it prints after the rewrite (plan 4.2). It is test code, written from the
- * plan and from nothing in `src/`: it exists so that every key of every old
- * document is accounted for, as renamed or as dropped on purpose.
+ * it prints after the rewrite (declared change D1). It is test code, written
+ * from the schemas in `schemas.ts` and from nothing in `src/`: it exists so
+ * that every key of every old document is accounted for, as renamed or as
+ * dropped on purpose.
  *
  * Decided by the owner on 2026-11-14 (`reviewer/cli.md`): a date the API
  * sends without a zone is UTC. Decided here:
@@ -14,7 +15,7 @@ import type { DocumentName } from "./schemas.ts";
 
 type Json = Record<string, unknown>;
 
-/** Old keys that are dropped on purpose (plan 4.2, "No longer printed"). */
+/** Old keys that are dropped on purpose (declared change D1). */
 export const DROPPED = {
   script: ["DeploymentKey", "Deleted"],
   release: ["Code", "Deleted"],

@@ -124,7 +124,7 @@ const sorted = (value: unknown): unknown =>
       : value;
 
 // One-time derivation of the targets that are not written by hand. It never
-// overwrites: after Phase 0 the scope check fails on any change to a target.
+// overwrites: the scope check fails on any change to a target.
 if (process.env.WRITE_SNAPSHOT_TARGETS === "1") {
   for (const scenario of targeted) {
     const path = targetPath(scenario.id);

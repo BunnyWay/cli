@@ -7,6 +7,7 @@ import {
   ENUM_FIELDS,
   formatJson,
   isKeptErrorText,
+  KEPT_ERROR_MESSAGES,
   knownKeys,
   sanitiseCapture,
   sessionLiterals,
@@ -397,8 +398,78 @@ describe("error text", () => {
     expect(findings).toContain("  hostname/add/duplicate ErrorKey: kept");
   });
 
+  test("the list of kept messages is these four sentences, and each names nothing", () => {
+    // An addition is a decision: the owner has seen the sentence in full, and this list changes with it.
+    expect(KEPT_ERROR_MESSAGES).toEqual([
+      "The requested Edge Script was not found",
+      "The requested environment variable was not found",
+      "The requested secret was not found",
+      "Authentication is required.",
+    ]);
+    // The committed recording holds each one: a list entry no fixture carries compares nothing.
+    const fixture = readFileSync(
+      join(FIXTURES_DIRECTORY, "script.json"),
+      "utf8",
+    );
+    for (const message of KEPT_ERROR_MESSAGES) {
+      expect(fixture).toContain(`"Message": ${JSON.stringify(message)}`);
+      expect(scanText(message)).toEqual([]);
+      expect(/\d/.test(message)).toBe(false);
+    }
+  });
+
+  test("every text in a committed fixture's requests and answers is a placeholder, a placeholder date, a kept message or a kept code", () => {
+    // A name typed into a fixture by hand passes the scan when it looks like a word: this is what refuses it.
+    const fixture = JSON.parse(
+      readFileSync(join(FIXTURES_DIRECTORY, "script.json"), "utf8"),
+    ) as {
+      exchanges: Array<{
+        request: { body: unknown };
+        response: { body: unknown };
+      }>;
+    };
+    // A date is a placeholder when it is the fake date of its own form, in one of its variants.
+    const isPlaceholderDate = (text: string): boolean => {
+      const dateClass = dateClassOf(text);
+      if (dateClass === null) return false;
+      for (let variant = 0; variant < 10; variant++) {
+        if (fakeDate(dateClass, variant) === text) return true;
+      }
+      return false;
+    };
+    const strange: string[] = [];
+    const walk = (value: unknown, key: string | null, top: boolean): void => {
+      if (typeof value === "string") {
+        const known =
+          value === "string" ||
+          isPlaceholderDate(value) ||
+          (top && key === "Message" && KEPT_ERROR_MESSAGES.includes(value)) ||
+          (top &&
+            (key === "ErrorKey" || key === "Field") &&
+            isKeptErrorText(key, value, []));
+        if (!known) strange.push(`${key}: ${value.length} characters`);
+      } else if (Array.isArray(value)) {
+        for (const element of value) walk(element, key, false);
+      } else if (typeof value === "object" && value !== null) {
+        for (const [name, inner] of Object.entries(value)) {
+          if (dateClassOf(name) === null) walk(inner, name, false);
+          else walk(inner, null, false);
+        }
+      }
+    };
+    for (const { request, response } of fixture.exchanges) {
+      walk(request.body, null, false);
+      const body = response.body;
+      if (typeof body === "object" && body !== null && !Array.isArray(body)) {
+        for (const [name, inner] of Object.entries(body))
+          walk(inner, name, true);
+      } else walk(body, null, false);
+    }
+    expect(strange).toEqual([]);
+  });
+
   test("a message naming another zone and a person is not kept: no digit, nothing the session sent", () => {
-    // What the review's hostile capture held: free text only the owner would recognise.
+    // A hostile capture: free text only the owner would recognise.
     const zone = "acme-billing-edge";
     const person = "Morgan Okonkwo-Reyes";
     const { fixture } = sanitiseCapture(
@@ -662,7 +733,7 @@ describe("the session's own literals", () => {
 });
 
 describe("the findings of a session recorded on the fake", () => {
-  test("script: the findings are those of the committed recording, seven named lines aside", async () => {
+  test("script: the findings are those of the committed recording, eight named lines aside", async () => {
     const { result } = await replayOnFake("script", { issue: false });
     const { findings } = sanitiseCapture(result.capture);
     const recorded = readFileSync(
@@ -677,6 +748,8 @@ describe("the findings of a session recorded on the fake", () => {
       // The recorded account lists scripts of both kinds, and some with no deployment key; the replay's holds the session's script alone.
       "  GET /compute/script Items[].ScriptType: 1 | 2",
       "  GET /compute/script Items[].DeploymentKey",
+      // The recorded account has scripts that cost a fraction of a unit; the session's script cost nothing.
+      "  GET /compute/script Items[].MonthlyCost",
       // Releases made within one second came back in no order of id; the fake's clock does not move and it lists the newest first.
       "  releases order by Id: neither ascending nor descending",
       // A month back from the recording's day is 32 days; from the fake's today, in March, it is 29.

@@ -25,24 +25,31 @@ The fake API itself is in the scripting package, `packages/scripting/src/testing
 
 ### Declared changes
 
-A declared change is a difference in what a command does that the owner accepted, numbered in the rewrite's plan. The scenarios use these:
+A declared change is a difference in what a command does that the owner accepted. Each has a number, and this table defines the ones the scenarios declare or mention:
 
-| Number | What changes                                                                                                   |
-| ------ | -------------------------------------------------------------------------------------------------------------- |
-| D1     | The JSON documents of `list`, `show`, `stats`, `deployments list`, `domains list`, `create` and `init`         |
-| D4     | No prompt under `--output json`: a missing value fails with a hint naming the flag                             |
-| D5     | `env remove <name> --output json` on a script with nothing to remove prints `{ "removed": false }`             |
-| D6     | `deployments list --limit <n>`                                                                                 |
-| D10    | `stats --from` and `--to` accept ISO 8601 and are sent as UTC instants                                         |
-| D11    | `init --install`                                                                                               |
-| D12    | Processes started by `init` do not receive the CLI's credentials                                               |
-| D13    | A link or a template cannot make a command write outside the project                                           |
-| D16    | An answer that does not decode fails the command                                                               |
-| D17    | An id that is not a positive whole number is refused before any request                                        |
-| D19    | An answer sent as JSON that does not parse is an error quoting none of it, exit 1                              |
-| D20    | Not a change of the CLI: the fake API's answer changed when it was aligned with a recording (since 2026-11-19) |
+| Number | What changes                                                                                                                               |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| D1     | The JSON documents of `list`, `show`, `stats`, `deployments list`, `domains list`, `create` and `init`                                     |
+| D2     | Error wording: one table of messages for the family; a missing script reads `Edge Script <id> not found.`                                  |
+| D3     | `link --output json` prints pretty JSON (the parsed document is unchanged)                                                                 |
+| D4     | No prompt under `--output json`: a missing value fails with a hint naming the flag                                                         |
+| D5     | `env remove <name> --output json` on a script with nothing to remove prints `{ "removed": false }`                                         |
+| D6     | `deployments list --limit <n>` refuses `0`, a negative and a fraction before any request                                                   |
+| D7     | A pull zone whose hostnames cannot be read gives a warning on stderr, in every format                                                      |
+| D9     | `show` in text mode prints `Last Modified` formatted like the family's other dates                                                         |
+| D10    | `stats --from` and `--to` accept ISO 8601 and are sent as UTC instants                                                                     |
+| D11    | `init --install` is a new flag: a custom template's dependencies are installed without the question; `--no-install` means `--skip-install` |
+| D12    | Processes started by `init` do not receive the CLI's credentials                                                                           |
+| D13    | A link or a template cannot make a command write outside the project                                                                       |
+| D14    | `domains add` warns on stderr when a successful add is answered with a status the spec does not declare                                    |
+| D15    | In text mode a date the API sends without a zone is read as UTC and shown in local time                                                    |
+| D16    | An answer that does not decode fails the command                                                                                           |
+| D17    | An id that is not a positive whole number is refused before any request                                                                    |
+| D19    | An answer sent as JSON that does not parse is an error quoting none of it, exit 1                                                          |
+| D20    | Not a change of the CLI: the fake API's answer changed when it was aligned with a recording                              |
+| D21    | A correction: a moved command keeps the `field` of the API's error body on a missing script                                    |
 
-D20 is the exception in kind, and the owner has not ruled on it yet. It fits a scenario when no file a command runs is in the change and the fake's new answer is tied to a recording. `reviewer/cli.md` holds the rulings on the commands that have moved, with their reasons; D4, D5, D11 and D12 belong to commands that have not, and are defined in the rewrite's plan.
+D20 is the exception in kind, and the owner has not ruled on it yet. It fits a scenario when no file a command runs is in the change and the fake's new answer is tied to a recording. `reviewer/cli.md` holds the rulings, with their reasons. D3, D4, D5, D11, D12 and D14 belong to commands that have not moved yet. That file does not name them by number, and the row above is what the scenarios are held to.
 
 ## Two harnesses
 
@@ -78,11 +85,11 @@ Each scenario file repeats what it leaves out, and why.
 
 ## What is still open
 
-This is the harness half of Phase 0 of the rewrite. The other half needs recordings of the real API, described in `conformance/README.md`, and is not done:
+This is the harness half of what must exist before any command is rewritten. The other half needs recordings of the real API, described in `conformance/README.md`, and is not done:
 
-- The fake API answers the Compute routes as the script session recorded on staging on 2026-11-18 did (`conformance/fixtures/script.json`), and the conformance test fails on any difference. The pull-zone routes and `GET /dnszone` are still written from the OpenAPI spec; the test prints that list on every run. Production has not been recorded.
-- The table saying which command may migrate is not filled in. It depends on what the recordings show: date formats, the status of each write, error bodies, paging, name rules.
-- No command migrates before that table has a row for it, with two exceptions the owner made. On 2026-11-16 `env list` moved to Effect in the tree, and on 2026-11-18 `list`, `show`, `stats` and `deployments list` followed, all five checked against the fake API only. **None of the five may be released before the recordings show that the routes it calls decode**:
+- The fake API answers the Compute routes as the script session recorded on production on 2026-11-23 did (`conformance/fixtures/script.json`; the same session on staging, 2026-11-18, gave the same findings), and the conformance test fails on any difference. The pull-zone routes and `GET /dnszone` are still written from the OpenAPI spec; the test prints that list on every run. The pull-zone session has not been recorded, on any deployment.
+- Which command may migrate is not decided. It depends on what the recordings show: date formats, the status of each write, error bodies, paging, name rules.
+- No command migrates before that is decided for it, with two exceptions the owner made. On 2026-11-16 `env list` moved to Effect in the tree, and on 2026-11-18 `list`, `show`, `stats` and `deployments list` followed, all five checked against the fake API only. **None of the five may be released before the recordings show that the routes it calls decode**:
 
   | Command            | Routes                                                                                                       |
   | ------------------ | ------------------------------------------------------------------------------------------------------------ |
@@ -92,9 +99,9 @@ This is the harness half of Phase 0 of the rewrite. The other half needs recordi
   | `stats`            | `GET /compute/script`, `GET /compute/script/{id}`, `GET /compute/script/{id}/statistics`                     |
   | `deployments list` | `GET /compute/script`, `GET /compute/script/{id}`, `GET /compute/script/{id}/releases`, `GET /pullzone/{id}` |
 
-  `GET /compute/script` is the picker's listing, for the commands that have one. Each of the two changesets carries a HOLD sentence saying the same.
+  On 2026-11-23 the production recording showed that the five Compute routes decode: the adapters read every read answer of the session, the listing of a real account among them: scripts of both kinds, with and without a linked pull zone, released and never released, some tied to a repository by id. No answer carried the nested `Integration` object, so that part is still read from the fake alone. `GET /pullzone/{id}` is not recorded on production, so `show` and `deployments list` still wait on it; `env list`, `list` and `stats` wait on nothing but the owner's word. `GET /compute/script` is the picker's listing, for the commands that have one. Each of the two changesets carries a HOLD sentence saying the same.
 
-- Two things about these commands are known from the recording (on staging, 2026-11-18; production not recorded): a script that was never released carries `CurrentReleaseId: -1`, which the fake now sends, and a date arrives without a zone and means UTC. That a date may arrive as `null` or as the zero date is what the fake's seeded scripts hold, not something recorded: neither was seen. `conformance/README.md` lists what the seeded account holds beyond the recording.
+- Two things about these commands are known from the recordings (staging, 2026-11-18, and production, 2026-11-23): a script that was never released carries `CurrentReleaseId: -1`, which the fake now sends, and a date arrives without a zone and means UTC. That a date may arrive as `null` or as the zero date is what the fake's seeded scripts hold, not something recorded: neither was seen. `conformance/README.md` lists what the seeded account holds beyond the recording.
 - An API that cannot be reached at all has no scenario.
 
 ## Running

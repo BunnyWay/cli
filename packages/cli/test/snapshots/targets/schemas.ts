@@ -1,6 +1,6 @@
 /**
  * Strict schemas of the JSON documents `bunny scripts` prints after the
- * rewrite (plan 4.2, declared change D1). Written before any of that code.
+ * rewrite (declared change D1). Written before any of that code.
  *
  * Strict means: the exact key set (an unknown key fails), the kind of each
  * value, `null` for an absent value and never an omitted key, dates as ISO

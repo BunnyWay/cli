@@ -12,85 +12,30 @@
  * conformance replay therefore runs on an account with no seeded script: what
  * it compares is what the handler writes.
  */
+import type {
+  WireDnsZone,
+  WireHostname,
+  WirePullZone,
+  WireRelease,
+  WireScript,
+  WireSecret,
+  WireStatistics,
+  WireStorageZone,
+} from "./wire.ts";
 
-export interface WireVariable {
-  Id: number;
-  Name: string;
-  Required: boolean;
-  DefaultValue: string | null;
-}
+export type {
+  WireHostname,
+  WireLinkedPullZone,
+  WireRelease,
+  WireScript,
+  WireStatistics,
+  WireVariable,
+} from "./wire.ts";
 
-export interface FakeSecret {
-  Id: number;
-  Name: string;
-  LastModified: string;
+/** A secret as the fake holds it: what the listing sends, and the value. */
+export interface FakeSecret extends WireSecret {
   /** Stored so a contract can prove a write arrived; never sent back. */
   value: string;
-}
-
-export interface WireRelease {
-  Id: number;
-  Deleted: boolean;
-  Code: string | null;
-  Uuid: string | null;
-  Note: string | null;
-  Author: string | null;
-  AuthorEmail: string | null;
-  CommitSha: string | null;
-  Status: 0 | 1;
-  DateReleased: string;
-  DatePublished: string | null;
-}
-
-export interface WireLinkedPullZone {
-  Id: number;
-  PullZoneName: string;
-  DefaultHostname: string;
-}
-
-export interface WireScript {
-  Id: number;
-  Name: string;
-  LastModified: string;
-  ScriptType: 0 | 1 | 2;
-  CurrentReleaseId: number;
-  EdgeScriptVariables: WireVariable[];
-  Deleted: boolean;
-  LinkedPullZones: WireLinkedPullZone[];
-  Integration: {
-    IntegrationId: number;
-    RepositorySettings: {
-      Id: number | null;
-      Name: string | null;
-      Private: boolean;
-      TemplateUrl: string | null;
-    } | null;
-    DeployConfiguration: {
-      Branch: string | null;
-      InstallCommand: string | null;
-      BuildCommand: string | null;
-      EntryFile: string | null;
-      CreateWorkflow: boolean;
-    } | null;
-  } | null;
-  DefaultHostname: string | null;
-  SystemHostname: string | null;
-  DeploymentKey: string | null;
-  RepositoryId: number | null;
-  IntegrationId: number | null;
-  MonthlyCost: number;
-  MonthlyRequestCount: number;
-  MonthlyCpuTime: number;
-}
-
-export interface WireStatistics {
-  TotalRequestsServed: number;
-  TotalCpuUsed: number;
-  TotalMonthlyCost: number;
-  AverageCpuTimePerExecution: number;
-  RequestsServedChart: Record<string, number>;
-  AverageCpuTimeChart: Record<string, number>;
-  TotalCpuTimeChart: Record<string, number>;
 }
 
 export interface FakeScript {
@@ -103,40 +48,13 @@ export interface FakeScript {
   statistics?: { daily: WireStatistics; hourly: WireStatistics };
 }
 
-export interface WireHostname {
-  Id: number;
-  Value: string;
-  ForceSSL: boolean;
-  IsSystemHostname: boolean;
-  IsManagedHostname: boolean;
-  HasCertificate: boolean;
-  Certificate: string | null;
-  CertificateKey: string | null;
-  CertificateKeyType: 0 | 1;
-  CertificateProvisionType: 0 | 1 | 2 | 3 | 4;
-}
+/** A pull zone as the fake holds it. */
+export type FakePullZone = WirePullZone;
 
-export interface FakePullZone {
-  Id: number;
-  Name: string;
-  OriginUrl: string;
-  Enabled: boolean;
-  Hostnames: WireHostname[];
-}
-
-export interface FakeDnsZone {
-  Id: number;
-  Domain: string;
-}
+export type FakeDnsZone = WireDnsZone;
 
 /** Served only for the snapshots of commands outside `bunny scripts` that share the hostnames code. */
-export interface FakeStorageZone {
-  Id: number;
-  Name: string;
-  Region: string;
-  Password: string;
-  PullZones: Array<{ Id: number; Name: string }>;
-}
+export type FakeStorageZone = WireStorageZone;
 
 export interface FakeState {
   scripts: Map<number, FakeScript>;
@@ -370,7 +288,7 @@ export function seedState(): FakeState {
       // Seven fractional digits: more than an instant prints.
       LastModified: "2026-01-02T03:04:05.1234567Z",
       ScriptType: 2,
-      // What the API sends for a script that was never released (recorded on staging, 2026-11-18).
+      // What the API sends for a script that was never released (recorded on staging and on production).
       CurrentReleaseId: -1,
       EdgeScriptVariables: [],
       Deleted: false,
@@ -407,7 +325,7 @@ export function seedState(): FakeState {
       Name: "gamma-bare",
       LastModified: "2025-12-31T23:59:59Z",
       ScriptType: 1,
-      // What the API sends for a script that was never released (recorded on staging, 2026-11-18).
+      // What the API sends for a script that was never released (recorded on staging and on production).
       CurrentReleaseId: -1,
       EdgeScriptVariables: [],
       Deleted: false,
@@ -437,7 +355,7 @@ export function seedState(): FakeState {
       Name: "delta-dns",
       LastModified: "2025-11-11T11:11:11Z",
       ScriptType: 0,
-      // What the API sends for a script that was never released (recorded on staging, 2026-11-18).
+      // What the API sends for a script that was never released (recorded on staging and on production).
       CurrentReleaseId: -1,
       EdgeScriptVariables: [],
       Deleted: false,
