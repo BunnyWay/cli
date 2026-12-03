@@ -435,7 +435,7 @@ describe("scripts create: the kind", () => {
       Effect.gen(function* () {
         const w = world({
           terminal: "both",
-          answers: [2, "", false],
+          answers: ["middleware", "", false],
         });
         yield* ending({ type: undefined }, w);
         expect(w.scripted.asked()[0]).toEqual({

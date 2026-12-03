@@ -207,8 +207,9 @@ export const createScenarios = [
   atTerminal(
     "create/type-asked",
     "scripts create my-script",
-    [2, "", false],
-    "At a terminal: the type is asked, the custom domain left blank, the browser offer declined.",
+    ["middleware", "", false],
+    "At a terminal: the type is asked, the custom domain left blank, the browser offer declined. The scripted answer is the kind's word (D28): the question's values were the API's numbers, and the answer `2`.",
+    { declared: ["D28"] },
   ),
   atTerminal(
     "create/replace-link-declined",

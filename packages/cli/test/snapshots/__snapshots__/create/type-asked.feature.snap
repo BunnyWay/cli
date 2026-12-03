@@ -1,9 +1,9 @@
 scenario: create/type-asked
 harness: in-process
 argv: scripts create my-script
-declared changes: (none)
+declared changes: D28
 terminal: yes
-answers: [2,"",false]
+answers: ["middleware","",false]
 prompts opened, in order:
   select: Script type:
   text: Custom domain (leave blank to skip):

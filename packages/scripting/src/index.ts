@@ -68,7 +68,6 @@ export {
   AmbiguousPullZone,
   CREATABLE_KINDS,
   type CreatableKind,
-  codeOfKind,
   type Integration,
   type LinkedPullZone,
   type ListedScript,

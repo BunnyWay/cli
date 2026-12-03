@@ -3,7 +3,6 @@ import { Progress } from "@bunny.net/effect-kit";
 import {
   CREATABLE_KINDS,
   type CreatableKind,
-  codeOfKind,
   linkDirectory,
   linkedElsewhere,
   linkFileText,
@@ -118,28 +117,17 @@ const KIND_TITLES: Readonly<Record<CreatableKind, string>> = {
 const kindNamed = (word: string | undefined): Option.Option<CreatableKind> =>
   Option.fromNullable(CREATABLE_KINDS.find((kind) => kind === word));
 
-/**
- * The kind a person picks. A cancelled question, nobody to answer, or an
- * answer that is no kind, leaves none.
- *
- * The question's values are the API's numbers for the kinds, as the link
- * file holds them: `create/type-asked` answers `2`, and the snapshot
- * records the answer.
- */
+/** The kind a person picks: one of the question's values, which `Prompt` holds an answer to. A cancelled question, or nobody to answer, leaves none. */
 const askKind = Effect.flatMap(Prompt, (prompt) =>
-  prompt.select({
+  prompt.select<CreatableKind>({
     message: "Script type:",
     choices: CREATABLE_KINDS.map((kind) => ({
       title: KIND_TITLES[kind],
-      value: codeOfKind(kind),
+      value: kind,
     })),
   }),
 ).pipe(
-  Effect.map((code) =>
-    Option.fromNullable(
-      CREATABLE_KINDS.find((kind) => codeOfKind(kind) === code),
-    ),
-  ),
+  Effect.map(Option.some),
   Effect.catchTag("PromptUnanswered", () =>
     Effect.succeed(Option.none<CreatableKind>()),
   ),
