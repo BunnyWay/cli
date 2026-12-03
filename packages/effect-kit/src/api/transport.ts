@@ -6,7 +6,7 @@ import {
   type HttpClientResponse,
 } from "@effect/platform";
 import { Data, Effect, Layer } from "effect";
-import { excerptOf, redactBody, redactText } from "./redact.ts";
+import { excerptOf, redactBody, redactText, withheldNames } from "./redact.ts";
 
 /**
  * What the transport reports about one exchange, already redacted. No event
@@ -37,6 +37,12 @@ export interface BunnyHttpClientOptions {
   readonly userAgent: string;
   /** Called for each request and response, in order. Absent, nothing is read twice. */
   readonly trace?: (event: TraceEvent) => void;
+  /**
+   * Property names whose values are left out of traced bodies besides the
+   * secret-named ones, by whole name without regard to case. For what is no
+   * credential and still does not belong in a log.
+   */
+  readonly withhold?: ReadonlyArray<string>;
   /** The `fetch` to send through. Defaults to the global one; a test passes a handler. */
   readonly fetch?: (request: Request) => Promise<Response>;
 }
@@ -85,6 +91,7 @@ const sizeOfBody = (body: unknown): number | undefined => {
 
 const traceRequest = (
   trace: (event: TraceEvent) => void,
+  withheld: ReadonlySet<string>,
   url: string,
   init: RequestInit,
 ): void => {
@@ -98,7 +105,10 @@ const traceRequest = (
   const text = looksLikeJson(contentType) ? textOfBody(init.body) : undefined;
   if (text !== undefined) {
     try {
-      trace({ kind: "request-body", body: redactBody(JSON.parse(text)) });
+      trace({
+        kind: "request-body",
+        body: redactBody(JSON.parse(text), 0, withheld),
+      });
     } catch {
       // A body announced as JSON that is not: nothing safe to print.
     }
@@ -113,6 +123,7 @@ const traceRequest = (
 
 const traceResponse = async (
   trace: (event: TraceEvent) => void,
+  withheld: ReadonlySet<string>,
   response: Response,
 ): Promise<void> => {
   trace({
@@ -128,7 +139,10 @@ const traceResponse = async (
   const text = await response.clone().text();
   if (looksLikeJson(contentType)) {
     try {
-      trace({ kind: "response-body", body: redactBody(JSON.parse(text)) });
+      trace({
+        kind: "response-body",
+        body: redactBody(JSON.parse(text), 0, withheld),
+      });
     } catch {
       // Reported to the caller as a garbled answer, with its own excerpt.
     }
@@ -136,13 +150,18 @@ const traceResponse = async (
   }
   const cut =
     text.length > PREVIEW_LENGTH ? `${text.slice(0, PREVIEW_LENGTH)}…` : text;
-  trace({ kind: "response-text", contentType, preview: redactText(cut) });
+  trace({
+    kind: "response-text",
+    contentType,
+    preview: redactText(cut, withheld),
+  });
 };
 
 const fetchThrough =
   (
     send: (request: Request) => Promise<Response>,
     trace: ((event: TraceEvent) => void) | undefined,
+    withheld: ReadonlySet<string>,
   ) =>
   async (
     input: string | URL | Request,
@@ -154,14 +173,14 @@ const fetchThrough =
         : new Request(String(input), init);
     // Traced from the request as built, so a `Request` given whole is traced with its own method and headers.
     if (trace) {
-      traceRequest(trace, request.url, {
+      traceRequest(trace, withheld, request.url, {
         method: request.method,
         headers: request.headers,
         body: init.body,
       });
     }
     const response = await send(request);
-    if (trace) await traceResponse(trace, response);
+    if (trace) await traceResponse(trace, withheld, response);
     return response;
   };
 
@@ -169,29 +188,31 @@ const fetchThrough =
  * The same response, whose `json` fails with a `GarbledBody` cause holding
  * the start of the text when the text is not JSON.
  */
-const keepingGarbledBody = (
-  response: HttpClientResponse.HttpClientResponse,
-): HttpClientResponse.HttpClientResponse =>
-  Object.create(response, {
-    json: {
-      get: (): Effect.Effect<unknown, HttpClientError.ResponseError> =>
-        Effect.flatMap(response.text, (text) =>
-          Effect.try({
-            try: (): unknown => (text === "" ? null : JSON.parse(text)),
-            catch: () =>
-              new HttpClientError.ResponseError({
-                request: response.request,
-                response,
-                reason: "Decode",
-                cause: new GarbledBody({
-                  contentType: response.headers["content-type"] ?? "",
-                  excerpt: excerptOf(text),
+const keepingGarbledBody =
+  (withheld: ReadonlySet<string>) =>
+  (
+    response: HttpClientResponse.HttpClientResponse,
+  ): HttpClientResponse.HttpClientResponse =>
+    Object.create(response, {
+      json: {
+        get: (): Effect.Effect<unknown, HttpClientError.ResponseError> =>
+          Effect.flatMap(response.text, (text) =>
+            Effect.try({
+              try: (): unknown => (text === "" ? null : JSON.parse(text)),
+              catch: () =>
+                new HttpClientError.ResponseError({
+                  request: response.request,
+                  response,
+                  reason: "Decode",
+                  cause: new GarbledBody({
+                    contentType: response.headers["content-type"] ?? "",
+                    excerpt: excerptOf(text, withheld),
+                  }),
                 }),
-              }),
-          }),
-        ),
-    },
-  });
+            }),
+          ),
+      },
+    });
 
 /**
  * The one `HttpClient` every Bunny client is given. It sends the user
@@ -206,6 +227,7 @@ export const bunnyHttpClient = (
 ): Layer.Layer<HttpClient.HttpClient> => {
   const send =
     options.fetch ?? ((request: Request) => globalThis.fetch(request));
+  const withheld = withheldNames(options.withhold);
   const client = Layer.effect(
     HttpClient.HttpClient,
     Effect.map(HttpClient.HttpClient, (http) =>
@@ -213,7 +235,7 @@ export const bunnyHttpClient = (
         HttpClient.mapRequest(
           HttpClientRequest.setHeader("user-agent", options.userAgent),
         ),
-        HttpClient.transformResponse(Effect.map(keepingGarbledBody)),
+        HttpClient.transformResponse(Effect.map(keepingGarbledBody(withheld))),
         HttpClient.withTracerPropagation(false),
       ),
     ),
@@ -224,7 +246,7 @@ export const bunnyHttpClient = (
       Layer.succeed(
         FetchHttpClient.Fetch,
         // `typeof fetch` also asks for `preconnect`, which the platform's client never calls.
-        Object.assign(fetchThrough(send, options.trace), {
+        Object.assign(fetchThrough(send, options.trace, withheld), {
           preconnect: () => {},
         }),
       ),

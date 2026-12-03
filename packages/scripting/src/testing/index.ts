@@ -24,6 +24,7 @@ export {
   memoryPullZoneHostnames,
 } from "./memory/pull-zone-hostnames.ts";
 export { memoryReleaseRepository } from "./memory/release-repository.ts";
+export { memoryScriptCode } from "./memory/script-code.ts";
 export { memoryScriptRepository } from "./memory/script-repository.ts";
 export { memoryStatisticsRepository } from "./memory/statistics-repository.ts";
 export {

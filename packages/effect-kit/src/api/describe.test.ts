@@ -6,6 +6,7 @@ import {
   describeKnownCause,
   fieldProblems,
 } from "./describe.ts";
+import { withheldNames } from "./redact.ts";
 
 const CANARY = "canary-deployment-key-5f1c";
 
@@ -182,5 +183,28 @@ describe("describeKnownCause", () => {
     ["nothing", () => undefined],
   ])("says nothing for %s", (_name, make) => {
     expect(describeKnownCause(make())).toBeUndefined();
+  });
+
+  test("what a host withholds is left out of the body of an undeclared status, parsed or text, and printed when nothing is withheld", () => {
+    const withheld = withheldNames(["Code"]);
+    const parsed = {
+      _tag: "BunnyUnexpectedStatusError",
+      operation: "listReleases",
+      status: 202,
+      body: { Items: [{ Id: 1, Code: "SOURCE-in-a-listing" }], Note: "kept" },
+    };
+    const cutShort = {
+      ...parsed,
+      body: '{"Code":"SOURCE-in-cut-json","Note":"kept","Na',
+    };
+    for (const failure of [parsed, cutShort]) {
+      const drift = { _tag: "ApiDrift", status: 202, cause: failure };
+      const described = describeCause(drift, withheld);
+      expect(described).not.toContain("SOURCE-");
+      expect(described).toContain("kept");
+      expect(describeCauseWithStack(drift, withheld)).not.toContain("SOURCE-");
+      // The control: with nothing withheld the same description holds the code.
+      expect(describeCause(drift)).toContain("SOURCE-");
+    }
   });
 });

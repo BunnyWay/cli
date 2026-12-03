@@ -5,6 +5,7 @@ scenario: deploy/unreadable-zone
 --- stderr
 ✓ Code uploaded.
 ✓ Deployment published.
+⚠ Could not read the hostnames of pull zone 2001; they are left out. Run again with --verbose for the reason.
 ℹ Live at: alpha-zone.b-cdn.test
 
 --- end

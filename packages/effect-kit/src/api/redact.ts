@@ -31,6 +31,17 @@ const DESCRIBES_A_SECRET = /type$/i;
 export const isSecretName = (name: string): boolean =>
   SECRET_NAME.test(name) && !DESCRIBES_A_SECRET.test(name);
 
+/** Property names a host withholds besides the secret-named ones, as a set to look names up in whatever their case. */
+export const withheldNames = (
+  names: ReadonlyArray<string> = [],
+): ReadonlySet<string> => new Set(names.map((name) => name.toLowerCase()));
+
+const NOTHING_MORE: ReadonlySet<string> = new Set();
+
+/** Whether the value under this name is left out: a secret's name, or one the host withholds. */
+const isLeftOut = (name: string, withheld: ReadonlySet<string>): boolean =>
+  isSecretName(name) || withheld.has(name.toLowerCase());
+
 // A URL's query string is where pre-signed credentials live, so it goes wholesale, as does any userinfo.
 const redactUrl = (token: string): string => {
   const scheme = token.search(URL_SCHEME);
@@ -60,12 +71,15 @@ const JSON_SCALAR = /^[^,}\]\s]*/;
  * replaced where it stands. A list or an object cannot be delimited in text
  * that may be truncated, so everything from there on goes.
  */
-const redactJsonText = (text: string): string => {
+const redactJsonText = (
+  text: string,
+  withheld: ReadonlySet<string>,
+): string => {
   let out = "";
   let from = 0;
   for (const match of text.matchAll(JSON_PROPERTY_NAME)) {
     const start = match.index + match[0].length;
-    if (start < from || !isSecretName(match[1] ?? "")) continue;
+    if (start < from || !isLeftOut(match[1] ?? "", withheld)) continue;
     const rest = text.slice(start);
     if (rest.startsWith("[") || rest.startsWith("{")) {
       return `${out}${text.slice(from, start)}"${REDACTED}"`;
@@ -130,13 +144,20 @@ const redactNestedAssignments = (text: string): string => {
  * say so, or quoted inside another string, passes. What must not leak is
  * kept out of text in the first place (see `describeCause`).
  */
-export const redactText = (text: string): string =>
+export const redactText = (
+  text: string,
+  withheld: ReadonlySet<string> = NOTHING_MORE,
+): string =>
   // In this order: whole assignments first, so a secret-named one inside a URL takes its value with it even when
   // that value lies past the URL; then URLs; then the assignments nested in a value, which would otherwise take
   // the rest of the line after a secret-named query parameter.
+  //
+  // What a host withholds is looked for in JSON text only. A withheld name is an ordinary word (`Code`), and as an
+  // assignment in plain text it is what a proxy's page or a log line says (`Error code: 502`): hiding that would
+  // cost the reader the one thing the text is for, and a script's source after `Code:` is not delimited anyway.
   redactNestedAssignments(
     redactAssignments(
-      redactJsonText(text.replace(PEM_BLOCK, REDACTED)),
+      redactJsonText(text.replace(PEM_BLOCK, REDACTED), withheld),
     ).replace(/\S+/g, redactUrl),
   );
 
@@ -147,20 +168,30 @@ const holdsSomething = (value: unknown): boolean =>
 /**
  * A copy of a parsed body with the value of every secret-named property
  * replaced. By property name, so it holds for shapes never seen before.
+ *
+ * `withheld` names more properties to replace, by their whole name without
+ * regard to case: what a host does not want in a log though it is no
+ * credential, such as a script's source code. `redactText` and `excerptOf`
+ * take the same set and apply it to JSON text, cut short or not; a
+ * `Name: value` line in plain text is redacted for secret names only.
  */
-export const redactBody = (value: unknown, depth = 0): unknown => {
+export const redactBody = (
+  value: unknown,
+  depth = 0,
+  withheld: ReadonlySet<string> = NOTHING_MORE,
+): unknown => {
   if (depth > MAX_DEPTH) return REDACTED;
   if (Array.isArray(value)) {
-    return value.map((entry) => redactBody(entry, depth + 1));
+    return value.map((entry) => redactBody(entry, depth + 1, withheld));
   }
-  if (typeof value === "string") return redactText(value);
+  if (typeof value === "string") return redactText(value, withheld);
   if (value === null || typeof value !== "object") return value;
   const out: Record<string, unknown> = {};
   for (const [name, entry] of Object.entries(value)) {
     out[name] =
-      isSecretName(name) && holdsSomething(entry)
+      isLeftOut(name, withheld) && holdsSomething(entry)
         ? REDACTED
-        : redactBody(entry, depth + 1);
+        : redactBody(entry, depth + 1, withheld);
   }
   return out;
 };
@@ -168,11 +199,14 @@ export const redactBody = (value: unknown, depth = 0): unknown => {
 const EXCERPT_LENGTH = 200;
 
 /** The start of a body that should have been JSON: one line, capped, redacted. */
-export const excerptOf = (text: string): string => {
+export const excerptOf = (
+  text: string,
+  withheld: ReadonlySet<string> = NOTHING_MORE,
+): string => {
   const cut =
     text.length > EXCERPT_LENGTH ? `${text.slice(0, EXCERPT_LENGTH)}…` : text;
   // Control and format characters go too: an excerpt is printed to a terminal, and a body may hold escape sequences or text-direction marks.
-  return redactText(cut)
+  return redactText(cut, withheld)
     .replace(/[\p{Cc}\p{Cf}]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim();

@@ -26,7 +26,7 @@ export {
   toApiFailure,
   withApiFailures,
 } from "./mapper.ts";
-export { redactBody, redactText } from "./redact.ts";
+export { redactBody, redactText, withheldNames } from "./redact.ts";
 export {
   type BunnyHttpClientOptions,
   bunnyHttpClient,

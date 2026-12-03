@@ -5,7 +5,7 @@ import {
   PullZoneId,
   type ZoneHostname,
 } from "../pullzone/domain/hostname.ts";
-import type { Release } from "../release/domain/release.ts";
+import { type Release, ReleaseUuid } from "../release/domain/release.ts";
 import {
   LinkedPullZoneId,
   type MonthlyUsage,
@@ -70,7 +70,7 @@ const some = Option.some;
 const ALPHA_RELEASES: ReadonlyArray<Release> = [
   {
     id: ReleaseId.make(3004),
-    uuid: some("release-uuid-3004"),
+    uuid: some(ReleaseUuid.make("release-uuid-3004")),
     status: "archived",
     author: some("Dana Draft"),
     authorEmail: some("dana@example.com"),
@@ -82,7 +82,7 @@ const ALPHA_RELEASES: ReadonlyArray<Release> = [
   },
   {
     id: ReleaseId.make(3003),
-    uuid: some("release-uuid-3003"),
+    uuid: some(ReleaseUuid.make("release-uuid-3003")),
     status: "live",
     author: some("Lee Live"),
     authorEmail: some("lee@example.com"),

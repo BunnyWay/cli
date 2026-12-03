@@ -110,7 +110,7 @@ export const deployScenarios = [
   spawned(
     "deploy/unreadable-zone",
     `scripts deploy dist/index.js ${ALPHA}`,
-    "A pull zone that cannot be read after publishing: the zone's default hostname is printed, silently.",
+    "A pull zone that cannot be read after publishing: the zone's default hostname stands in, and a warning says which zone was left out (D7). Before the move nothing was said.",
     {
       files: BUILD,
       api: fault({

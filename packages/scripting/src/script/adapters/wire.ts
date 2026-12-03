@@ -179,9 +179,13 @@ export const missingScript =
  * Whether an answer the client did not accept is the API saying yes in its
  * own way: a 2xx of a status the spec does not declare, whose body is JSON
  * or empty, or a 2xx of a declared status whose body, JSON or absent, is
- * not what the spec describes. A body that is text is not the API's: it is a proxy's
- * page, or JSON cut short, and says nothing about the write. (JSON that does
- * not parse is not a drift at all: the kit reports it as a garbled answer.)
+ * not what the spec describes.
+ *
+ * A body that is text is not the API's yes: a proxy's page, or JSON cut
+ * short, says nothing about the write. Under an undeclared status the client
+ * hands such a body over as text and it stays a drift, refused here; under a
+ * declared status that carries JSON, a body that does not parse never gets
+ * this far, since the kit reports it as a garbled answer.
  */
 const isUndeclaredSuccess = (failure: { readonly _tag: string }): boolean => {
   if (failure._tag !== "ApiDrift") return false;

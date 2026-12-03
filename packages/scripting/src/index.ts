@@ -39,8 +39,12 @@ export {
   resolveScript,
 } from "./project/usecases/project-link.ts";
 export {
+  type PublishableRelease,
   type Release,
   ReleaseLimit,
+  ReleaseNotFound,
+  ReleaseNotPublishable,
+  ReleaseSearchIncomplete,
   type ReleaseStatus,
   releaseLimitFrom,
   servesARelease,
@@ -50,6 +54,11 @@ export {
   type ReleaseRepositoryService,
 } from "./release/ports/release-repository.ts";
 export { listReleases } from "./release/usecases/list-releases.ts";
+export {
+  findPublishable,
+  publishLatest,
+  publishRelease,
+} from "./release/usecases/publish-release.ts";
 export {
   type Integration,
   type LinkedPullZone,
@@ -65,10 +74,15 @@ export {
   scriptIdFrom,
 } from "./script/domain/script.ts";
 export {
+  ScriptCode,
+  type ScriptCodeService,
+} from "./script/ports/script-code.ts";
+export {
   ScriptRepository,
   type ScriptRepositoryService,
 } from "./script/ports/script-repository.ts";
 export { deleteScript } from "./script/usecases/delete-script.ts";
+export { uploadCode } from "./script/usecases/upload-code.ts";
 export {
   type Bucket,
   type Grouping,

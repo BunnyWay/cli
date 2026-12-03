@@ -1,9 +1,8 @@
 import type { Argv } from "yargs";
 
 /**
- * The flags of a command that acts on one Edge Script, defined once for
- * the commands on both stacks. Nothing here reads a script: that is
- * `select-script.ts` on Effect and `interactive.ts` on the old stack.
+ * The flags of a command that acts on one Edge Script, defined once.
+ * Nothing here reads a script: that is `select-script.ts`.
  */
 
 const ARG_ID_DESCRIPTION = "Edge Script ID (uses linked script if omitted)";

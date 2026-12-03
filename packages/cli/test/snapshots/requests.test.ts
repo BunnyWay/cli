@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setDefaultTimeout, test } from "bun:test";
 import { runScenario } from "./harness/run.ts";
 import { SCENARIOS } from "./scenarios/index.ts";
 
@@ -7,6 +7,9 @@ import { SCENARIOS } from "./scenarios/index.ts";
  * snapshot keeps reads as a set, so a read sent twice looks like one. Here
  * a scenario is run and its requests are counted in the order they were sent.
  */
+
+// A test here spawns the CLI up to three times; the default of five seconds leaves no margin on a busy machine.
+setDefaultTimeout(120_000);
 
 const requestsOf = async (id: string): Promise<string[]> => {
   const scenario = SCENARIOS.find((candidate) => candidate.id === id);
@@ -79,4 +82,44 @@ test("a push with nothing picked, and one whose picker is cancelled, read the sc
   ]) {
     expect(await requestsOf(id)).toEqual(["GET /compute/script/1003"]);
   }
+});
+
+test("deploy uploads, publishes, then reads the script and its pull zone, in that order; under JSON it stops at the publish", async () => {
+  expect(await requestsOf("deploy/publish")).toEqual([
+    "POST /compute/script/1001/code",
+    "POST /compute/script/1001/publish",
+    "GET /compute/script/1001",
+    "GET /pullzone/2001",
+  ]);
+  expect(await requestsOf("deploy/publish-json")).toEqual([
+    "POST /compute/script/1001/code",
+    "POST /compute/script/1001/publish",
+  ]);
+  expect(await requestsOf("deploy/skip-publish")).toEqual([
+    "POST /compute/script/1001/code",
+  ]);
+});
+
+test("a deploy whose upload fails sends no publish", async () => {
+  expect(await requestsOf("deploy/upload-fails")).toEqual([
+    "POST /compute/script/1001/code",
+  ]);
+});
+
+test("deployments publish reads the script once, searches once, publishes, then reads the pull zone", async () => {
+  expect(await requestsOf("deployments-publish/force")).toEqual([
+    "GET /compute/script/1001",
+    "GET /compute/script/1001/releases",
+    "POST /compute/script/1001/publish/release-uuid-3004",
+    "GET /pullzone/2001",
+  ]);
+});
+
+test("a release id no release can have is answered without a search, and a search that hits its cap sends fifty requests and no publish", async () => {
+  expect(await requestsOf("deployments-publish/release-zero")).toEqual([
+    "GET /compute/script/1001",
+  ]);
+  const capped = await requestsOf("deployments-publish/past-the-page-cap");
+  expect(capped).toHaveLength(51);
+  expect(capped.filter((request) => request.startsWith("POST"))).toEqual([]);
 });

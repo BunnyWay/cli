@@ -122,8 +122,10 @@ export interface StagedCommand<
     args: A & GlobalArgs,
   ) => Effect.Effect<void, never, Output>;
   /**
-   * Runs after the output, in every format but JSON: a follow-up offer.
-   * Under JSON it does not run, so nothing can follow the document.
+   * Runs after the output, in every format but JSON: a follow-up offer, or
+   * what a person is told once the news is out (where a script is live,
+   * read after the line that says it was published). Under JSON it does not
+   * run, so nothing can follow the document.
    */
   readonly after?: (
     result: Result,

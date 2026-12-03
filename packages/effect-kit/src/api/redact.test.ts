@@ -1,9 +1,83 @@
 import { describe, expect, test } from "bun:test";
-import { excerptOf, isSecretName, redactBody, redactText } from "./redact.ts";
+import {
+  excerptOf,
+  isSecretName,
+  redactBody,
+  redactText,
+  withheldNames,
+} from "./redact.ts";
 
 const R = "[redacted]";
 
+describe("what a host withholds, in text", () => {
+  const withheld = withheldNames(["Code"]);
+
+  test("the value under a withheld name is replaced in JSON text, cut short or not", () => {
+    expect(
+      redactText('{"Id":1,"Code":"source one","Note":"kept"}', withheld),
+    ).toBe(`{"Id":1,"Code":"${R}","Note":"kept"}`);
+    expect(redactText('{"Code":"source cut sho', withheld)).toBe(
+      `{"Code":"${R}"`,
+    );
+    expect(excerptOf('{"code":"lower case"}', withheld)).toBe(
+      `{"code":"${R}"}`,
+    );
+  });
+
+  test("a withheld name is an ordinary word in plain text: what a proxy's page or a log line says under it is kept", () => {
+    for (const line of [
+      "<html><title>Error code: 502</title>",
+      "error code: 1020",
+      "status code=429 retry-after=30",
+      "Code: export default {}",
+    ]) {
+      expect(redactText(line, withheld)).toBe(line);
+      expect(excerptOf(line, withheld)).toBe(line);
+    }
+    // A secret's name is still redacted there, withheld names or not.
+    expect(redactText("error code: 7 token=abc", withheld)).toBe(
+      `error code: 7 token=${R}`,
+    );
+  });
+
+  test("a name that only contains it is kept, and nothing is withheld by default", () => {
+    expect(redactText('{"Codec":"kept","ErrorCode":"kept"}', withheld)).toBe(
+      '{"Codec":"kept","ErrorCode":"kept"}',
+    );
+    expect(redactText('{"Code":"printed"}')).toBe('{"Code":"printed"}');
+  });
+});
+
 describe("redactBody", () => {
+  test("replaces what the host withholds too, by whole name without regard to case, and nothing that only contains the name", () => {
+    const withheld = withheldNames(["Code"]);
+    expect(
+      redactBody(
+        {
+          Code: "source",
+          code: ["a"],
+          CODE: 0,
+          Codec: "kept",
+          ErrorCode: 7,
+          Nested: { Code: "deep" },
+          Empty: { Code: null },
+        },
+        0,
+        withheld,
+      ),
+    ).toEqual({
+      Code: R,
+      code: R,
+      CODE: R,
+      Codec: "kept",
+      ErrorCode: 7,
+      Nested: { Code: R },
+      Empty: { Code: null },
+    });
+    // With nothing withheld, a body is as it was.
+    expect(redactBody({ Code: "source" })).toEqual({ Code: "source" });
+  });
+
   test("replaces the value of a secret-named property, whatever its kind, and keeps the rest", () => {
     expect(
       redactBody({

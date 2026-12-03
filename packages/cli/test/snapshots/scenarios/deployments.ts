@@ -288,8 +288,8 @@ export const deploymentsScenarios = [
   atTerminal(
     "deployments-publish/confirmed-under-json",
     `scripts deployments publish 3004 ${ALPHA} --output json`,
-    [true],
-    "Today the confirmation opens under JSON at a terminal (D4 requires --force).",
+    [],
+    "Under JSON nobody is asked to confirm, even at a terminal: --force is required, and nothing is published (D4). Before the move the confirmation opened and the release was published.",
     { declared: ["D4"] },
   ),
   spawned(
@@ -325,7 +325,7 @@ export const deploymentsScenarios = [
   spawned(
     "deployments-publish/unreadable-zone",
     `scripts deployments publish 3004 ${ALPHA} --force`,
-    "A pull zone that cannot be read after publishing: silently, the default hostname.",
+    "A pull zone that cannot be read after publishing: the zone's default hostname stands in, and a warning says which zone was left out (D7). Before the move nothing was said.",
     {
       api: fault({
         method: "GET",

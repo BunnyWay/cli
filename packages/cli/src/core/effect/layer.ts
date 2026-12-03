@@ -46,10 +46,16 @@ export type EdgeServices =
  * The edge for one invocation. A family builds its own layer on top of it:
  * its clients and adapters, provided with this, and merged with it.
  */
-export const edgeLayer = (args: GlobalArgs): Layer.Layer<EdgeServices> =>
+export const edgeLayer = (
+  args: GlobalArgs,
+  options: {
+    /** Property names the family keeps out of its `--verbose` bodies besides the secret-named ones. */
+    readonly withhold?: ReadonlyArray<string>;
+  } = {},
+): Layer.Layer<EdgeServices> =>
   Layer.mergeAll(
     terminalLayer,
     hostLayer,
     apiCredentialLayer(args),
-    httpLayer(args),
+    httpLayer(args, options.withhold),
   );

@@ -27,28 +27,30 @@ The fake API itself is in the scripting package, `packages/scripting/src/testing
 
 A declared change is a difference in what a command does that the owner accepted. Each has a number, and this table defines the ones the scenarios declare or mention:
 
-| Number | What changes                                                                                                                                                     |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1     | The JSON documents of `list`, `show`, `stats`, `deployments list`, `domains list`, `create` and `init`                                                           |
-| D2     | Error wording: one table of messages for the family; a missing script reads `Edge Script <id> not found.`                                                        |
-| D3     | `link --output json` prints pretty JSON (the parsed document is unchanged)                                                                                       |
-| D4     | No prompt under `--output json`: a missing value fails with a hint naming what to pass, and a confirmation requires `--force`                                    |
-| D5     | `env remove <name> --output json` on a script with nothing to remove prints `{ "removed": false }`                                                               |
-| D6     | `deployments list --limit <n>` refuses `0`, a negative and a fraction before any request                                                                         |
-| D7     | A pull zone whose hostnames cannot be read gives a warning on stderr, in every format                                                                            |
-| D9     | `show` in text mode prints `Last Modified` formatted like the family's other dates                                                                               |
-| D10    | `stats --from` and `--to` accept ISO 8601 and are sent as UTC instants                                                                                           |
-| D11    | `init --install` is a new flag: a custom template's dependencies are installed without the question; `--no-install` means `--skip-install`                       |
-| D12    | Processes started by `init` do not receive the CLI's credentials                                                                                                 |
-| D13    | A link or a template cannot make a command write outside the project                                                                                             |
-| D14    | `domains add` warns on stderr when a successful add is answered with a status the spec does not declare                                                          |
-| D15    | In text mode a date the API sends without a zone is read as UTC and shown in local time                                                                          |
-| D16    | An answer that does not decode fails the command                                                                                                                 |
-| D17    | An id that is not a positive whole number is refused before any request                                                                                          |
-| D19    | An answer sent as JSON that does not parse is an error quoting none of it, exit 1                                                                                |
-| D20    | Not a change of the CLI: the fake API's answer changed when it was aligned with a recording                                                                      |
-| D21    | A correction: a moved command keeps the `field` of the API's error body on a missing script                                                                      |
-| D22    | Cancelling either picker of a push (which variables, which are secrets), in `env push` or `env set --from-file`, prints `Cancelled.`, exits 1 and pushes nothing |
+| Number | What changes                                                                                                                                                               |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1     | The JSON documents of `list`, `show`, `stats`, `deployments list`, `domains list`, `create` and `init`                                                                     |
+| D2     | Error wording: one table of messages for the family; a missing script reads `Edge Script <id> not found.`                                                                  |
+| D3     | `link --output json` prints pretty JSON (the parsed document is unchanged)                                                                                                 |
+| D4     | No prompt under `--output json`: a missing value fails with a hint naming what to pass, and a confirmation requires `--force`                                              |
+| D5     | `env remove <name> --output json` on a script with nothing to remove prints `{ "removed": false }`                                                                         |
+| D6     | `deployments list --limit <n>` refuses `0`, a negative and a fraction before any request                                                                                   |
+| D7     | A pull zone whose hostnames cannot be read gives a warning on stderr, in every format                                                                                      |
+| D9     | `show` in text mode prints `Last Modified` formatted like the family's other dates                                                                                         |
+| D10    | `stats --from` and `--to` accept ISO 8601 and are sent as UTC instants                                                                                                     |
+| D11    | `init --install` is a new flag: a custom template's dependencies are installed without the question; `--no-install` means `--skip-install`                                 |
+| D12    | Processes started by `init` do not receive the CLI's credentials                                                                                                           |
+| D13    | A link or a template cannot make a command write outside the project                                                                                                       |
+| D14    | `domains add` warns on stderr when a successful add is answered with a status the spec does not declare                                                                    |
+| D15    | In text mode a date the API sends without a zone is read as UTC and shown in local time                                                                                    |
+| D16    | An answer that does not decode fails the command                                                                                                                           |
+| D17    | An id that is not a positive whole number is refused before any request                                                                                                    |
+| D19    | An answer sent as JSON that does not parse is an error quoting none of it, exit 1                                                                                          |
+| D20    | Not a change of the CLI: the fake API's answer changed when it was aligned with a recording                                                                                |
+| D21    | A correction: a moved command keeps the `field` of the API's error body on a missing script                                                                                |
+| D22    | Cancelling either picker of a push (which variables, which are secrets), in `env push` or `env set --from-file`, prints `Cancelled.`, exits 1 and pushes nothing           |
+| D23    | `deployments publish` stops its search for a release after fifty thousand deployments and says it did not finish, where it read for as long as the API said there was more |
+| D24    | `deployments publish` answers `Release <n> not found` for a number no release can have (zero, a negative, a fraction) without searching the history                        |
 
 D20 is the exception in kind, and the owner has not ruled on it yet. It fits a scenario when no file a command runs is in the change and the fake's new answer is tied to a recording. `reviewer/cli.md` holds the rulings, with their reasons. D11, D12 and D14 belong to commands that have not moved yet. That file does not name them by number, and the row above is what the scenarios are held to.
 
@@ -90,7 +92,7 @@ This is the harness half of what must exist before any command is rewritten. The
 
 - The fake API answers the Compute routes as the script session recorded on production on 2026-11-23 did (`conformance/fixtures/script.json`; the same session on staging, 2026-11-18, gave the same findings), and the conformance test fails on any difference. The pull-zone routes and `GET /dnszone` are still written from the OpenAPI spec; the test prints that list on every run. The pull-zone session has not been recorded, on any deployment.
 - What the script session settles is settled: date formats, the status and body of each write, error bodies, name rules (`conformance/fixtures/script.findings.txt`). Paging of a long release history, and everything about pull zones and hostnames, is not.
-- A command migrates when the routes it calls are recorded. `env list` (2026-11-16) and `list`, `show`, `stats` and `deployments list` (2026-11-18) moved before any recording, by the owner's exception, checked against the fake API only. `link`, `delete`, `env pull` and `env remove` moved on 2026-11-23, after the production recording. `env set` and `env push` moved on 2026-11-23 too, once compute 1.3 read the API's empty 204 on the update of a variable or a secret; `deploy` and `deployments publish` are next and wait for nothing; `create`, `init` and `scripts domains` wait for the pull-zone session. The first five were held from release until the real API was shown to answer in a form they decode, on these routes:
+- A command migrates when the routes it calls are recorded. `env list` (2026-11-16) and `list`, `show`, `stats` and `deployments list` (2026-11-18) moved before any recording, by the owner's exception, checked against the fake API only. `link`, `delete`, `env pull` and `env remove` moved on 2026-11-23, after the production recording. `env set` and `env push` moved on 2026-11-23 too, once compute 1.3 read the API's empty 204 on the update of a variable or a secret; `deploy` and `deployments publish` moved on 2026-11-23 as well. The "live at" lines that both commands print come from a pull-zone read, which no session has recorded. `create`, `init` and `scripts domains` wait for the pull-zone session. The first five were held from release until the real API was shown to answer in a form they decode, on these routes:
 
   | Command            | Routes                                                                                                       |
   | ------------------ | ------------------------------------------------------------------------------------------------------------ |

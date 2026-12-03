@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { Option } from "effect";
+import { Either, Option } from "effect";
 import { ReleaseId } from "../../script/domain/script.ts";
 import {
+  publishable,
   type Release,
   type ReleaseStatus,
+  ReleaseUuid,
+  releaseIdFrom,
   releaseLimitFrom,
+  releaseUuidFrom,
   servesARelease,
 } from "./release.ts";
 
@@ -61,5 +65,46 @@ describe("releaseLimitFrom", () => {
     Number.POSITIVE_INFINITY,
   ])("%d is not", (value) => {
     expect(Option.isNone(releaseLimitFrom(value))).toBe(true);
+  });
+});
+
+describe("a release to publish", () => {
+  const withUuid = (uuid: Option.Option<ReleaseUuid>): Release => ({
+    id: ReleaseId.make(7),
+    uuid,
+    status: "archived",
+    author: Option.none(),
+    authorEmail: Option.none(),
+    note: Option.none(),
+    commitSha: Option.none(),
+    releasedAt: Option.none(),
+    publishedAt: Option.none(),
+  });
+
+  test("a uuid is text that is not empty: an empty one is none, and cannot be made", () => {
+    expect(releaseUuidFrom("release-uuid-7")).toEqual(
+      Option.some(ReleaseUuid.make("release-uuid-7")),
+    );
+    expect(releaseUuidFrom("")).toEqual(Option.none());
+    expect(() => ReleaseUuid.make("")).toThrow();
+  });
+
+  test("a release with a uuid can be published under it; one without cannot", () => {
+    const uuid = ReleaseUuid.make("release-uuid-7");
+    expect(publishable(withUuid(Option.some(uuid)))).toEqual(
+      Either.right({ id: ReleaseId.make(7), uuid }),
+    );
+    expect(publishable(withUuid(Option.none()))).toEqual(
+      Either.left(
+        expect.objectContaining({ _tag: "ReleaseNotPublishable", release: 7 }),
+      ),
+    );
+  });
+
+  test("a release id is a positive whole number, from whatever was typed", () => {
+    expect(releaseIdFrom(42)).toEqual(Option.some(ReleaseId.make(42)));
+    for (const given of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(releaseIdFrom(given)).toEqual(Option.none());
+    }
   });
 });

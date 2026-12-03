@@ -1,7 +1,16 @@
 import type { RemoteFailure } from "@bunny.net/effect-kit/api";
 import { Context, type Effect, type Option } from "effect";
-import type { ScriptId, ScriptNotFound } from "../../script/domain/script.ts";
-import type { Release, ReleaseLimit } from "../domain/release.ts";
+import type {
+  ReleaseId,
+  ScriptId,
+  ScriptNotFound,
+} from "../../script/domain/script.ts";
+import type {
+  PublishableRelease,
+  Release,
+  ReleaseLimit,
+  ReleaseSearchIncomplete,
+} from "../domain/release.ts";
 
 export interface ReleaseRepositoryService {
   /**
@@ -16,6 +25,35 @@ export interface ReleaseRepositoryService {
     script: ScriptId,
     limit: Option.Option<ReleaseLimit>,
   ) => Effect.Effect<ReadonlyArray<Release>, ScriptNotFound | RemoteFailure>;
+  /**
+   * The release of that id, wherever it sits in the history, or none when
+   * the history ends without it. A deleted release is never found. When the
+   * history does not end within what a search reads, the search fails with
+   * `ReleaseSearchIncomplete` and does not answer "none".
+   */
+  readonly find: (
+    script: ScriptId,
+    release: ReleaseId,
+  ) => Effect.Effect<
+    Option.Option<Release>,
+    ScriptNotFound | ReleaseSearchIncomplete | RemoteFailure
+  >;
+  /**
+   * Makes a release of the code the script holds and serves it. It makes
+   * one every time, changed code or not (recorded).
+   */
+  readonly publishLatest: (
+    script: ScriptId,
+  ) => Effect.Effect<void, ScriptNotFound | RemoteFailure>;
+  /**
+   * Serves a past release again. The release was read from this script's
+   * history; one the API does not know is refused by it, and that refusal
+   * is handed on as it is.
+   */
+  readonly publish: (
+    script: ScriptId,
+    release: PublishableRelease,
+  ) => Effect.Effect<void, ScriptNotFound | RemoteFailure>;
 }
 
 /** The releases of the account's scripts. */

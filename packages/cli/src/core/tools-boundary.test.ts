@@ -69,8 +69,6 @@ const PENDING_MIGRATION = new Set([
   "commands/sandbox/url/list.ts",
   "commands/sandbox/url/remove.ts",
   "commands/scripts/create.ts",
-  "commands/scripts/deploy.ts",
-  "commands/scripts/deployments/publish.ts",
   "commands/scripts/hostnames/index.ts",
   "commands/sites/ci/init.ts",
   "commands/sites/create.ts",

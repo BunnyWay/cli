@@ -10,9 +10,9 @@ import {
 } from "../../testing/fake-api/handler.ts";
 import { CANARY } from "../../testing/fake-api/seed.ts";
 import { MOUNTS, scriptingOverFake } from "../../testing/over-fake.ts";
-import { ReleaseLimit } from "../domain/release.ts";
+import { ReleaseLimit, ReleaseUuid } from "../domain/release.ts";
 import { ReleaseRepository } from "../ports/release-repository.ts";
-import { MAX_PAGES } from "./http-release-repository.ts";
+import { MAX_PAGES, SEARCH_PAGE_SIZE } from "./http-release-repository.ts";
 
 /** What the HTTP adapter does that the contract cannot state: the requests it sends as a history grows past a page, and each way an answer can fail it. */
 
@@ -25,15 +25,20 @@ const LIST = "getEdgeScriptReleaseEndpointGetReleases";
  * the whole history at once; the adapter still pages, and these tests hold
  * that, until the production recording settles it.
  */
-const longHistory = (fake: FakeApi, count: number, paged = true) => {
+const longHistory = (
+  fake: FakeApi,
+  count: number,
+  paged = true,
+  top = 9000,
+) => {
   fake.state.pagedReleases = paged;
   const entry = fake.state.scripts.get(SEEDED.alpha);
   if (entry === undefined) throw new Error("the fake holds no alpha");
   entry.releases = Array.from({ length: count }, (_, index) => ({
-    Id: 9000 - index,
+    Id: top - index,
     Deleted: index % 10 === 9,
     Code: CANARY.releaseCode,
-    Uuid: `uuid-${9000 - index}`,
+    Uuid: `uuid-${top - index}`,
     Note: null,
     Author: null,
     AuthorEmail: null,
@@ -366,6 +371,234 @@ for (const mount of MOUNTS) {
           message: "The history is down.",
         });
       }),
+    );
+
+    effectTest(
+      "find asks for the first page with the search's page size, and no further when the release is there",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          const found = yield* Context.get(services, ReleaseRepository).find(
+            SEEDED.alpha,
+            ReleaseId.make(3004),
+          );
+          expect(Option.map(found, (release) => release.id)).toEqual(
+            Option.some(ReleaseId.make(3004)),
+          );
+          expect(asked(fake)).toEqual([`${RELEASES}?page=1?perPage=1000`]);
+        }),
+    );
+
+    effectTest(
+      "find reads on, page after page, on a history the API cuts into pages, and stops at the page that holds the release",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          // Newest first from 9000: release 6500 is the 2501st, on the third page of a thousand.
+          longHistory(fake, 3500);
+          const found = yield* Context.get(services, ReleaseRepository).find(
+            SEEDED.alpha,
+            ReleaseId.make(6500),
+          );
+          expect(Option.isSome(found)).toBe(true);
+          expect(asked(fake)).toEqual(
+            [1, 2, 3].map((page) => `${RELEASES}?page=${page}?perPage=1000`),
+          );
+        }),
+    );
+
+    effectTest(
+      "find answers none at the end of a paged history, for an unknown id and for a deleted release, after reading every page",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          longHistory(fake, 2500);
+          const releases = Context.get(services, ReleaseRepository);
+          // Every tenth release of this history is deleted: 8991 is the tenth.
+          expect(
+            yield* releases.find(SEEDED.alpha, ReleaseId.make(8991)),
+          ).toEqual(Option.none());
+          expect(yield* releases.find(SEEDED.alpha, ReleaseId.make(5))).toEqual(
+            Option.none(),
+          );
+          expect(asked(fake)).toHaveLength(6);
+        }),
+    );
+
+    effectTest(
+      "find gives up after its cap of pages on a history that does not end there, and says so: it never answers none",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          // Ids from a million down, so that every release of a history this long has an id a release can have.
+          longHistory(
+            fake,
+            (MAX_PAGES + 2) * SEARCH_PAGE_SIZE,
+            true,
+            1_000_000,
+          );
+          const releases = Context.get(services, ReleaseRepository);
+          const failure = yield* Effect.flip(
+            releases.find(SEEDED.alpha, ReleaseId.make(5)),
+          );
+          expect(failure).toMatchObject({
+            _tag: "ReleaseSearchIncomplete",
+            script: SEEDED.alpha,
+            release: 5,
+            searched: MAX_PAGES * SEARCH_PAGE_SIZE,
+          });
+          expect(asked(fake)).toHaveLength(MAX_PAGES);
+          // The last page the cap allows is still searched.
+          const last = 1_000_000 - (MAX_PAGES * SEARCH_PAGE_SIZE - 2);
+          expect(
+            Option.isSome(
+              yield* releases.find(SEEDED.alpha, ReleaseId.make(last)),
+            ),
+          ).toBe(true);
+        }),
+    );
+
+    effectTest(
+      "find stops at an empty page though the API says there is more",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          fake.faults.push({
+            method: "GET",
+            path: RELEASES,
+            status: 200,
+            body: { Items: [], HasMoreItems: true },
+          });
+          expect(
+            yield* Context.get(services, ReleaseRepository).find(
+              SEEDED.alpha,
+              ReleaseId.make(3004),
+            ),
+          ).toEqual(Option.none());
+          expect(asked(fake)).toHaveLength(1);
+        }),
+    );
+
+    effectTest(
+      "each publish sends the request the old command sent: POST, an empty object, the uuid in the path of one",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          const releases = Context.get(services, ReleaseRepository);
+          yield* releases.publishLatest(SEEDED.alpha);
+          yield* releases.publish(SEEDED.alpha, {
+            id: ReleaseId.make(3004),
+            uuid: ReleaseUuid.make("release-uuid-3004"),
+          });
+          expect(
+            fake.log.map((request) => [
+              request.method,
+              request.path,
+              request.query,
+              request.body,
+              request.status,
+            ]),
+          ).toEqual([
+            ["POST", "/compute/script/1001/publish", [], {}, 204],
+            [
+              "POST",
+              "/compute/script/1001/publish/release-uuid-3004",
+              [],
+              {},
+              204,
+            ],
+          ]);
+        }),
+    );
+
+    effectTest(
+      "a publish by a uuid the API does not know is its 400 with no body, kept as the API's refusal; a 200 with a JSON body is done, one that carries text is not",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          const releases = Context.get(services, ReleaseRepository);
+          const unknown = {
+            id: ReleaseId.make(77),
+            uuid: ReleaseUuid.make("no-such-uuid"),
+          };
+          expect(
+            yield* Effect.flip(releases.publish(SEEDED.alpha, unknown)),
+          ).toMatchObject({ _tag: "ApiRejected", status: 400 });
+          fake.faults.push({
+            method: "POST",
+            path: /\/publish/,
+            status: 200,
+            body: { anything: true },
+            times: 2,
+          });
+          yield* releases.publish(SEEDED.alpha, unknown);
+          yield* releases.publishLatest(SEEDED.alpha);
+          fake.faults.push({
+            method: "POST",
+            path: /\/publish/,
+            status: 200,
+            body: "<html>a proxy's page</html>",
+            contentType: "text/html",
+          });
+          const failures = [
+            yield* Effect.flip(releases.publish(SEEDED.alpha, unknown)),
+            yield* Effect.flip(releases.publishLatest(SEEDED.alpha)),
+          ];
+          // Text under a status the operation does not declare: an answer the client did not expect, and no write claimed.
+          expect(failures.map((failure) => failure._tag)).toEqual([
+            "ApiDrift",
+            "ApiDrift",
+          ]);
+        }),
+    );
+
+    effectTest(
+      "a publish on a script that does not exist is ScriptNotFound with the API's field",
+      () =>
+        Effect.gen(function* () {
+          const { services } = yield* scriptingOverFake(mount);
+          const releases = Context.get(services, ReleaseRepository);
+          // One result at a time: a matcher given the same object three times compares it once.
+          const failures = [
+            yield* Effect.flip(releases.publishLatest(SEEDED.missing)),
+            yield* Effect.flip(
+              releases.publish(SEEDED.missing, {
+                id: ReleaseId.make(1),
+                uuid: ReleaseUuid.make("a-uuid"),
+              }),
+            ),
+            yield* Effect.flip(
+              releases.find(SEEDED.missing, ReleaseId.make(1)),
+            ),
+          ];
+          expect(
+            failures.map((failure) => [
+              failure._tag,
+              "field" in failure ? failure.field : undefined,
+            ]),
+          ).toEqual(Array(3).fill(["ScriptNotFound", "EdgeScript"]));
+        }),
+    );
+
+    effectTest(
+      "a release the API lists with an empty uuid has none: nothing can name it in a publish",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          const held = fake.state.scripts
+            .get(SEEDED.alpha)
+            ?.releases.find((release) => release.Id === 3004);
+          if (held === undefined) throw new Error("the fake holds no 3004");
+          held.Uuid = "";
+          const found = yield* Context.get(services, ReleaseRepository).find(
+            SEEDED.alpha,
+            ReleaseId.make(3004),
+          );
+          expect(Option.flatMap(found, (release) => release.uuid)).toEqual(
+            Option.none(),
+          );
+          expect(Option.isSome(found)).toBe(true);
+        }),
     );
   });
 }

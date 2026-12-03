@@ -8,7 +8,7 @@ import { pullZoneLayer } from "@bunny.net/scripting/pullzone";
 import { Data, Layer } from "effect";
 import {
   type SharedFailure,
-  sharedErrors,
+  sharedErrorsFor,
 } from "@/core/effect/api-failures.ts";
 import { accountAccess, BUNNY_API_URL } from "@/core/effect/credential.ts";
 import {
@@ -27,8 +27,15 @@ export class InvalidScriptId extends Data.TaggedError("InvalidScriptId")<{
 export class NoScriptsToPick extends Data.TaggedError("NoScriptsToPick") {}
 
 /** How the failures the family's commands share are worded. */
+/**
+ * What the family keeps out of `--verbose` besides secrets: a script's
+ * source is no credential, and a debug log is what gets pasted into a ticket.
+ * The code of an upload and of each release in a listing is left out of it.
+ */
+const WITHHELD = ["Code"] as const;
+
 const familyErrors = {
-  ...sharedErrors,
+  ...sharedErrorsFor(WITHHELD),
   ScriptNotFound: (failure: ScriptNotFound) => ({
     message: `Edge Script ${failure.id} not found.`,
     status: 404,
@@ -64,7 +71,7 @@ export const scripts = effectCommands({
         scriptingLayer(accountAccess(BUNNY_API_URL)),
         pullZoneLayer(accountAccess(BUNNY_API_URL)),
       ),
-      edgeLayer(args),
+      edgeLayer(args, { withhold: WITHHELD }),
     ),
   errors: familyErrors,
 });

@@ -5,19 +5,14 @@ import {
   releaseLimitFrom,
   servesARelease,
 } from "@bunny.net/scripting";
-import {
-  hostnamesOfZones,
-  liveAddresses,
-  PullZoneId,
-  type ZonesHostnames,
-} from "@bunny.net/scripting/pullzone";
 import { Data, Effect, Option } from "effect";
-import {
-  instant,
-  orNull,
-  warnUnreadable,
-} from "@/commands/scripts/documents.ts";
+import { instant, orNull } from "@/commands/scripts/documents.ts";
 import { scripts } from "@/commands/scripts/family.ts";
+import {
+  NO_HOSTNAMES,
+  printLiveAt,
+  zonesOf,
+} from "@/commands/scripts/live-at.ts";
 import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
   type ScriptSelectorArgs,
@@ -40,8 +35,6 @@ interface ListArgs extends ScriptSelectorArgs {
 class InvalidLimit extends Data.TaggedError("InvalidLimit")<{
   readonly given: number | ReadonlyArray<number>;
 }> {}
-
-const NO_HOSTNAMES: ZonesHostnames = { hostnames: [], unreadable: [] };
 
 const releaseDocument = (release: Release) => ({
   id: release.id,
@@ -139,12 +132,7 @@ export const scriptsDeploymentsListCommand = scripts.staged<ListArgs>()({
         listReleases(script.id, most),
       );
       const live = servesARelease(releases, script.currentRelease);
-      const zones =
-        addresses && live
-          ? yield* hostnamesOfZones(
-              script.pullZones.map((zone) => PullZoneId.make(zone.id)),
-            )
-          : NO_HOSTNAMES;
+      const zones = addresses && live ? yield* zonesOf(script) : NO_HOSTNAMES;
       return { script, releases, live, zones };
     }),
 
@@ -172,17 +160,7 @@ export const scriptsDeploymentsListCommand = scripts.staged<ListArgs>()({
       );
       if (!live) return;
       yield* output.log();
-      yield* warnUnreadable(zones.unreadable, args.verbose);
-      const { primary, others } = liveAddresses(zones.hostnames);
-      if (Option.isSome(primary)) {
-        yield* output.info(`Live at: ${primary.value}`);
-      }
-      for (const url of others) yield* output.log(`  ${url}`);
-      // Nothing read from the zones: fall back on the hostname the script itself names for its first zone.
-      const fallback = script.pullZones[0];
-      if (Option.isNone(primary) && fallback !== undefined) {
-        yield* output.info(`Live at: ${fallback.hostname}`);
-      }
+      yield* printLiveAt(script, zones, args.verbose);
     }),
 
   json: ({ releases }) => releases.map(releaseDocument),

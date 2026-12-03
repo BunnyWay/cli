@@ -3,15 +3,12 @@ harness: in-process
 argv: scripts deployments publish 3004 1001 --output json
 declared changes: D4
 terminal: yes
-answers: [true]
-prompts opened, in order:
-  confirm: Publish release 3004 as the live deployment?
+answers: []
+prompts opened, in order: (none)
 
-exit: 0
+exit: 1
 
-writes, in order:
-  POST /compute/script/1001/publish/release-uuid-3004
-    body: {}
+writes, in order: (none)
 reads, as a set:
   GET /compute/script/1001
   GET /compute/script/1001/releases?page=1&perPage=1000
@@ -22,8 +19,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "id": 1001,
-    "published": true,
-    "release": 3004,
-    "uuid": "release-uuid-3004"
+    "error": "<wording>",
+    "hint": "<wording>"
   }

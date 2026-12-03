@@ -1,13 +1,17 @@
 import { describe, expect } from "bun:test";
 import { HttpClient, HttpClientRequest } from "@effect/platform";
-import { Effect } from "effect";
+import { Effect, Either } from "effect";
 import { effectTest } from "../testing/effect-test.ts";
 import {
   type FakeApi,
   type FakeApiMount,
   fakeApi,
 } from "../testing/fake-api.ts";
-import { isGarbledBody, type TraceEvent } from "./transport.ts";
+import {
+  bunnyHttpClient,
+  isGarbledBody,
+  type TraceEvent,
+} from "./transport.ts";
 
 const CANARY = "canary-deployment-key-5f1c";
 
@@ -268,6 +272,93 @@ describe("bunnyHttpClient", () => {
         const mount = yield* api.inMemory;
         const response = yield* post(mount, "/thing", {});
         expect(yield* response.json).toEqual({ ok: true });
+      }),
+  );
+
+  effectTest(
+    "a property the host withholds is left out of traced bodies, request and response, whatever its case and depth; without the option it is printed",
+    () =>
+      Effect.gen(function* () {
+        const exchange = (withhold?: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            const events: TraceEvent[] = [];
+            const mount = {
+              baseUrl: "http://fake-api.test",
+              http: bunnyHttpClient({
+                userAgent: "probe/1.2.3",
+                trace: (event) => events.push(event),
+                ...(withhold === undefined ? {} : { withhold }),
+                fetch: async () =>
+                  Response.json({
+                    Items: [
+                      { Id: 1, Code: "SOURCE-in-an-answer", Note: "kept" },
+                    ],
+                    code: "SOURCE-in-lower-case",
+                    Codec: "kept too",
+                  }),
+              }),
+            };
+            yield* post(mount, "/thing", { Code: "SOURCE-in-a-request" });
+            return JSON.stringify(events);
+          });
+        const withheld = yield* exchange(["Code"]);
+        expect(withheld).not.toContain("SOURCE-");
+        expect(withheld).toContain("kept too");
+        expect(withheld).toContain('"Note":"kept"');
+        // The control: the same exchange with nothing withheld prints all three.
+        const printed = yield* exchange();
+        expect(printed.split("SOURCE-").length - 1).toBe(3);
+      }),
+  );
+
+  effectTest(
+    "what the host withholds is left out of JSON sent as text and of the excerpt of a garbled answer; a plain-text line under the same word is kept",
+    () =>
+      Effect.gen(function* () {
+        const exchange = (
+          reply: () => Response,
+          withhold: ReadonlyArray<string> | undefined,
+        ) =>
+          Effect.gen(function* () {
+            const events: TraceEvent[] = [];
+            const mount = {
+              baseUrl: "http://fake-api.test",
+              http: bunnyHttpClient({
+                userAgent: "probe/1.2.3",
+                trace: (event) => events.push(event),
+                ...(withhold === undefined ? {} : { withhold }),
+                fetch: async () => reply(),
+              }),
+            };
+            const response = yield* post(mount, "/thing", {});
+            const read = yield* Effect.either(response.json);
+            // What was traced, and the failure of a body that does not parse; a body that parses is the caller's own.
+            return `${JSON.stringify(events)}${
+              Either.isLeft(read) ? Bun.inspect(read.left, { depth: 8 }) : ""
+            }`;
+          });
+        const asText = () =>
+          new Response('{"Code":"SOURCE-as-text","Note":"kept"}', {
+            headers: { "content-type": "text/plain" },
+          });
+        const cutShort = () =>
+          new Response('{"Code":"SOURCE-cut-short","Note":"kept","Na', {
+            headers: { "content-type": "application/json" },
+          });
+        const proxyPage = () =>
+          new Response("<title>Error code: 502</title>", {
+            headers: { "content-type": "text/html" },
+          });
+        for (const reply of [asText, cutShort]) {
+          const withheld = yield* exchange(reply, ["Code"]);
+          expect(withheld).not.toContain("SOURCE-");
+          expect(withheld).toContain("kept");
+          // The control: with nothing withheld the same answer prints it.
+          expect(yield* exchange(reply, undefined)).toContain("SOURCE-");
+        }
+        expect(yield* exchange(proxyPage, ["Code"])).toContain(
+          "Error code: 502",
+        );
       }),
   );
 });

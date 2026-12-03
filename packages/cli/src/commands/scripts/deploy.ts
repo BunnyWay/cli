@@ -1,18 +1,18 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { Progress } from "@bunny.net/effect-kit";
 import {
-  createComputeClient,
-  createCoreClient,
-} from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { resolveManifestId } from "@/core/manifest.ts";
-import { spinner } from "@/core/ui.ts";
-import { fetchScript, fetchScriptHostnames, logLiveHostnames } from "./api.ts";
-import { SCRIPT_MANIFEST } from "./constants.ts";
+  publishLatest,
+  resolveScript,
+  ScriptRepository,
+  scriptIdFrom,
+  uploadCode,
+} from "@bunny.net/scripting";
+import { Data, Effect, Option } from "effect";
+import { requireLogin } from "@/core/effect/credential.ts";
+import { Output } from "@/core/effect/output.ts";
+import { InvalidScriptId, scripts } from "./family.ts";
+import { printLiveAt, zonesOf } from "./live-at.ts";
 
 const COMMAND = "deploy <file> [id]";
 const DESCRIPTION = "Deploy code to an Edge Script.";
@@ -29,6 +29,18 @@ interface DeployArgs {
   [ARG_ID]?: number;
   [ARG_SKIP_PUBLISH]?: boolean;
 }
+
+/** The file to deploy is not there. */
+class DeployFileMissing extends Data.TaggedError("DeployFileMissing")<{
+  /** As given. */
+  readonly file: string;
+}> {}
+
+/** The file is there and cannot be read: a directory, or one this user may not open. */
+class DeployFileUnreadable extends Data.TaggedError("DeployFileUnreadable")<{
+  /** The system's own sentence. */
+  readonly reason: string;
+}> {}
 
 /**
  * Deploy code to an Edge Script.
@@ -49,7 +61,7 @@ interface DeployArgs {
  * bunny scripts deploy dist/index.js 12345
  * ```
  */
-export const scriptsDeployCommand = defineCommand<DeployArgs>({
+export const scriptsDeployCommand = scripts.flow<DeployArgs>()({
   command: COMMAND,
   describe: DESCRIPTION,
   examples: [
@@ -77,64 +89,65 @@ export const scriptsDeployCommand = defineCommand<DeployArgs>({
         describe: ARG_SKIP_PUBLISH_DESCRIPTION,
       }),
 
-  handler: async ({
-    [ARG_FILE]: file,
-    [ARG_ID]: rawId,
-    [ARG_SKIP_PUBLISH]: skipPublish,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const id = resolveManifestId(SCRIPT_MANIFEST, rawId, "script");
-
-    const absPath = resolve(file);
-    if (!existsSync(absPath)) {
-      throw new UserError(`File not found: ${file}`);
-    }
-
-    const code = await Bun.file(absPath).text();
-
-    const config = resolveConfig(profile, apiKey, verbose);
-    const options = clientOptions(config, verbose);
-    const client = createComputeClient(options);
-
-    const spin = spinner("Uploading code...");
-    spin.start();
-
-    await client.POST("/compute/script/{id}/code", {
-      params: { path: { id } },
-      body: { Code: code },
-    });
-
-    spin.stop();
-    logger.success("Code uploaded.");
-
-    const published = !skipPublish;
-
-    if (published) {
-      const pubSpin = spinner("Publishing...");
-      pubSpin.start();
-
-      await client.POST("/compute/script/{id}/publish", {
-        params: { path: { id, uuid: null } },
-        body: {},
+  run: (args) =>
+    Effect.gen(function* () {
+      const output = yield* Output;
+      const file = args[ARG_FILE];
+      const given = args[ARG_ID];
+      // The order of the checks is the command's own: the id, then the file, then the login.
+      const id = yield* resolveScript(
+        given === undefined
+          ? Option.none()
+          : Option.some(
+              yield* Option.match(scriptIdFrom(given), {
+                onSome: Effect.succeed,
+                onNone: () => Effect.fail(new InvalidScriptId({ given })),
+              }),
+            ),
+      );
+      // A directory exists, so it passes this check and is refused when it is read.
+      const path = resolve(file);
+      if (!existsSync(path)) {
+        return yield* Effect.fail(new DeployFileMissing({ file }));
+      }
+      const code = yield* Effect.tryPromise({
+        try: () => Bun.file(path).text(),
+        catch: (cause) =>
+          new DeployFileUnreadable({
+            reason: cause instanceof Error ? cause.message : String(cause),
+          }),
       });
+      yield* requireLogin;
 
-      pubSpin.stop();
-      logger.success("Deployment published.");
-    }
+      yield* Progress.step("Uploading code...")(uploadCode(id, code));
+      yield* output.success("Code uploaded.");
 
-    if (output === "json") {
-      logger.log(JSON.stringify({ id, file, published }, null, 2));
-      return;
-    }
+      const published = !args[ARG_SKIP_PUBLISH];
+      if (published) {
+        yield* Progress.step("Publishing...")(publishLatest(id));
+        yield* output.success("Deployment published.");
+      }
+      const result = { id, file, published };
+      if (args.output === "json" || !published) return result;
 
-    if (!published) return;
+      // Where it is live, for a person: the script is read for its pull zones only now, after the publish.
+      const script = yield* Effect.flatMap(ScriptRepository, (repository) =>
+        repository.get(id),
+      );
+      yield* printLiveAt(script, yield* zonesOf(script), args.verbose);
+      return result;
+    }),
 
-    const script = await fetchScript(client, id);
-    const coreClient = createCoreClient(options);
-    const hostnames = await fetchScriptHostnames(coreClient, script, verbose);
-    logLiveHostnames(script, hostnames);
+  json: (result) => result,
+
+  errors: {
+    DeployFileMissing: (failure) => ({
+      message: `File not found: ${failure.file}`,
+    }),
+    // An unexpected error: the fixed sentence in text, the system's reason under JSON and --verbose, exit 2.
+    DeployFileUnreadable: (failure) => ({
+      message: failure.reason,
+      unexpected: true,
+    }),
   },
 });

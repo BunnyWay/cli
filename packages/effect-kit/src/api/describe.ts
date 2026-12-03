@@ -1,6 +1,8 @@
 import { ParseResult } from "effect";
 import { excerptOf, redactBody, redactText } from "./redact.ts";
 
+const NOTHING_WITHHELD: ReadonlySet<string> = new Set();
+
 /**
  * What a failure may print.
  *
@@ -110,14 +112,16 @@ const describeTagged = (
   value: unknown,
   depth: number,
   strict: boolean,
+  withheld: ReadonlySet<string>,
 ): string | undefined => {
   const operation = text(property(value, "operation"), "the request");
   const status = property(value, "status");
   const cause = property(value, "cause");
   const within = (inner: unknown): string =>
     strict
-      ? (describeTagged(inner, depth + 1, true) ?? "no further detail")
-      : describeAt(inner, depth + 1);
+      ? (describeTagged(inner, depth + 1, true, withheld) ??
+        "no further detail")
+      : describeAt(inner, depth + 1, withheld);
   switch (property(value, "_tag")) {
     case "ParseError":
       return ParseResult.isParseError(value)
@@ -137,7 +141,7 @@ const describeTagged = (
     case "BunnyUnexpectedStatusError":
       return strict
         ? `${operation}: HTTP ${String(status)} is not a status the spec declares`
-        : `${operation}: HTTP ${String(status)} is not a status the spec declares; body: ${describeAt(property(value, "body"), depth + 1)}`;
+        : `${operation}: HTTP ${String(status)} is not a status the spec declares; body: ${describeAt(property(value, "body"), depth + 1, withheld)}`;
     case "BunnyResponseError":
       return `${operation}: HTTP ${String(property(property(value, "response"), "status"))}`;
     case "RequestError":
@@ -153,23 +157,29 @@ const describeTagged = (
   }
 };
 
-const describeAt = (value: unknown, depth: number): string => {
+const describeAt = (
+  value: unknown,
+  depth: number,
+  withheld: ReadonlySet<string>,
+): string => {
   if (value === undefined || value === null) return "no further detail";
   if (depth > MAX_DEPTH) return "…";
-  if (typeof value === "string") return excerptOf(value);
-  if (typeof value !== "object") return excerptOf(String(value));
-  const tagged = describeTagged(value, depth, false);
+  if (typeof value === "string") return excerptOf(value, withheld);
+  if (typeof value !== "object") return excerptOf(String(value), withheld);
+  const tagged = describeTagged(value, depth, false, withheld);
   if (tagged !== undefined) return tagged;
   if (value instanceof Error) {
     // The first line only. A rendered decode failure puts the schema on its first line and the values found on the lines below.
     const [headline = ""] = value.message.split("\n");
     const inner = property(value, "cause");
-    return `${value.name}: ${excerptOf(headline)}${
-      inner === undefined ? "" : ` (caused by ${describeAt(inner, depth + 1)})`
+    return `${value.name}: ${excerptOf(headline, withheld)}${
+      inner === undefined
+        ? ""
+        : ` (caused by ${describeAt(inner, depth + 1, withheld)})`
     }`;
   }
   try {
-    return excerptOf(JSON.stringify(redactBody(value)));
+    return excerptOf(JSON.stringify(redactBody(value, 0, withheld)), withheld);
   } catch {
     return "a value that cannot be shown";
   }
@@ -184,8 +194,14 @@ const describeAt = (value: unknown, depth: number): string => {
  * its message, capped and redacted by name and by pattern: both are a best
  * effort, for `--verbose`. Where nobody asked for detail, use
  * `describeKnownCause`.
+ *
+ * `withheld` (from `withheldNames`) names properties a host leaves out of a
+ * body besides the secret-named ones: the same list it gives its transport.
  */
-export const describeCause = (cause: unknown): string => describeAt(cause, 0);
+export const describeCause = (
+  cause: unknown,
+  withheld: ReadonlySet<string> = NOTHING_WITHHELD,
+): string => describeAt(cause, 0, withheld);
 
 /**
  * The description of a cause this module knows the structure of (a
@@ -199,8 +215,10 @@ export const describeCause = (cause: unknown): string => describeAt(cause, 0);
  * where nobody asked for detail.
  */
 export const describeKnownCause = (cause: unknown): string | undefined =>
-  describeTagged(cause, 0, true);
+  describeTagged(cause, 0, true, NOTHING_WITHHELD);
 
 /** `describeCause`, followed by the stack frames when the cause has any. */
-export const describeCauseWithStack = (cause: unknown): string =>
-  `${describeCause(cause)}${stackFrames(cause)}`;
+export const describeCauseWithStack = (
+  cause: unknown,
+  withheld: ReadonlySet<string> = NOTHING_WITHHELD,
+): string => `${describeCause(cause, withheld)}${stackFrames(cause)}`;

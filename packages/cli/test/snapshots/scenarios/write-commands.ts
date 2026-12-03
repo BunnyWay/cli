@@ -1,8 +1,9 @@
-import type { FakeApi } from "@bunny.net/scripting/testing";
+import { type FakeApi, IDS } from "@bunny.net/scripting/testing";
 import { CANCEL } from "../harness/scenario.ts";
 import {
   ALPHA,
   atTerminal,
+  BETA,
   DELTA,
   fault,
   GAMMA,
@@ -56,6 +57,8 @@ const secretNamed = (name: string) => (fake: FakeApi) => {
     value: "fake-secret-value-for-tests",
   });
 };
+
+const BUILD = { "dist/index.js": "export default { fetch() {} };\n" };
 
 export const writeCommandScenarios = [
   spawned(
@@ -536,5 +539,251 @@ export const writeCommandScenarios = [
     "env-set/secret-no-value-no-terminal",
     `scripts env set new_token --secret --id ${GAMMA}`,
     "--secret with no value and nobody to ask: the value is required, exit 1, no write.",
+  ),
+  // deploy and deployments publish, recorded on the commands as they were.
+  spawned(
+    "deploy/zero-id",
+    "scripts deploy dist/index.js 0 --output json",
+    "An id of 0 is refused before any request (D17). Before the move it was read as no id: the linked script was used, and without one the command failed with the error for a missing id.",
+    { files: BUILD, declared: ["D17"] },
+  ),
+  spawned(
+    "deploy/zero-id-logged-out",
+    "scripts deploy dist/index.js 0",
+    "The id is looked at before the login: logged out, an id of 0 is still what is reported (D17). Before the move the error was the one for a missing id, as in `deploy/zero-id`.",
+    { files: BUILD, auth: "none", declared: ["D17"] },
+  ),
+  spawned(
+    "deploy/upload-fails",
+    `scripts deploy dist/index.js ${ALPHA}`,
+    "An upload the API fails: its error, exit 1, and no publish is sent.",
+    {
+      files: BUILD,
+      api: fault({ method: "POST", path: /\/code$/, status: 500 }),
+    },
+  ),
+  spawned(
+    "deploy/answers-200",
+    `scripts deploy dist/index.js ${ALPHA} --output json`,
+    "An upload and a publish answered 200 with a JSON body, where the API sends 204: both are done.",
+    {
+      files: BUILD,
+      api: fault(
+        { method: "POST", path: /\/code$/, status: 200, body: {} },
+        { method: "POST", path: /\/publish$/, status: 200, body: {} },
+      ),
+    },
+  ),
+  spawned(
+    "deploy/read-fails-after-publish",
+    `scripts deploy dist/index.js ${ALPHA}`,
+    "The script cannot be read after a publish that worked: the two success lines are printed, then the error, exit 1.",
+    {
+      files: BUILD,
+      api: fault({
+        method: "GET",
+        path: scriptRoute(ALPHA),
+        status: 500,
+        body: { Message: "The script is down." },
+      }),
+    },
+  ),
+  spawned(
+    "deploy/drift-after-publish",
+    `scripts deploy dist/index.js ${ALPHA}`,
+    "The script read after the publish comes back without a name: an error naming the operation, exit 1, after the two success lines (D16). Before the move nothing more was printed and the exit code was 0.",
+    { files: BUILD, api: nameless(ALPHA), declared: ["D16"] },
+  ),
+  spawned(
+    "deploy/broken-json-after-publish",
+    `scripts deploy dist/index.js ${ALPHA}`,
+    "The script read after the publish is JSON cut short: an error that quotes none of it, exit 1 (D19). Before the move, exit 2.",
+    { files: BUILD, api: cutShort(ALPHA), declared: ["D19"] },
+  ),
+  spawned(
+    "deployments-publish/zero-id",
+    "scripts deployments publish 3004 0 --force --output json",
+    "A script id of 0 is refused before any request (D17). Before the move it was read as no id: the linked script was used, and without one the command failed with `No script ID provided and no linked script found.`",
+    { declared: ["D17"] },
+  ),
+  spawned(
+    "deployments-publish/drift-json",
+    `scripts deployments publish 3004 ${ALPHA} --force --output json`,
+    "A script the API sends without a name is an error naming the operation, and nothing is published (D16). Before the move the release was published.",
+    { api: nameless(ALPHA), declared: ["D16"] },
+  ),
+  spawned(
+    "deployments-publish/broken-json",
+    `scripts deployments publish 3004 ${ALPHA} --force --output json`,
+    "An answer sent as JSON and cut short: an error that quotes none of it, exit 1 (D19). Before the move, exit 2.",
+    { api: cutShort(ALPHA), declared: ["D19"] },
+  ),
+  spawned(
+    "deployments-publish/refused-without-body-json",
+    `scripts deployments publish 3004 ${ALPHA} --force --output json`,
+    "A publish the API refuses with a 400 and no body, as it does for a uuid it does not know: an error with `status: 400`, exit 1.",
+    {
+      api: fault({ method: "POST", path: /\/publish\//, status: 400 }),
+    },
+  ),
+  spawned(
+    "deployments-publish/release-zero",
+    `scripts deployments publish 0 ${ALPHA} --force`,
+    "A release id of 0 is no release: `Release 0 not found`, with the hint, exit 1, and the history is not searched for it (D24). Before the move the history was read first.",
+    { declared: ["D24"] },
+  ),
+  spawned(
+    "deployments-publish/release-fraction-json",
+    `scripts deployments publish 1.5 ${ALPHA} --force --output json`,
+    "A release id that is not a whole number is not found either, without a search (D24).",
+    { declared: ["D24"] },
+  ),
+  spawned(
+    "deployments-publish/past-the-page-cap",
+    `scripts deployments publish 3004 ${ALPHA} --force --output json`,
+    "A release that sits past the fiftieth page of a history that pages as the spec describes: the search stops at its cap and says it did not finish, and nothing is published (D23). Before the move it read on, found the release and published it.",
+    {
+      api: (fake) => {
+        fake.state.pagedReleases = true;
+        const entry = fake.state.scripts.get(Number(ALPHA));
+        if (!entry) return;
+        const filler = Array.from({ length: 50_000 }, (_, index) => ({
+          Id: 100_000 + index,
+          Deleted: false,
+          Code: null,
+          Uuid: `release-uuid-${100_000 + index}`,
+          Note: null,
+          Author: null,
+          AuthorEmail: null,
+          CommitSha: null,
+          Status: 0 as const,
+          DateReleased: "2026-03-01T00:00:00Z",
+          DatePublished: "0001-01-01T00:00:00",
+        }));
+        entry.releases = [...filler, ...entry.releases];
+      },
+      declared: ["D23"],
+    },
+  ),
+  spawned(
+    "deploy/missing-file-no-id",
+    "scripts deploy dist/absent.js",
+    "Order of checks: with no id, no link and no such file, the missing id is what is reported, not the file.",
+  ),
+  spawned(
+    "deploy/directory-as-file-json",
+    `scripts deploy dist ${ALPHA} --output json`,
+    "A directory given as the file cannot be read: an unexpected error that carries the system's reason, exit 2, and no request.",
+    { files: BUILD },
+  ),
+  spawned(
+    "deploy/proxy-page-on-upload-json",
+    `scripts deploy dist/index.js ${ALPHA} --output json`,
+    "An upload answered 200 with a page that is not the API's: an error, exit 1, and no publish, since such an answer says nothing about the upload. It is worded as an answer the CLI does not expect, with no `status` (D16). Before the move it was an error too, worded as a response that is not JSON, with `status: 200`.",
+    {
+      files: BUILD,
+      api: fault({
+        method: "POST",
+        path: /\/code$/,
+        status: 200,
+        body: "<html>a proxy's page</html>",
+        contentType: "text/html",
+      }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "deploy/unreadable-zone-verbose",
+    `scripts deploy dist/index.js ${ALPHA} --verbose`,
+    "Under --verbose the pull zone that cannot be read is a debug line with its reason, beside the warning (D7): before the move there was the debug line alone. The body of the upload is printed with the code left out: before the move --verbose printed the code.",
+    {
+      files: BUILD,
+      api: fault({
+        method: "GET",
+        path: `/pullzone/${IDS.alphaZone}`,
+        status: 500,
+      }),
+    },
+  ),
+  spawned(
+    "deploy/two-zones",
+    `scripts deploy dist/index.js ${BETA}`,
+    "A script linked to two pull zones: both are read, and the addresses of both are printed.",
+    { files: BUILD },
+  ),
+  spawned(
+    "deployments-publish/unreadable-zone-verbose",
+    `scripts deployments publish 3004 ${ALPHA} --force --verbose`,
+    "Under --verbose the pull zone that cannot be read is a debug line with its reason, beside the warning (D7). The body of the release listing is printed too, with the code of each release left out: before the move --verbose printed it.",
+    {
+      api: fault({
+        method: "GET",
+        path: `/pullzone/${IDS.alphaZone}`,
+        status: 500,
+      }),
+    },
+  ),
+  spawned(
+    "deployments-publish/empty-uuid",
+    `scripts deployments publish 3004 ${ALPHA} --force`,
+    "A release whose uuid is empty text has none: it cannot be published, and no publish is sent.",
+    {
+      api: (fake) => {
+        const release = fake.state.scripts
+          .get(Number(ALPHA))
+          ?.releases.find((held) => held.Id === 3004);
+        if (release) release.Uuid = "";
+      },
+    },
+  ),
+  spawned(
+    "deployments-publish/undecodable-release-json",
+    `scripts deployments publish 3004 ${ALPHA} --force --output json`,
+    "A release of the history that does not decode, here a deleted one with a status the spec does not list, fails the search for any other: an error naming the operation, and nothing is published (D16). Before the move the release asked for was published.",
+    {
+      api: (fake) => {
+        const deleted = fake.state.scripts
+          .get(Number(ALPHA))
+          ?.releases.find((held) => held.Deleted);
+        if (deleted) Object.assign(deleted, { Status: 7 });
+      },
+      declared: ["D16"],
+    },
+  ),
+  // What --verbose and an error's detail print of a script's code, and of a page that is not the API's.
+  spawned(
+    "deployments-list/undeclared-status-verbose",
+    `scripts deployments list ${ALPHA} --verbose`,
+    "A listing answered under a status the spec does not declare, with the releases and their code: an error, and under --verbose neither the traced body nor the detail of the failure prints the code.",
+    {
+      api: fault({
+        method: "GET",
+        path: /\/releases$/,
+        status: 202,
+        body: {
+          Items: [
+            {
+              Id: 3004,
+              Code: "CANARY-release-code-do-not-print",
+              Note: "kept",
+            },
+          ],
+        },
+      }),
+    },
+  ),
+  spawned(
+    "list/proxy-page",
+    "scripts list",
+    "A page that is not the API's, under a success status: the error quotes its start as it is, the word `code` in it included.",
+    {
+      api: fault({
+        method: "GET",
+        path: "/compute/script",
+        status: 200,
+        body: "<html><title>Error code: 502</title></html>",
+        contentType: "text/html",
+      }),
+    },
   ),
 ];

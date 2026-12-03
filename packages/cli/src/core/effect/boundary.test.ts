@@ -548,7 +548,7 @@ const guardedNames = (statement: Statement): ReadonlyArray<string> => {
   return [];
 };
 
-/** The helpers of the scripting commands that have not moved: a command on the bridge takes from them only what is listed. */
+/** The helpers of the scripting commands that have not moved: a command on the bridge takes from them only what is listed. `interactive.ts` is gone since every command that picked a script moved; its name stays guarded so that it does not come back. */
 const isOldScriptingHelper = (module: string): boolean =>
   module === "@/commands/scripts/api.ts" ||
   module === "@/commands/scripts/interactive.ts";

@@ -6,6 +6,7 @@ import { envName, SecretId } from "../../environment/domain/env-entry.ts";
 import { EnvironmentRepository } from "../../environment/ports/environment-repository.ts";
 import { scriptingLayer } from "../../live.ts";
 import { PullZoneHostnames, pullZoneLayer } from "../../pullzone/index.ts";
+import { ReleaseUuid } from "../../release/domain/release.ts";
 import { ReleaseRepository } from "../../release/ports/release-repository.ts";
 import { StatisticsRepository } from "../../statistics/ports/statistics-repository.ts";
 import { SEEDED, SEEDED_ZONES } from "../../testing/account.ts";
@@ -22,6 +23,7 @@ import {
   ScriptNotFound,
   VariableId,
 } from "../domain/script.ts";
+import { ScriptCode } from "../ports/script-code.ts";
 import { ScriptRepository } from "../ports/script-repository.ts";
 
 /** What the HTTP adapters do that a contract cannot state: the requests they send, and each way the API can fail them. */
@@ -157,6 +159,26 @@ for (const mount of MOUNTS) {
               ),
             ),
             yield* Effect.flip(
+              Context.get(services, ScriptCode).upload(SEEDED.alpha, "code"),
+            ),
+            yield* Effect.flip(
+              Context.get(services, ReleaseRepository).find(
+                SEEDED.alpha,
+                ReleaseId.make(3004),
+              ),
+            ),
+            yield* Effect.flip(
+              Context.get(services, ReleaseRepository).publishLatest(
+                SEEDED.alpha,
+              ),
+            ),
+            yield* Effect.flip(
+              Context.get(services, ReleaseRepository).publish(SEEDED.alpha, {
+                id: ReleaseId.make(3004),
+                uuid: ReleaseUuid.make("release-uuid-3004"),
+              }),
+            ),
+            yield* Effect.flip(
               Context.get(services, PullZoneHostnames).list(SEEDED_ZONES.alpha),
             ),
           ];
@@ -165,7 +187,7 @@ for (const mount of MOUNTS) {
               failure._tag,
               "status" in failure ? failure.status : undefined,
             ]),
-          ).toEqual(Array(11).fill(["ApiRejected", 401]));
+          ).toEqual(Array(15).fill(["ApiRejected", 401]));
         }),
     );
 
@@ -813,14 +835,34 @@ describe("without a credential", () => {
             ),
           ),
           yield* Effect.flip(
+            Context.get(services, ScriptCode).upload(SEEDED.alpha, "code"),
+          ),
+          yield* Effect.flip(
+            Context.get(services, ReleaseRepository).find(
+              SEEDED.alpha,
+              ReleaseId.make(3004),
+            ),
+          ),
+          yield* Effect.flip(
+            Context.get(services, ReleaseRepository).publishLatest(
+              SEEDED.alpha,
+            ),
+          ),
+          yield* Effect.flip(
+            Context.get(services, ReleaseRepository).publish(SEEDED.alpha, {
+              id: ReleaseId.make(3004),
+              uuid: ReleaseUuid.make("release-uuid-3004"),
+            }),
+          ),
+          yield* Effect.flip(
             Context.get(services, PullZoneHostnames).list(SEEDED_ZONES.alpha),
           ),
         ];
         expect(failures.map((failure) => failure._tag)).toEqual(
-          Array(11).fill("NotLoggedIn"),
+          Array(15).fill("NotLoggedIn"),
         );
         // Every port of the two layers is asked above: a port added without a line here fails this count.
-        expect(services.unsafeMap.size).toBe(5);
+        expect(services.unsafeMap.size).toBe(6);
         expect(fake.log).toEqual([]);
       }),
   );

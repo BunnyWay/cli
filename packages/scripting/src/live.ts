@@ -10,7 +10,9 @@ import { EnvironmentRepository } from "./environment/ports/environment-repositor
 import { httpReleaseRepository } from "./release/adapters/http-release-repository.ts";
 import { ReleaseRepository } from "./release/ports/release-repository.ts";
 import { ComputeApi } from "./script/adapters/compute-api.ts";
+import { httpScriptCode } from "./script/adapters/http-script-code.ts";
 import { httpScriptRepository } from "./script/adapters/http-script-repository.ts";
+import { ScriptCode } from "./script/ports/script-code.ts";
 import { ScriptRepository } from "./script/ports/script-repository.ts";
 import { httpStatisticsRepository } from "./statistics/adapters/http-statistics-repository.ts";
 import { StatisticsRepository } from "./statistics/ports/statistics-repository.ts";
@@ -20,7 +22,8 @@ export type ScriptingServices =
   | ScriptRepository
   | EnvironmentRepository
   | StatisticsRepository
-  | ReleaseRepository;
+  | ReleaseRepository
+  | ScriptCode;
 
 /**
  * The package's ports over the bunny.net API. `access` is the account's
@@ -36,6 +39,7 @@ export const scriptingLayer = <R>(
         Context.add(EnvironmentRepository, httpEnvironmentRepository(compute)),
         Context.add(StatisticsRepository, httpStatisticsRepository(compute)),
         Context.add(ReleaseRepository, httpReleaseRepository(compute)),
+        Context.add(ScriptCode, httpScriptCode(compute)),
       ),
     ),
   );

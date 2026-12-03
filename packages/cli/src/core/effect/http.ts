@@ -35,11 +35,14 @@ export const traceLine = (event: TraceEvent): string => {
  * The CLI's one `HttpClient`: its user agent, and under `--verbose` a line
  * per request and response, redacted by the kit before it gets here.
  */
-export const httpLayer = (args: {
-  readonly verbose: boolean;
-}): Layer.Layer<HttpClient.HttpClient> =>
+export const httpLayer = (
+  args: { readonly verbose: boolean },
+  /** Property names a family keeps out of its `--verbose` bodies besides the secret-named ones. */
+  withhold: ReadonlyArray<string> = [],
+): Layer.Layer<HttpClient.HttpClient> =>
   bunnyHttpClient({
     userAgent: `bunny-cli/${VERSION}`,
+    withhold,
     ...(args.verbose
       ? { trace: (event) => logger.debug(traceLine(event), true) }
       : {}),
