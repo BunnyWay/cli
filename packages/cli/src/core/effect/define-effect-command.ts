@@ -1,0 +1,496 @@
+import {
+  describeCause,
+  describeCauseWithStack,
+  describeKnownCause,
+} from "@bunny.net/effect-kit/api";
+import { Cause, Effect, Exit, type Layer, Option, type Scope } from "effect";
+import type { Argv, CommandModule } from "yargs";
+import { defineCommand } from "@/core/define-command.ts";
+import { ApiError, UserError } from "@/core/errors.ts";
+import { logger } from "@/core/logger.ts";
+import type { GlobalArgs } from "@/core/types.ts";
+import type { Browser } from "./browser.ts";
+import type { Interactivity } from "./interactivity.ts";
+import { Output } from "./output.ts";
+import type { Prompt } from "./prompt.ts";
+
+/** What every failure in an effect command's error channel is: a tagged error. */
+export interface Tagged {
+  readonly _tag: string;
+}
+
+/**
+ * What the user sees for one failure. With a `status` it is presented as an
+ * API error: the JSON error document carries `status`, `field` and
+ * `validationErrors`, and a 401 or 403 gets the credential hint. Without
+ * one it is a usage error. Either way the command exits 1, unless
+ * `unexpected` is set.
+ */
+export interface ErrorPresentation {
+  readonly message: string;
+  readonly hint?: string;
+  readonly status?: number;
+  readonly field?: string;
+  readonly validationErrors?: ReadonlyArray<{
+    readonly field?: string;
+    readonly message?: string;
+  }>;
+  /**
+   * More about the failure, printed as a debug line under `--verbose` only.
+   * Built by the kit's `describeCause`, never from a cause's own message.
+   */
+  readonly detail?: string;
+  /**
+   * Present the failure as an unexpected error: "An unexpected error
+   * occurred." in text, `message` in the JSON error document, exit 2. For a
+   * failure the old stack lets through as a thrown exception, so its exit
+   * code does not change.
+   */
+  readonly unexpected?: true;
+}
+
+/**
+ * One entry per failure tag. The type is total: a tag in `E` with no entry
+ * does not compile, and an `E` that is not a union of tagged errors (an
+ * `Error`, `unknown`) is refused by the bridge.
+ */
+export type ErrorTable<E extends Tagged> = {
+  readonly [Tag in E["_tag"]]:
+    | ErrorPresentation
+    | ((error: Extract<E, { readonly _tag: Tag }>) => ErrorPresentation);
+};
+
+/** What `prepare` returns when the person declined a confirmation: the command prints "Cancelled." and exits 0. */
+export const Declined: unique symbol = Symbol.for("@bunny.net/cli/Declined");
+export type Declined = typeof Declined;
+
+const isDeclined = <Input>(prepared: Input | Declined): prepared is Declined =>
+  prepared === Declined;
+
+interface CommandShape<A> {
+  readonly command: string;
+  readonly aliases?: readonly string[];
+  readonly describe: string;
+  readonly hidden?: boolean;
+  readonly examples?: ReadonlyArray<readonly [string, string]>;
+  readonly epilogue?: string;
+  readonly builder?: (yargs: Argv) => Argv<A>;
+}
+
+interface Presented<Result> {
+  /** The document `--output json` prints. */
+  readonly json: (result: Result) => unknown;
+  /** Pretty by default; `compact` prints one line. */
+  readonly jsonStyle?: "pretty" | "compact";
+  /** 1 to exit non-zero after printing the output in full, with no error document. */
+  readonly exitCode?: (result: Result) => 0 | 1;
+}
+
+/** The services that reach the person at the terminal. A command stage may use them; a use case may not. */
+export type TerminalService = Prompt | Output | Browser | Interactivity;
+
+/** What a use case may require: everything the family provides except the terminal. */
+export type Headless<R> = Exclude<R, TerminalService>;
+
+/** A command that is one use case: flags in, the use case, the result out. */
+export interface StagedCommand<
+  A,
+  Input,
+  Result,
+  EP extends Tagged,
+  EU extends Tagged,
+  EA extends Tagged,
+  R,
+  Missing extends Tagged,
+> extends CommandShape<A>,
+    Presented<Result> {
+  /**
+   * Turn flags into the use case's input. May prompt and may read; what it
+   * validated goes into the input, so nothing is read twice.
+   */
+  readonly prepare: (
+    args: A & GlobalArgs,
+  ) => Effect.Effect<Input | Declined, EP, R>;
+  /**
+   * The use case. It cannot prompt, print or open a browser: an effect
+   * that requires one of those services is not accepted here.
+   */
+  readonly program: (input: Input) => Effect.Effect<Result, EU, Headless<R>>;
+  /** The text output. Not called under `--output json`. */
+  readonly render: (
+    result: Result,
+    args: A & GlobalArgs,
+  ) => Effect.Effect<void, never, Output>;
+  /**
+   * Runs after the output, in every format but JSON: a follow-up offer.
+   * Under JSON it does not run, so nothing can follow the document.
+   */
+  readonly after?: (
+    result: Result,
+    prepared: Input,
+    args: A & GlobalArgs,
+  ) => Effect.Effect<void, EA, R>;
+  /** The entries the family's table does not already hold. */
+  readonly errors: ErrorTable<Missing>;
+}
+
+/** A command that interleaves prompts, output and several use cases. It prints its own text. */
+export interface FlowCommand<
+  A,
+  Result,
+  E extends Tagged,
+  R,
+  Missing extends Tagged,
+> extends CommandShape<A>,
+    Presented<Result> {
+  readonly run: (args: A & GlobalArgs) => Effect.Effect<Result, E, R>;
+  readonly errors: ErrorTable<Missing>;
+}
+
+/** The shape of any error table, whatever failures it is for. */
+export type AnyTable = Readonly<
+  Record<string, ErrorPresentation | ((error: never) => ErrorPresentation)>
+>;
+
+/** What a command family shares: the services its commands run on, and how its failures read. */
+export interface EffectFamily<R, EL extends Tagged, Table extends AnyTable> {
+  /** Called once per invocation. The layer is built once, and the whole command runs under it. */
+  readonly layer: (args: GlobalArgs) => Layer.Layer<R | Output, EL>;
+  /** The entries every command of the family shares. Start from `sharedErrors`. */
+  readonly errors: Table;
+}
+
+/** The failures of `E` the family's table has no entry for: what a command's own table must hold. */
+export type Unmapped<E extends Tagged, Table> = Exclude<
+  E,
+  { readonly _tag: keyof Table }
+>;
+
+// The checks a mapped type cannot make. Each is written as a property no definition has: when it fails the command
+// does not compile and the property's name is the message; when it passes the type is `unknown`.
+
+/** Each entry of the family's table accepts the failure a command really has under that tag. */
+export type FamilyTableFits<E extends Tagged, Table> =
+  Pick<Table, E["_tag"] & keyof Table> extends ErrorTable<
+    Extract<E, { readonly _tag: keyof Table }>
+  >
+    ? unknown
+    : {
+        readonly "an entry of the family's error table does not accept this command's failure of the same tag": never;
+      };
+
+/**
+ * Every failure has a literal tag. `{ _tag: string }` would match every
+ * entry and none, and the table could not be total. A template-literal tag
+ * (`` `Not${string}` ``) is not caught; `Data.TaggedError` cannot make one.
+ */
+export type LiteralTags<E extends Tagged> = string extends E["_tag"]
+  ? {
+      readonly "a failure's _tag must be a literal, as Data.TaggedError gives it": never;
+    }
+  : unknown;
+
+/**
+ * A command's table holds its missing entries and nothing else. An entry
+ * under a tag the family already maps would shadow the family's, unchecked,
+ * so those keys are refused; and because this type has known keys, an
+ * object literal with any other key (a misspelt tag) is refused as well.
+ * The `_tag` key is there so the type has a known key even when the
+ * family's table is empty. A table passed as a variable or built by a
+ * spread is not an object literal: it may hold entries the command never
+ * uses, though still none that shadows the family's.
+ */
+export type OnlyMissing<Table> = {
+  readonly errors: { readonly [Tag in keyof Table | "_tag"]?: never };
+};
+
+/** The family's table names its tags: an index signature would claim every tag and check none. */
+export type NamedEntries<Table> = string extends keyof Table
+  ? {
+      readonly errors: "the family's error table must name its tags, not be a Record<string, ...>";
+    }
+  : unknown;
+
+type Checked<E extends Tagged, Table> = FamilyTableFits<E, Table> &
+  LiteralTags<E> &
+  OnlyMissing<Table>;
+
+/** What `staged` takes: the command, and the checks on its error table. */
+export type StagedDefinition<
+  A,
+  Input,
+  Result,
+  EP extends Tagged,
+  EU extends Tagged,
+  EA extends Tagged,
+  R,
+  EL extends Tagged,
+  Table,
+> = StagedCommand<
+  A,
+  Input,
+  Result,
+  EP,
+  EU,
+  EA,
+  R | Output | Scope.Scope,
+  Unmapped<EP | EU | EA | EL, Table>
+> &
+  Checked<EP | EU | EA | EL, Table>;
+
+/** What `flow` takes: the command, and the checks on its error table. */
+export type FlowDefinition<
+  A,
+  Result,
+  E extends Tagged,
+  R,
+  EL extends Tagged,
+  Table,
+> = FlowCommand<
+  A,
+  Result,
+  E,
+  R | Output | Scope.Scope,
+  Unmapped<E | EL, Table>
+> &
+  Checked<E | EL, Table>;
+
+/** A command that takes no flag of its own. */
+export type NoArguments = Record<never, never>;
+
+/** What a family defines its commands with. */
+export interface EffectCommands<R, EL extends Tagged, Table> {
+  /** A command that is one use case. Call it with the argument type, then the definition. */
+  readonly staged: <A = NoArguments>() => <
+    Input,
+    Result,
+    EP extends Tagged = never,
+    EU extends Tagged = never,
+    EA extends Tagged = never,
+  >(
+    def: StagedDefinition<A, Input, Result, EP, EU, EA, R, EL, Table>,
+  ) => CommandModule;
+  /** A command that interleaves prompts, output and several use cases. */
+  readonly flow: <A = NoArguments>() => <Result, E extends Tagged = never>(
+    def: FlowDefinition<A, Result, E, R, EL, Table>,
+  ) => CommandModule;
+}
+
+const presentationOf = (
+  table: AnyTable,
+  failure: Tagged,
+): ErrorPresentation => {
+  const entry = table[failure._tag];
+  if (entry === undefined) {
+    // Unreachable while the tables typecheck; a hole is a bug, and reads as one.
+    throw new Error(`No error table entry for ${failure._tag}`);
+  }
+  return typeof entry === "function"
+    ? (entry as (error: Tagged) => ErrorPresentation)(failure)
+    : entry;
+};
+
+/** The error `defineCommand` already knows how to print, for one presentation. */
+export const toThrown = (presentation: ErrorPresentation): Error => {
+  if (presentation.unexpected) return new Error(presentation.message);
+  if (presentation.status === undefined) {
+    return new UserError(presentation.message, presentation.hint);
+  }
+  const error = new ApiError(
+    presentation.message,
+    presentation.status,
+    presentation.field,
+    presentation.validationErrors?.map((entry) => ({ ...entry })),
+  );
+  if (presentation.hint !== undefined) error.hint = presentation.hint;
+  return error;
+};
+
+const UNEXPECTED = "An unexpected error occurred.";
+
+/**
+ * A defect as the error `defineCommand` prints.
+ *
+ * Under `--output json` the error's message is the document, printed on
+ * stdout whether or not anyone asked for detail. So there it is
+ * `describeKnownCause`, which holds no body and no message, when the defect
+ * is a cause the kit knows the structure of, and the fixed sentence with
+ * the error's name otherwise.
+ *
+ * In text mode `defineCommand` prints the fixed sentence itself and shows
+ * the error only under `--verbose`: there the message is the kit's
+ * best-effort description and the stack is the frames alone.
+ */
+const toDefect = (cause: Cause.Cause<unknown>, json: boolean): Error => {
+  const defect = Option.getOrElse(Cause.dieOption(cause), () => cause);
+  if (json) {
+    // An error's name is whatever its class or its author set: shown only when it reads as a class name.
+    const name =
+      defect instanceof Error && /^[A-Za-z][A-Za-z0-9]{0,40}$/.test(defect.name)
+        ? ` (${defect.name})`
+        : "";
+    return new Error(
+      describeKnownCause(defect) ?? UNEXPECTED.replace(".", `${name}.`),
+    );
+  }
+  const description = describeCauseWithStack(defect);
+  const [message = "", ...frames] = description.split("\n");
+  const error = new Error(message);
+  error.stack = [`Error: ${message}`, ...frames].join("\n");
+  return error;
+};
+
+const INTERRUPTED = 130;
+
+/**
+ * Run one command's effect to its end. A failure is thrown as the error
+ * `defineCommand` prints; a defect is thrown as an unexpected error; an
+ * interrupt exits 130 here and never reaches `defineCommand`.
+ */
+const run = async <E extends Tagged, R>(
+  effect: Effect.Effect<0 | 1, E, R | Scope.Scope>,
+  layer: Layer.Layer<R, Tagged>,
+  table: AnyTable,
+  mode: { readonly verbose: boolean; readonly json: boolean },
+): Promise<void> => {
+  const interrupt = new AbortController();
+  const onSigint = () => {
+    // A second Ctrl-C does not wait for the finalizers of the first.
+    if (interrupt.signal.aborted) process.exit(INTERRUPTED);
+    interrupt.abort();
+  };
+  process.on("SIGINT", onSigint);
+  const exit = await Effect.runPromiseExit(
+    // One scope for the whole command: what it acquires is released before the process exits, on Ctrl-C too.
+    Effect.provide(Effect.scoped(effect), layer),
+    { signal: interrupt.signal },
+  ).finally(() => process.off("SIGINT", onSigint));
+
+  if (Exit.isSuccess(exit)) {
+    // Set, not exited: the output just printed stays the only output, and the process ends as it would on 0.
+    if (exit.value === 1) process.exitCode = 1;
+    return;
+  }
+  if (interrupt.signal.aborted || Cause.isInterruptedOnly(exit.cause)) {
+    process.exit(INTERRUPTED);
+  }
+  const failure = Cause.failureOption(exit.cause);
+  if (Option.isSome(failure)) {
+    const presentation = presentationOf(table, failure.value);
+    if (presentation.detail !== undefined) {
+      logger.debug(presentation.detail, mode.verbose);
+    }
+    throw toThrown(presentation);
+  }
+  // Under JSON with `--verbose`, the best-effort description goes to stderr as a debug line, never into the document.
+  if (mode.json) {
+    logger.debug(
+      describeCause(
+        Option.getOrElse(Cause.dieOption(exit.cause), () => exit.cause),
+      ),
+      mode.verbose,
+    );
+  }
+  throw toDefect(exit.cause, mode.json);
+};
+
+const print = <Result>(
+  def: Presented<Result>,
+  result: Result,
+): Effect.Effect<void, never, Output> =>
+  Effect.flatMap(Output, (output) =>
+    output.log(
+      def.jsonStyle === "compact"
+        ? JSON.stringify(def.json(result))
+        : JSON.stringify(def.json(result), null, 2),
+    ),
+  );
+
+/**
+ * The bridge from a yargs command to an Effect program, for one command
+ * family. It is built on `defineCommand`, unchanged, so help, flag
+ * grouping and the way an error is printed are the CLI's.
+ *
+ * A command's effects run in one scope, closed when the command ends, so
+ * a stage may acquire what a later stage uses.
+ *
+ * `staged` and `flow` take the argument type first and the definition
+ * second (`family.staged<Args>()({...})`), so the argument type is written
+ * and everything else is inferred.
+ */
+export const effectCommands = <
+  R,
+  EL extends Tagged,
+  const Table extends AnyTable,
+>(
+  family: EffectFamily<R, EL, Table> & NamedEntries<Table>,
+): EffectCommands<R, EL, Table> => ({
+  staged:
+    <A = NoArguments>() =>
+    <
+      Input,
+      Result,
+      EP extends Tagged = never,
+      EU extends Tagged = never,
+      EA extends Tagged = never,
+    >(
+      def: StagedDefinition<A, Input, Result, EP, EU, EA, R, EL, Table>,
+    ): CommandModule =>
+      defineCommand<A>({
+        command: def.command,
+        aliases: def.aliases,
+        describe: def.describe,
+        hidden: def.hidden,
+        examples: def.examples,
+        epilogue: def.epilogue,
+        builder: def.builder,
+        handler: (args) =>
+          run(
+            Effect.gen(function* () {
+              const prepared = yield* def.prepare(args);
+              if (isDeclined(prepared)) {
+                const output = yield* Output;
+                yield* output.log("Cancelled.");
+                return 0;
+              }
+              const result = yield* def.program(prepared);
+              if (args.output === "json") {
+                yield* print(def, result);
+              } else {
+                yield* def.render(result, args);
+                if (def.after) yield* def.after(result, prepared, args);
+              }
+              return def.exitCode?.(result) ?? 0;
+            }),
+            family.layer(args),
+            { ...family.errors, ...def.errors },
+            { verbose: args.verbose, json: args.output === "json" },
+          ),
+      }),
+
+  flow:
+    <A = NoArguments>() =>
+    <Result, E extends Tagged = never>(
+      def: FlowDefinition<A, Result, E, R, EL, Table>,
+    ): CommandModule =>
+      defineCommand<A>({
+        command: def.command,
+        aliases: def.aliases,
+        describe: def.describe,
+        hidden: def.hidden,
+        examples: def.examples,
+        epilogue: def.epilogue,
+        builder: def.builder,
+        handler: (args) =>
+          run(
+            Effect.gen(function* () {
+              const result = yield* def.run(args);
+              if (args.output === "json") yield* print(def, result);
+              return def.exitCode?.(result) ?? 0;
+            }),
+            family.layer(args),
+            { ...family.errors, ...def.errors },
+            { verbose: args.verbose, json: args.output === "json" },
+          ),
+      }),
+});

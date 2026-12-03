@@ -1,0 +1,1677 @@
+import { describe, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { builtinModules } from "node:module";
+import { join, posix } from "node:path";
+import { LEGACY_IMPORTS, type LegacyImport } from "./legacy-imports.ts";
+
+/**
+ * The boundaries of the Effect mechanism, checked on the imports each file
+ * really makes.
+ *
+ * Imports are read with `Bun.Transpiler.scanImports`. Measured on Bun 1.4.4:
+ * it reports multi-line imports, re-exports, `require` and dynamic imports
+ * with a literal specifier; it omits type-only imports; and it does not see
+ * a dynamic import whose specifier is computed, so that form is refused
+ * outright in the guarded directories. It reports only a module and a kind,
+ * so the names imported are read by a second pass over the statements.
+ *
+ * Every rule is a function over `{ path, source }`, so each has planted
+ * offenders below: a rule that cannot fail is not a guard.
+ */
+
+const REPO = join(import.meta.dir, "../../../../..");
+const CLI_SRC = "packages/cli/src";
+const KIT_SRC = "packages/effect-kit/src";
+const SCRIPTING_SRC = "packages/scripting/src";
+const EDGE = `${CLI_SRC}/core/effect`;
+
+interface SourceFile {
+  /** Relative to the repository root, with `/` separators. */
+  readonly path: string;
+  readonly source: string;
+}
+
+const transpiler = new Bun.Transpiler({ loader: "ts" });
+
+// ---------------------------------------------------------------------------
+// Reading a file's imports
+// ---------------------------------------------------------------------------
+
+interface ScannedImport {
+  readonly module: string;
+  readonly dynamic: boolean;
+}
+
+/** Where a relative or aliased specifier points, as a path from the repository root; nothing for a package from the registry. */
+const targetOf = (file: SourceFile, module: string): string | undefined => {
+  if (module.startsWith(".")) {
+    return posix.normalize(posix.join(posix.dirname(file.path), module));
+  }
+  if (module.startsWith("@/")) return `${CLI_SRC}/${module.slice(2)}`;
+  if (module.startsWith("@bunny.net/scripting/")) {
+    return `${SCRIPTING_SRC}/${module.slice("@bunny.net/scripting/".length)}`;
+  }
+  return undefined;
+};
+
+const SPELLINGS: ReadonlyArray<readonly [prefix: string, spelling: string]> = [
+  [`${CLI_SRC}/`, "@/"],
+  [`${KIT_SRC}/api/`, "@bunny.net/effect-kit/api"],
+  [`${KIT_SRC}/testing/`, "@bunny.net/effect-kit/testing"],
+  ["packages/effect-kit/", "@bunny.net/effect-kit"],
+  ["packages/openapi-client/src/index.ts", "@bunny.net/openapi-client"],
+  ["packages/openapi-client/src/", "@bunny.net/openapi-client/"],
+  ["packages/openapi-client/", "@bunny.net/openapi-client/"],
+  [`${SCRIPTING_SRC}/`, "@bunny.net/scripting/"],
+];
+
+const packageOf = (path: string): string =>
+  path.split("/").slice(0, 2).join("/");
+
+/**
+ * One spelling per module, so a rule written for `@/core/hostnames/` also
+ * sees `../../core/hostnames/`. A relative import is rewritten to the alias
+ * of what it points at, except inside the kit or a family's package, where
+ * relative imports are the rule and the layer checks read them as paths.
+ */
+const spelled = (file: SourceFile, module: string): string => {
+  if (!module.startsWith(".")) return module;
+  const target = targetOf(file, module);
+  if (target === undefined) return module;
+  const own = packageOf(file.path);
+  if (own !== "packages/cli" && target.startsWith(`${own}/`)) return module;
+  for (const [prefix, spelling] of SPELLINGS) {
+    if (!target.startsWith(prefix)) continue;
+    const exact = spelling.endsWith("/") || spelling === "@/";
+    return exact ? `${spelling}${target.slice(prefix.length)}` : spelling;
+  }
+  return module;
+};
+
+const scan = (file: SourceFile): ReadonlyArray<ScannedImport> =>
+  transpiler.scanImports(file.source).map((found) => ({
+    module: spelled(file, found.path),
+    dynamic: found.kind === "dynamic-import" || found.kind === "require-call",
+  }));
+
+interface Statement {
+  readonly module: string;
+  /** The names taken from the module, as the module exports them. `default` for a default import. */
+  readonly names: ReadonlyArray<string>;
+  /** `import * as x` or `export * from`. */
+  readonly everything: boolean;
+  /** Whether the line above the statement is a `// TODO(effect-migration): …` comment. */
+  readonly marked: boolean;
+}
+
+const STATEMENT =
+  /^[ \t]*(?:import|export)\b([^;'"]*?)\bfrom\s*["']([^"']+)["']/gm;
+const TODO_MARK = /^\s*\/\/\s*TODO\(effect-migration\):\s*\S/;
+
+const namesOf = (clause: string): ReadonlyArray<string> => {
+  const braces = clause.match(/\{([^}]*)\}/);
+  const named = (braces?.[1] ?? "")
+    .split(",")
+    .map((specifier) => specifier.trim())
+    .filter((specifier) => specifier !== "" && !/^type\s/.test(specifier))
+    .map((specifier) => specifier.split(/\s+as\s+/)[0] ?? specifier);
+  const beforeBraces = clause.replace(/\{[^}]*\}/, "").replace(/,/g, " ");
+  const hasDefault = /^\s*[A-Za-z_$][\w$]*\s*$/.test(beforeBraces);
+  return hasDefault ? ["default", ...named] : named;
+};
+
+/** The value-importing statements of a file: `import … from` and `export … from`, type-only ones left out. */
+const statements = (file: SourceFile): ReadonlyArray<Statement> => {
+  const lines = file.source.split("\n");
+  return [...file.source.matchAll(STATEMENT)].flatMap((match) => {
+    const clause = match[1] ?? "";
+    if (/^\s*type\s+[{*\w]/.test(clause)) return [];
+    const line = file.source.slice(0, match.index).split("\n").length - 1;
+    return [
+      {
+        module: spelled(file, match[2] ?? ""),
+        names: namesOf(clause),
+        everything: clause.includes("*"),
+        marked: TODO_MARK.test(lines[line - 1] ?? ""),
+      },
+    ];
+  });
+};
+
+/**
+ * Every module a file names in an import or a re-export, type-only ones
+ * included. `scanImports` leaves those out, and a type crossing a layer is
+ * a dependency too: a generated model in a port's signature is the thing
+ * the layers exist to prevent.
+ */
+const named = (file: SourceFile): ReadonlyArray<string> => [
+  ...new Set([
+    ...scan(file).map((found) => found.module),
+    ...[...file.source.matchAll(STATEMENT)].map((match) =>
+      spelled(file, match[2] ?? ""),
+    ),
+    // `import("x").Type` in a type position: no statement, and nothing at run time.
+    ...[...file.source.matchAll(/\bimport\s*\(\s*["']([^"']+)["']\s*\)/g)].map(
+      (match) => spelled(file, match[1] ?? ""),
+    ),
+  ]),
+];
+
+/** Code as it runs: comments and types gone, so a mention in prose is not a use. */
+const code = (file: SourceFile): string =>
+  transpiler.transformSync(file.source);
+
+const resolved = targetOf;
+
+// ---------------------------------------------------------------------------
+// What a specifier is
+// ---------------------------------------------------------------------------
+
+const isGeneratedClient = (module: string): boolean =>
+  /^@bunny\.net\/api-client-effect(-|$|\/)/.test(module);
+const isPlatform = (module: string): boolean =>
+  module === "@effect/platform" || module.startsWith("@effect/platform/");
+const isScripting = (module: string): boolean =>
+  module === "@bunny.net/scripting" ||
+  module.startsWith("@bunny.net/scripting/");
+const isOldClientPackage = (module: string): boolean =>
+  module === "@bunny.net/openapi-client" ||
+  module.startsWith("@bunny.net/openapi-client/");
+const isClientFactory = (name: string): boolean =>
+  /^create\w+Client$/.test(name);
+const isPromptsLibrary = (module: string): boolean => module === "prompts";
+/** A package's fakes and fixtures: for tests, never for the binary. */
+const isTestingEntry = (module: string): boolean =>
+  /^@bunny\.net\/(effect-kit|scripting)\/testing(\/|$)/.test(module) ||
+  module.startsWith(`${KIT_SRC}/testing/`) ||
+  module.startsWith(`${SCRIPTING_SRC}/testing/`);
+const isKitApi = (module: string): boolean =>
+  module === "@bunny.net/effect-kit/api";
+const isEdge = (module: string): boolean => module.startsWith("@/core/effect/");
+const isBuiltin = (module: string): boolean =>
+  module.startsWith("node:") || builtinModules.includes(module);
+
+/** Whether `module`, imported from a file of the package rooted at `root`, reaches the CLI or leaves the package. */
+const leavesPackage = (
+  file: SourceFile,
+  module: string,
+  root: string,
+): boolean => {
+  if (module.startsWith("@/")) return true;
+  if (module === "@bunny.net/cli" || module.startsWith("@bunny.net/cli/")) {
+    return true;
+  }
+  const target = resolved(file, module);
+  return target !== undefined && !target.startsWith(`${root}/`);
+};
+
+const isTest = (path: string): boolean =>
+  path.endsWith(".test.ts") || path.endsWith(".contract.ts");
+
+/**
+ * Whether a file loads a module whose name is computed. `scanImports` does
+ * not report that form, so it is found by counting: more `import(` or
+ * `require(` in the code than literal ones reported.
+ */
+const hasComputedImport = (file: SourceFile): boolean => {
+  const written = code(file).match(/\b(?:import|require)\s*\(/g)?.length ?? 0;
+  return written > scan(file).filter((found) => found.dynamic).length;
+};
+
+// ---------------------------------------------------------------------------
+// The rules
+// ---------------------------------------------------------------------------
+
+/** A command stays above the clients and the transport: it reaches an API through its family's package. */
+const commandRule = (file: SourceFile): ReadonlyArray<string> =>
+  scan(file).flatMap(({ module }) => {
+    if (isGeneratedClient(module)) {
+      return [`${file.path}: a command imports the generated client ${module}`];
+    }
+    if (isPlatform(module)) {
+      return [`${file.path}: a command imports ${module}`];
+    }
+    if (isKitApi(module)) {
+      return [`${file.path}: a command imports @bunny.net/effect-kit/api`];
+    }
+    if (isTestingEntry(module)) {
+      return [
+        `${file.path}: a command imports ${module}, a package's test entry`,
+      ];
+    }
+    return [];
+  });
+
+/** The kit is headless and below everything: no `Bun` outside its testing entry, no scripting, no CLI, no prompts. */
+const kitRule = (file: SourceFile): ReadonlyArray<string> => {
+  const found: string[] = [];
+  const testing =
+    file.path.startsWith(`${KIT_SRC}/testing/`) || isTest(file.path);
+  if (!testing && /\bBun\b/.test(code(file))) {
+    found.push(`${file.path}: the kit uses Bun outside testing/`);
+  }
+  if (hasComputedImport(file)) {
+    found.push(`${file.path}: a dynamic import with a computed specifier`);
+  }
+  for (const { module } of scan(file)) {
+    if (isScripting(module)) {
+      found.push(`${file.path}: the kit imports ${module}`);
+    }
+    if (leavesPackage(file, module, "packages/effect-kit")) {
+      found.push(`${file.path}: the kit imports ${module}, outside the kit`);
+    }
+    if (isPromptsLibrary(module)) {
+      found.push(`${file.path}: the kit imports the prompts library`);
+    }
+  }
+  return found;
+};
+
+const scriptingLayer = (
+  path: string,
+): { module: string; layer: string } | undefined => {
+  if (!path.startsWith(`${SCRIPTING_SRC}/`)) return undefined;
+  const [module, layer] = path.slice(SCRIPTING_SRC.length + 1).split("/");
+  return module === undefined || layer === undefined
+    ? undefined
+    : { module, layer };
+};
+
+const MODEL_LAYERS: ReadonlyArray<string> = ["domain", "ports", "usecases"];
+
+/** The scripting package is headless, and its layers point inward only. */
+const scriptingRule = (file: SourceFile): ReadonlyArray<string> => {
+  const found: string[] = [];
+  if (/\bBun\b/.test(code(file)) && !isTest(file.path)) {
+    found.push(`${file.path}: the scripting package uses Bun`);
+  }
+  if (hasComputedImport(file)) {
+    found.push(`${file.path}: a dynamic import with a computed specifier`);
+  }
+  const here = scriptingLayer(file.path);
+  for (const module of named(file)) {
+    if (leavesPackage(file, module, "packages/scripting")) {
+      found.push(
+        `${file.path}: the scripting package imports ${module}, outside the package`,
+      );
+    }
+    if (module === "yargs" || module.startsWith("yargs/")) {
+      found.push(`${file.path}: the scripting package imports yargs`);
+    }
+    if (isPromptsLibrary(module)) {
+      found.push(
+        `${file.path}: the scripting package imports the prompts library`,
+      );
+    }
+    if (
+      file.path === `${SCRIPTING_SRC}/index.ts` &&
+      (resolved(file, module)?.startsWith(`${SCRIPTING_SRC}/pullzone/`) ===
+        true ||
+        module === "@bunny.net/scripting/pullzone" ||
+        module.startsWith("@bunny.net/scripting/pullzone/"))
+    ) {
+      found.push(
+        `${file.path}: the package's entry file names ${module}, of the pull-zone context, which has an entry of its own`,
+      );
+    }
+    if (here === undefined || isTest(file.path)) continue;
+    const target = resolved(file, module);
+    const there = target === undefined ? undefined : scriptingLayer(target);
+    if (here.layer === "domain") {
+      const isEffect = module === "effect" || module.startsWith("effect/");
+      if (!isEffect && there?.layer !== "domain") {
+        found.push(
+          `${file.path}: a domain file imports ${module}, which is neither effect nor a domain file`,
+        );
+      }
+    }
+    if (here.layer === "ports" || here.layer === "usecases") {
+      if (isGeneratedClient(module) || isPlatform(module)) {
+        found.push(`${file.path}: a ${here.layer} file imports ${module}`);
+      }
+      if (isBuiltin(module)) {
+        found.push(`${file.path}: a ${here.layer} file imports ${module}`);
+      }
+      if (there?.layer === "adapters") {
+        found.push(
+          `${file.path}: a ${here.layer} file imports the adapter ${module}`,
+        );
+      } else if (
+        target?.startsWith(`${SCRIPTING_SRC}/`) === true &&
+        !MODEL_LAYERS.includes(there?.layer ?? "")
+      ) {
+        // The package's layer file and its test fixtures reach the adapters.
+        found.push(
+          `${file.path}: a ${here.layer} file imports ${module}, which is outside the model's layers`,
+        );
+      }
+    }
+    if (here.module === "pullzone") {
+      // Anything of the package outside `pullzone/`: another module, or the package's own entry file, which re-exports them.
+      const other =
+        (target?.startsWith(`${SCRIPTING_SRC}/`) === true &&
+          !target.startsWith(`${SCRIPTING_SRC}/pullzone/`)) ||
+        module === "@bunny.net/scripting";
+      if (other) {
+        found.push(
+          `${file.path}: the pull-zone context imports ${module}, another module of the package`,
+        );
+      }
+    }
+    if (
+      [...MODEL_LAYERS, "adapters"].includes(here.layer) &&
+      here.module !== "pullzone" &&
+      (target?.startsWith(`${SCRIPTING_SRC}/pullzone/`) === true ||
+        module === "@bunny.net/scripting/pullzone" ||
+        module.startsWith("@bunny.net/scripting/pullzone/"))
+    ) {
+      found.push(
+        `${file.path}: the scripting model imports ${module}, of the pull-zone context; a command joins the two`,
+      );
+    }
+  }
+  return found;
+};
+
+/** The CLI's edge is every family's: no scripting in it, and no client of the old stack. */
+const edgeRule = (file: SourceFile): ReadonlyArray<string> => {
+  const found: string[] = [];
+  // Counted on the code, so a test whose strings hold `import(` would be read as one: tests are left out.
+  if (!isTest(file.path) && hasComputedImport(file)) {
+    found.push(`${file.path}: a dynamic import with a computed specifier`);
+  }
+  for (const { module, dynamic } of scan(file)) {
+    if (isScripting(module)) {
+      found.push(`${file.path}: core/effect imports ${module}`);
+    }
+    if (module === "@/core/client-options.ts") {
+      found.push(`${file.path}: core/effect imports clientOptions`);
+    }
+    if (dynamic && isOldClientPackage(module)) {
+      found.push(
+        `${file.path}: core/effect loads ${module} dynamically, so what it takes cannot be read`,
+      );
+    }
+  }
+  for (const statement of statements(file)) {
+    if (!isOldClientPackage(statement.module)) continue;
+    if (statement.everything) {
+      found.push(
+        `${file.path}: core/effect imports everything from ${statement.module}`,
+      );
+    }
+    for (const name of statement.names.filter(isClientFactory)) {
+      found.push(
+        `${file.path}: core/effect imports the client factory ${name}`,
+      );
+    }
+  }
+  return found;
+};
+
+/**
+ * The account key is revealed in one place, when a request is sent, inside
+ * the generated client's runtime. Nothing here turns it back into a string.
+ */
+const revealRule = (file: SourceFile): ReadonlyArray<string> =>
+  isTest(file.path) || !/\bRedacted\s*\.\s*value\b/.test(code(file))
+    ? []
+    : [`${file.path}: reveals a redacted value`];
+
+/**
+ * A contract is run by each file that should run it: the file exists and
+ * hands this contract, by name, to `runContract`. The kit cannot import the
+ * CLI, so a host service's contract has one run in each, and nothing else
+ * would notice one going missing.
+ */
+const contractRunRule = (
+  contract: SourceFile,
+  runs: ReadonlyArray<{
+    readonly path: string;
+    readonly source: string | undefined;
+  }>,
+): ReadonlyArray<string> => {
+  const name = contract.source.match(/export const (\w+Contract)\b/)?.[1];
+  if (name === undefined) return [`${contract.path}: exports no contract`];
+  const runsIt = new RegExp(`\\brunContract\\(\\s*${name}\\b`);
+  return runs
+    .filter((run) => run.source === undefined || !runsIt.test(run.source))
+    .map((run) => `${run.path} does not run ${name}`);
+};
+
+const DECLARES_SERVICE =
+  /\b(?:Context\s*\.\s*(?:Tag|GenericTag|Reference)|Effect\s*\.\s*(?:Tag|Service))\s*[(<]|\bextends\s+(?:Tag|GenericTag|Reference|Service)\s*[(<]|\bGenericTag\s*[(<]/;
+
+/**
+ * Every port of the scripting package has a contract, run by the test
+ * beside it against the in-memory adapter and against the HTTP adapter
+ * over the fake API. A port is any service the package declares, however
+ * it declares it; one declared outside `<module>/ports/` is refused, so
+ * that none can be put where this rule would not look.
+ */
+const portContractRule = (
+  files: ReadonlyArray<SourceFile>,
+): ReadonlyArray<string> =>
+  files
+    .filter(
+      (file) =>
+        file.path.startsWith(`${SCRIPTING_SRC}/`) &&
+        !file.path.startsWith(`${SCRIPTING_SRC}/testing/`) &&
+        !isTest(file.path) &&
+        DECLARES_SERVICE.test(code(file)),
+    )
+    .flatMap((port) => {
+      const inPorts = new RegExp(
+        `^${SCRIPTING_SRC}/[^/]+/ports/[^/]+\\.ts$`,
+      ).test(port.path);
+      if (!inPorts) {
+        return [
+          `${port.path} declares a service outside <module>/ports/, where its contract would not be looked for`,
+        ];
+      }
+      const stem = port.path.slice(0, -".ts".length);
+      const contract = files.find(
+        (file) => file.path === `${stem}.contract.ts`,
+      );
+      if (contract === undefined) return [`${port.path} has no contract`];
+      const runPath = `${stem}.contract.test.ts`;
+      const run = files.find((file) => file.path === runPath);
+      const missing = contractRunRule(contract, [
+        { path: runPath, source: run?.source },
+      ]);
+      if (missing.length > 0 || run === undefined) return missing;
+      return [
+        ...(/\bmemory[A-Z]\w*\(/.test(run.source)
+          ? []
+          : [
+              `${runPath} does not run the contract against an in-memory adapter`,
+            ]),
+        ...(/\bscriptingOverFake\(/.test(run.source) &&
+        /\bMOUNTS\b/.test(run.source)
+          ? []
+          : [
+              `${runPath} does not run the contract against the HTTP adapter on both mounts of the fake API`,
+            ]),
+      ];
+    });
+
+// ---------------------------------------------------------------------------
+// The legacy list
+// ---------------------------------------------------------------------------
+
+/**
+ * The commands on the Effect bridge: those that import the edge or a
+ * family's package, and those that import such a command file, so a command
+ * that takes its family from a sibling file is on the bridge too.
+ */
+const bridgeCommands = (
+  files: ReadonlyArray<SourceFile>,
+): ReadonlyArray<SourceFile> => {
+  const on = new Set(
+    files
+      .filter((file) =>
+        scan(file).some(({ module }) => isEdge(module) || isScripting(module)),
+      )
+      .map((file) => file.path),
+  );
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const file of files) {
+      if (on.has(file.path)) continue;
+      const reaches = scan(file).some(({ module }) => {
+        const target = targetOf(file, module);
+        return target !== undefined && on.has(target);
+      });
+      if (reaches) {
+        on.add(file.path);
+        grew = true;
+      }
+    }
+  }
+  return files.filter((file) => on.has(file.path));
+};
+
+/** The names of `module` that belong to the old stack, among those a statement takes. */
+const guardedNames = (statement: Statement): ReadonlyArray<string> => {
+  const { module, names } = statement;
+  if (
+    module.startsWith("@/core/hostnames/") ||
+    module.startsWith("@/commands/dns/") ||
+    isOldScriptingHelper(module)
+  ) {
+    return names;
+  }
+  if (isOldClientPackage(module)) return names.filter(isClientFactory);
+  if (module === "@/core/client-options.ts") {
+    return names.filter((name) => name === "clientOptions");
+  }
+  return [];
+};
+
+/** The helpers of the scripting commands that have not moved: a command on the bridge takes from them only what is listed. */
+const isOldScriptingHelper = (module: string): boolean =>
+  module === "@/commands/scripts/api.ts" ||
+  module === "@/commands/scripts/interactive.ts";
+
+const isGuardedModule = (module: string): boolean =>
+  isOldScriptingHelper(module) ||
+  module.startsWith("@/core/hostnames/") ||
+  module.startsWith("@/commands/dns/") ||
+  isOldClientPackage(module) ||
+  module === "@/core/client-options.ts";
+
+const key = (entry: Pick<LegacyImport, "file" | "module" | "symbol">) =>
+  `${entry.file} imports ${entry.symbol} from ${entry.module}`;
+
+/** Compare what bridge commands import from the old stack with the checked-in list, both ways. */
+const legacyRule = (
+  files: ReadonlyArray<SourceFile>,
+  list: ReadonlyArray<LegacyImport>,
+): ReadonlyArray<string> => {
+  const found: string[] = [];
+  const listed = new Set<string>();
+  for (const entry of list) {
+    if (listed.has(key(entry)))
+      found.push(`LEGACY_IMPORTS lists twice: ${key(entry)}`);
+    listed.add(key(entry));
+  }
+  const seen = new Set<string>();
+  for (const file of bridgeCommands(files)) {
+    const relative = file.path.slice(CLI_SRC.length + 1);
+    const read = statements(file);
+    if (hasComputedImport(file)) {
+      found.push(`${file.path}: a dynamic import with a computed specifier`);
+    }
+    for (const { module, dynamic } of scan(file)) {
+      if (!isGuardedModule(module)) continue;
+      if (dynamic) {
+        found.push(
+          `${file.path}: imports ${module} dynamically, so its names cannot be listed`,
+        );
+      } else if (!read.some((statement) => statement.module === module)) {
+        found.push(
+          `${file.path}: imports ${module} in a form whose names cannot be read`,
+        );
+      }
+    }
+    for (const statement of read) {
+      if (statement.everything && isGuardedModule(statement.module)) {
+        found.push(
+          `${file.path}: imports everything from ${statement.module}; name what is used so it can be listed`,
+        );
+      }
+      for (const symbol of guardedNames(statement)) {
+        const entry = { file: relative, module: statement.module, symbol };
+        seen.add(key(entry));
+        if (!listed.has(key(entry))) {
+          found.push(
+            `${key(entry)}, which is on the old stack and not in LEGACY_IMPORTS`,
+          );
+        } else if (!statement.marked) {
+          found.push(
+            `${key(entry)} without a // TODO(effect-migration): comment on the line above`,
+          );
+        }
+      }
+    }
+  }
+  for (const entry of list) {
+    if (!seen.has(key(entry))) {
+      found.push(
+        `LEGACY_IMPORTS lists an import that is gone, remove the entry: ${key(entry)}`,
+      );
+    }
+  }
+  return found;
+};
+
+// ---------------------------------------------------------------------------
+// The tree
+// ---------------------------------------------------------------------------
+
+const filesUnder = (directory: string): ReadonlyArray<SourceFile> => {
+  const root = join(REPO, directory);
+  if (!existsSync(root)) return [];
+  return readdirSync(root, { recursive: true, encoding: "utf8" })
+    .filter((name) => name.endsWith(".ts") && !name.includes("node_modules"))
+    .map((name) => ({
+      path: posix.join(directory, name.split("\\").join("/")),
+      source: readFileSync(join(root, name), "utf8"),
+    }));
+};
+
+const commandFiles = (): ReadonlyArray<SourceFile> =>
+  filesUnder(`${CLI_SRC}/commands`).filter(
+    (file) => !file.path.endsWith(".test.ts"),
+  );
+
+describe("the tree", () => {
+  test("commands import no generated client, no transport and not the kit's api entry", () => {
+    const files = commandFiles();
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.flatMap(commandRule)).toEqual([]);
+  });
+
+  test("the kit uses no Bun outside testing, and imports neither scripting, the CLI nor prompts", () => {
+    const files = filesUnder(KIT_SRC);
+    expect(files.length).toBeGreaterThan(10);
+    expect(files.flatMap(kitRule)).toEqual([]);
+  });
+
+  test("the scripting package is headless and its layers point inward", () => {
+    const files = filesUnder(SCRIPTING_SRC);
+    expect(files.length).toBeGreaterThan(20);
+    expect(files.flatMap(scriptingRule)).toEqual([]);
+  });
+
+  test("each host service's contract is run in memory by the kit and against the live implementation by the CLI", () => {
+    const contracts = filesUnder(`${KIT_SRC}/host`).filter((file) =>
+      file.path.endsWith(".contract.ts"),
+    );
+    expect(contracts.length).toBeGreaterThan(3);
+    const read = (path: string) => {
+      const absolute = join(REPO, path);
+      return {
+        path,
+        source: existsSync(absolute)
+          ? readFileSync(absolute, "utf8")
+          : undefined,
+      };
+    };
+    expect(
+      contracts.flatMap((contract) => {
+        const name = posix.basename(contract.path, ".ts");
+        return contractRunRule(contract, [
+          read(`${KIT_SRC}/host/${name}.test.ts`),
+          read(`${EDGE}/host/${name}.test.ts`),
+        ]);
+      }),
+    ).toEqual([]);
+  });
+
+  test("each port of the scripting package has a contract, run in memory and over HTTP by the test beside it", () => {
+    const files = filesUnder(SCRIPTING_SRC);
+    const ports = files.filter(
+      (file) => /\/ports\/[^/]+\.ts$/.test(file.path) && !isTest(file.path),
+    );
+    expect(ports.length).toBeGreaterThan(1);
+    expect(portContractRule(files)).toEqual([]);
+  });
+
+  test("bunfig.toml holds the release age and excludes exactly the three client packages the owner named", () => {
+    // The scope check lets this file change with scripting work, so what it may say is held here (reviewer/security.md).
+    const config = Bun.TOML.parse(
+      readFileSync(join(REPO, "bunfig.toml"), "utf8"),
+    ) as { install?: Record<string, unknown> };
+    expect(config.install).toEqual({
+      minimumReleaseAge: 259200,
+      minimumReleaseAgeExcludes: [
+        "@bunny.net/api-client-effect-runtime",
+        "@bunny.net/api-client-effect-core",
+        "@bunny.net/api-client-effect-compute",
+      ],
+    });
+  });
+
+  test("core/effect imports no scripting, no client factory and no clientOptions", () => {
+    const files = filesUnder(EDGE);
+    expect(files.length).toBeGreaterThan(10);
+    expect(files.flatMap(edgeRule)).toEqual([]);
+  });
+
+  test("nothing in the kit or in core/effect reveals a redacted value", () => {
+    expect(
+      [...filesUnder(KIT_SRC), ...filesUnder(EDGE)].flatMap(revealRule),
+    ).toEqual([]);
+  });
+
+  test("bridge commands import from the old stack exactly what LEGACY_IMPORTS lists", () => {
+    expect(legacyRule(commandFiles(), LEGACY_IMPORTS)).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Planted offenders: each rule shown red, beside the same file without the offence
+// ---------------------------------------------------------------------------
+
+const planted = (path: string, source: string): SourceFile => ({
+  path,
+  source,
+});
+
+describe("commandRule", () => {
+  const command = (source: string) =>
+    planted(`${CLI_SRC}/commands/things/list.ts`, source);
+
+  test.each([
+    "@bunny.net/scripting/testing",
+    "@bunny.net/effect-kit/testing",
+  ])("fails a command that imports %s, which would put fixtures in the binary", (module) => {
+    expect(
+      commandRule(
+        command(`import { fake } from "${module}";\nexport const x = fake;`),
+      ).join("\n"),
+    ).toContain("a package's test entry");
+  });
+
+  test("passes a command that goes through its family and the edge", () => {
+    expect(
+      commandRule(
+        command(
+          `import { things } from "@bunny.net/things";\nimport { Output } from "@/core/effect/output.ts";\nimport type { HttpClient } from "@effect/platform";\nexport const x = [things, Output];`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    [
+      `import { BunnyCompute } from "@bunny.net/api-client-effect-compute";`,
+      "generated client @bunny.net/api-client-effect-compute",
+    ],
+    [
+      `import {\n  BunnyCredentials,\n} from "@bunny.net/api-client-effect-runtime";`,
+      "generated client @bunny.net/api-client-effect-runtime",
+    ],
+    [
+      `import { HttpClient } from "@effect/platform";`,
+      "imports @effect/platform",
+    ],
+    [
+      `import * as Fetch from "@effect/platform/FetchHttpClient";`,
+      "imports @effect/platform/FetchHttpClient",
+    ],
+    [
+      `import { apiClient } from "@bunny.net/effect-kit/api";`,
+      "imports @bunny.net/effect-kit/api",
+    ],
+    [
+      `export const load = () => import("@bunny.net/effect-kit/api");`,
+      "imports @bunny.net/effect-kit/api",
+    ],
+    [
+      `export { bunnyHttpClient } from "@bunny.net/effect-kit/api";`,
+      "imports @bunny.net/effect-kit/api",
+    ],
+    [
+      `import { apiClient } from "../../../../effect-kit/src/api/index.ts";`,
+      "imports @bunny.net/effect-kit/api",
+    ],
+    [
+      `import { toApiFailure } from "../../../../effect-kit/src/api/mapper.ts";`,
+      "imports @bunny.net/effect-kit/api",
+    ],
+  ])("fails %s", (source, expected) => {
+    const found = commandRule(command(`${source}\nexport const used = 1;`));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain(expected);
+  });
+});
+
+describe("kitRule", () => {
+  const host = (source: string) => planted(`${KIT_SRC}/host/thing.ts`, source);
+
+  test("passes a kit file on effect, the platform and its own files, with Bun named only in prose", () => {
+    expect(
+      kitRule(
+        host(
+          `// Never Bun.spawn here.\nimport { Effect } from "effect";\nimport { other } from "../api/other.ts";\nexport const x = [Effect, other];`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("passes a dynamic import whose specifier is written out", () => {
+    expect(
+      kitRule(
+        host(
+          'export const a = () => import("./a.ts");\nexport const b = () => import(`./b.ts`);',
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("passes Bun in the testing entry and in a test", () => {
+    expect(
+      kitRule(
+        planted(`${KIT_SRC}/testing/serve.ts`, `export const s = Bun.serve;`),
+      ),
+    ).toEqual([]);
+    expect(
+      kitRule(
+        planted(`${KIT_SRC}/host/thing.test.ts`, `export const s = Bun.file;`),
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    [`export const run = () => Bun.spawn(["x"]);`, "uses Bun outside testing/"],
+    [
+      `export const read = (p: string) => globalThis.Bun.file(p);`,
+      "uses Bun outside testing/",
+    ],
+    [
+      `import { model } from "@bunny.net/scripting";\nexport const m = model;`,
+      "imports @bunny.net/scripting",
+    ],
+    [
+      `import { model } from "@bunny.net/scripting/pullzone";\nexport const m = model;`,
+      "imports @bunny.net/scripting/pullzone",
+    ],
+    [
+      `import { logger } from "@/core/logger.ts";\nexport const l = logger;`,
+      "imports @/core/logger.ts, outside the kit",
+    ],
+    [
+      `import { logger } from "../../../cli/src/core/logger.ts";\nexport const l = logger;`,
+      "outside the kit",
+    ],
+    [
+      `import prompts from "prompts";\nexport const p = prompts;`,
+      "imports the prompts library",
+    ],
+    [
+      `export const load = (name: string) => import("./" + name);`,
+      "computed specifier",
+    ],
+    [
+      [
+        "export const load = (name: string) => import(`./$",
+        "{name}.ts`);",
+      ].join(""),
+      "computed specifier",
+    ],
+    [
+      `export const load = (name: string) => require(name);`,
+      "computed specifier",
+    ],
+  ])("fails %s", (source, expected) => {
+    expect(kitRule(host(source)).join("\n")).toContain(expected);
+  });
+});
+
+describe("scriptingRule", () => {
+  const at = (path: string, source: string) =>
+    planted(`${SCRIPTING_SRC}/${path}`, source);
+
+  test.each([
+    ["script/domain/script.ts", "a domain file imports"],
+    ["script/ports/repository.ts", "a ports file imports"],
+    ["script/usecases/show.ts", "a usecases file imports"],
+  ])("fails a generated type named in %s, though the import is type-only", (path, expected) => {
+    const model = "@bunny.net/api-client-effect-compute";
+    for (const source of [
+      `import type { EdgeScriptModel } from "${model}";\nexport interface Script { readonly wire: EdgeScriptModel }`,
+      `import { type EdgeScriptModel } from "${model}";\nexport interface Script { readonly wire: EdgeScriptModel }`,
+      `export type { EdgeScriptModel } from "${model}";`,
+      `export type Leak = import("${model}").EdgeScriptModel;`,
+    ]) {
+      expect(scriptingRule(at(path, source)).join("\n")).toContain(
+        `${expected} ${model}`,
+      );
+    }
+  });
+
+  test.each([
+    ["../../live.ts", "the package's layer file"],
+    ["../../testing/account.ts", "a test fixture"],
+    ["../../index.ts", "the package's entry file"],
+  ])("fails a use case or a port importing %s (%s), which reaches the adapters", (module) => {
+    for (const path of [
+      "script/usecases/show.ts",
+      "script/ports/repository.ts",
+    ]) {
+      expect(
+        scriptingRule(
+          at(
+            path,
+            `import { thing } from "${module}";\nexport const x = thing;`,
+          ),
+        ).join("\n"),
+      ).toContain("which is outside the model's layers");
+    }
+  });
+
+  test("passes each layer importing only inward", () => {
+    expect(
+      [
+        at(
+          "script/domain/script.ts",
+          `import { Schema } from "effect";\nimport { id } from "./id.ts";\nimport { kind } from "../../release/domain/kind.ts";\nexport const x = [Schema, id, kind];`,
+        ),
+        at(
+          "script/ports/repository.ts",
+          `import { Context } from "effect";\nimport { script } from "../domain/script.ts";\nimport { ApiFailure } from "@bunny.net/effect-kit/api";\nexport const x = [Context, script, ApiFailure];`,
+        ),
+        at(
+          "script/usecases/show.ts",
+          `import { repository } from "../ports/repository.ts";\nexport const x = repository;`,
+        ),
+        at(
+          "script/adapters/http.ts",
+          `import { BunnyCompute } from "@bunny.net/api-client-effect-compute";\nimport { readFileSync } from "node:fs";\nimport { repository } from "../ports/repository.ts";\nexport const x = [BunnyCompute, readFileSync, repository];`,
+        ),
+        at(
+          "pullzone/domain/hostname.ts",
+          `import { Schema } from "effect";\nimport { zone } from "./zone.ts";\nexport const x = [Schema, zone];`,
+        ),
+        at(
+          "script/domain/script.test.ts",
+          `import { expect } from "bun:test";\nexport const x = expect;`,
+        ),
+      ].flatMap(scriptingRule),
+    ).toEqual([]);
+  });
+
+  test.each([
+    [
+      "script/domain/script.ts",
+      `import { readFileSync } from "node:fs";\nexport const x = readFileSync;`,
+      "a domain file imports node:fs",
+    ],
+    [
+      "script/domain/script.ts",
+      `import { repository } from "../ports/repository.ts";\nexport const x = repository;`,
+      "a domain file imports ../ports/repository.ts",
+    ],
+    [
+      "script/domain/script.ts",
+      `import { ApiRejected } from "@bunny.net/effect-kit/api";\nexport const x = ApiRejected;`,
+      "a domain file imports @bunny.net/effect-kit/api",
+    ],
+    [
+      "script/ports/repository.ts",
+      `import { BunnyCompute } from "@bunny.net/api-client-effect-compute";\nexport const x = BunnyCompute;`,
+      "a ports file imports @bunny.net/api-client-effect-compute",
+    ],
+    [
+      "script/usecases/show.ts",
+      `import { HttpClient } from "@effect/platform";\nexport const x = HttpClient;`,
+      "a usecases file imports @effect/platform",
+    ],
+    [
+      "script/usecases/show.ts",
+      `import { join } from "node:path";\nexport const x = join;`,
+      "a usecases file imports node:path",
+    ],
+    [
+      "script/usecases/show.ts",
+      `import { http } from "../adapters/http.ts";\nexport const x = http;`,
+      "a usecases file imports the adapter ../adapters/http.ts",
+    ],
+    [
+      "script/ports/repository.ts",
+      `import { memory } from "../adapters/memory.ts";\nexport const x = memory;`,
+      "a ports file imports the adapter ../adapters/memory.ts",
+    ],
+    [
+      "pullzone/domain/hostname.ts",
+      `import { id } from "../../script/domain/id.ts";\nexport const x = id;`,
+      "the pull-zone context imports ../../script/domain/id.ts",
+    ],
+    [
+      "script/domain/script.ts",
+      `import type { PullZoneId } from "../../pullzone/domain/hostname.ts";\nexport type Zone = PullZoneId;`,
+      "the scripting model imports ../../pullzone/domain/hostname.ts, of the pull-zone context",
+    ],
+    [
+      "release/usecases/list.ts",
+      `import { hostnamesOfZones } from "../../pullzone/usecases/zone-hostnames.ts";\nexport const x = hostnamesOfZones;`,
+      "the scripting model imports ../../pullzone/usecases/zone-hostnames.ts, of the pull-zone context",
+    ],
+    [
+      "script/adapters/wire.ts",
+      `import { PullZoneId } from "../../pullzone/index.ts";\nexport const x = PullZoneId;`,
+      "the scripting model imports ../../pullzone/index.ts, of the pull-zone context",
+    ],
+    [
+      "index.ts",
+      `export { PullZoneId } from "./pullzone/domain/hostname.ts";`,
+      "the package's entry file names ./pullzone/domain/hostname.ts, of the pull-zone context",
+    ],
+    [
+      "index.ts",
+      `export { PullZoneId } from "@bunny.net/scripting/pullzone";`,
+      "the package's entry file names @bunny.net/scripting/pullzone, of the pull-zone context",
+    ],
+    [
+      "script/adapters/wire.ts",
+      `import { PullZoneId } from "@bunny.net/scripting/pullzone";\nexport const x = PullZoneId;`,
+      "the scripting model imports @bunny.net/scripting/pullzone, of the pull-zone context",
+    ],
+    [
+      "release/usecases/list.ts",
+      `import type { ZoneHostname } from "@bunny.net/scripting/pullzone/domain/hostname.ts";\nexport type X = ZoneHostname;`,
+      "the scripting model imports @bunny.net/scripting/pullzone/domain/hostname.ts, of the pull-zone context",
+    ],
+    [
+      "pullzone/adapters/http.ts",
+      `import { id } from "@bunny.net/scripting";\nexport const x = id;`,
+      "the pull-zone context imports @bunny.net/scripting",
+    ],
+    [
+      "script/adapters/http.ts",
+      `import { logger } from "@/core/logger.ts";\nexport const x = logger;`,
+      "imports @/core/logger.ts, outside the package",
+    ],
+    [
+      "script/adapters/http.ts",
+      `import { ui } from "../../../../cli/src/core/ui.ts";\nexport const x = ui;`,
+      "outside the package",
+    ],
+    [
+      "script/usecases/show.ts",
+      `import yargs from "yargs";\nexport const x = yargs;`,
+      "imports yargs",
+    ],
+    [
+      "script/usecases/show.ts",
+      `import prompts from "prompts";\nexport const x = prompts;`,
+      "imports the prompts library",
+    ],
+    [
+      "script/adapters/files.ts",
+      `export const x = () => Bun.file("a");`,
+      "uses Bun",
+    ],
+    [
+      "script/adapters/files.ts",
+      `export const x = (n: string) => import(n);`,
+      "computed specifier",
+    ],
+    [
+      "script/usecases/show.ts",
+      `import { readFileSync } from "fs";\nexport const x = readFileSync;`,
+      "a usecases file imports fs",
+    ],
+    [
+      "script/usecases/show.ts",
+      `import { http } from "@bunny.net/scripting/script/adapters/http.ts";\nexport const x = http;`,
+      "a usecases file imports the adapter @bunny.net/scripting/script/adapters/http.ts",
+    ],
+    [
+      "pullzone/adapters/http.ts",
+      `import { script } from "../../index.ts";\nexport const x = script;`,
+      "the pull-zone context imports ../../index.ts",
+    ],
+  ])("fails %s: %s", (path, source, expected) => {
+    expect(scriptingRule(at(path, source)).join("\n")).toContain(expected);
+  });
+});
+
+describe("edgeRule", () => {
+  const edge = (source: string) => planted(`${EDGE}/thing.ts`, source);
+
+  test("passes the edge on the old stack's prompts, logger and errors, and on a type from the client package", () => {
+    expect(
+      edgeRule(
+        edge(
+          `import { prompts } from "@/core/ui.ts";\nimport { redactSecrets } from "@bunny.net/openapi-client/middleware";\nimport type { createCoreClient } from "@bunny.net/openapi-client";\nexport const x = [prompts, redactSecrets];`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    [
+      `import { model } from "@bunny.net/scripting";\nexport const x = model;`,
+      "core/effect imports @bunny.net/scripting",
+    ],
+    [
+      `import { createCoreClient } from "@bunny.net/openapi-client";\nexport const x = createCoreClient;`,
+      "the client factory createCoreClient",
+    ],
+    [
+      `import {\n  ApiError,\n  createComputeClient as make,\n} from "@bunny.net/openapi-client";\nexport const x = [ApiError, make];`,
+      "the client factory createComputeClient",
+    ],
+    [
+      `import * as clients from "@bunny.net/openapi-client";\nexport const x = clients;`,
+      "imports everything from @bunny.net/openapi-client",
+    ],
+    [
+      `export { createCoreClient } from "@bunny.net/openapi-client";`,
+      "the client factory createCoreClient",
+    ],
+    [
+      `import { clientOptions } from "@/core/client-options.ts";\nexport const x = clientOptions;`,
+      "core/effect imports clientOptions",
+    ],
+    [
+      `import { clientOptions } from "../client-options.ts";\nexport const x = clientOptions;`,
+      "core/effect imports clientOptions",
+    ],
+    [
+      `import { createCoreClient } from "../../../../openapi-client/src/index.ts";\nexport const x = createCoreClient;`,
+      "the client factory createCoreClient",
+    ],
+    [
+      `export const load = async () => (await import("@bunny.net/openapi-client")).createCoreClient;`,
+      "loads @bunny.net/openapi-client dynamically",
+    ],
+    [
+      `export const load = () => require("@bunny.net/openapi-client").createCoreClient;`,
+      "loads @bunny.net/openapi-client dynamically",
+    ],
+    [
+      `export const load = (name: string) => import("@bunny.net/" + name);`,
+      "computed specifier",
+    ],
+  ])("fails %s", (source, expected) => {
+    expect(edgeRule(edge(source)).join("\n")).toContain(expected);
+  });
+});
+
+describe("revealRule", () => {
+  test("passes a file that keeps the key redacted, and a test that reads one", () => {
+    expect(
+      revealRule(
+        planted(
+          `${EDGE}/credential.ts`,
+          `import { Redacted } from "effect";\n// Never Redacted.value here.\nexport const k = Redacted.make("k");`,
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      revealRule(
+        planted(
+          `${EDGE}/credential.test.ts`,
+          `import { Redacted } from "effect";\nexport const k = Redacted.value(Redacted.make("k"));`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("fails a file that turns the key back into a string", () => {
+    expect(
+      revealRule(
+        planted(
+          `${EDGE}/credential.ts`,
+          `import { Redacted } from "effect";\nexport const k = (r: Redacted.Redacted<string>) => Redacted.value(r);`,
+        ),
+      ),
+    ).toEqual([`${EDGE}/credential.ts: reveals a redacted value`]);
+  });
+});
+
+describe("portContractRule", () => {
+  const PORT = `${SCRIPTING_SRC}/thing/ports/thing-repository.ts`;
+  const port = planted(
+    PORT,
+    `export class ThingRepository extends Context.Tag("Thing")<ThingRepository, {}>() {}`,
+  );
+  const contract = planted(
+    `${SCRIPTING_SRC}/thing/ports/thing-repository.contract.ts`,
+    `export const thingRepositoryContract = defineContract("ThingRepository", {});`,
+  );
+  const run = (source: string) =>
+    planted(
+      `${SCRIPTING_SRC}/thing/ports/thing-repository.contract.test.ts`,
+      source,
+    );
+  const BOTH = `runContract(thingRepositoryContract, { "in memory": memoryThings(account), ...Object.fromEntries(MOUNTS.map((mount) => [mount, scriptingOverFake(mount)])) });`;
+
+  test("passes a port with a contract run in memory and over HTTP on both mounts", () => {
+    expect(portContractRule([port, contract, run(BOTH)])).toEqual([]);
+  });
+
+  test("ignores a file that declares no service, an adapter's helper and a test fixture", () => {
+    expect(
+      portContractRule([
+        planted(
+          `${SCRIPTING_SRC}/thing/domain/thing.ts`,
+          `export const x = 1;`,
+        ),
+        planted(
+          `${SCRIPTING_SRC}/thing/ports/failure.ts`,
+          `// Context.Tag( is only mentioned here\nexport type Failure = string;`,
+        ),
+        planted(
+          `${SCRIPTING_SRC}/testing/stub.ts`,
+          `export class Stub extends Context.Tag("Stub")<Stub, {}>() {}`,
+        ),
+      ]),
+    ).toEqual([]);
+  });
+
+  test("fails a port with no contract", () => {
+    expect(portContractRule([port])).toEqual([`${PORT} has no contract`]);
+  });
+
+  test("fails a port whose contract no test runs", () => {
+    expect(portContractRule([port, contract]).join("\n")).toContain(
+      "does not run thingRepositoryContract",
+    );
+    expect(
+      portContractRule([
+        port,
+        contract,
+        run(`// thingRepositoryContract is run somewhere else`),
+      ]).join("\n"),
+    ).toContain("does not run thingRepositoryContract");
+  });
+
+  test("fails a run that leaves out the in-memory adapter, or the HTTP adapter, or one mount", () => {
+    const withoutMemory = `runContract(thingRepositoryContract, Object.fromEntries(MOUNTS.map((mount) => [mount, scriptingOverFake(mount)])));`;
+    const withoutHttp = `runContract(thingRepositoryContract, { "in memory": memoryThings(account) });`;
+    const oneMount = `runContract(thingRepositoryContract, { "in memory": memoryThings(account), http: scriptingOverFake("in memory") });`;
+    expect(
+      portContractRule([port, contract, run(withoutMemory)]).join("\n"),
+    ).toContain("against an in-memory adapter");
+    for (const source of [withoutHttp, oneMount]) {
+      expect(
+        portContractRule([port, contract, run(source)]).join("\n"),
+      ).toContain("against the HTTP adapter on both mounts");
+    }
+  });
+
+  test.each([
+    [
+      "Context.GenericTag",
+      `export const Things = Context.GenericTag<Things>("Things");`,
+    ],
+    [
+      "Effect.Tag",
+      `export class Things extends Effect.Tag("Things")<Things, {}>() {}`,
+    ],
+    [
+      "Effect.Service",
+      `export class Things extends Effect.Service<Things>()("Things", {}) {}`,
+    ],
+    [
+      "Context.Reference",
+      `export class Things extends Context.Reference<Things>()("Things", { defaultValue: () => 1 }) {}`,
+    ],
+    [
+      "Tag imported by name from effect/Context",
+      `import { Tag } from "effect/Context";\nexport class Things extends Tag("Things")<Things, {}>() {}`,
+    ],
+    [
+      "GenericTag imported by name",
+      `import { GenericTag } from "effect/Context";\nexport const Things = GenericTag<Things>("Things");`,
+    ],
+  ])("sees a port declared with %s", (_, source) => {
+    expect(portContractRule([planted(PORT, source)])).toEqual([
+      `${PORT} has no contract`,
+    ]);
+  });
+
+  test.each([
+    "thing/ports/http/thing-repository.ts",
+    "thing/usecases/thing-repository.ts",
+    "thing/domain/thing-repository.ts",
+    "thing/adapters/thing-repository.ts",
+    "live.ts",
+  ])("fails a service declared in %s, where no contract would be looked for", (path) => {
+    expect(
+      portContractRule([planted(`${SCRIPTING_SRC}/${path}`, port.source)]).join(
+        "\n",
+      ),
+    ).toContain("declares a service outside <module>/ports/");
+  });
+});
+
+describe("contractRunRule", () => {
+  const contract = planted(
+    `${KIT_SRC}/host/thing.contract.ts`,
+    `export const thingContract = defineContract("Thing", {});`,
+  );
+  const memory = `${KIT_SRC}/host/thing.contract.test.ts`;
+  const live = `${EDGE}/host/thing.contract.test.ts`;
+  const running = `runContract(thingContract, { "in memory": subject });`;
+
+  test("passes a contract run by both files", () => {
+    expect(
+      contractRunRule(contract, [
+        { path: memory, source: running },
+        {
+          path: live,
+          source: `runContract(\n  thingContract,\n  { live },\n);`,
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  test.each([
+    ["a file that does not exist", undefined],
+    ["a file that runs another contract", `runContract(otherContract, {});`],
+    [
+      "a file that imports the contract and never runs it",
+      `import { thingContract } from "x";`,
+    ],
+    [
+      "a file that names it only in a comment after another run",
+      `runContract(otherContract, {}); // thingContract`,
+    ],
+  ])("fails %s", (_name, source) => {
+    expect(
+      contractRunRule(contract, [
+        { path: memory, source: running },
+        { path: live, source },
+      ]),
+    ).toEqual([`${live} does not run thingContract`]);
+  });
+
+  test("fails a contract file that exports no contract", () => {
+    expect(
+      contractRunRule(planted(contract.path, `export const thing = 1;`), []),
+    ).toEqual([`${contract.path}: exports no contract`]);
+  });
+});
+
+describe("legacyRule, on the scripting commands' own old helpers", () => {
+  const FILE = "commands/scripts/show.ts";
+  const moved = (source: string) =>
+    planted(
+      `${CLI_SRC}/${FILE}`,
+      `import { scripts } from "@/commands/scripts/family.ts";\nimport { effectCommands } from "@/core/effect/define-effect-command.ts";\n${source}\nexport const used = [scripts, effectCommands];`,
+    );
+
+  test.each([
+    ["@/commands/scripts/api.ts", "fetchScript"],
+    ["./api.ts", "fetchScript"],
+    ["@/commands/scripts/interactive.ts", "selectScript"],
+    ["./interactive.ts", "scriptSelectorBuilder"],
+  ])("fails a command on the bridge that takes %s's %s without listing it", (module, symbol) => {
+    expect(
+      legacyRule(
+        [
+          moved(
+            `import { ${symbol} } from "${module}";\nexport const x = ${symbol};`,
+          ),
+        ],
+        [],
+      ).join("\n"),
+    ).toContain(`imports ${symbol} from @/commands/scripts/`);
+  });
+
+  test.each([
+    [
+      `import * as old from "./api.ts";\nexport const x = old;`,
+      "imports everything from",
+    ],
+    [`export const x = () => import("./interactive.ts");`, "dynamically"],
+  ])("fails a form of import whose names cannot be listed: %s", (source, expected) => {
+    expect(legacyRule([moved(source)], []).join("\n")).toContain(expected);
+  });
+
+  test("passes a type taken from them, which is not code that runs", () => {
+    expect(
+      legacyRule(
+        [
+          moved(
+            `import type { ScriptSelectorArgs } from "./interactive.ts";\nexport type A = ScriptSelectorArgs;`,
+          ),
+        ],
+        [],
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("legacyRule", () => {
+  const FILE = "commands/things/add.ts";
+  const bridge = `import { effectCommands } from "@/core/effect/define-effect-command.ts";\n`;
+  const command = (source: string) =>
+    planted(
+      `${CLI_SRC}/${FILE}`,
+      `${bridge}${source}\nexport const used = effectCommands;`,
+    );
+  const listed = (module: string, symbol: string): LegacyImport => ({
+    file: FILE,
+    module,
+    symbol,
+    reason: "planted",
+  });
+  const DNS = "@/core/hostnames/bunny-dns.ts";
+  const TODO =
+    "// TODO(effect-migration): Bunny DNS stays on the old client.\n";
+
+  test("passes a listed import that carries its comment", () => {
+    expect(
+      legacyRule(
+        [command(`${TODO}import { findZone } from "${DNS}";`)],
+        [listed(DNS, "findZone")],
+      ),
+    ).toEqual([]);
+  });
+
+  test("ignores a command that is not on the bridge, whatever it imports", () => {
+    expect(
+      legacyRule(
+        [
+          planted(
+            `${CLI_SRC}/commands/storage/domains.ts`,
+            `import { setupHostname } from "@/core/hostnames/flow.ts";\nexport const x = setupHostname;`,
+          ),
+        ],
+        [],
+      ),
+    ).toEqual([]);
+  });
+
+  test("ignores a type-only import from the old stack", () => {
+    expect(
+      legacyRule(
+        [
+          command(
+            `import type { CoreClient } from "@/core/hostnames/client.ts";\nimport { type Zone } from "${DNS}";`,
+          ),
+        ],
+        [],
+      ),
+    ).toEqual([]);
+  });
+
+  test("fails an import that is not listed", () => {
+    expect(
+      legacyRule([command(`${TODO}import { findZone } from "${DNS}";`)], []),
+    ).toEqual([
+      `${FILE} imports findZone from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
+    ]);
+  });
+
+  test("fails a listed import that is gone", () => {
+    expect(legacyRule([command(``)], [listed(DNS, "findZone")])).toEqual([
+      `LEGACY_IMPORTS lists an import that is gone, remove the entry: ${FILE} imports findZone from ${DNS}`,
+    ]);
+  });
+
+  test("fails a second name added to an import line that is already listed", () => {
+    expect(
+      legacyRule(
+        [command(`${TODO}import { findZone, createRecord } from "${DNS}";`)],
+        [listed(DNS, "findZone")],
+      ),
+    ).toEqual([
+      `${FILE} imports createRecord from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
+    ]);
+  });
+
+  test("reads an aliased import by the name the module exports", () => {
+    expect(
+      legacyRule(
+        [command(`${TODO}import {\n  findZone as lookup,\n} from "${DNS}";`)],
+        [listed(DNS, "lookup")],
+      ),
+    ).toEqual([
+      `${FILE} imports findZone from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
+      `LEGACY_IMPORTS lists an import that is gone, remove the entry: ${FILE} imports lookup from ${DNS}`,
+    ]);
+  });
+
+  test("reads a re-export like an import", () => {
+    expect(
+      legacyRule([command(`export { findZone } from "${DNS}";`)], []),
+    ).toEqual([
+      `${FILE} imports findZone from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
+    ]);
+  });
+
+  test("refuses an import of everything", () => {
+    expect(
+      legacyRule(
+        [command(`import * as dns from "${DNS}";\nexport const d = dns;`)],
+        [],
+      ),
+    ).toEqual([
+      `${CLI_SRC}/${FILE}: imports everything from ${DNS}; name what is used so it can be listed`,
+    ]);
+  });
+
+  test("refuses a dynamic import", () => {
+    expect(
+      legacyRule([command(`export const load = () => import("${DNS}");`)], []),
+    ).toEqual([
+      `${CLI_SRC}/${FILE}: imports ${DNS} dynamically, so its names cannot be listed`,
+    ]);
+  });
+
+  test("fails a listed import whose comment is missing", () => {
+    expect(
+      legacyRule(
+        [command(`import { findZone } from "${DNS}";`)],
+        [listed(DNS, "findZone")],
+      ),
+    ).toEqual([
+      `${FILE} imports findZone from ${DNS} without a // TODO(effect-migration): comment on the line above`,
+    ]);
+  });
+
+  test("guards the old client factories, clientOptions and the dns commands, and nothing else of those modules", () => {
+    expect(
+      legacyRule(
+        [
+          command(
+            `import { ApiError, createCoreClient } from "@bunny.net/openapi-client";\nimport { clientOptions } from "@/core/client-options.ts";\nimport { autoLinkDnsZone } from "@/commands/dns/zone/link.ts";\nimport { logger } from "@/core/logger.ts";`,
+          ),
+        ],
+        [],
+      ),
+    ).toEqual([
+      `${FILE} imports createCoreClient from @bunny.net/openapi-client, which is on the old stack and not in LEGACY_IMPORTS`,
+      `${FILE} imports clientOptions from @/core/client-options.ts, which is on the old stack and not in LEGACY_IMPORTS`,
+      `${FILE} imports autoLinkDnsZone from @/commands/dns/zone/link.ts, which is on the old stack and not in LEGACY_IMPORTS`,
+    ]);
+  });
+
+  test("sees an old module and the edge under a relative spelling", () => {
+    expect(
+      legacyRule(
+        [
+          planted(
+            `${CLI_SRC}/${FILE}`,
+            `import { effectCommands } from "../../core/effect/define-effect-command.ts";\nimport { findZone } from "../../core/hostnames/bunny-dns.ts";\nexport const x = [effectCommands, findZone];`,
+          ),
+        ],
+        [],
+      ),
+    ).toEqual([
+      `${FILE} imports findZone from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
+    ]);
+  });
+
+  test("counts a command that reaches the bridge only through its family's file", () => {
+    const family = planted(
+      `${CLI_SRC}/commands/things/family.ts`,
+      `${bridge}export const family = effectCommands;`,
+    );
+    const viaFamily = (specifier: string) =>
+      planted(
+        `${CLI_SRC}/${FILE}`,
+        `import { family } from "${specifier}";\nimport { findZone } from "${DNS}";\nexport const x = [family, findZone];`,
+      );
+    for (const specifier of ["./family.ts", "@/commands/things/family.ts"]) {
+      expect(legacyRule([family, viaFamily(specifier)], [])).toEqual([
+        `${FILE} imports findZone from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
+      ]);
+    }
+    // The control: the same command beside a family file that is not on the bridge.
+    expect(
+      legacyRule(
+        [
+          planted(
+            `${CLI_SRC}/commands/things/family.ts`,
+            `export const family = 1;`,
+          ),
+          viaFamily("./family.ts"),
+        ],
+        [],
+      ),
+    ).toEqual([]);
+  });
+
+  test("counts a command that imports a family's package and not the edge", () => {
+    expect(
+      legacyRule(
+        [
+          planted(
+            `${CLI_SRC}/${FILE}`,
+            `import { show } from "@bunny.net/scripting";\nimport { findZone } from "${DNS}";\nexport const x = [show, findZone];`,
+          ),
+        ],
+        [],
+      ),
+    ).toEqual([
+      `${FILE} imports findZone from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
+    ]);
+  });
+
+  test("refuses an import of an old module for its side effects, and a computed import", () => {
+    expect(legacyRule([command(`import "${DNS}";`)], [])).toEqual([
+      `${CLI_SRC}/${FILE}: imports ${DNS} in a form whose names cannot be read`,
+    ]);
+    expect(
+      legacyRule(
+        [
+          command(
+            `export const load = (n: string) => import("@/core/hostnames/" + n);`,
+          ),
+        ],
+        [],
+      ),
+    ).toEqual([
+      `${CLI_SRC}/${FILE}: a dynamic import with a computed specifier`,
+    ]);
+  });
+
+  test("fails an entry listed twice", () => {
+    expect(
+      legacyRule(
+        [command(`${TODO}import { findZone } from "${DNS}";`)],
+        [listed(DNS, "findZone"), listed(DNS, "findZone")],
+      ),
+    ).toEqual([
+      `LEGACY_IMPORTS lists twice: ${FILE} imports findZone from ${DNS}`,
+    ]);
+  });
+});
+
+describe("how imports are read", () => {
+  test("scanImports sees what the rules rely on, on this Bun", () => {
+    const seen = scan(
+      planted(
+        "probe.ts",
+        [
+          `import { a } from "single-line";`,
+          `import {\n  b,\n} from "multi-line";`,
+          `import type { T } from "type-only";`,
+          `import { type U } from "inline-type-only";`,
+          `import { unused } from "unused-value";`,
+          `export { e } from "re-export";`,
+          `const lazy = await import("dynamic-literal");`,
+          `const computed = await import("dynamic-" + a);`,
+          `// import { x } from "commented-out";`,
+          `export const used = [a, b, lazy, computed];`,
+        ].join("\n"),
+      ),
+    );
+    expect(seen).toEqual([
+      { module: "single-line", dynamic: false },
+      { module: "multi-line", dynamic: false },
+      { module: "unused-value", dynamic: false },
+      { module: "re-export", dynamic: false },
+      { module: "dynamic-literal", dynamic: true },
+    ]);
+  });
+});

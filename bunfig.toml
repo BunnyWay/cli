@@ -1,3 +1,9 @@
 [install]
 # Only install package versions published at least 3 days ago
 minimumReleaseAge = 259200
+# Published by bunny.net itself, so they are installed as soon as they are released
+minimumReleaseAgeExcludes = [
+  "@bunny.net/api-client-effect-runtime",
+  "@bunny.net/api-client-effect-core",
+  "@bunny.net/api-client-effect-compute",
+]
