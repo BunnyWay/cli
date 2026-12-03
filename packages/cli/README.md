@@ -806,6 +806,29 @@ bunny scripts ls
 bunny scripts list --output json
 ```
 
+`--output json` prints an array of scripts sorted by name. Keys are camelCase, dates are UTC instants, and a value the script does not have is `null`. The deployment key is not printed.
+
+```json
+[
+  {
+    "id": 12345,
+    "name": "my-script",
+    "type": "standalone",
+    "lastModified": "2026-03-04T05:06:07.891Z",
+    "defaultHostname": "my-script.b-cdn.net",
+    "systemHostname": "my-script.bunny.run",
+    "currentReleaseId": 678,
+    "pullZones": [{ "id": 42, "name": "my-zone", "hostname": "my-zone.b-cdn.net" }],
+    "integration": null,
+    "monthlyRequests": 67890,
+    "monthlyCpuTimeMs": 4321,
+    "monthlyCost": 12.34
+  }
+]
+```
+
+`type` is `standalone` or `middleware`. `integration` is `null`, or `id`, `repositoryId`, `repository` (`id`, `name`, `private`, `templateUrl`) and `deploy` (`branch`, `installCommand`, `buildCommand`, `entryFile`, `createWorkflow`).
+
 #### `bunny scripts show`
 
 Show details for an Edge Script. Uses the linked script from `.bunny/script.json` if no ID is provided. Output includes the script's hostnames (system and custom) with their SSL status.
@@ -814,6 +837,13 @@ Show details for an Edge Script. Uses the linked script from `.bunny/script.json
 bunny scripts show <script-id>
 bunny scripts show
 ```
+
+`--output json` prints the script as `list` does (its `type` can also be `dns`), plus two arrays:
+
+- `variables`: each `id`, `name`, `defaultValue` (`null` when the variable has none) and `required`.
+- `hostnames`: each `id`, `hostname`, `system`, `managed`, `ssl`, `forceSSL`, `certificateProvisionType` (`unknown`, `http01`, `dns01`, `custom`, `managed`) and `certificateKeyType` (`ecdsa`, `rsa`).
+
+If the hostnames of a linked pull zone cannot be read, the command still succeeds and leaves them out. It prints a warning on stderr in every format: under `--output json` the warning is on stderr and the document, with the hostnames it could read, on stdout.
 
 #### `bunny scripts stats`
 
@@ -833,10 +863,36 @@ bunny scripts stats --no-link
 
 | Flag       | Description                                                                        |
 | ---------- | ---------------------------------------------------------------------------------- |
-| `--from`   | Start date (YYYY-MM-DD); defaults to 30 days ago                                   |
-| `--to`     | End date (YYYY-MM-DD); defaults to today                                           |
+| `--from`   | Start: `YYYY-MM-DD`, or an ISO 8601 date and time; defaults to 30 days ago         |
+| `--to`     | End: `YYYY-MM-DD`, or an ISO 8601 date and time; defaults to today                 |
 | `--hourly` | Group statistics by hour instead of by day                                         |
 | `--link`   | After an interactive pick, link the directory (use `--no-link` to skip the prompt) |
+
+`--from` and `--to` are read as UTC. A date alone (`2026-05-01`) is midnight UTC at the start of that day. A date and time (`2026-05-01T10:00`, with optional seconds) is UTC unless it carries a zone (`Z` or `+02:00`). Anything else, such as `2026/05/01` or `May 1 2026`, is refused before any request, and so is a date that does not exist.
+
+`--output json` prints the window that was asked for, the totals, and one bucket per step of time:
+
+```json
+{
+  "from": "2026-05-01T00:00:00.000Z",
+  "to": null,
+  "hourly": false,
+  "totalRequests": 1234567,
+  "totalCpuTimeMs": 7654,
+  "averageCpuTimeMs": 1.23,
+  "totalMonthlyCost": 9.87,
+  "buckets": [
+    {
+      "time": "2026-05-01T00:00:00Z",
+      "requests": 100,
+      "averageCpuTimeMs": 1.5,
+      "totalCpuTimeMs": 150
+    }
+  ]
+}
+```
+
+`from` and `to` are `null` when the flag was not given. In a bucket, a value the API did not report for that step is `null`.
 
 #### `bunny scripts delete`
 
@@ -864,8 +920,38 @@ List deployments for an Edge Script. Uses the linked script if no ID is provided
 bunny scripts deployments list
 bunny scripts deployments ls
 bunny scripts deployments list <script-id>
+bunny scripts deployments list --limit 10
 bunny scripts deployments list --output json
 ```
+
+| Flag      | Description                                                                        |
+| --------- | ---------------------------------------------------------------------------------- |
+| `--limit` | Show at most this many deployments, newest first                                   |
+| `--link`  | After an interactive pick, link the directory (use `--no-link` to skip the prompt) |
+
+Without `--limit` the command shows the start of the history, as much as the API returns in one request. With it, it shows at most that many, newest first; deleted ones are not counted. A bare `--limit`, or one given more than once, is an error. Dates are shown in your local time.
+
+In text mode, when the script is serving a release, the addresses it is live at are printed after the table. If the hostnames of a linked pull zone cannot be read, a warning on stderr says so and the command still succeeds.
+
+`--output json` prints an array, newest first. The release's code is not printed.
+
+```json
+[
+  {
+    "id": 678,
+    "uuid": "0b6c…",
+    "status": "live",
+    "author": "Ada",
+    "authorEmail": "ada@example.com",
+    "note": "fix headers",
+    "commitSha": "9fceb02",
+    "releasedAt": "2026-03-03T23:30:00.000Z",
+    "publishedAt": "2026-03-03T23:45:10.500Z"
+  }
+]
+```
+
+`status` is `live` or `archived`. `publishedAt` is `null` for a release that was never published.
 
 ##### `bunny scripts deployments publish`
 

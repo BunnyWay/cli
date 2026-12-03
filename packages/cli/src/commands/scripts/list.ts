@@ -1,12 +1,11 @@
-import { createComputeClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { ScriptRepository } from "@bunny.net/scripting";
+import { Effect } from "effect";
+import { kindLabel, scriptDocument } from "@/commands/scripts/documents.ts";
+import { scripts } from "@/commands/scripts/family.ts";
+import { requireLogin } from "@/core/effect/credential.ts";
+import { Output } from "@/core/effect/output.ts";
 import { formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
-import { fetchScripts } from "./api.ts";
-import { scriptTypeLabel } from "./constants.ts";
 
 const COMMAND = "list";
 const DESCRIPTION = "List all Edge Scripts.";
@@ -28,7 +27,7 @@ const DESCRIPTION = "List all Edge Scripts.";
  * bunny scripts list --output json
  * ```
  */
-export const scriptsListCommand = defineCommand({
+export const scriptsListCommand = scripts.staged()({
   command: COMMAND,
   aliases: ["ls"],
   describe: DESCRIPTION,
@@ -37,40 +36,34 @@ export const scriptsListCommand = defineCommand({
     ["$0 scripts list --output json", "JSON output"],
   ],
 
-  handler: async ({ profile, output, verbose, apiKey }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createComputeClient(clientOptions(config, verbose));
+  prepare: () => Effect.as(requireLogin, {}),
 
-    const spin = spinner("Fetching Edge Scripts...");
-    spin.start();
+  program: () =>
+    Progress.step("Fetching Edge Scripts...")(
+      Effect.flatMap(ScriptRepository, (repository) => repository.list),
+    ),
 
-    const scripts = await fetchScripts(client);
+  render: (listed, args) =>
+    Effect.flatMap(Output, (output) =>
+      listed.length === 0
+        ? output.info("No Edge Scripts found.")
+        : output.log(
+            formatTable(
+              ["ID", "Name", "Type", "Pull Zone"],
+              listed.map((script) => [
+                String(script.id),
+                script.name,
+                kindLabel(script.kind),
+                script.pullZones
+                  .map((zone) => `${zone.hostname} (${zone.id})`)
+                  .join(", "),
+              ]),
+              args.output,
+            ),
+          ),
+    ),
 
-    spin.stop();
+  json: (listed) => listed.map(scriptDocument),
 
-    if (output === "json") {
-      logger.log(JSON.stringify(scripts, null, 2));
-      return;
-    }
-
-    if (scripts.length === 0) {
-      logger.info("No Edge Scripts found.");
-      return;
-    }
-
-    logger.log(
-      formatTable(
-        ["ID", "Name", "Type", "Pull Zone"],
-        scripts.map((script) => [
-          String(script.Id ?? ""),
-          script.Name ?? "",
-          scriptTypeLabel(script.ScriptType),
-          (script.LinkedPullZones ?? [])
-            .map((pz) => `${pz.DefaultHostname} (${pz.Id})`)
-            .join(", "),
-        ]),
-        output,
-      ),
-    );
-  },
+  errors: {},
 });

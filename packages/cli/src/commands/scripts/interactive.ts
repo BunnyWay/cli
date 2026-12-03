@@ -1,6 +1,5 @@
 import type { createComputeClient } from "@bunny.net/openapi-client";
 import type { components } from "@bunny.net/openapi-client/generated/compute.d.ts";
-import type { Argv } from "yargs";
 import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
 import { loadManifest, saveManifest } from "@/core/manifest.ts";
@@ -8,6 +7,7 @@ import type { OutputFormat } from "@/core/types.ts";
 import { confirm, prompts, spinner } from "@/core/ui.ts";
 import { fetchScript, fetchScripts } from "./api.ts";
 import { SCRIPT_MANIFEST } from "./constants.ts";
+import type { ScriptSelectorArgs } from "./selector-flags.ts";
 
 type ComputeClient = ReturnType<typeof createComputeClient>;
 type EdgeScript = components["schemas"]["EdgeScriptModel"];
@@ -101,50 +101,12 @@ async function maybeLinkScript(
   logger.success(`Linked to ${script.Name} (${script.Id}).`);
 }
 
-const ARG_ID_DESCRIPTION = "Edge Script ID (uses linked script if omitted)";
-const ARG_LINK_DESCRIPTION =
-  "Link the directory to the picked script (use --no-link to skip the prompt)";
-
-/** Args contributed by {@link scriptSelectorBuilder}. Extend a command's args with this. */
-export interface ScriptSelectorArgs {
-  id?: number;
-  link?: boolean;
-}
-
-/**
- * Shared yargs fragment for commands that act on a single Edge Script: the
- * optional `[id]` positional and the `--link` flag. Chainable, so a command
- * can add its own options afterwards.
- *
- * Pair it with the `[id]` positional in the command string, e.g.
- * `command: "show [id]"`.
- */
-export function scriptSelectorBuilder<T>(
-  yargs: Argv<T>,
-): Argv<T & ScriptSelectorArgs> {
-  return yargs
-    .positional("id", { type: "number", describe: ARG_ID_DESCRIPTION })
-    .option("link", {
-      type: "boolean",
-      describe: ARG_LINK_DESCRIPTION,
-    }) as Argv<T & ScriptSelectorArgs>;
-}
-
-/**
- * Like {@link scriptSelectorBuilder}, but exposes the script ID as an `--id`
- * option instead of a positional — for commands that already use positionals
- * for their own arguments (e.g. `env set [name] [value]`).
- */
-export function scriptIdOptionBuilder<T>(
-  yargs: Argv<T>,
-): Argv<T & ScriptSelectorArgs> {
-  return yargs
-    .option("id", { type: "number", describe: ARG_ID_DESCRIPTION })
-    .option("link", {
-      type: "boolean",
-      describe: ARG_LINK_DESCRIPTION,
-    }) as Argv<T & ScriptSelectorArgs>;
-}
+// The flags moved to a file of their own, which the commands on Effect import; the commands still here keep this path.
+export {
+  type ScriptSelectorArgs,
+  scriptIdOptionBuilder,
+  scriptSelectorBuilder,
+} from "./selector-flags.ts";
 
 interface SelectedScript {
   script: EdgeScript;

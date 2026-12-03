@@ -111,6 +111,8 @@ bunny scripts show <script-id>                        # details incl. hostnames 
 bunny scripts show                                    # linked script
 ```
 
+`--output json` prints documents the CLI defines: camelCase keys, UTC instants, `null` for a missing value. `list` is an array sorted by name; each script has `id`, `name`, `type` (`standalone`, `middleware`), `lastModified`, `defaultHostname`, `systemHostname`, `currentReleaseId`, `pullZones` (`id`, `name`, `hostname`), `integration`, `monthlyRequests`, `monthlyCpuTimeMs`, `monthlyCost`. `show` adds `variables` (`id`, `name`, `defaultValue`, `required`) and `hostnames` (`id`, `hostname`, `system`, `managed`, `ssl`, `forceSSL`, `certificateProvisionType`, `certificateKeyType`). `show` can also print `type: "dns"`. The deployment key is not printed. If the hostnames of a linked pull zone cannot be read, `show` still succeeds: it prints a warning on stderr in every format and lists the hostnames it could read.
+
 ---
 
 ## `bunny scripts stats` — Usage statistics
@@ -127,10 +129,14 @@ bunny scripts stats --no-link                         # interactive pick without
 
 | Flag       | Description                                                                        |
 | ---------- | ---------------------------------------------------------------------------------- |
-| `--from`   | Start date (YYYY-MM-DD); defaults to 30 days ago                                   |
-| `--to`     | End date (YYYY-MM-DD); defaults to today                                           |
+| `--from`   | Start: `YYYY-MM-DD`, or an ISO 8601 date and time; defaults to 30 days ago         |
+| `--to`     | End: `YYYY-MM-DD`, or an ISO 8601 date and time; defaults to today                 |
 | `--hourly` | Group statistics by hour instead of by day                                         |
 | `--link`   | After an interactive pick, link the directory (use `--no-link` to skip the prompt) |
+
+Dates are UTC: `2026-05-01` is midnight UTC, `2026-05-01T10:00` is UTC unless it carries a zone (`Z`, `+02:00`). Other forms (`2026/05/01`, `May 1 2026`) are refused before any request.
+
+`--output json` prints `from`, `to` (the instants asked for, or `null`), `hourly`, `totalRequests`, `totalCpuTimeMs`, `averageCpuTimeMs`, `totalMonthlyCost` and `buckets` (`time`, `requests`, `averageCpuTimeMs`, `totalCpuTimeMs`; `null` where the API reported nothing for that step).
 
 ---
 
@@ -153,8 +159,11 @@ bunny scripts delete <script-id> --force
 ```bash
 bunny scripts deployments list                        # linked script (alias: ls)
 bunny scripts deployments list <script-id>
+bunny scripts deployments list --limit 10            # at most ten, newest first
 bunny scripts deployments list --output json
 ```
+
+Without `--limit` it shows what the API returns in one request. With it, it shows at most that many, newest first; a bare or repeated `--limit` is an error. `--output json` prints an array, newest first: `id`, `uuid`, `status` (`live`, `archived`), `author`, `authorEmail`, `note`, `commitSha`, `releasedAt`, `publishedAt` (`null` when never published). The release's code is not printed.
 
 ### `bunny scripts deployments publish` — Roll back to a past release
 

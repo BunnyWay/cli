@@ -1,21 +1,25 @@
+import { Progress } from "@bunny.net/effect-kit";
 import {
-  createComputeClient,
-  createCoreClient,
-} from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { formatKeyValue, formatTable } from "@/core/format.ts";
-import { hostnameUrl, toSafeHostname } from "@/core/hostnames/index.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
-import { fetchScriptHostnames } from "./api.ts";
-import { scriptTypeLabel } from "./constants.ts";
+  hostnamesOfZones,
+  hostnameUrl,
+  PullZoneId,
+} from "@bunny.net/scripting/pullzone";
+import { Effect, Option } from "effect";
+import {
+  hostnameDocument,
+  kindLabel,
+  orNull,
+  scriptDocument,
+  warnUnreadable,
+} from "@/commands/scripts/documents.ts";
+import { scripts } from "@/commands/scripts/family.ts";
+import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
   type ScriptSelectorArgs,
   scriptSelectorBuilder,
-  selectScript,
-} from "./interactive.ts";
+} from "@/commands/scripts/selector-flags.ts";
+import { Output } from "@/core/effect/output.ts";
+import { formatDateTime, formatKeyValue, formatTable } from "@/core/format.ts";
 
 const COMMAND = "show [id]";
 const DESCRIPTION = "Show details of an Edge Script.";
@@ -25,23 +29,24 @@ type ShowArgs = ScriptSelectorArgs;
 /**
  * Show details of an Edge Script.
  *
- * Displays script metadata, linked pull zones, and environment variables.
- * Falls back to the linked script ID from the local manifest when no
- * explicit ID is provided.
+ * Displays script metadata, linked pull zones, their hostnames, and
+ * environment variables. When no ID is given it falls back to the linked
+ * script from the local manifest, then to an interactive picker (offering
+ * to link the directory for next time).
  *
  * @example
  * ```bash
  * # Show linked script
  * bunny scripts show
  *
- * # Show a specific script by ID
+ * # Show by ID
  * bunny scripts show 12345
  *
  * # JSON output
  * bunny scripts show --output json
  * ```
  */
-export const scriptsShowCommand = defineCommand<ShowArgs>({
+export const scriptsShowCommand = scripts.staged<ShowArgs>()({
   command: COMMAND,
   describe: DESCRIPTION,
   examples: [
@@ -52,122 +57,134 @@ export const scriptsShowCommand = defineCommand<ShowArgs>({
 
   builder: (yargs) => scriptSelectorBuilder(yargs),
 
-  handler: async ({ id: rawId, link, profile, output, verbose, apiKey }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const options = clientOptions(config, verbose);
-    const client = createComputeClient(options);
-
-    const { script, offerLink } = await selectScript(client, {
-      id: rawId,
-      link,
-      output,
-    });
-
-    const spin = spinner("Fetching hostnames...");
-    spin.start();
-
-    // Pull each linked pull zone's hostnames (incl. custom domains + SSL state).
-    const coreClient = createCoreClient(options);
-    const hostnames = await fetchScriptHostnames(coreClient, script, verbose);
-
-    spin.stop();
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          { ...script, Hostnames: hostnames.map(toSafeHostname) },
-          null,
-          2,
+  // The hostnames are read here and not in `program`: a zone that cannot be read is said on stderr in every
+  // format, JSON included, and only this stage may print.
+  prepare: (args) =>
+    Effect.gen(function* () {
+      const selected = yield* selectScript(args);
+      // Each linked pull zone's hostnames, custom domains and their SSL state included.
+      const zones = yield* Progress.step("Fetching hostnames...")(
+        hostnamesOfZones(
+          selected.script.pullZones.map((zone) => PullZoneId.make(zone.id)),
         ),
       );
-      return;
-    }
+      yield* warnUnreadable(zones.unreadable, args.verbose);
+      return { selected, zones };
+    }),
 
-    logger.log(
-      formatKeyValue(
-        [
-          { key: "ID", value: String(script.Id ?? "") },
-          { key: "Name", value: script.Name ?? "" },
-          {
-            key: "Type",
-            value: scriptTypeLabel(script.ScriptType),
-          },
-          { key: "Default Hostname", value: script.DefaultHostname ?? "" },
-          { key: "System Hostname", value: script.SystemHostname ?? "" },
-          {
-            key: "Current Release",
-            value: String(script.CurrentReleaseId ?? "—"),
-          },
-          { key: "Last Modified", value: script.LastModified ?? "" },
-          {
-            key: "Monthly Requests",
-            value: String(script.MonthlyRequestCount ?? 0),
-          },
-          { key: "Monthly CPU Time", value: `${script.MonthlyCpuTime ?? 0}ms` },
-          {
-            key: "Monthly Cost",
-            value: `$${(script.MonthlyCost ?? 0).toFixed(2)}`,
-          },
-        ],
-        output,
-      ),
-    );
+  program: ({ selected, zones }) =>
+    Effect.succeed({ script: selected.script, zones }),
 
-    const pullzones = script.LinkedPullZones ?? [];
-    if (pullzones.length > 0) {
-      logger.log();
-      logger.log("Linked Pull Zones:");
-      logger.log(
-        formatTable(
-          ["ID", "Name", "Hostname"],
-          pullzones.map((pz) => [
-            String(pz.Id ?? ""),
-            pz.PullZoneName ?? "",
-            pz.DefaultHostname ?? "",
-          ]),
-          output,
+  render: ({ script, zones }, args) =>
+    Effect.gen(function* () {
+      const output = yield* Output;
+      yield* output.log(
+        formatKeyValue(
+          [
+            { key: "ID", value: String(script.id) },
+            { key: "Name", value: script.name },
+            { key: "Type", value: kindLabel(script.kind) },
+            {
+              key: "Default Hostname",
+              value: Option.getOrElse(script.defaultHostname, () => ""),
+            },
+            {
+              key: "System Hostname",
+              value: Option.getOrElse(script.systemHostname, () => ""),
+            },
+            {
+              key: "Current Release",
+              value: Option.match(script.currentRelease, {
+                onNone: () => "—",
+                onSome: String,
+              }),
+            },
+            {
+              key: "Last Modified",
+              value: formatDateTime(Option.getOrNull(script.lastModified)),
+            },
+            {
+              key: "Monthly Requests",
+              value: String(script.monthly.requests),
+            },
+            {
+              key: "Monthly CPU Time",
+              value: `${script.monthly.cpuTimeMs}ms`,
+            },
+            {
+              key: "Monthly Cost",
+              value: `$${script.monthly.cost.toFixed(2)}`,
+            },
+          ],
+          args.output,
         ),
       );
-    }
 
-    if (hostnames.length > 0) {
-      logger.log();
-      logger.log("Hostnames:");
-      logger.log(
-        formatTable(
-          ["Hostname", "Type", "SSL", "Force SSL"],
-          hostnames.map((h) => [
-            hostnameUrl(h.Value ?? "", {
-              hasCertificate: h.HasCertificate,
-              forceSSL: h.ForceSSL,
-            }),
-            h.IsSystemHostname ? "System" : "Custom",
-            h.HasCertificate ? "Yes" : "No",
-            h.ForceSSL ? "Yes" : "No",
-          ]),
-          output,
-        ),
-      );
-    }
+      if (script.pullZones.length > 0) {
+        yield* output.log();
+        yield* output.log("Linked Pull Zones:");
+        yield* output.log(
+          formatTable(
+            ["ID", "Name", "Hostname"],
+            script.pullZones.map((zone) => [
+              String(zone.id),
+              zone.name,
+              zone.hostname,
+            ]),
+            args.output,
+          ),
+        );
+      }
 
-    const variables = script.EdgeScriptVariables ?? [];
-    if (variables.length > 0) {
-      logger.log();
-      logger.log("Environment Variables:");
-      logger.log(
-        formatTable(
-          ["ID", "Name", "Default Value", "Required"],
-          variables.map((v) => [
-            String(v.Id ?? ""),
-            v.Name ?? "",
-            v.DefaultValue ?? "",
-            v.Required ? "Yes" : "No",
-          ]),
-          output,
-        ),
-      );
-    }
+      if (zones.hostnames.length > 0) {
+        yield* output.log();
+        yield* output.log("Hostnames:");
+        yield* output.log(
+          formatTable(
+            ["Hostname", "Type", "SSL", "Force SSL"],
+            zones.hostnames.map((hostname) => [
+              hostnameUrl(hostname),
+              hostname.system ? "System" : "Custom",
+              hostname.certified ? "Yes" : "No",
+              hostname.forceSsl ? "Yes" : "No",
+            ]),
+            args.output,
+          ),
+        );
+      }
 
-    await offerLink();
+      if (script.variables.length > 0) {
+        yield* output.log();
+        yield* output.log("Environment Variables:");
+        yield* output.log(
+          formatTable(
+            ["ID", "Name", "Default Value", "Required"],
+            script.variables.map((variable) => [
+              String(variable.id),
+              variable.name,
+              Option.getOrElse(variable.defaultValue, () => ""),
+              variable.required ? "Yes" : "No",
+            ]),
+            args.output,
+          ),
+        );
+      }
+    }),
+
+  json: ({ script, zones }) => ({
+    ...scriptDocument(script),
+    variables: script.variables.map((variable) => ({
+      id: variable.id,
+      name: variable.name,
+      defaultValue: orNull(variable.defaultValue),
+      required: variable.required,
+    })),
+    hostnames: zones.hostnames.map(hostnameDocument),
+  }),
+
+  after: (_, { selected }, args) => offerLink(selected, args.link),
+
+  errors: {
+    PromptUnanswered: { message: "A script is required." },
   },
 });

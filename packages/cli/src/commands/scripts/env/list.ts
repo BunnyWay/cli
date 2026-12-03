@@ -1,29 +1,32 @@
-import { createComputeClient } from "@bunny.net/openapi-client";
-import { fetchEnvEntries } from "@/commands/scripts/api.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { type EnvEntry, listEnvironment } from "@bunny.net/scripting";
+import { Effect, Option } from "effect";
+import { scripts } from "@/commands/scripts/family.ts";
+import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
   type ScriptSelectorArgs,
   scriptSelectorBuilder,
-  selectScript,
-} from "@/commands/scripts/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+} from "@/commands/scripts/selector-flags.ts";
+import { Output } from "@/core/effect/output.ts";
 import { formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
 
 const COMMAND = "list [id]";
 const ALIASES = ["ls"] as const;
 const DESCRIPTION =
   "List environment variables and secrets for an Edge Script.";
 
-type ListArgs = ScriptSelectorArgs;
+/** An entry as the JSON document and the table show it. The value is empty for a variable declared without one, and for every secret: a secret cannot be read. */
+const document = (entry: EnvEntry) => ({
+  id: entry.id,
+  name: entry.name,
+  value:
+    entry._tag === "Variable" ? Option.getOrElse(entry.value, () => "") : "",
+  secret: entry._tag === "Secret",
+});
 
 /**
- * List all environment variables and secrets for an Edge Script.
- *
- * Fetches both plain variables and encrypted secrets in parallel, then
- * merges them into a single table sorted by name.
+ * List all environment variables and secrets for an Edge Script, as one
+ * table sorted by name.
  *
  * @example
  * ```bash
@@ -40,7 +43,7 @@ type ListArgs = ScriptSelectorArgs;
  * bunny scripts env list --output json
  * ```
  */
-export const scriptsEnvListCommand = defineCommand<ListArgs>({
+export const scriptsEnvListCommand = scripts.staged<ScriptSelectorArgs>()({
   command: COMMAND,
   aliases: ALIASES,
   describe: DESCRIPTION,
@@ -52,47 +55,36 @@ export const scriptsEnvListCommand = defineCommand<ListArgs>({
 
   builder: (yargs) => scriptSelectorBuilder(yargs),
 
-  handler: async ({ id: rawId, link, profile, output, verbose, apiKey }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createComputeClient(clientOptions(config, verbose));
+  prepare: (args) => selectScript(args),
 
-    const { id, offerLink } = await selectScript(client, {
-      id: rawId,
-      link,
-      output,
-    });
+  program: ({ script }) =>
+    Progress.step("Fetching environment variables...")(listEnvironment(script)),
 
-    const spin = spinner("Fetching environment variables...");
-    spin.start();
+  render: (entries, args) =>
+    Effect.flatMap(Output, (output) =>
+      entries.length === 0
+        ? output.info("No environment variables or secrets found.")
+        : output.log(
+            formatTable(
+              ["ID", "Name", "Value", "Secret"],
+              entries
+                .map(document)
+                .map((entry) => [
+                  String(entry.id),
+                  entry.name,
+                  entry.value,
+                  entry.secret ? "Yes" : "No",
+                ]),
+              args.output,
+            ),
+          ),
+    ),
 
-    const entries = await fetchEnvEntries(client, id);
+  json: (entries) => entries.map(document),
 
-    spin.stop();
+  after: (_, selected, args) => offerLink(selected, args.link),
 
-    if (output === "json") {
-      logger.log(JSON.stringify(entries, null, 2));
-      return;
-    }
-
-    if (entries.length === 0) {
-      logger.info("No environment variables or secrets found.");
-      await offerLink();
-      return;
-    }
-
-    logger.log(
-      formatTable(
-        ["ID", "Name", "Value", "Secret"],
-        entries.map((e) => [
-          String(e.id),
-          e.name,
-          e.value,
-          e.secret ? "Yes" : "No",
-        ]),
-        output,
-      ),
-    );
-
-    await offerLink();
+  errors: {
+    PromptUnanswered: { message: "A script is required." },
   },
 });
