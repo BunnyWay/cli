@@ -1,0 +1,26 @@
+scenario: env-set/from-file-empty-path
+harness: in-process
+argv: scripts env set --from-file  --id 1003
+declared changes: (none)
+terminal: yes
+answers: [[{"key":"FRESH","value":"1"}],[]]
+prompts opened, in order:
+  multiselect: Variables to push (space to toggle):
+  multiselect: Which are secrets? (stored encrypted, never readable again)
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"1","Name":"FRESH"}
+reads, as a set:
+  GET /compute/script/1003
+  GET /compute/script/1003/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .env 644
+      | FRESH=1
+      | 

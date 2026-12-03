@@ -1,0 +1,9 @@
+scenario: env-push/plain-names-absent
+
+--- stdout
+
+--- stderr
+✖ --plain named NOT_THERE, NOR_THIS, which are not in <SANDBOX>/work/.env.
+Available: FRESH
+
+--- end

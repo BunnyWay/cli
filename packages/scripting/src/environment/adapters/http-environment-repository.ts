@@ -3,7 +3,7 @@ import {
   readAnswer,
   withApiFailures,
 } from "@bunny.net/effect-kit/api";
-import { Effect, Schema } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 import { type Compute, OPERATIONS } from "../../script/adapters/compute-api.ts";
 import { doneOnAnySuccess, missingScript } from "../../script/adapters/wire.ts";
 import { SecretId } from "../domain/env-entry.ts";
@@ -34,6 +34,33 @@ export const httpEnvironmentRepository = (
       // The spec declares no 404 for this route; the fake API answers one for a script that does not exist, and so, it is assumed, does the API.
       missingScript(script),
     ),
+
+  setVariable: (script, name, value) =>
+    Effect.gen(function* () {
+      const api = yield* compute;
+      yield* doneOnAnySuccess(
+        withApiFailures(
+          api.setVariable({
+            path: { id: script },
+            body: { Name: name, DefaultValue: value },
+          }),
+        ),
+      );
+    }).pipe(missingScript(script)),
+
+  // The one place a secret's value is unwrapped: the request that sends it.
+  setSecret: (script, name, value) =>
+    Effect.gen(function* () {
+      const api = yield* compute;
+      yield* doneOnAnySuccess(
+        withApiFailures(
+          api.setSecret({
+            path: { id: script },
+            body: { Name: name, Secret: Redacted.value(value) },
+          }),
+        ),
+      );
+    }).pipe(missingScript(script)),
 
   // A 404 is not turned into a domain error here: see the port.
   removeVariable: (script, variable) =>

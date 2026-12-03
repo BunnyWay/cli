@@ -1,0 +1,13 @@
+scenario: env-set/kind-cancelled
+
+--- stdout
+
+--- stderr
+- Fetching Edge Script...
+- Checking for conflicts...
+✓ Variable "SOME_NAME" set to "asked value".
+
+--- prompts
+confirm: Is this a secret? (initial: false)
+text: Variable value:
+--- end

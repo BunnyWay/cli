@@ -1,0 +1,15 @@
+scenario: env-push/doubly-held-name-json
+
+--- stdout
+[
+  {
+    "name": "GREETING",
+    "secret": false,
+    "action": "skipped",
+    "reason": "already exists as a secret"
+  }
+]
+
+--- stderr
+
+--- end

@@ -176,10 +176,12 @@ export const missingScript =
     );
 
 /**
- * Whether an answer the client did not expect is the API saying yes in its
- * own way: a 2xx whose body is JSON or empty. A body that is text is not
- * the API's: it is a proxy's page, or JSON cut short, and says nothing
- * about the write.
+ * Whether an answer the client did not accept is the API saying yes in its
+ * own way: a 2xx of a status the spec does not declare, whose body is JSON
+ * or empty, or a 2xx of a declared status whose body, JSON or absent, is
+ * not what the spec describes. A body that is text is not the API's: it is a proxy's
+ * page, or JSON cut short, and says nothing about the write. (JSON that does
+ * not parse is not a drift at all: the kit reports it as a garbled answer.)
  */
 const isUndeclaredSuccess = (failure: { readonly _tag: string }): boolean => {
   if (failure._tag !== "ApiDrift") return false;
@@ -188,10 +190,12 @@ const isUndeclaredSuccess = (failure: { readonly _tag: string }): boolean => {
   }
   if (failure.status < 200 || failure.status >= 300) return false;
   const cause: unknown = "cause" in failure ? failure.cause : undefined;
+  if (typeof cause !== "object" || cause === null || !("_tag" in cause)) {
+    return false;
+  }
+  // A declared status whose body, parsed or absent, does not fit its schema.
+  if (cause._tag === "BunnyDecodeError") return true;
   return (
-    typeof cause === "object" &&
-    cause !== null &&
-    "_tag" in cause &&
     cause._tag === "BunnyUnexpectedStatusError" &&
     "body" in cause &&
     typeof cause.body !== "string"
@@ -203,7 +207,9 @@ const isUndeclaredSuccess = (failure: { readonly _tag: string }): boolean => {
  * generated operations declare one success status each (204 for a delete),
  * and the runtime reports another as an answer it does not expect; but the
  * write has happened by then, and reporting a failure would send the person
- * to do it again. Recorded on staging and on production: 204.
+ * to do it again. Recorded on staging and on production: 204. The same
+ * holds for a body the client decodes and does not need: an upsert answers
+ * 200 with the entry it created, and nothing here reads it.
  *
  * This is the one place an adapter looks inside a drift's cause, and only
  * at the kind of its body: a 2xx that carries text is left a failure, since

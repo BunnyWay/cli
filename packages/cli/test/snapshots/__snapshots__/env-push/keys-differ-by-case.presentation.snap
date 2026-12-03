@@ -1,0 +1,19 @@
+scenario: env-push/keys-differ-by-case
+
+--- stdout
+[
+  {
+    "name": "FRESH",
+    "secret": false,
+    "action": "created"
+  },
+  {
+    "name": "FRESH",
+    "secret": false,
+    "action": "created"
+  }
+]
+
+--- stderr
+
+--- end

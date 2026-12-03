@@ -1,0 +1,24 @@
+scenario: env-set/picked-script
+harness: in-process
+argv: scripts env set fresh one
+declared changes: (none)
+terminal: yes
+answers: [{"Id":1003,"Name":"gamma-bare"},false]
+prompts opened, in order:
+  select: Select a script:
+  confirm: Link this directory to gamma-bare?
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"one","Name":"FRESH"}
+reads, as a set:
+  GET /compute/script/1003
+  GET /compute/script/1003/secrets
+  GET /compute/script?includeLinkedPullzones=true&type=1&type=2
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

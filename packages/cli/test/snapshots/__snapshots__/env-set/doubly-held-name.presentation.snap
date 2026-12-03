@@ -1,0 +1,8 @@
+scenario: env-set/doubly-held-name
+
+--- stdout
+{"error":"A secret named \"GREETING\" already exists. Remove it first to set it as a variable."}
+
+--- stderr
+
+--- end

@@ -1,268 +1,331 @@
-import { existsSync } from "node:fs";
-import type { createComputeClient } from "@bunny.net/openapi-client";
-import { fetchEnvEntries } from "@/commands/scripts/api.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import type { OutputFormat } from "@/core/types.ts";
-import { isInteractive, prompts, withSpinner } from "@/core/ui.ts";
+import { EnvFile, Progress } from "@bunny.net/effect-kit";
 import {
-  type EnvFileEntry,
-  findEnvFile,
-  parseEnvFile,
-} from "@/utils/env-file.ts";
+  type EntryToSet,
+  type FileEntry,
+  forcedNames,
+  guessSecrets,
+  type PushOutcome,
+  pushToScript,
+  type Script,
+  setScriptEntry,
+} from "@bunny.net/scripting";
+import { Data, Effect, Either, Option } from "effect";
+import { failureMessage } from "@/commands/scripts/family.ts";
+import type { ErrorTable } from "@/core/effect/define-effect-command.ts";
+import { Interactivity } from "@/core/effect/interactivity.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
+import type { OutputFormat } from "@/core/types.ts";
 
-type ComputeClient = ReturnType<typeof createComputeClient>;
-
-const SECRET_NAME_PATTERN =
-  /(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|_KEY|^KEY$)/;
-
-/** Guess whether a variable holds a credential, from its name alone. */
-export function looksSecret(name: string): boolean {
-  return SECRET_NAME_PATTERN.test(name.toUpperCase());
+/** What a push is asked: `env push` gives all of it, `env set --from-file` only the file. */
+export interface PushRequest {
+  readonly file?: string;
+  readonly all?: boolean;
+  readonly secrets?: string | ReadonlyArray<string>;
+  readonly plain?: string | ReadonlyArray<string>;
+  readonly output: OutputFormat;
 }
 
-export interface PushOptions {
-  file?: string;
-  all?: boolean;
-  secrets?: string | string[];
-  plain?: string | string[];
-  output: OutputFormat;
+/** What was chosen to push: the entries, and the keys of those to store as secrets. */
+export interface PushChoice {
+  readonly chosen: ReadonlyArray<FileEntry>;
+  readonly secretKeys: ReadonlySet<string>;
 }
 
-export interface PushResult {
-  name: string;
-  secret: boolean;
-  action: "created" | "updated" | "skipped" | "failed";
-  reason?: string;
-}
+/** No file was named and no `.env` is in this directory or above it. */
+export class NoEnvFile extends Data.TaggedError("NoEnvFile") {}
 
-function resolveEnvPath(file?: string): string {
-  const envPath = file ?? findEnvFile();
-  if (!envPath) {
-    throw new UserError(
-      "No .env file found.",
-      "Pass a path explicitly, e.g. `bunny scripts env push .env.production`.",
-    );
-  }
-  if (!existsSync(envPath)) {
-    throw new UserError(
-      `No such file: ${envPath}.`,
-      "Pass the path to an existing .env file, or omit it to use the nearest one.",
-    );
-  }
-  return envPath;
-}
+/** The file named does not exist. */
+export class EnvFileMissing extends Data.TaggedError("EnvFileMissing")<{
+  readonly path: string;
+}> {}
 
-function splitList(values?: string | string[]): Set<string> {
-  return new Set(
-    [values ?? []]
-      .flat()
-      .flatMap((value) => value.split(","))
-      .map((value) => value.trim().toUpperCase())
-      .filter(Boolean),
-  );
-}
+/** The file holds no variable. */
+export class EnvFileEmpty extends Data.TaggedError("EnvFileEmpty")<{
+  readonly path: string;
+}> {}
 
-function requireNamesPresent(
-  forced: Set<string>,
-  entries: EnvFileEntry[],
-  flag: string,
-  envPath: string,
-): void {
-  const present = new Set(entries.map((entry) => entry.key.toUpperCase()));
-  const missing = [...forced].filter((name) => !present.has(name));
-  if (missing.length > 0) {
-    throw new UserError(
-      `${flag} named ${missing.join(", ")}, which ${missing.length === 1 ? "is" : "are"} not in ${envPath}.`,
-      `Available: ${entries.map((entry) => entry.key).join(", ")}`,
-    );
-  }
-}
+/** Nobody can pick the entries and `--all` was not given. */
+export class PushNeedsAll extends Data.TaggedError("PushNeedsAll")<{
+  readonly path: string;
+}> {}
 
-/** Which entries to push: everything with --all, else a picker; no terminal means --all is required. */
-async function chooseEntries(
-  entries: EnvFileEntry[],
-  opts: PushOptions,
-  envPath: string,
-): Promise<EnvFileEntry[]> {
-  if (opts.all) return entries;
-  if (!isInteractive(opts.output)) {
-    throw new UserError(
+/** `--secrets` or `--plain` names what the entries to push do not hold. */
+export class ForcedNamesNotInFile extends Data.TaggedError(
+  "ForcedNamesNotInFile",
+)<{
+  readonly flag: "--secrets" | "--plain";
+  readonly missing: ReadonlyArray<string>;
+  readonly available: ReadonlyArray<string>;
+  readonly path: string;
+}> {}
+
+/** A name is in both `--secrets` and `--plain`. */
+export class ForcedBothWays extends Data.TaggedError("ForcedBothWays")<{
+  readonly names: ReadonlyArray<string>;
+}> {}
+
+/** A picker of the push was cancelled: nothing is pushed, since half an answer would decide what is stored readable. */
+export class PushCancelled extends Data.TaggedError("PushCancelled") {}
+
+export type PushRefusal =
+  | NoEnvFile
+  | EnvFileMissing
+  | EnvFileEmpty
+  | PushNeedsAll
+  | ForcedNamesNotInFile
+  | ForcedBothWays
+  | PushCancelled;
+
+const isOrAre = (names: ReadonlyArray<unknown>) =>
+  names.length === 1 ? "is" : "are";
+
+/** How the refusals of a push read, for the two commands that push. */
+export const pushErrors: ErrorTable<
+  | PushRefusal
+  | {
+      readonly _tag: "EnvFileMalformed";
+      readonly path: string;
+      readonly unterminated: ReadonlyArray<string>;
+    }
+> = {
+  NoEnvFile: {
+    message: "No .env file found.",
+    hint: "Pass a path explicitly, e.g. `bunny scripts env push .env.production`.",
+  },
+  EnvFileMissing: (failure) => ({
+    message: `No such file: ${failure.path}.`,
+    hint: "Pass the path to an existing .env file, or omit it to use the nearest one.",
+  }),
+  EnvFileMalformed: (failure) => ({
+    message: `Unclosed quote in ${failure.path}: ${failure.unterminated.join(", ")}.`,
+    hint: "Close the quote, or the value would be pushed truncated.",
+  }),
+  EnvFileEmpty: (failure) => ({
+    message: `No variables found in ${failure.path}.`,
+  }),
+  PushNeedsAll: (failure) => ({
+    message:
       "Nothing chose which variables to push: the picker needs a terminal, and --all was not given.",
-      `Run \`bunny scripts env push ${envPath} --all\` to push every variable in the file.`,
-    );
-  }
-
-  const { picked } = await prompts({
-    type: "multiselect",
-    name: "picked",
-    message: "Variables to push (space to toggle):",
-    choices: entries.map((entry) => ({
-      title: entry.key,
-      value: entry,
-      selected: true,
-    })),
-    hint: "Space to toggle, Enter to confirm",
-  });
-  return picked ?? [];
-}
-
-/** Which of the chosen entries are secrets: --secrets/--plain win, then the name heuristic. */
-async function chooseSecrets(
-  entries: EnvFileEntry[],
-  opts: PushOptions,
-  envPath: string,
-): Promise<Set<string>> {
-  const forcedSecret = splitList(opts.secrets);
-  const forcedPlain = splitList(opts.plain);
-  requireNamesPresent(forcedSecret, entries, "--secrets", envPath);
-  requireNamesPresent(forcedPlain, entries, "--plain", envPath);
-  const both = [...forcedSecret].filter((name) => forcedPlain.has(name));
-  if (both.length > 0) {
-    throw new UserError(
-      `${both.join(", ")} ${both.length === 1 ? "is" : "are"} in both --secrets and --plain.`,
-      "Name each variable in one of the two.",
-    );
-  }
-
-  const guess = (key: string) =>
-    forcedSecret.has(key.toUpperCase())
-      ? true
-      : forcedPlain.has(key.toUpperCase())
-        ? false
-        : looksSecret(key);
-
-  if (opts.all || !isInteractive(opts.output)) {
-    return new Set(entries.filter((e) => guess(e.key)).map((e) => e.key));
-  }
-
-  const { picked } = await prompts({
-    type: "multiselect",
-    name: "picked",
-    message: "Which are secrets? (stored encrypted, never readable again)",
-    choices: entries.map((entry) => ({
-      title: entry.key,
-      value: entry.key,
-      selected: guess(entry.key),
-    })),
-    hint: "Space to toggle, Enter to confirm",
-  });
-  return new Set(picked ?? []);
-}
+    hint: `Run \`bunny scripts env push ${failure.path} --all\` to push every variable in the file.`,
+  }),
+  ForcedNamesNotInFile: (failure) => ({
+    message: `${failure.flag} named ${failure.missing.join(", ")}, which ${isOrAre(failure.missing)} not in ${failure.path}.`,
+    hint: `Available: ${failure.available.join(", ")}`,
+  }),
+  ForcedBothWays: (failure) => ({
+    message: `${failure.names.join(", ")} ${isOrAre(failure.names)} in both --secrets and --plain.`,
+    hint: "Name each variable in one of the two.",
+  }),
+  PushCancelled: { message: "Cancelled." },
+};
 
 /**
- * Push variables from a local `.env` file to an Edge Script.
- *
- * Names already held by the opposite type are skipped rather than failing the
- * whole push, since the API has no way to convert a variable into a secret.
+ * Read the file and settle what to push: every entry with `--all`, else the
+ * picker; then which are secrets, by `--secrets` and `--plain`, then the
+ * name, with a second picker at a terminal without `--all`. Nothing is
+ * asked of the API here.
  */
-export async function pushEnvFile(
-  client: ComputeClient,
-  id: number,
-  opts: PushOptions,
-): Promise<PushResult[]> {
-  const envPath = resolveEnvPath(opts.file);
-  const { entries, unterminated } = parseEnvFile(envPath);
-  if (unterminated.length > 0) {
-    throw new UserError(
-      `Unclosed quote in ${envPath}: ${unterminated.join(", ")}.`,
-      "Close the quote, or the value would be pushed truncated.",
+export const choosePush = (request: PushRequest) =>
+  Effect.gen(function* () {
+    const files = yield* EnvFile;
+    const prompt = yield* Prompt;
+    const canPrompt = yield* Effect.flatMap(Interactivity, (interactivity) =>
+      interactivity.canPrompt(request.output),
     );
-  }
-  if (entries.length === 0) {
-    throw new UserError(`No variables found in ${envPath}.`);
-  }
-
-  if (isInteractive(opts.output)) {
-    logger.info(`Reading ${envPath} (${entries.length} variables).`);
-  }
-
-  const chosen = await chooseEntries(entries, opts, envPath);
-  if (chosen.length === 0) return [];
-
-  const secretNames = await chooseSecrets(chosen, opts, envPath);
-
-  return withSpinner("Pushing variables...", async (spin) => {
-    const existing = await fetchEnvEntries(client, id);
-    const results: PushResult[] = [];
-
-    for (const entry of chosen) {
-      const name = entry.key.toUpperCase();
-      const secret = secretNames.has(entry.key);
-      const match = existing.find((e) => e.name.toUpperCase() === name);
-
-      if (match && match.secret !== secret) {
-        results.push({
-          name,
-          secret,
-          action: "skipped",
-          reason: match.secret
-            ? "already exists as a secret"
-            : "already exists as a variable",
-        });
-        continue;
-      }
-
-      spin.text = `Pushing ${name}...`;
-      try {
-        if (secret) {
-          await client.PUT("/compute/script/{id}/secrets", {
-            params: { path: { id } },
-            body: { Name: name, Secret: entry.value },
-          });
-        } else {
-          await client.PUT("/compute/script/{id}/variables", {
-            params: { path: { id } },
-            body: { Name: name, DefaultValue: entry.value },
-          });
-        }
-        results.push({ name, secret, action: match ? "updated" : "created" });
-      } catch (err) {
-        results.push({
-          name,
-          secret,
-          action: "failed",
-          reason: err instanceof Error ? err.message : String(err),
-        });
-      }
+    // An empty path is no path, and is not looked for either: `env push ""` finds no file.
+    if (request.file === "") return yield* Effect.fail(new NoEnvFile());
+    const path =
+      request.file ??
+      (yield* Effect.flatMap(
+        files.find(),
+        Option.match({
+          onSome: Effect.succeed,
+          onNone: () => Effect.fail(new NoEnvFile()),
+        }),
+      ));
+    const entries = yield* Effect.flatMap(
+      files.read(path),
+      Option.match({
+        onSome: Effect.succeed,
+        onNone: () => Effect.fail(new EnvFileMissing({ path })),
+      }),
+    );
+    if (entries.length === 0) {
+      return yield* Effect.fail(new EnvFileEmpty({ path }));
+    }
+    if (canPrompt) {
+      yield* Effect.flatMap(Output, (output) =>
+        output.info(`Reading ${path} (${entries.length} variables).`),
+      );
     }
 
-    return results;
+    const cancelled = () => new PushCancelled();
+    let chosen: ReadonlyArray<FileEntry> = entries;
+    if (!request.all) {
+      if (!canPrompt) return yield* Effect.fail(new PushNeedsAll({ path }));
+      chosen = yield* prompt
+        .multiselect({
+          message: "Variables to push (space to toggle):",
+          choices: entries.map((entry) => ({
+            title: entry.key,
+            value: entry,
+            selected: true,
+          })),
+          hint: "Space to toggle, Enter to confirm",
+        })
+        .pipe(Effect.mapError(cancelled));
+    }
+    if (chosen.length === 0) {
+      return { chosen, secretKeys: new Set<string>() } satisfies PushChoice;
+    }
+
+    const guessed = yield* Either.match(
+      guessSecrets(
+        chosen,
+        forcedNames(request.secrets),
+        forcedNames(request.plain),
+      ),
+      {
+        onRight: Effect.succeed,
+        onLeft: (refusal) =>
+          Effect.fail(
+            refusal._tag === "ForcedBothKinds"
+              ? new ForcedBothWays({ names: refusal.names })
+              : new ForcedNamesNotInFile({
+                  flag: refusal.secret ? "--secrets" : "--plain",
+                  missing: refusal.missing,
+                  available: refusal.available,
+                  path,
+                }),
+          ),
+      },
+    );
+    if (request.all || !canPrompt) {
+      return { chosen, secretKeys: guessed } satisfies PushChoice;
+    }
+    const picked = yield* prompt
+      .multiselect({
+        message: "Which are secrets? (stored encrypted, never readable again)",
+        choices: chosen.map((entry) => ({
+          title: entry.key,
+          value: entry.key,
+          selected: guessed.has(entry.key),
+        })),
+        hint: "Space to toggle, Enter to confirm",
+      })
+      .pipe(Effect.mapError(cancelled));
+    return { chosen, secretKeys: new Set(picked) } satisfies PushChoice;
   });
-}
 
-/** Print the per-variable outcome of a push. */
-export function reportPush(results: PushResult[]): void {
-  if (results.length === 0) {
-    logger.info("Nothing pushed.");
-    return;
-  }
+/**
+ * Push what was chosen to a script already read: its secrets are fetched,
+ * each entry is planned against the environment, and the plan is carried
+ * out. With nothing chosen nothing is asked of the API.
+ */
+export const runPush = (
+  script: Pick<Script, "id" | "variables">,
+  { chosen, secretKeys }: PushChoice,
+) =>
+  chosen.length === 0
+    ? Effect.succeed<ReadonlyArray<PushOutcome>>([])
+    : Effect.scoped(
+        Effect.gen(function* () {
+          const step = yield* Effect.flatMap(Progress, (progress) =>
+            progress.start("Pushing variables..."),
+          );
+          return yield* pushToScript(script, chosen, secretKeys, (name) =>
+            step.relabel(`Pushing ${name}...`),
+          );
+        }),
+      );
 
-  for (const result of results) {
-    if (result.action === "skipped") {
-      logger.warn(`Skipped ${result.name}: ${result.reason}.`);
-      continue;
+/**
+ * Set one entry on a script already read, under one step that is relabelled
+ * when the check has passed: a refused set never says it is setting. The
+ * step ends with the write, before anything is printed.
+ */
+export const runSet = (
+  script: Pick<Script, "id" | "variables">,
+  entry: EntryToSet,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const step = yield* Effect.flatMap(Progress, (progress) =>
+        progress.start("Checking for conflicts..."),
+      );
+      yield* setScriptEntry(
+        script,
+        entry,
+        step.relabel(
+          entry.secret ? "Setting secret..." : "Setting variable...",
+        ),
+      );
+    }),
+  );
+
+const heldAs = (outcome: Extract<PushOutcome, { _tag: "Skipped" }>) =>
+  outcome.heldAs === "Secret"
+    ? "already exists as a secret"
+    : "already exists as a variable";
+
+/** Print what became of each entry. */
+export const reportPush = (outcomes: ReadonlyArray<PushOutcome>) =>
+  Effect.gen(function* () {
+    const output = yield* Output;
+    if (outcomes.length === 0) {
+      yield* output.info("Nothing pushed.");
+      return;
     }
-    if (result.action === "failed") {
-      logger.error(`Failed ${result.name}: ${result.reason}`);
-      continue;
+    for (const outcome of outcomes) {
+      switch (outcome._tag) {
+        case "Skipped":
+          yield* output.warn(`Skipped ${outcome.name}: ${heldAs(outcome)}.`);
+          break;
+        case "Failed":
+          yield* output.error(
+            `Failed ${outcome.name}: ${failureMessage(outcome.failure)}`,
+          );
+          break;
+        default:
+          yield* output.success(
+            `${outcome.secret ? "Secret" : "Variable"} "${outcome.name}" ${
+              outcome._tag === "Created" ? "created" : "updated"
+            }.`,
+          );
+      }
     }
-    logger.success(
-      `${result.secret ? "Secret" : "Variable"} "${result.name}" ${result.action}.`,
-    );
-  }
+    const skipped = outcomes.find((outcome) => outcome._tag === "Skipped");
+    if (skipped !== undefined) {
+      yield* output.dim(
+        `  Remove a conflicting name first: bunny scripts env remove ${skipped.name}`,
+      );
+    }
+  });
 
-  const skipped = results.filter((r) => r.action === "skipped");
-  if (skipped.length > 0) {
-    logger.dim(
-      `  Remove a conflicting name first: bunny scripts env remove ${skipped[0]?.name}`,
-    );
+const documentOf = (outcome: PushOutcome) => {
+  const { name, secret } = outcome;
+  switch (outcome._tag) {
+    case "Created":
+      return { name, secret, action: "created" };
+    case "Updated":
+      return { name, secret, action: "updated" };
+    case "Skipped":
+      return { name, secret, action: "skipped", reason: heldAs(outcome) };
+    case "Failed":
+      return {
+        name,
+        secret,
+        action: "failed",
+        reason: failureMessage(outcome.failure),
+      };
   }
-}
+};
 
-// Sets the exit code instead of throwing so the printed report stays the only output.
-export function failPushIfIncomplete(results: PushResult[]): void {
-  if (results.some((result) => result.action === "failed")) {
-    process.exitCode = 1;
-  }
-}
+/** The push report as a document: one object per entry, in the file's order. */
+export const pushDocument = (outcomes: ReadonlyArray<PushOutcome>): unknown =>
+  outcomes.map(documentOf);
+
+/** A push exits 1 only when an entry failed; a skipped one does not fail it. */
+export const pushExitCode = (outcomes: ReadonlyArray<PushOutcome>): 0 | 1 =>
+  outcomes.some((outcome) => outcome._tag === "Failed") ? 1 : 0;

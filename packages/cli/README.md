@@ -985,7 +985,7 @@ bunny scripts env list --output json
 
 ##### `bunny scripts env set`
 
-Set an environment variable or secret. Runs interactively when arguments are omitted. The variable name is uppercased. Whenever the value is prompted for, the command also asks whether it is a secret, defaulting to yes for names that look like credentials.
+Set an environment variable or secret. Runs interactively when arguments are omitted. The variable name is uppercased. Whenever the value is prompted for, the command also asks whether it is a secret, defaulting to yes for names that look like credentials. A value given on the command line is stored as a plain variable unless `--secret` is passed, whatever the name looks like. Under `--output json` nothing is asked: the name and the value are required. `--from-file` opens the pickers of `env push` and so needs a terminal; in a pipeline, or under `--output json`, use `bunny scripts env push <file> --all`.
 
 ```bash
 bunny scripts env set MY_VAR value
@@ -1027,6 +1027,8 @@ bunny scripts env pull --force
 ##### `bunny scripts env push`
 
 Push a local `.env` file to an Edge Script. Reads the nearest `.env` unless a path is given, then asks which variables to push and which of them are secrets. Without a terminal, `--all` is required rather than assumed, so a pipeline never uploads a whole `.env` by accident. The secret choice is pre-selected from the variable name (`TOKEN`, `SECRET`, `PASSWORD`, `_KEY`, and friends), so a credential is not stored as a readable variable by accident. `--secrets` and `--plain` override that guess, and a name they don't match in the file is an error rather than a silent fall back to the guess.
+
+Cancelling either picker (Ctrl-C or Esc) pushes nothing and exits non-zero; confirming an empty selection prints `Nothing pushed.` and exits 0.
 
 A quoted value may span lines, so a PEM key or a service-account blob pushes whole; an unclosed quote is an error, since the alternative is pushing a truncated credential under a success message. Inline `#` comments are stripped from unquoted values.
 

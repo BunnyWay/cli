@@ -1,0 +1,22 @@
+scenario: env-set/from-file-picked-one-fails
+
+--- stdout
+
+--- stderr
+- Fetching Edge Script...
+ℹ Reading .env (3 variables).
+- Pushing variables...
+✓ Variable "ONE" created.
+✖ Failed TWO: Internal server error.
+✓ Secret "THREE_TOKEN" created.
+
+--- prompts
+multiselect: Variables to push (space to toggle):
+  - [x] ONE
+  - [x] TWO
+  - [x] THREE_TOKEN
+multiselect: Which are secrets? (stored encrypted, never readable again)
+  - ONE
+  - TWO
+  - [x] THREE_TOKEN
+--- end

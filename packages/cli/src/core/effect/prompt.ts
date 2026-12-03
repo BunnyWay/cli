@@ -1,10 +1,11 @@
-import { Context, Data, type Effect } from "effect";
+import { Context, Data, type Effect, type Redacted } from "effect";
 
 /** Which prompt went unanswered. A command words a refused gate differently from a cancelled pick. */
 export type PromptOperation =
   | "select"
   | "multiselect"
   | "text"
+  | "password"
   | "confirm"
   | "gate"
   | "typed-gate";
@@ -64,6 +65,10 @@ export interface PromptService {
   readonly text: (
     question: TextQuestion,
   ) => Effect.Effect<string, PromptUnanswered>;
+  /** Text typed without being shown, handed on wrapped so that nothing prints it by accident. */
+  readonly password: (question: {
+    readonly message: string;
+  }) => Effect.Effect<Redacted.Redacted<string>, PromptUnanswered>;
   /** A yes-or-no question that is part of the input: no answer is a failure. */
   readonly confirm: (
     question: ConfirmQuestion,

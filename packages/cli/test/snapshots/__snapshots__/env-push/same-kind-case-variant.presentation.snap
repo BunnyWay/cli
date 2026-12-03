@@ -1,0 +1,14 @@
+scenario: env-push/same-kind-case-variant
+
+--- stdout
+[
+  {
+    "name": "GREETING",
+    "secret": false,
+    "action": "updated"
+  }
+]
+
+--- stderr
+
+--- end

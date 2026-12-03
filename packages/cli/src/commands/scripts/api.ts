@@ -13,18 +13,9 @@ import { SCRIPT_TYPE_MIDDLEWARE, SCRIPT_TYPE_STANDALONE } from "./constants.ts";
 
 type ComputeClient = ReturnType<typeof createComputeClient>;
 type EdgeScript = components["schemas"]["EdgeScriptModel"];
-type EdgeScriptVariable = components["schemas"]["EdgeScriptVariableModel"];
-type EdgeScriptSecret = components["schemas"]["EdgeScriptSecretModel"];
 type EdgeScriptRelease = components["schemas"]["EdgeScriptReleaseModel"];
 
 const RELEASES_PER_PAGE = 1000;
-
-export interface EnvEntry {
-  id: number;
-  name: string;
-  value: string;
-  secret: boolean;
-}
 
 /** Fetch a single script by ID, throwing a UserError if it doesn't exist. */
 export async function fetchScript(
@@ -54,35 +45,6 @@ export async function fetchScripts(
   return (data?.Items ?? []).sort((a, b) =>
     (a.Name ?? "").localeCompare(b.Name ?? ""),
   );
-}
-
-/** Fetch a script's variables and secrets, merged and sorted by name. */
-export async function fetchEnvEntries(
-  client: ComputeClient,
-  id: number,
-): Promise<EnvEntry[]> {
-  const [scriptResult, secretsResult] = await Promise.all([
-    client.GET("/compute/script/{id}", { params: { path: { id } } }),
-    client.GET("/compute/script/{id}/secrets", { params: { path: { id } } }),
-  ]);
-
-  const variables = scriptResult.data?.EdgeScriptVariables ?? [];
-  const secrets = secretsResult.data?.Secrets ?? [];
-
-  return [
-    ...variables.map((v: EdgeScriptVariable) => ({
-      id: v.Id ?? 0,
-      name: v.Name ?? "",
-      value: v.DefaultValue ?? "",
-      secret: false,
-    })),
-    ...secrets.map((s: EdgeScriptSecret) => ({
-      id: s.Id ?? 0,
-      name: s.Name ?? "",
-      value: "",
-      secret: true,
-    })),
-  ].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Walk paginated results one page at a time, short-circuiting as soon as `match` hits. */

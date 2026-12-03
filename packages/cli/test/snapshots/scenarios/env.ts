@@ -672,20 +672,20 @@ export const envScenarios = [
   atTerminal(
     "env-set/asked-under-json",
     `scripts env set --id ${ALPHA} --output json`,
-    ["asked_name", false, "asked value"],
-    "Today the prompts open under JSON at a terminal (D4).",
+    [],
+    "Under JSON nobody is asked, even at a terminal: the name is required, and nothing is read or set (D4). Before the move the three prompts opened and the variable was set.",
     { declared: ["D4"] },
   ),
   spawned(
     "env-set/from-file",
     `scripts env set --from-file .env --id ${ALPHA}`,
-    "--from-file pushes the file as `env push` does without a terminal: every variable, secrets guessed by name.",
+    "--from-file without a terminal is refused as `env push` is without --all, which `env set` does not have: nothing is pushed, exit 1.",
     { files: { ".env": DOTENV } },
   ),
   spawned(
     "env-set/from-file-json",
     `scripts env set --from-file .env --id ${ALPHA} --output json`,
-    "The push report under JSON.",
+    "--from-file under JSON is the same refusal, as an error document: no push can be made under JSON.",
     { files: { ".env": DOTENV } },
   ),
   spawned(
@@ -703,7 +703,7 @@ export const envScenarios = [
   spawned(
     "env-set/from-file-one-fails-json",
     `scripts env set --from-file .env --id ${ALPHA} --output json`,
-    "A result with exit 1: the full report is printed, one entry failed.",
+    "The same refusal though a write would fail: no write is sent. A push with one entry failing is `env-set/from-file-picked-one-fails`.",
     {
       files: { ".env": DOTENV },
       api: fault({

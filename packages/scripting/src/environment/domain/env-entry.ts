@@ -1,4 +1,4 @@
-import { Data, Option, Schema } from "effect";
+import { Brand, Data, Option, type Redacted, Schema } from "effect";
 import {
   byName,
   type ScriptVariable,
@@ -69,6 +69,61 @@ export const findEntry = (
   Option.fromNullable(
     entries.find((entry) => entry.name.toUpperCase() === name.toUpperCase()),
   );
+
+/**
+ * A name as the commands write it: in upper case. The API keeps the
+ * spelling it is sent, so this is the commands' rule and not the API's.
+ */
+export type EnvName = string & Brand.Brand<"EnvName">;
+const EnvNameBrand = Brand.nominal<EnvName>();
+
+/** The name a write sends for what the user typed. */
+export const envName = (typed: string): EnvName =>
+  EnvNameBrand(typed.toUpperCase());
+
+/**
+ * One entry to write. A secret's value is wrapped from the moment it is one,
+ * so that nothing that prints an entry, or a plan made of them, shows it.
+ */
+export type EntryToSet =
+  | { readonly secret: false; readonly name: EnvName; readonly value: string }
+  | {
+      readonly secret: true;
+      readonly name: EnvName;
+      readonly value: Redacted.Redacted<string>;
+    };
+
+const SECRET_NAME =
+  /(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|_KEY|^KEY$)/;
+
+/** A guess, from the name alone, that a value is a credential. */
+export const looksSecret = (name: string): boolean =>
+  SECRET_NAME.test(name.toUpperCase());
+
+/**
+ * An entry of the other kind that holds the name, without regard to case:
+ * any such entry, wherever it sorts. Setting one name refuses on it, since
+ * nothing turns a variable into a secret or back.
+ */
+export const heldByOtherKind = (
+  entries: ReadonlyArray<EnvEntry>,
+  name: EnvName,
+  secret: boolean,
+): Option.Option<EnvEntry> =>
+  Option.fromNullable(
+    entries.find(
+      (entry) =>
+        entry.name.toUpperCase() === name &&
+        (entry._tag === "Secret") !== secret,
+    ),
+  );
+
+/** The name is held by an entry of the other kind. */
+export class EnvNameConflict extends Data.TaggedError("EnvNameConflict")<{
+  readonly name: EnvName;
+  /** What holds it. */
+  readonly heldAs: EnvEntry["_tag"];
+}> {}
 
 /** The name asked for is not in the script's environment. */
 export class EnvEntryNotFound extends Data.TaggedError("EnvEntryNotFound")<{

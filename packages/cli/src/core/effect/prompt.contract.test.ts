@@ -29,6 +29,8 @@ const scripted: Effect.Effect<PromptSubject> = Effect.sync(() => {
       multiselect: (question) =>
         Effect.suspend(() => current.prompt.multiselect(question)),
       text: (question) => Effect.suspend(() => current.prompt.text(question)),
+      password: (question) =>
+        Effect.suspend(() => current.prompt.password(question)),
       confirm: (question) =>
         Effect.suspend(() => current.prompt.confirm(question)),
       gate: (question) => Effect.suspend(() => current.prompt.gate(question)),
@@ -64,6 +66,7 @@ describe("scriptedPrompt", () => {
           CANCEL,
           CANCEL,
           CANCEL,
+          CANCEL,
         ]);
         const choices = [{ title: "One", value: 1 }];
         const failures = [
@@ -72,6 +75,7 @@ describe("scriptedPrompt", () => {
             prompt.multiselect({ message: "Pick some", choices }),
           ),
           yield* Effect.flip(prompt.text({ message: "Name" })),
+          yield* Effect.flip(prompt.password({ message: "Value" })),
           yield* Effect.flip(prompt.confirm({ message: "Secret" })),
           yield* Effect.flip(prompt.gate({ message: "Delete" })),
           yield* Effect.flip(prompt.typedGate("x")),
@@ -86,6 +90,7 @@ describe("scriptedPrompt", () => {
           ["PromptUnanswered", "select", "Pick"],
           ["PromptUnanswered", "multiselect", "Pick some"],
           ["PromptUnanswered", "text", "Name"],
+          ["PromptUnanswered", "password", "Value"],
           ["PromptUnanswered", "confirm", "Secret"],
           ["PromptUnanswered", "gate", "Delete"],
           ["PromptUnanswered", "typed-gate", 'Type "x" to confirm:'],
@@ -95,6 +100,7 @@ describe("scriptedPrompt", () => {
           "select",
           "multiselect",
           "text",
+          "password",
           "confirm",
           "gate",
           "typed-gate",
@@ -137,5 +143,23 @@ describe("scriptedPrompt", () => {
       yield* prompt.text({ message: "Name" });
       expect(unused()).toEqual(["left over"]);
     }),
+  );
+});
+
+describe("livePrompt", () => {
+  // A test run has no terminal on stdin, which is the case that matters: `core/ui.ts` opens nothing.
+  effectTest(
+    "a hidden prompt nobody can answer fails, and never answers with an empty value",
+    () =>
+      Effect.gen(function* () {
+        const failure = yield* Effect.flip(
+          livePrompt.password({ message: "Secret value:" }),
+        );
+        expect([failure._tag, failure.operation, failure.message]).toEqual([
+          "PromptUnanswered",
+          "password",
+          "Secret value:",
+        ]);
+      }),
   );
 });

@@ -1,0 +1,23 @@
+scenario: env-set/from-file-picked-script-then-link
+
+--- stdout
+
+
+--- stderr
+- Fetching Edge Scripts...
+ℹ Reading .env (1 variables).
+- Pushing variables...
+✓ Variable "FRESH" created.
+✓ Linked to gamma-bare (1003).
+
+--- prompts
+select: Select a script:
+  - alpha-standalone (1001)
+  - beta-middleware (1002)
+  - gamma-bare (1003)
+multiselect: Variables to push (space to toggle):
+  - [x] FRESH
+multiselect: Which are secrets? (stored encrypted, never readable again)
+  - FRESH
+confirm: Link this directory to gamma-bare? (initial: false)
+--- end

@@ -197,7 +197,7 @@ bunny scripts env list --output json
 
 ### `bunny scripts env set`
 
-Variable names are uppercased. Runs interactively when arguments are omitted.
+Variable names are uppercased. Runs interactively when arguments are omitted. Under `--output json` nothing is asked: pass the name and the value. A value given on the command line is a plain variable unless `--secret` is passed.
 
 ```bash
 bunny scripts env set MY_VAR value

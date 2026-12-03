@@ -71,8 +71,6 @@ const PENDING_MIGRATION = new Set([
   "commands/scripts/create.ts",
   "commands/scripts/deploy.ts",
   "commands/scripts/deployments/publish.ts",
-  "commands/scripts/env/push.ts",
-  "commands/scripts/env/set.ts",
   "commands/scripts/hostnames/index.ts",
   "commands/sites/ci/init.ts",
   "commands/sites/create.ts",

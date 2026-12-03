@@ -1,0 +1,10 @@
+scenario: env-push/two-skipped
+
+--- stdout
+
+--- stderr
+⚠ Skipped API_TOKEN: already exists as a secret.
+⚠ Skipped GREETING: already exists as a variable.
+  Remove a conflicting name first: bunny scripts env remove API_TOKEN
+
+--- end

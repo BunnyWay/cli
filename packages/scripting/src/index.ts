@@ -1,8 +1,21 @@
 export {
+  type EntryToSet,
   type EnvEntry,
   EnvEntryNotFound,
+  type EnvName,
+  EnvNameConflict,
+  envName,
   findEntry,
+  heldByOtherKind,
+  looksSecret,
 } from "./environment/domain/env-entry.ts";
+export {
+  type FileEntry,
+  ForcedBothKinds,
+  ForcedNamesAbsent,
+  forcedNames,
+  guessSecrets,
+} from "./environment/domain/push-plan.ts";
 export {
   EnvironmentRepository,
   type EnvironmentRepositoryService,
@@ -12,7 +25,12 @@ export {
   pullEnvironment,
   pulledEnvFile,
 } from "./environment/usecases/pull-environment.ts";
+export {
+  type PushOutcome,
+  pushToScript,
+} from "./environment/usecases/push-environment.ts";
 export { removeEntry } from "./environment/usecases/remove-entry.ts";
+export { setScriptEntry } from "./environment/usecases/set-entry.ts";
 export { type ScriptingServices, scriptingLayer } from "./live.ts";
 export { NoLinkedScript } from "./project/domain/link.ts";
 export {

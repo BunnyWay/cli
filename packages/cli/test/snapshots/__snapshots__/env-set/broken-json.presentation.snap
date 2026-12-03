@@ -1,0 +1,8 @@
+scenario: env-set/broken-json
+
+--- stdout
+{"error":"API returned a 200 response that is not valid JSON.","status":200}
+
+--- stderr
+
+--- end

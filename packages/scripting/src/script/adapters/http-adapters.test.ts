@@ -1,8 +1,8 @@
 import { describe, expect } from "bun:test";
 import { describeKnownCause, NotLoggedIn } from "@bunny.net/effect-kit/api";
 import { effectTest, fakeApi } from "@bunny.net/effect-kit/testing";
-import { Context, Effect, Either, Layer, Option } from "effect";
-import { SecretId } from "../../environment/domain/env-entry.ts";
+import { Context, Effect, Either, Layer, Option, Redacted } from "effect";
+import { envName, SecretId } from "../../environment/domain/env-entry.ts";
 import { EnvironmentRepository } from "../../environment/ports/environment-repository.ts";
 import { scriptingLayer } from "../../live.ts";
 import { PullZoneHostnames, pullZoneLayer } from "../../pullzone/index.ts";
@@ -27,6 +27,9 @@ import { ScriptRepository } from "../ports/script-repository.ts";
 /** What the HTTP adapters do that a contract cannot state: the requests they send, and each way the API can fail them. */
 
 const scriptPath = (id: number) => `/compute/script/${id}`;
+
+/** A value no failure may carry. */
+const SECRET_VALUE = "CANARY-secret-value-do-not-print";
 
 for (const mount of MOUNTS) {
   describe(`the HTTP adapters, ${mount}`, () => {
@@ -140,6 +143,20 @@ for (const mount of MOUNTS) {
               ),
             ),
             yield* Effect.flip(
+              Context.get(services, EnvironmentRepository).setVariable(
+                SEEDED.alpha,
+                envName("A"),
+                "b",
+              ),
+            ),
+            yield* Effect.flip(
+              Context.get(services, EnvironmentRepository).setSecret(
+                SEEDED.alpha,
+                envName("A"),
+                Redacted.make("b"),
+              ),
+            ),
+            yield* Effect.flip(
               Context.get(services, PullZoneHostnames).list(SEEDED_ZONES.alpha),
             ),
           ];
@@ -148,7 +165,7 @@ for (const mount of MOUNTS) {
               failure._tag,
               "status" in failure ? failure.status : undefined,
             ]),
-          ).toEqual(Array(9).fill(["ApiRejected", 401]));
+          ).toEqual(Array(11).fill(["ApiRejected", 401]));
         }),
     );
 
@@ -312,6 +329,189 @@ for (const mount of MOUNTS) {
             ["DELETE", "/compute/script/1001/variables/4001", [], undefined],
             ["DELETE", "/compute/script/1001/secrets/4101", [], undefined],
             ["DELETE", "/compute/script/1003", [], undefined],
+          ]);
+        }),
+    );
+
+    effectTest(
+      "each set sends the request the old command sent: PUT, the name and the value under the key of its kind, no query",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          const environment = Context.get(services, EnvironmentRepository);
+          yield* environment.setVariable(SEEDED.gamma, envName("fresh"), "one");
+          yield* environment.setSecret(
+            SEEDED.gamma,
+            envName("new_token"),
+            Redacted.make(SECRET_VALUE),
+          );
+          expect(
+            fake.log.map((request) => [
+              request.method,
+              request.path,
+              request.query,
+              request.body,
+            ]),
+          ).toEqual([
+            [
+              "PUT",
+              "/compute/script/1003/variables",
+              [],
+              { Name: "FRESH", DefaultValue: "one" },
+            ],
+            [
+              "PUT",
+              "/compute/script/1003/secrets",
+              [],
+              { Name: "NEW_TOKEN", Secret: SECRET_VALUE },
+            ],
+          ]);
+        }),
+    );
+
+    effectTest(
+      "a set is done on the 200 of a creation and on the 204 of an update, and reads back one entry with the last value",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          const environment = Context.get(services, EnvironmentRepository);
+          yield* environment.setVariable(SEEDED.gamma, envName("FRESH"), "one");
+          yield* environment.setVariable(SEEDED.gamma, envName("FRESH"), "two");
+          yield* environment.setSecret(
+            SEEDED.gamma,
+            envName("TOKEN"),
+            Redacted.make(SECRET_VALUE),
+          );
+          yield* environment.setSecret(
+            SEEDED.gamma,
+            envName("TOKEN"),
+            Redacted.make(SECRET_VALUE),
+          );
+          expect(fake.log.map((request) => request.status)).toEqual([
+            200, 204, 200, 204,
+          ]);
+          const script = yield* Context.get(services, ScriptRepository).get(
+            SEEDED.gamma,
+          );
+          expect(
+            script.variables.map((variable) => [
+              variable.name,
+              Option.getOrUndefined(variable.defaultValue),
+            ]),
+          ).toEqual([["FRESH", "two"]]);
+        }),
+    );
+
+    effectTest(
+      "no set fails on the body of its success: a 200 whose JSON fits nothing, a 201 and a 200 with no body are done; a 200 that carries text is not",
+      () =>
+        Effect.gen(function* () {
+          for (const [status, body, done] of [
+            [200, { Id: "not a number", Surprise: [1] }, true],
+            [201, { anything: true }, true],
+            // A declared status with no body at all.
+            [200, undefined, true],
+            [200, "<html>a proxy's page</html>", false],
+          ] as const) {
+            const { fake, services } = yield* scriptingOverFake(mount);
+            for (const path of ["variables", "secrets"]) {
+              fake.faults.push({
+                method: "PUT",
+                path: `${scriptPath(SEEDED.gamma)}/${path}`,
+                status,
+                body,
+                ...(typeof body === "string"
+                  ? { contentType: "text/html" }
+                  : {}),
+              });
+            }
+            const environment = Context.get(services, EnvironmentRepository);
+            const outcomes = [
+              yield* Effect.either(
+                environment.setVariable(SEEDED.gamma, envName("A"), "b"),
+              ),
+              yield* Effect.either(
+                environment.setSecret(
+                  SEEDED.gamma,
+                  envName("A"),
+                  Redacted.make(SECRET_VALUE),
+                ),
+              ),
+            ];
+            expect(outcomes.map(Either.isRight)).toEqual([done, done]);
+          }
+        }),
+    );
+
+    effectTest(
+      "a set on a script that does not exist is ScriptNotFound with the API's field",
+      () =>
+        Effect.gen(function* () {
+          const { services } = yield* scriptingOverFake(mount);
+          const environment = Context.get(services, EnvironmentRepository);
+          const missing = ScriptId.make(1999);
+          const expected = new ScriptNotFound({
+            id: missing,
+            field: "EdgeScript",
+          });
+          expect([
+            yield* Effect.flip(
+              environment.setVariable(missing, envName("A"), "b"),
+            ),
+            yield* Effect.flip(
+              environment.setSecret(missing, envName("A"), Redacted.make("b")),
+            ),
+          ]).toEqual([expected, expected]);
+        }),
+    );
+
+    effectTest(
+      "a set the API refuses keeps its status and message, and no failure of setSecret holds the value",
+      () =>
+        Effect.gen(function* () {
+          const failures: unknown[] = [];
+          for (const fault of [
+            { status: 400, body: { Message: "That name is taken." } },
+            { status: 500, body: { Message: "The store is down." } },
+            { status: 200, body: "<html>a proxy's page</html>" },
+            { status: 200, body: '{"cut' },
+          ]) {
+            const { fake, services } = yield* scriptingOverFake(mount);
+            fake.faults.push({
+              method: "PUT",
+              path: `${scriptPath(SEEDED.gamma)}/secrets`,
+              ...fault,
+              ...(typeof fault.body === "string"
+                ? {
+                    contentType: fault.body.startsWith("<")
+                      ? "text/html"
+                      : "application/json",
+                  }
+                : {}),
+            });
+            const failure = yield* Effect.flip(
+              Context.get(services, EnvironmentRepository).setSecret(
+                SEEDED.gamma,
+                envName("TOKEN"),
+                Redacted.make(SECRET_VALUE),
+              ),
+            );
+            failures.push(failure);
+            expect(
+              `${Bun.inspect(failure, { depth: 12 })}${describeKnownCause(failure)}${JSON.stringify(failure)}`.split(
+                SECRET_VALUE,
+              ).length - 1,
+            ).toBe(0);
+          }
+          expect(failures).toMatchObject([
+            {
+              _tag: "ApiRejected",
+              status: 400,
+              message: "That name is taken.",
+            },
+            { _tag: "ApiRejected", status: 500, message: "The store is down." },
+            { _tag: "ApiGarbled" },
+            { _tag: "ApiGarbled" },
           ]);
         }),
     );
@@ -599,11 +799,25 @@ describe("without a credential", () => {
             ),
           ),
           yield* Effect.flip(
+            Context.get(services, EnvironmentRepository).setVariable(
+              SEEDED.alpha,
+              envName("A"),
+              "b",
+            ),
+          ),
+          yield* Effect.flip(
+            Context.get(services, EnvironmentRepository).setSecret(
+              SEEDED.alpha,
+              envName("A"),
+              Redacted.make("b"),
+            ),
+          ),
+          yield* Effect.flip(
             Context.get(services, PullZoneHostnames).list(SEEDED_ZONES.alpha),
           ),
         ];
         expect(failures.map((failure) => failure._tag)).toEqual(
-          Array(9).fill("NotLoggedIn"),
+          Array(11).fill("NotLoggedIn"),
         );
         // Every port of the two layers is asked above: a port added without a line here fails this count.
         expect(services.unsafeMap.size).toBe(5);

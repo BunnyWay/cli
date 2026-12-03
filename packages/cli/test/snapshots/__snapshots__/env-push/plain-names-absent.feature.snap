@@ -1,0 +1,18 @@
+scenario: env-push/plain-names-absent
+harness: spawned
+argv: scripts env push --all --plain NOT_THERE,NOR_THIS --id 1001
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .env 644
+      | FRESH=1
+      | 

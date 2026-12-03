@@ -276,6 +276,15 @@ export interface EffectCommands<R, EL extends Tagged, Table> {
   ) => CommandModule;
 }
 
+/**
+ * How a failure reads in a table that has an entry for it. For a command
+ * that reports a failure as part of its result and goes on.
+ */
+export const messageOf = <E extends Tagged>(
+  table: ErrorTable<E>,
+  failure: E,
+): string => presentationOf(table, failure).message;
+
 const presentationOf = (
   table: AnyTable,
   failure: Tagged,

@@ -1,0 +1,23 @@
+scenario: env-push/broken-json
+harness: spawned
+argv: scripts env push --all --id 1001 --output json
+declared changes: D19
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .env 644
+      | FRESH=1
+      | 
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "status": 200
+  }

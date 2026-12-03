@@ -725,6 +725,17 @@ describe("the tree", () => {
     ).toEqual([]);
   });
 
+  test("a script secret's value is revealed in one file, the adapter that sends it", () => {
+    expect(
+      [
+        ...filesUnder(SCRIPTING_SRC),
+        ...filesUnder(`${CLI_SRC}/commands/scripts`),
+      ].flatMap(revealRule),
+    ).toEqual([
+      `${SCRIPTING_SRC}/environment/adapters/http-environment-repository.ts: reveals a redacted value`,
+    ]);
+  });
+
   test("bridge commands import from the old stack exactly what LEGACY_IMPORTS lists", () => {
     expect(legacyRule(commandFiles(), LEGACY_IMPORTS)).toEqual([]);
   });

@@ -1,4 +1,4 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Redacted } from "effect";
 import { logger } from "@/core/logger.ts";
 import { confirm, confirmTyped, isInteractive, prompts } from "@/core/ui.ts";
 import { Browser, browserLaunch } from "./browser.ts";
@@ -104,6 +104,18 @@ export const livePrompt: PromptService = {
         return typeof answer === "string"
           ? Effect.succeed(answer)
           : Effect.fail(unanswered("text", question.message));
+      },
+    ),
+  password: (question) =>
+    Effect.flatMap(
+      Effect.promise(() =>
+        prompts({ type: "password", name: ANSWER, message: question.message }),
+      ),
+      (answers) => {
+        const answer: unknown = answers[ANSWER];
+        return typeof answer === "string"
+          ? Effect.succeed(Redacted.make(answer))
+          : Effect.fail(unanswered("password", question.message));
       },
     ),
   confirm: (question) =>

@@ -1,10 +1,8 @@
 scenario: env-set/no-value-no-terminal-json
 
 --- stdout
-
-{"error":"Variable value is required."}
+{"error":"A variable value is required under --output json.","hint":"Pass the value: `bunny scripts env set <name> <value>`."}
 
 --- stderr
-⚠ Can't prompt: stdin is not an interactive terminal. Pass values as flags, or --force to skip confirmations.
 
 --- end

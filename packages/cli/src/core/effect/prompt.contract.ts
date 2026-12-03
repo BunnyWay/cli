@@ -1,6 +1,6 @@
 import { expect } from "bun:test";
 import { defineContract } from "@bunny.net/effect-kit/testing";
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 import type { PromptService } from "./prompt.ts";
 
 /**
@@ -56,6 +56,17 @@ export const promptContract = defineContract<PromptSubject>("Prompt", {
       yield* s.answering(["a name"]);
       expect(yield* s.prompt.text({ message: "Name?" })).toBe("a name");
     }),
+
+  "password returns what was typed, wrapped so that printing it shows nothing of it":
+    (s) =>
+      Effect.gen(function* () {
+        yield* s.answering(["CANARY-typed"]);
+        const typed = yield* s.prompt.password({ message: "Value?" });
+        expect(Redacted.value(typed)).toBe("CANARY-typed");
+        expect(
+          `${String(typed)}${Bun.inspect(typed)}${JSON.stringify(typed)}`,
+        ).not.toContain("CANARY-typed");
+      }),
 
   "confirm, gate and offer each return the yes or the no given": (s) =>
     Effect.gen(function* () {

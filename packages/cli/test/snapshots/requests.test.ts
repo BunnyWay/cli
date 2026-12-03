@@ -37,3 +37,46 @@ test("link by id and env pull each send one read and nothing else", async () => 
     "GET /compute/script/1001",
   ]);
 });
+
+test("env set reads the script once and its secrets once, then sends one upsert", async () => {
+  // Before the move the script was read twice: once to select it, once for the conflict check.
+  expect(await requestsOf("env-set/variable")).toEqual([
+    "GET /compute/script/1001",
+    "GET /compute/script/1001/secrets",
+    "PUT /compute/script/1001/variables",
+  ]);
+  expect(await requestsOf("env-set/secret")).toEqual([
+    "GET /compute/script/1001",
+    "GET /compute/script/1001/secrets",
+    "PUT /compute/script/1001/secrets",
+  ]);
+});
+
+test("env set refused for a name the other kind holds sends no write", async () => {
+  expect(await requestsOf("env-set/variable-held-by-secret")).toEqual([
+    "GET /compute/script/1001",
+    "GET /compute/script/1001/secrets",
+  ]);
+});
+
+test("env push reads the script once and its secrets once, then one upsert per entry, in the file's order", async () => {
+  // Before the move the script was read twice here too.
+  expect(await requestsOf("env-push/all")).toEqual([
+    "GET /compute/script/1001",
+    "GET /compute/script/1001/secrets",
+    "PUT /compute/script/1001/variables",
+    "PUT /compute/script/1001/variables",
+    "PUT /compute/script/1001/secrets",
+    "PUT /compute/script/1001/variables",
+  ]);
+});
+
+test("a push with nothing picked, and one whose picker is cancelled, read the script and nothing more", async () => {
+  for (const id of [
+    "env-push/picked-nothing",
+    "env-push/entries-cancelled",
+    "env-push/secrets-cancelled",
+  ]) {
+    expect(await requestsOf(id)).toEqual(["GET /compute/script/1003"]);
+  }
+});

@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 import {
   type PromptOperation,
   type PromptService,
@@ -59,7 +59,10 @@ export const scriptedPrompt = (
     Effect.fail(new PromptUnanswered({ operation, message: prompt.message }));
 
   const yesOrNo = (
-    operation: Exclude<PromptOperation, "select" | "multiselect" | "text">,
+    operation: Exclude<
+      PromptOperation,
+      "select" | "multiselect" | "text" | "password"
+    >,
     message: string,
   ): Effect.Effect<boolean, PromptUnanswered> => {
     const prompt = { operation, message };
@@ -128,6 +131,18 @@ export const scriptedPrompt = (
             : Effect.dieMessage(
                 `The scripted answer to "${question.message}" was refused: ${verdict}`,
               );
+        });
+      },
+      password: (question) => {
+        const prompt = {
+          operation: "password" as const,
+          message: question.message,
+        };
+        return Effect.flatMap(next(prompt), (answer) => {
+          if (answer === CANCEL) return unanswered(prompt, "password");
+          return typeof answer === "string"
+            ? Effect.succeed(Redacted.make(answer))
+            : wrong(prompt, answer);
         });
       },
       confirm: (question) => yesOrNo("confirm", question.message),
