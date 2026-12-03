@@ -42,6 +42,22 @@ describe("hostnameUrl", () => {
       "HTTP://a.test",
     );
   });
+
+  test("either scheme is kept, whatever the certificate says, and only at the start of the name", () => {
+    expect(hostnameUrl(hostname("https://a.test", { certified: false }))).toBe(
+      "https://a.test",
+    );
+    expect(hostnameUrl(hostname("https://a.test", { certified: true }))).toBe(
+      "https://a.test",
+    );
+    expect(hostnameUrl(hostname("http://a.test", { certified: true }))).toBe(
+      "http://a.test",
+    );
+    // A scheme further inside is part of the name, not a scheme of it.
+    expect(
+      hostnameUrl(hostname("a.test/http://b.test", { certified: true })),
+    ).toBe("https://a.test/http://b.test");
+  });
 });
 
 describe("systemFirst", () => {

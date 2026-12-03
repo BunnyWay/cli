@@ -5,6 +5,6 @@ scenario: deployments-publish/unreadable-zone
 --- stderr
 ✓ Release 3004 published.
 ⚠ Could not read the hostnames of pull zone 2001; they are left out. Run again with --verbose for the reason.
-ℹ Live at: alpha-zone.b-cdn.test
+ℹ Live at: https://alpha-zone.b-cdn.test
 
 --- end

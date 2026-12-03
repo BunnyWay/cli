@@ -36,19 +36,19 @@ export const showScenarios = [
     "show/json",
     `scripts show ${ALPHA} --output json`,
     "The document (D1): the script, its variables and its hostnames, eight fields each; no deployment key and no certificate material.",
-    { declared: ["D1"] },
+    { declared: ["D1", "D20"] },
   ),
   spawned(
     "show/linked",
     "scripts show --output json",
     "With no id, the linked script is read.",
-    { files: LINKED_ALPHA, declared: ["D1"] },
+    { files: LINKED_ALPHA, declared: ["D1", "D20"] },
   ),
   spawned(
     "show/linked-from-subdirectory",
     "scripts show --output json",
     "The link is found in a parent directory.",
-    { files: LINKED_ALPHA, cwd: "src/deep", declared: ["D1"] },
+    { files: LINKED_ALPHA, cwd: "src/deep", declared: ["D1", "D20"] },
   ),
   spawned(
     "show/bare-script",
@@ -146,7 +146,7 @@ export const showScenarios = [
     `scripts show ${ALPHA} --output json`,
     "Under JSON a pull zone that cannot be read leaves the hostnames empty and the command succeeds, as before the move; the warning is on stderr, the document on stdout (D7).",
     {
-      declared: ["D1"],
+      declared: ["D1", "D20"],
       api: fault({
         method: "GET",
         path: `/pullzone/${IDS.alphaZone}`,
@@ -189,7 +189,7 @@ export const showScenarios = [
     "show/zone-outside-the-spec-json",
     `scripts show ${ALPHA} --output json`,
     "The same under JSON.",
-    { declared: ["D1"], api: zoneOutsideTheSpec },
+    { declared: ["D1", "D20"], api: zoneOutsideTheSpec },
   ),
   spawned(
     "show/unreadable-zone-verbose",
@@ -292,7 +292,7 @@ export const showScenarios = [
     "show/several-pull-zones",
     `scripts show ${BETA} --output json`,
     "A middleware script with two pull zones: both are read, and their hostnames listed zone by zone.",
-    { declared: ["D1"] },
+    { declared: ["D1", "D20"] },
   ),
   spawned(
     "show/id-wins-over-link",

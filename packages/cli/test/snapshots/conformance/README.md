@@ -198,7 +198,7 @@ The replay starts on the seeded account without its scripts (`replayState()`), s
 - dates with a zone, with a fraction, and as the zero date, where the API sent every date it read back with no zone and no fraction;
 - a script whose answer carries the nested `Integration` object (the recorded listing ties a script to a repository by `IntegrationId` and `RepositoryId` alone, with `Integration: null`), and a variable with no default value;
 - a statistics answer with no bucket at all (`gamma`), where the API sent a zero for each step of the window. A script seeded without statistics (`beta`) gets the API's answer;
-- script hostnames without a scheme, and pull zones whose system hostname is not managed and that name no script. A script the fake creates has the recorded forms (`https://<host>` on the script's side, two managed hostnames on its zone, `EdgeScriptId`); the seeded ones were left as they were, and the snapshots of the read commands rest on them.
+- pull zones whose system hostname is not managed and that name no script, and scripts whose hostnames are not the hostnames of their zones. A script the fake creates has the recorded forms whole (two managed hostnames on its zone, `EdgeScriptId`, the script's hostnames being the zone's). Since 2026-11-25 the seeded scripts report their hostnames with a scheme, as the API does (`https://<host>`); nothing else about them was aligned.
 
 One route of the fake is in no list: `DELETE /pullzone/{id}`. No command sends it and no session records it; it exists for the cleanup of the `creation` session, so the route report does not name it.
 

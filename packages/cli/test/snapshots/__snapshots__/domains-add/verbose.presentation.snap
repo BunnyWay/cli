@@ -45,7 +45,7 @@ scenario: domains-add/verbose
     {
       "Id": 2001,
       "PullZoneName": "alpha-zone",
-      "DefaultHostname": "alpha-zone.b-cdn.test"
+      "DefaultHostname": "https://alpha-zone.b-cdn.test"
     }
   ],
   "Integration": {
@@ -64,8 +64,8 @@ scenario: domains-add/verbose
       "CreateWorkflow": true
     }
   },
-  "DefaultHostname": "alpha-default.b-cdn.test",
-  "SystemHostname": "alpha-system.bunny.test",
+  "DefaultHostname": "https://alpha-default.b-cdn.test",
+  "SystemHostname": "https://alpha-system.bunny.test",
   "DeploymentKey": "[redacted]",
   "RepositoryId": 5201,
   "IntegrationId": 5001,

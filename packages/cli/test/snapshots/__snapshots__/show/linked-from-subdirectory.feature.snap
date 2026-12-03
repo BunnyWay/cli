@@ -1,7 +1,7 @@
 scenario: show/linked-from-subdirectory
 harness: spawned
 argv: scripts show --output json
-declared changes: D1
+declared changes: D1, D20
 
 exit: 0
 
@@ -25,7 +25,7 @@ files:
 json document, keys sorted:
   {
     "currentReleaseId": 3003,
-    "defaultHostname": "alpha-default.b-cdn.test",
+    "defaultHostname": "https://alpha-default.b-cdn.test",
     "hostnames": [
       {
         "certificateKeyType": "ecdsa",
@@ -83,12 +83,12 @@ json document, keys sorted:
     "name": "alpha-standalone",
     "pullZones": [
       {
-        "hostname": "alpha-zone.b-cdn.test",
+        "hostname": "https://alpha-zone.b-cdn.test",
         "id": 2001,
         "name": "alpha-zone"
       }
     ],
-    "systemHostname": "alpha-system.bunny.test",
+    "systemHostname": "https://alpha-system.bunny.test",
     "type": "standalone",
     "variables": [
       {

@@ -6,8 +6,8 @@ scenario: show/markdown-format
 | ID | 1001 |
 | Name | alpha-standalone |
 | Type | Standalone |
-| Default Hostname | alpha-default.b-cdn.test |
-| System Hostname | alpha-system.bunny.test |
+| Default Hostname | https://alpha-default.b-cdn.test |
+| System Hostname | https://alpha-system.bunny.test |
 | Current Release | 3003 |
 | Last Modified | Mar 03, 2026 21:06 |
 | Monthly Requests | 67890 |
@@ -17,7 +17,7 @@ scenario: show/markdown-format
 Linked Pull Zones:
 | ID | Name | Hostname |
 | --- | --- | --- |
-| 2001 | alpha-zone | alpha-zone.b-cdn.test |
+| 2001 | alpha-zone | https://alpha-zone.b-cdn.test |
 
 Hostnames:
 | Hostname | Type | SSL | Force SSL |

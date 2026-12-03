@@ -35,7 +35,8 @@ export const SEEDED = {
 const zone = (id: number, name: string) => ({
   id: LinkedPullZoneId.make(id),
   name,
-  hostname: `${name}.b-cdn.test`,
+  // As the API reports a script's hostnames: with a scheme. A zone lists its own bare.
+  hostname: `https://${name}.b-cdn.test`,
 });
 
 /** A script with nothing linked, nothing integrated and never released. */
@@ -142,8 +143,8 @@ export const seededAccount = (): MemoryAccount => ({
       kind: "standalone",
       // The fake sends this one without a zone: it is UTC all the same.
       lastModified: Option.some(new Date("2026-03-04T05:06:07.891Z")),
-      defaultHostname: Option.some("alpha-default.b-cdn.test"),
-      systemHostname: Option.some("alpha-system.bunny.test"),
+      defaultHostname: Option.some("https://alpha-default.b-cdn.test"),
+      systemHostname: Option.some("https://alpha-system.bunny.test"),
       currentRelease: Option.some(ReleaseId.make(3003)),
       pullZones: [zone(IDS.alphaZone, "alpha-zone")],
       integration: Option.some({
@@ -196,8 +197,8 @@ export const seededAccount = (): MemoryAccount => ({
         cpuTimeMs: 3,
         cost: 0.5,
       }),
-      defaultHostname: Option.some("beta-default.b-cdn.test"),
-      systemHostname: Option.some("beta-system.bunny.test"),
+      defaultHostname: Option.some("https://beta-default.b-cdn.test"),
+      systemHostname: Option.some("https://beta-system.bunny.test"),
       pullZones: [
         zone(IDS.betaZoneA, "beta-zone-a"),
         zone(IDS.betaZoneB, "beta-zone-b"),

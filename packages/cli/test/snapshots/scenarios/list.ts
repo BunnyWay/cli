@@ -10,13 +10,13 @@ export const listScenarios = [
     "list/json",
     "scripts list --output json",
     "The document (D1): the scripts sorted by name, without the deployment key.",
-    { declared: ["D1"] },
+    { declared: ["D1", "D20"] },
   ),
   spawned(
     "list/alias-ls",
     "scripts ls --output json",
     "The `ls` alias sends the same request.",
-    { declared: ["D1"] },
+    { declared: ["D1", "D20"] },
   ),
   spawned(
     "list/table-format",

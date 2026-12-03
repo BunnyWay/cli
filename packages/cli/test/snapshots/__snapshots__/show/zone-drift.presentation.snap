@@ -1,21 +1,21 @@
 scenario: show/zone-drift
 
 --- stdout
- Key                Value                   
- ID                 1001                    
- Name               alpha-standalone        
- Type               Standalone              
- Default Hostname   alpha-default.b-cdn.test
- System Hostname    alpha-system.bunny.test 
- Current Release    3003                    
- Last Modified      Mar 03, 2026 21:06      
- Monthly Requests   67890                   
- Monthly CPU Time   4321ms                  
- Monthly Cost       $12.35                  
+ Key                Value                           
+ ID                 1001                            
+ Name               alpha-standalone                
+ Type               Standalone                      
+ Default Hostname   https://alpha-default.b-cdn.test
+ System Hostname    https://alpha-system.bunny.test 
+ Current Release    3003                            
+ Last Modified      Mar 03, 2026 21:06              
+ Monthly Requests   67890                           
+ Monthly CPU Time   4321ms                          
+ Monthly Cost       $12.35                          
 
 Linked Pull Zones:
- ID     Name         Hostname             
- 2001   alpha-zone   alpha-zone.b-cdn.test
+ ID     Name         Hostname                     
+ 2001   alpha-zone   https://alpha-zone.b-cdn.test
 
 Environment Variables:
  ID     Name         Default Value   Required
@@ -58,7 +58,7 @@ Environment Variables:
     {
       "Id": 2001,
       "PullZoneName": "alpha-zone",
-      "DefaultHostname": "alpha-zone.b-cdn.test"
+      "DefaultHostname": "https://alpha-zone.b-cdn.test"
     }
   ],
   "Integration": {
@@ -77,8 +77,8 @@ Environment Variables:
       "CreateWorkflow": true
     }
   },
-  "DefaultHostname": "alpha-default.b-cdn.test",
-  "SystemHostname": "alpha-system.bunny.test",
+  "DefaultHostname": "https://alpha-default.b-cdn.test",
+  "SystemHostname": "https://alpha-system.bunny.test",
   "DeploymentKey": "[redacted]",
   "RepositoryId": 5201,
   "IntegrationId": 5001,

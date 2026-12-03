@@ -5,7 +5,7 @@ origin: derived once by the reference mapping from the record of today's output;
 [
   {
     "currentReleaseId": 3003,
-    "defaultHostname": "alpha-default.b-cdn.test",
+    "defaultHostname": "https://alpha-default.b-cdn.test",
     "id": 1001,
     "integration": {
       "deploy": {
@@ -31,17 +31,17 @@ origin: derived once by the reference mapping from the record of today's output;
     "name": "alpha-standalone",
     "pullZones": [
       {
-        "hostname": "alpha-zone.b-cdn.test",
+        "hostname": "https://alpha-zone.b-cdn.test",
         "id": 2001,
         "name": "alpha-zone"
       }
     ],
-    "systemHostname": "alpha-system.bunny.test",
+    "systemHostname": "https://alpha-system.bunny.test",
     "type": "standalone"
   },
   {
     "currentReleaseId": null,
-    "defaultHostname": "beta-default.b-cdn.test",
+    "defaultHostname": "https://beta-default.b-cdn.test",
     "id": 1002,
     "integration": null,
     "lastModified": "2026-01-02T03:04:05.123Z",
@@ -51,17 +51,17 @@ origin: derived once by the reference mapping from the record of today's output;
     "name": "beta-middleware",
     "pullZones": [
       {
-        "hostname": "beta-zone-a.b-cdn.test",
+        "hostname": "https://beta-zone-a.b-cdn.test",
         "id": 2002,
         "name": "beta-zone-a"
       },
       {
-        "hostname": "beta-zone-b.b-cdn.test",
+        "hostname": "https://beta-zone-b.b-cdn.test",
         "id": 2003,
         "name": "beta-zone-b"
       }
     ],
-    "systemHostname": "beta-system.bunny.test",
+    "systemHostname": "https://beta-system.bunny.test",
     "type": "middleware"
   },
   {

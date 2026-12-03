@@ -6,14 +6,14 @@ scenario: show/unreadable-zone-json
   "name": "alpha-standalone",
   "type": "standalone",
   "lastModified": "2026-03-04T05:06:07.891Z",
-  "defaultHostname": "alpha-default.b-cdn.test",
-  "systemHostname": "alpha-system.bunny.test",
+  "defaultHostname": "https://alpha-default.b-cdn.test",
+  "systemHostname": "https://alpha-system.bunny.test",
   "currentReleaseId": 3003,
   "pullZones": [
     {
       "id": 2001,
       "name": "alpha-zone",
-      "hostname": "alpha-zone.b-cdn.test"
+      "hostname": "https://alpha-zone.b-cdn.test"
     }
   ],
   "integration": {

@@ -817,10 +817,10 @@ bunny scripts list --output json
     "name": "my-script",
     "type": "standalone",
     "lastModified": "2026-03-04T05:06:07.891Z",
-    "defaultHostname": "my-script.b-cdn.net",
-    "systemHostname": "my-script.bunny.run",
+    "defaultHostname": "https://my-script.b-cdn.net",
+    "systemHostname": "https://my-script.bunny.run",
     "currentReleaseId": 678,
-    "pullZones": [{ "id": 42, "name": "my-zone", "hostname": "my-zone.b-cdn.net" }],
+    "pullZones": [{ "id": 42, "name": "my-zone", "hostname": "https://my-zone.b-cdn.net" }],
     "integration": null,
     "monthlyRequests": 67890,
     "monthlyCpuTimeMs": 4321,
@@ -829,7 +829,7 @@ bunny scripts list --output json
 ]
 ```
 
-`type` is `standalone` or `middleware`. `integration` is `null`, or `id`, `repositoryId`, `repository` (`id`, `name`, `private`, `templateUrl`) and `deploy` (`branch`, `installCommand`, `buildCommand`, `entryFile`, `createWorkflow`).
+`type` is `standalone` or `middleware`. `defaultHostname`, `systemHostname` and a pull zone's `hostname` are printed exactly as the API reports them for a script. The API has been seen to report them with their scheme (`https://`), so check for one before adding it. `integration` is `null`, or `id`, `repositoryId`, `repository` (`id`, `name`, `private`, `templateUrl`) and `deploy` (`branch`, `installCommand`, `buildCommand`, `entryFile`, `createWorkflow`).
 
 #### `bunny scripts show`
 
