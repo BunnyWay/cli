@@ -1,6 +1,7 @@
 import {
   ALPHA,
   atTerminal,
+  BETA,
   GAMMA,
   LINKED_ALPHA,
   MISSING,
@@ -109,7 +110,30 @@ export const statsScenarios = [
   spawned(
     "stats/no-traffic",
     `scripts stats ${GAMMA}`,
-    "A script without traffic: zeroes, no chart.",
+    "A script whose answer holds no bucket at all: zeroes, no chart. The API was not seen to send this; it sends the next scenario's answer.",
+  ),
+  spawned(
+    "stats/quiet",
+    `scripts stats ${BETA} --from 2026-03-01 --to 2026-03-03`,
+    "A script without traffic, as the API answers for one: a zero for each day of the window and no average.",
+    { declared: ["D10"] },
+  ),
+  spawned(
+    "stats/quiet-no-dates",
+    `scripts stats ${BETA}`,
+    "The same with no window asked: the server's own, a month of days, each an empty bar.",
+  ),
+  spawned(
+    "stats/quiet-json",
+    `scripts stats ${BETA} --from 2026-03-01 --to 2026-03-03 --output json`,
+    "The same under JSON: a bucket per day, each with requests and CPU time of zero and an average of null.",
+    { declared: ["D1", "D10"] },
+  ),
+  spawned(
+    "stats/quiet-hourly-json",
+    `scripts stats ${BETA} --from 2026-03-01 --to 2026-03-01 --hourly --output json`,
+    "By the hour: twenty-four buckets for a window of one day.",
+    { declared: ["D1", "D10"] },
   ),
   spawned(
     "stats/no-traffic-json",

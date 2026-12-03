@@ -625,7 +625,8 @@ export const envScenarios = [
   spawned(
     "env-set/not-found-json",
     `scripts env set A b --id ${MISSING} --output json`,
-    "A missing script: `status: 404`.",
+    "A missing script: `status: 404` and the `field` of the API's error body.",
+    { declared: ["D20"] },
   ),
   spawned(
     "env-set/no-name-no-terminal",
@@ -836,8 +837,8 @@ export const envScenarios = [
   spawned(
     "env-push/not-found-json",
     `scripts env push --all --id ${MISSING} --output json`,
-    "A missing script: `status: 404`, before the file is read.",
-    { files: { ".env": DOTENV } },
+    "A missing script: `status: 404` and the `field` of the API's error body, before the file is read.",
+    { files: { ".env": DOTENV }, declared: ["D20"] },
   ),
   atTerminal(
     "env-push/picked",

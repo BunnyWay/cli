@@ -100,7 +100,7 @@ A script that was never released carries `CurrentReleaseId: -1` (on staging, 202
 
 ## `@bunny.net/scripting/testing`
 
-- `createFakeApi()` is a stateful fake of the bunny.net routes `bunny scripts` calls, as a plain request handler. The snapshots of the CLI and this package's contracts run against the same one.
+- `createFakeApi()` is a stateful fake of the bunny.net routes `bunny scripts` calls, as a plain request handler. The snapshots of the CLI and this package's contracts run against the same one. Its Compute routes answer as a recording of the API did, and the CLI's conformance test holds them to it; the routes still written from the OpenAPI spec are listed in `FROM_SPEC`.
 - `scriptingOverFake(mount)` gives the ports of both contexts over that fake, through the real transport, in memory or over a loopback socket.
 - `seededAccount()` is the account the fake starts with, written as the model reads it: its scripts, their releases and their statistics. `memoryScripting(account)` gives the scripting ports over an account held in memory.
 - `seededPullZones()` is the same for the pull zones the fake starts with, and `memoryPullZoneHostnames(zones)` is the pull-zone port over them.

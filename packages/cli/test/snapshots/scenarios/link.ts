@@ -34,7 +34,8 @@ export const linkScenarios = [
   spawned(
     "link/not-found-json",
     `scripts link --id ${MISSING} --output json`,
-    "A missing script: `status: 404`, nothing written.",
+    "A missing script: `status: 404` and the `field` of the API's error body, nothing written.",
+    { declared: ["D20"] },
   ),
   spawned(
     "link/logged-out",

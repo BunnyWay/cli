@@ -6,16 +6,19 @@
  * in-memory client or on `Bun.serve` unchanged. It reads request bodies and
  * stores what is written: a write is visible to the next read.
  *
- * It refuses what the API refuses. Where the live answer is not recorded yet,
- * the reply is written from the OpenAPI spec and listed in `FROM_SPEC`.
+ * It answers as the API was recorded to answer (the script session, on
+ * staging, 2026-11-18). Where no answer is recorded yet, the reply is written
+ * from the OpenAPI spec and its route is listed in `FROM_SPEC`.
  */
 import {
+  DEFAULT_CODE,
   type FakePullZone,
   type FakeScript,
   type FakeState,
   seedState,
   type WireHostname,
   type WireScript,
+  type WireStatistics,
 } from "./seed.ts";
 
 export interface LoggedRequest {
@@ -50,27 +53,17 @@ export interface FakeApi {
   state: FakeState;
   log: LoggedRequest[];
   faults: Fault[];
-  /** Keys the fake accepts; anything else is answered 401 with an empty body. */
+  /** Keys the fake accepts; anything else is answered 401 with the API's error body. */
   validKeys: Set<string>;
   handle: (request: Request) => Promise<Response>;
 }
 
-/** Replies not yet tied to a recording, by route. Conformance reports this list. */
+/**
+ * Replies not yet tied to a recording, by route. The conformance test fails
+ * while a route a fixture ties is still here; it does not notice a route
+ * taken off without a recording, so that is checked by reading.
+ */
 export const FROM_SPEC: ReadonlyArray<string> = [
-  "GET /compute/script",
-  "POST /compute/script",
-  "GET /compute/script/{id}",
-  "DELETE /compute/script/{id}",
-  "POST /compute/script/{id}/code",
-  "POST /compute/script/{id}/publish",
-  "POST /compute/script/{id}/publish/{uuid}",
-  "GET /compute/script/{id}/releases",
-  "GET /compute/script/{id}/statistics",
-  "GET /compute/script/{id}/secrets",
-  "PUT /compute/script/{id}/variables",
-  "PUT /compute/script/{id}/secrets",
-  "DELETE /compute/script/{id}/variables/{variableId}",
-  "DELETE /compute/script/{id}/secrets/{secretId}",
   "GET /pullzone/{id}",
   "POST /pullzone/{id}/addHostname",
   "DELETE /pullzone/{id}/removeHostname",
@@ -87,6 +80,12 @@ export const OUTSIDE_ROUTES: ReadonlyArray<string> = [
 
 /** Unrecorded: the page size the API uses when none is asked for. */
 export const DEFAULT_PER_PAGE = 1000;
+
+/** The fake's clock. Nothing in it moves. */
+const TODAY = "2026-03-05";
+const NOW = `${TODAY}T12:00:00`;
+/** A read sends a date with no zone and no fraction; the answer to a create carries seven digits. */
+const NOW_WITH_FRACTION = `${NOW}.1234567`;
 
 const JSON_TYPE = "application/json; charset=utf-8";
 
@@ -106,6 +105,23 @@ function refusal(errorKey: string, field: string, message: string): Response {
   return json(400, { ErrorKey: errorKey, Field: field, Message: message });
 }
 
+/** What Compute answers for a script, a variable or a secret that is not there. */
+function notFound(what: string): Response {
+  return json(404, {
+    ErrorKey: "edgeScript.not_found",
+    Field: "EdgeScript",
+    Message: `The requested ${what} was not found`,
+  });
+}
+
+function unauthenticated(): Response {
+  return json(401, {
+    ErrorKey: "authentication.failed",
+    Field: null,
+    Message: "Authentication is required.",
+  });
+}
+
 function page<T>(items: T[], url: URL) {
   const pageNumber = Math.max(1, Number(url.searchParams.get("page") ?? 1));
   const perPage = Math.max(
@@ -122,8 +138,64 @@ function page<T>(items: T[], url: URL) {
   };
 }
 
+/** Hostnames are compared without regard to case. Variable and secret names are not. */
 function sameName(a: string, b: string): boolean {
   return a.toLowerCase() === b.toLowerCase();
+}
+
+/**
+ * The release listing as recorded: the whole history from the asked page on,
+ * whatever `perPage` says, and never a word of more. The offset without
+ * `perPage` is not recorded.
+ */
+function releaseListing(entry: FakeScript, url: URL, paged: boolean) {
+  if (paged) return page(entry.releases, url);
+  const pageNumber = Math.max(1, Number(url.searchParams.get("page") ?? 1));
+  const perPage = Math.max(
+    1,
+    Number(url.searchParams.get("perPage") ?? DEFAULT_PER_PAGE),
+  );
+  return {
+    Items: entry.releases.slice((pageNumber - 1) * perPage),
+    CurrentPage: pageNumber,
+    TotalItems: entry.releases.length,
+    HasMoreItems: false,
+  };
+}
+
+function dayOf(text: string | null, fallback: Date): Date {
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(text ?? "")?.[0];
+  return day ? new Date(`${day}T00:00:00Z`) : fallback;
+}
+
+/**
+ * What the API sends for a script with no traffic: a zero for each day, or
+ * each hour, of the window in the two charts of totals, and no average. The
+ * window runs from the day of `dateFrom` to the end of the day of `dateTo`,
+ * and without them from a month ago to today.
+ */
+function quietStatistics(url: URL): WireStatistics {
+  const today = new Date(`${TODAY}T00:00:00Z`);
+  const monthAgo = new Date(today);
+  monthAgo.setUTCMonth(monthAgo.getUTCMonth() - 1);
+  const from = dayOf(url.searchParams.get("dateFrom"), monthAgo);
+  const to = dayOf(url.searchParams.get("dateTo"), today);
+  const hourly = url.searchParams.get("hourly") === "true";
+  const step = hourly ? 3_600_000 : 86_400_000;
+  const end = to.getTime() + (hourly ? 23 * 3_600_000 : 0);
+  const zeros: Record<string, number> = {};
+  for (let at = from.getTime(); at <= end; at += step) {
+    zeros[`${new Date(at).toISOString().slice(0, 19)}Z`] = 0;
+  }
+  return {
+    TotalRequestsServed: 0,
+    TotalCpuUsed: 0,
+    TotalMonthlyCost: 0,
+    AverageCpuTimePerExecution: 0,
+    RequestsServedChart: zeros,
+    AverageCpuTimeChart: {},
+    TotalCpuTimeChart: { ...zeros },
+  };
 }
 
 const HOSTNAME_PATTERN =
@@ -142,8 +214,7 @@ function withScript(
   then: (entry: FakeScript) => Response,
 ): Response {
   const entry = state.scripts.get(Number(id));
-  // Compute answers a missing script with an empty 404.
-  return entry ? then(entry) : empty(404);
+  return entry ? then(entry) : notFound("Edge Script");
 }
 
 function withZone(
@@ -162,38 +233,35 @@ function bodyField(body: unknown, key: string): unknown {
 }
 
 function publish(entry: FakeScript, uuid: string | null): Response {
-  const now = "2026-03-05T12:00:00Z";
   if (uuid === null) {
-    if (entry.draft === null) {
-      return refusal("script.nothing_to_publish", "Code", "Nothing to publish");
-    }
+    // Every publish makes a release of the script's code, changed or not.
     const id =
       Math.max(3000, ...entry.releases.map((release) => release.Id)) + 1;
     for (const release of entry.releases) release.Status = 0;
     entry.releases.unshift({
       Id: id,
       Deleted: false,
-      Code: entry.draft,
+      Code: entry.code,
       Uuid: `release-uuid-${id}`,
       Note: null,
-      Author: null,
-      AuthorEmail: null,
+      Author: "Fake Author",
+      AuthorEmail: "author@example.com",
       CommitSha: null,
       Status: 1,
-      DateReleased: now,
-      DatePublished: now,
+      DateReleased: NOW,
+      DatePublished: NOW,
     });
-    entry.draft = null;
     entry.script.CurrentReleaseId = id;
     return empty(204);
   }
   const target = entry.releases.find(
     (release) => release.Uuid === uuid && !release.Deleted,
   );
-  if (!target) return empty(404);
+  // An unknown release is a 400 with no body, not a 404.
+  if (!target) return empty(400);
   for (const release of entry.releases) release.Status = 0;
   target.Status = 1;
-  target.DatePublished = now;
+  target.DatePublished = NOW;
   entry.script.CurrentReleaseId = target.Id;
   return empty(204);
 }
@@ -253,7 +321,7 @@ const routes: Array<[string, RegExp, Route]> = [
       const script: WireScript = {
         Id: id,
         Name: name,
-        LastModified: "2026-03-05T12:00:00Z",
+        LastModified: NOW,
         ScriptType: type,
         CurrentReleaseId: -1,
         EdgeScriptVariables: [],
@@ -306,13 +374,10 @@ const routes: Array<[string, RegExp, Route]> = [
         script,
         secrets: [],
         releases: [],
-        draft: null,
-        statistics: {
-          daily: emptyStatistics(),
-          hourly: emptyStatistics(),
-        },
+        code: DEFAULT_CODE,
       });
-      return json(201, script);
+      // The one answer whose date carries a zone.
+      return json(201, { ...script, LastModified: `${NOW_WITH_FRACTION}Z` });
     },
   ],
   [
@@ -339,8 +404,7 @@ const routes: Array<[string, RegExp, Route]> = [
         if (typeof code !== "string") {
           return refusal("script.code_required", "Code", "Code is required.");
         }
-        const live = entry.releases.find((release) => release.Status === 1);
-        entry.draft = live?.Code === code ? null : code;
+        entry.code = code;
         return empty(204);
       }),
   ],
@@ -363,21 +427,22 @@ const routes: Array<[string, RegExp, Route]> = [
     /^\/compute\/script\/(\d+)\/releases$/,
     ({ state, params, url }) =>
       withScript(state, params[0], (entry) =>
-        json(200, page(entry.releases, url)),
+        json(200, releaseListing(entry, url, state.pagedReleases)),
       ),
   ],
   [
     "GET",
     /^\/compute\/script\/(\d+)\/statistics$/,
     ({ state, params, url }) =>
-      withScript(state, params[0], (entry) =>
-        json(
+      withScript(state, params[0], (entry) => {
+        if (!entry.statistics) return json(200, quietStatistics(url));
+        return json(
           200,
           url.searchParams.get("hourly") === "true"
             ? entry.statistics.hourly
             : entry.statistics.daily,
-        ),
-      ),
+        );
+      }),
   ],
   [
     "GET",
@@ -403,27 +468,22 @@ const routes: Array<[string, RegExp, Route]> = [
         if (typeof name !== "string" || name === "") {
           return refusal("variable.name_required", "Name", "Name is required.");
         }
-        if (entry.secrets.some((secret) => sameName(secret.Name, name))) {
-          return refusal(
-            "variable.name_conflict",
-            "Name",
-            "A secret with this name already exists.",
-          );
-        }
-        const existing = entry.script.EdgeScriptVariables.find((variable) =>
-          sameName(variable.Name, name),
+        // A name is its exact spelling, and a secret may hold the same one.
+        const existing = entry.script.EdgeScriptVariables.find(
+          (variable) => variable.Name === name,
         );
         if (existing) {
           existing.DefaultValue = typeof value === "string" ? value : null;
-        } else {
-          entry.script.EdgeScriptVariables.push({
-            Id: state.nextId++,
-            Name: name,
-            Required: bodyField(body, "Required") === true,
-            DefaultValue: typeof value === "string" ? value : null,
-          });
+          return empty(204);
         }
-        return empty(204);
+        const created = {
+          Id: state.nextId++,
+          Name: name,
+          Required: bodyField(body, "Required") === true,
+          DefaultValue: typeof value === "string" ? value : null,
+        };
+        entry.script.EdgeScriptVariables.push(created);
+        return json(200, created);
       }),
   ],
   [
@@ -443,30 +503,19 @@ const routes: Array<[string, RegExp, Route]> = [
             "Secret is required.",
           );
         }
-        const held = entry.script.EdgeScriptVariables.some((variable) =>
-          sameName(variable.Name, name),
-        );
-        if (held) {
-          return refusal(
-            "secret.name_conflict",
-            "Name",
-            "A variable with this name already exists.",
-          );
-        }
-        const existing = entry.secrets.find((secret) =>
-          sameName(secret.Name, name),
-        );
+        // A name is its exact spelling, and a variable may hold the same one.
+        const existing = entry.secrets.find((secret) => secret.Name === name);
         if (existing) {
           existing.value = value;
-        } else {
-          entry.secrets.push({
-            Id: state.nextId++,
-            Name: name,
-            LastModified: "2026-03-05T12:00:00Z",
-            value,
-          });
+          return empty(204);
         }
-        return empty(204);
+        const id = state.nextId++;
+        entry.secrets.push({ Id: id, Name: name, LastModified: NOW, value });
+        return json(200, {
+          Id: id,
+          Name: name,
+          LastModified: NOW_WITH_FRACTION,
+        });
       }),
   ],
   [
@@ -478,7 +527,7 @@ const routes: Array<[string, RegExp, Route]> = [
         const index = variables.findIndex(
           (variable) => variable.Id === Number(params[1]),
         );
-        if (index === -1) return empty(404);
+        if (index === -1) return notFound("environment variable");
         variables.splice(index, 1);
         return empty(204);
       }),
@@ -491,7 +540,7 @@ const routes: Array<[string, RegExp, Route]> = [
         const index = entry.secrets.findIndex(
           (secret) => secret.Id === Number(params[1]),
         );
-        if (index === -1) return empty(404);
+        if (index === -1) return notFound("secret");
         entry.secrets.splice(index, 1);
         return empty(204);
       }),
@@ -644,18 +693,6 @@ const routes: Array<[string, RegExp, Route]> = [
   ],
 ];
 
-function emptyStatistics() {
-  return {
-    TotalRequestsServed: 0,
-    TotalCpuUsed: 0,
-    TotalMonthlyCost: 0,
-    AverageCpuTimePerExecution: 0,
-    RequestsServedChart: {},
-    AverageCpuTimeChart: {},
-    TotalCpuTimeChart: {},
-  };
-}
-
 function findHostname(
   state: FakeState,
   hostname: string,
@@ -726,7 +763,7 @@ export function createFakeApi(options?: {
     };
 
     if (!entry.accessKey || !validKeys.has(entry.accessKey)) {
-      return respond(empty(401));
+      return respond(unauthenticated());
     }
 
     for (const fault of faults) {

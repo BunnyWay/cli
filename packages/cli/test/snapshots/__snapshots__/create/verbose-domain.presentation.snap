@@ -25,7 +25,7 @@ scenario: create/verbose-domain
 [debug] ← Body: {
   "Id": 9001,
   "Name": "my-script",
-  "LastModified": "2026-03-05T12:00:00Z",
+  "LastModified": "2026-03-05T12:00:00.1234567Z",
   "ScriptType": 1,
   "CurrentReleaseId": -1,
   "EdgeScriptVariables": [],

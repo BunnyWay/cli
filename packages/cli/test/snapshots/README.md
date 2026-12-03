@@ -18,10 +18,31 @@ The fake API itself is in the scripting package, `packages/scripting/src/testing
 
 ## Two snapshots per scenario
 
-- `<id>.feature.snap` is what must hold across the rewrite: the writes sent, in order, with their bodies; the set of reads; the processes started; the files left on disk and their modes; the exit code; the parsed JSON document. It changes only under a declared change, named by its D-number in the scenario and in the snapshot's header.
+- `<id>.feature.snap` is what must hold across the rewrite: the writes sent, in order, with their bodies; the set of reads; the processes started; the files left on disk and their modes; the exit code; the parsed JSON document. It changes only under a declared change, named by its D-number in the scenario and in the snapshot's header (the list is below).
 - `<id>.presentation.snap` is the text on stdout and stderr. It may change. Every changed line is read in the pull request.
 
-`scripts/check-scripting-scope.ts` fails a pull request that changes a feature snapshot whose scenario declares no change.
+`scripts/check-scripting-scope.ts` fails a pull request that changes a feature snapshot whose scenario declares no change. It reads no further than that: a scenario that declares any number is open to it, so the diff of a declared scenario is read by a person.
+
+### Declared changes
+
+A declared change is a difference in what a command does that the owner accepted, numbered in the rewrite's plan. The scenarios use these:
+
+| Number | What changes                                                                                                   |
+| ------ | -------------------------------------------------------------------------------------------------------------- |
+| D1     | The JSON documents of `list`, `show`, `stats`, `deployments list`, `domains list`, `create` and `init`         |
+| D4     | No prompt under `--output json`: a missing value fails with a hint naming the flag                             |
+| D5     | `env remove <name> --output json` on a script with nothing to remove prints `{ "removed": false }`             |
+| D6     | `deployments list --limit <n>`                                                                                 |
+| D10    | `stats --from` and `--to` accept ISO 8601 and are sent as UTC instants                                         |
+| D11    | `init --install`                                                                                               |
+| D12    | Processes started by `init` do not receive the CLI's credentials                                               |
+| D13    | A link or a template cannot make a command write outside the project                                           |
+| D16    | An answer that does not decode fails the command                                                               |
+| D17    | An id that is not a positive whole number is refused before any request                                        |
+| D19    | An answer sent as JSON that does not parse is an error quoting none of it, exit 1                              |
+| D20    | Not a change of the CLI: the fake API's answer changed when it was aligned with a recording (since 2026-11-19) |
+
+D20 is the exception in kind, and the owner has not ruled on it yet. It fits a scenario when no file a command runs is in the change and the fake's new answer is tied to a recording. `reviewer/cli.md` holds the rulings on the commands that have moved, with their reasons; D4, D5, D11 and D12 belong to commands that have not, and are defined in the rewrite's plan.
 
 ## Two harnesses
 
@@ -59,7 +80,7 @@ Each scenario file repeats what it leaves out, and why.
 
 This is the harness half of Phase 0 of the rewrite. The other half needs recordings of the real API, described in `conformance/README.md`, and is not done:
 
-- The fake API is written from the OpenAPI spec. No reply of the fake is tied to the real API yet, and the conformance test prints the list of routes still written from the spec on every run (no route is tied yet). The script session was recorded on staging on 2026-11-18; its capture is outside the repository, no fixture has been made from it, and production has not been recorded.
+- The fake API answers the Compute routes as the script session recorded on staging on 2026-11-18 did (`conformance/fixtures/script.json`), and the conformance test fails on any difference. The pull-zone routes and `GET /dnszone` are still written from the OpenAPI spec; the test prints that list on every run. Production has not been recorded.
 - The table saying which command may migrate is not filled in. It depends on what the recordings show: date formats, the status of each write, error bodies, paging, name rules.
 - No command migrates before that table has a row for it, with two exceptions the owner made. On 2026-11-16 `env list` moved to Effect in the tree, and on 2026-11-18 `list`, `show`, `stats` and `deployments list` followed, all five checked against the fake API only. **None of the five may be released before the recordings show that the routes it calls decode**:
 
@@ -73,7 +94,7 @@ This is the harness half of Phase 0 of the rewrite. The other half needs recordi
 
   `GET /compute/script` is the picker's listing, for the commands that have one. Each of the two changesets carries a HOLD sentence saying the same.
 
-- Two things about these commands are known from the recording (on staging, 2026-11-18; production not recorded): a script that was never released carries `CurrentReleaseId: -1`, which the fake now sends, and a date arrives without a zone and means UTC. That a date may arrive as `null` or as the zero date is still how the fake answers, not something recorded: neither was seen.
+- Two things about these commands are known from the recording (on staging, 2026-11-18; production not recorded): a script that was never released carries `CurrentReleaseId: -1`, which the fake now sends, and a date arrives without a zone and means UTC. That a date may arrive as `null` or as the zero date is what the fake's seeded scripts hold, not something recorded: neither was seen. `conformance/README.md` lists what the seeded account holds beyond the recording.
 - An API that cannot be reached at all has no scenario.
 
 ## Running
@@ -92,7 +113,7 @@ Read the diff of `__snapshots__/` before committing it. A snapshot regenerated t
 
 The files under `targets/__snapshots__/` are different: they are the documents the rewrite must reach, written before the code. They are never regenerated, and the scope check fails on any change to one.
 
-`targets/targets.test.ts` keeps two lists for them. `REACHED` names the scenarios whose command has moved and whose snapshot document now equals its target; the test fails if one stops equalling it, and an entry never leaves the list. `NO_TARGET` names the scenarios that print a redefined document and have no target, each with its reason: they were added with their command, after the targets were frozen. Every document a moved command prints is held to its schema, target or not. `targets/fixtures/show-before.json` is the document `show` printed before it moved; the tests of the reference mapping run on it, now that no snapshot holds an old `show` document.
+`targets/targets.test.ts` keeps two lists for them. `REACHED` names the scenarios whose command has moved and whose snapshot document now equals its target; the test fails if one stops equalling it, and an entry never leaves the list. `NO_TARGET` names the scenarios that print a redefined document and have no target, each with its reason: they were added after the targets were frozen, with their command or when the fake API was aligned with a recording. Every document a moved command prints is held to its schema, target or not. `targets/fixtures/show-before.json` is the document `show` printed before it moved; the tests of the reference mapping run on it, now that no snapshot holds an old `show` document.
 
 ## Adding a scenario
 

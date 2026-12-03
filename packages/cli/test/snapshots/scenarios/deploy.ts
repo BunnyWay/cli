@@ -68,15 +68,19 @@ export const deployScenarios = [
   spawned(
     "deploy/nothing-to-publish",
     `scripts deploy dist/index.js ${ALPHA}`,
-    "Publishing unchanged code: the API's 400 message is shown; the upload was already sent.",
+    "A publish the API refuses: its 400 message is shown; the upload was already sent. The refusal is a fault: the recorded API publishes unchanged code and was not seen to refuse.",
     {
       files: BUILD,
-      api: (fake) => {
-        const live = fake.state.scripts
-          .get(IDS.alpha)
-          ?.releases.find((release) => release.Status === 1);
-        if (live) live.Code = BUILD["dist/index.js"];
-      },
+      api: fault({
+        method: "POST",
+        path: /\/publish$/,
+        status: 400,
+        body: {
+          ErrorKey: "script.nothing_to_publish",
+          Field: "Code",
+          Message: "Nothing to publish",
+        },
+      }),
     },
   ),
   spawned(
@@ -85,19 +89,23 @@ export const deployScenarios = [
     "The same under JSON: `status: 400` and `field` from the API's error body.",
     {
       files: BUILD,
-      api: (fake) => {
-        const live = fake.state.scripts
-          .get(IDS.alpha)
-          ?.releases.find((release) => release.Status === 1);
-        if (live) live.Code = BUILD["dist/index.js"];
-      },
+      api: fault({
+        method: "POST",
+        path: /\/publish$/,
+        status: 400,
+        body: {
+          ErrorKey: "script.nothing_to_publish",
+          Field: "Code",
+          Message: "Nothing to publish",
+        },
+      }),
     },
   ),
   spawned(
     "deploy/not-found-json",
     `scripts deploy dist/index.js ${MISSING} --output json`,
-    "A missing script fails on the upload with `status: 404`.",
-    { files: BUILD },
+    "A missing script fails on the upload with `status: 404` and the `field` of the API's error body.",
+    { files: BUILD, declared: ["D20"] },
   ),
   spawned(
     "deploy/unreadable-zone",

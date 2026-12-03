@@ -1,7 +1,7 @@
 scenario: env-push/not-found-json
 harness: spawned
 argv: scripts env push --all --id 1999 --output json
-declared changes: (none)
+declared changes: D20
 
 exit: 1
 
@@ -23,5 +23,6 @@ files:
 json document, keys sorted:
   {
     "error": "<wording>",
+    "field": "EdgeScript",
     "status": 404
   }

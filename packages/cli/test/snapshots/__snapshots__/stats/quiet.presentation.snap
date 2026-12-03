@@ -1,0 +1,19 @@
+scenario: stats/quiet
+
+--- stdout
+ Key                   Value                  
+ Script                beta-middleware        
+ Period                2026-03-01 → 2026-03-03
+ Total Requests        0                      
+ Total CPU             0ms                    
+ Avg CPU / Execution   0.00ms                 
+ Total Cost            $0.00                  
+
+  Mar 1, 2026  ░░░░░░░░░░░░░░░░░░░░░░░░  0
+  Mar 2, 2026  ░░░░░░░░░░░░░░░░░░░░░░░░  0
+  Mar 3, 2026  ░░░░░░░░░░░░░░░░░░░░░░░░  0
+
+--- stderr
+  Requests served
+
+--- end

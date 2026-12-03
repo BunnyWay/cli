@@ -74,7 +74,8 @@ export const domainsScenarios = [
   spawned(
     "domains-list/script-not-found-json",
     `scripts domains list ${MISSING} --output json`,
-    "A missing script: `status: 404`.",
+    "A missing script: `status: 404` and the `field` of the API's error body.",
+    { declared: ["D20"] },
   ),
   spawned(
     "domains-list/no-id",

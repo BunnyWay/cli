@@ -4,7 +4,8 @@
  * - The **feature snapshot** is what must hold across the rewrite: the writes
  *   sent (in order), the reads sent (as a set), the processes started, the
  *   files left on disk with their modes, the exit code, and the parsed JSON
- *   document. It changes only under a declared change (a D-number).
+ *   document. It changes only under a declared change (a D-number; the
+ *   README beside the scenarios lists them).
  * - The **presentation snapshot** is the text on stdout and stderr. It may
  *   change, and every changed line is read in the pull request.
  *

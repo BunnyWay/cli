@@ -14,6 +14,7 @@ import {
   type FakeState,
   FROM_SPEC,
   IDS,
+  seedState,
 } from "@bunny.net/scripting/testing";
 import { ROUTE_NAMES, routeName } from "./routes.ts";
 import { sanitiseCapture } from "./sanitise.ts";
@@ -28,6 +29,7 @@ import {
   compareRequests,
   compareResponses,
   countOmittedKeys,
+  countUnsentShapes,
 } from "./shape.ts";
 import {
   type Fixture,
@@ -56,6 +58,27 @@ export const SUBSET_LABELS: Readonly<Record<string, string>> = {
   "dnszone/list": "the fake's DNS zone holds Id and Domain only",
   "dnszone/search": "as dnszone/list",
 };
+
+/**
+ * Exchanges whose list holds what the recorded account held. Every element
+ * the fake sends must match a recorded one; the recorded shapes the fake does
+ * not send are counted, not failed.
+ */
+export const ACCOUNT_LABELS: Readonly<Record<string, string>> = {
+  "scripts/list":
+    "the listing of the recorded account; the replay's account holds the session's script alone",
+};
+
+/**
+ * The account a replay starts on: the seeded one without its scripts. The
+ * seeded scripts carry forms the API was not seen to send, on purpose (see
+ * `seed.ts`), so a listing that held them would not be the handler's work.
+ */
+export function replayState(): FakeState {
+  const state = seedState();
+  state.scripts.clear();
+  return state;
+}
 
 export function replayParams(
   session: SessionName,
@@ -111,7 +134,10 @@ export async function replayOnFake(
   wrap: (transport: Transport) => Transport = (transport) => transport,
   seed: ReplaySeed = { matchingDnsZone: false, otherDnsZone: false },
 ): Promise<Replay> {
-  const fake = createFakeApi({ validKeys: [REPLAY_KEY] });
+  const fake = createFakeApi({
+    state: replayState(),
+    validKeys: [REPLAY_KEY],
+  });
   const params = replayParams(session, options);
   if (seed.matchingDnsZone) {
     fake.state.dnsZones.push({ Id: 7001, Domain: REPLAY_DOMAIN });
@@ -165,6 +191,8 @@ export interface Comparison {
   mismatches: string[];
   /** For `SUBSET_LABELS`: how many recorded keys the fake does not serve. */
   omitted: Array<{ label: string; keys: number }>;
+  /** For `ACCOUNT_LABELS`: how many recorded elements nothing the fake sent matches. */
+  unsent: Array<{ label: string; shapes: number }>;
 }
 
 function routeOf(exchange: FixtureExchange): string {
@@ -178,6 +206,7 @@ export function compareFixture(
 ): Comparison {
   const mismatches: string[] = [];
   const omitted: Comparison["omitted"] = [];
+  const unsent: Comparison["unsent"] = [];
   const byLabel = new Map(
     replayed.exchanges.map((exchange) => [exchange.label, exchange]),
   );
@@ -200,9 +229,13 @@ export function compareFixture(
       continue;
     }
     const subset = exchange.label in SUBSET_LABELS;
+    const account = exchange.label in ACCOUNT_LABELS;
     const lines = [
       ...compareRequests(exchange.request, actual.request),
-      ...compareResponses(exchange.response, actual.response, { subset }),
+      ...compareResponses(exchange.response, actual.response, {
+        subset,
+        account,
+      }),
     ];
     mismatches.push(...lines.map((line) => `${where}: ${line}`));
     if (subset) {
@@ -211,8 +244,19 @@ export function compareFixture(
         keys: countOmittedKeys(exchange.response.body, actual.response.body),
       });
     }
+    if (account) {
+      const items = (body: unknown) =>
+        isRecord(body) ? body.Items : undefined;
+      unsent.push({
+        label: exchange.label,
+        shapes: countUnsentShapes(
+          items(exchange.response.body),
+          items(actual.response.body),
+        ),
+      });
+    }
   }
-  return { mismatches, omitted };
+  return { mismatches, omitted, unsent };
 }
 
 export const FIXTURES_DIRECTORY = join(import.meta.dir, "fixtures");

@@ -1,14 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { createFakeApi, FROM_SPEC } from "@bunny.net/scripting/testing";
 import {
-  createFakeApi,
-  FROM_SPEC,
-  seedState,
-} from "@bunny.net/scripting/testing";
-import {
+  ACCOUNT_LABELS,
   committedFixtures,
   compareFixture,
   renderRouteReport,
   replayOnFake,
+  replayState,
   routeReport,
   SUBSET_LABELS,
   seedFor,
@@ -69,6 +67,11 @@ describe("committed fixtures against the fake API", () => {
           `  ${file} ${label}: ${keys} recorded keys the fake does not serve (${SUBSET_LABELS[label]})`,
         );
       }
+      for (const { label, shapes } of comparison.unsent) {
+        notes.push(
+          `  ${file} ${label}: ${shapes} recorded shapes the fake does not send (${ACCOUNT_LABELS[label]})`,
+        );
+      }
       const recorded = new Set(fixture.exchanges.map((entry) => entry.label));
       const missing = (await sessionLabels(fixture.session)).filter(
         (label) => !recorded.has(label),
@@ -84,6 +87,8 @@ describe("committed fixtures against the fake API", () => {
     console.log([renderRouteReport(report), ...notes].join("\n"));
 
     expect(mismatches).toEqual([]);
+    // A route a fixture ties is no longer "from the spec": the fake's list must lose it.
+    expect(report.stale).toEqual([]);
     // Every route is in exactly one of the two lists.
     expect([...report.tied, ...report.fromSpec].sort()).toEqual(
       [...new Set([...FROM_SPEC, ...ROUTE_NAMES, ...report.tied])].sort(),
@@ -108,7 +113,7 @@ describe("the sessions, run against the fake API", () => {
     const name = `${session}${issue ? " with --issue" : ""}`;
 
     test(`${name}: runs to its end and leaves the account as it found it`, async () => {
-      const before = snapshot(seedState());
+      const before = snapshot(replayState());
       const { fake, result } = await replayOnFake(session, { issue });
       expect(result.error).toBeUndefined();
       expect(result.leftBehind).toEqual([]);
@@ -177,7 +182,7 @@ describe("the sessions, run against the fake API", () => {
 
     for (const lost of ["request", "reply"] as const) {
       test(`${name}: a ${lost} lost at any step still removes what was created`, async () => {
-        const before = snapshot(seedState());
+        const before = snapshot(replayState());
         const clean = await replayOnFake(session, { issue });
         // A clean run sends nothing but its recorded steps: no cleanup is left to do.
         const total = clean.result.capture.exchanges.length;
@@ -232,7 +237,7 @@ describe("the sessions, run against the fake API", () => {
     expect(result.leftBehind).toEqual([
       'Edge Script "cli-conformance-replay" (the API answered 500)',
     ]);
-    expect(fake.state.scripts.size).toBe(seedState().scripts.size + 1);
+    expect(fake.state.scripts.size).toBe(1);
   });
 
   test("a fixture recorded on an account with DNS zones is replayed with DNS zones", async () => {

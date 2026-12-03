@@ -76,16 +76,29 @@ export const statisticsRepositoryContract =
             buckets.some((bucket) => Option.contains(bucket.requests, 0)),
           ).toBe(true);
         }),
-    "a script that served nothing has a report of zeroes and no bucket": (s) =>
-      Effect.gen(function* () {
-        expect(yield* s.repository.query(s.idle, ANYTHING)).toEqual({
-          totalRequests: 0,
-          totalCpuTimeMs: 0,
-          averageCpuTimeMs: 0,
-          totalMonthlyCost: 0,
-          buckets: [],
-        });
-      }),
+    "a script that served nothing has totals of zero, and no bucket of its report counts anything":
+      (s) =>
+        Effect.gen(function* () {
+          // The API sends such a script a bucket of zeroes for each step of the window; a subject may hold none.
+          const { buckets, ...totals } = yield* s.repository.query(
+            s.idle,
+            ANYTHING,
+          );
+          expect(totals).toEqual({
+            totalRequests: 0,
+            totalCpuTimeMs: 0,
+            averageCpuTimeMs: 0,
+            totalMonthlyCost: 0,
+          });
+          expect(
+            buckets.filter(
+              (bucket) =>
+                !Option.contains(bucket.requests, 0) ||
+                !Option.contains(bucket.totalCpuTimeMs, 0) ||
+                Option.isSome(bucket.averageCpuTimeMs),
+            ),
+          ).toEqual([]);
+        }),
     "a window, with either end alone or both, is taken and answered": (s) =>
       Effect.gen(function* () {
         const from = Option.some(new Date("2026-03-01T00:00:00.000Z"));

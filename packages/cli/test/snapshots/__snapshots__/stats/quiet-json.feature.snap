@@ -1,0 +1,46 @@
+scenario: stats/quiet-json
+harness: spawned
+argv: scripts stats 1002 --from 2026-03-01 --to 2026-03-03 --output json
+declared changes: D1, D10
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1002
+  GET /compute/script/1002/statistics?dateFrom=2026-03-01T00%3A00%3A00.000Z&dateTo=2026-03-03T00%3A00%3A00.000Z
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "averageCpuTimeMs": 0,
+    "buckets": [
+      {
+        "averageCpuTimeMs": null,
+        "requests": 0,
+        "time": "2026-03-01T00:00:00Z",
+        "totalCpuTimeMs": 0
+      },
+      {
+        "averageCpuTimeMs": null,
+        "requests": 0,
+        "time": "2026-03-02T00:00:00Z",
+        "totalCpuTimeMs": 0
+      },
+      {
+        "averageCpuTimeMs": null,
+        "requests": 0,
+        "time": "2026-03-03T00:00:00Z",
+        "totalCpuTimeMs": 0
+      }
+    ],
+    "from": "2026-03-01T00:00:00.000Z",
+    "hourly": false,
+    "to": "2026-03-03T00:00:00.000Z",
+    "totalCpuTimeMs": 0,
+    "totalMonthlyCost": 0,
+    "totalRequests": 0
+  }

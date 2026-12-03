@@ -1,0 +1,1680 @@
+{
+  "session": "script",
+  "options": {
+    "issue": false
+  },
+  "exchanges": [
+    {
+      "label": "script/create",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/compute/script",
+        "query": [],
+        "body": {
+          "Name": "string",
+          "ScriptType": 1,
+          "CreateLinkedPullZone": false
+        }
+      },
+      "response": {
+        "status": 201,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "LastModified": "2001-02-03T04:05:06.1234567Z",
+          "ScriptType": 1,
+          "CurrentReleaseId": 1,
+          "EdgeScriptVariables": [],
+          "Deleted": false,
+          "LinkedPullZones": [],
+          "Integration": null,
+          "DefaultHostname": null,
+          "SystemHostname": null,
+          "DeploymentKey": "string",
+          "RepositoryId": null,
+          "IntegrationId": null,
+          "MonthlyCost": 1,
+          "MonthlyRequestCount": 1,
+          "MonthlyCpuTime": 1
+        }
+      }
+    },
+    {
+      "label": "scripts/list",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script",
+        "query": [
+          {
+            "name": "includeLinkedPullzones",
+            "value": "true"
+          },
+          {
+            "name": "type",
+            "value": "1"
+          },
+          {
+            "name": "type",
+            "value": "2"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Items": [
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 2,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [],
+              "Deleted": false,
+              "LinkedPullZones": [
+                {
+                  "Id": 1,
+                  "PullZoneName": "string",
+                  "DefaultHostname": "string"
+                }
+              ],
+              "Integration": null,
+              "DefaultHostname": "string",
+              "SystemHostname": "string",
+              "DeploymentKey": "string",
+              "RepositoryId": null,
+              "IntegrationId": null,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 1,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [],
+              "Deleted": false,
+              "LinkedPullZones": [
+                {
+                  "Id": 1,
+                  "PullZoneName": "string",
+                  "DefaultHostname": "string"
+                }
+              ],
+              "Integration": null,
+              "DefaultHostname": "string",
+              "SystemHostname": "string",
+              "DeploymentKey": "string",
+              "RepositoryId": null,
+              "IntegrationId": null,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 1,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [
+                {
+                  "Id": 1,
+                  "Name": "string",
+                  "Required": false,
+                  "DefaultValue": "string"
+                }
+              ],
+              "Deleted": false,
+              "LinkedPullZones": [
+                {
+                  "Id": 1,
+                  "PullZoneName": "string",
+                  "DefaultHostname": "string"
+                }
+              ],
+              "Integration": null,
+              "DefaultHostname": "string",
+              "SystemHostname": "string",
+              "DeploymentKey": "string",
+              "RepositoryId": null,
+              "IntegrationId": null,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 1,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [],
+              "Deleted": false,
+              "LinkedPullZones": [],
+              "Integration": null,
+              "DefaultHostname": null,
+              "SystemHostname": null,
+              "DeploymentKey": null,
+              "RepositoryId": null,
+              "IntegrationId": null,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 1,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [],
+              "Deleted": false,
+              "LinkedPullZones": [
+                {
+                  "Id": 1,
+                  "PullZoneName": "string",
+                  "DefaultHostname": "string"
+                }
+              ],
+              "Integration": null,
+              "DefaultHostname": "string",
+              "SystemHostname": "string",
+              "DeploymentKey": null,
+              "RepositoryId": null,
+              "IntegrationId": null,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 1,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [],
+              "Deleted": false,
+              "LinkedPullZones": [],
+              "Integration": null,
+              "DefaultHostname": null,
+              "SystemHostname": null,
+              "DeploymentKey": "string",
+              "RepositoryId": null,
+              "IntegrationId": null,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 1,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [
+                {
+                  "Id": 1,
+                  "Name": "string",
+                  "Required": false,
+                  "DefaultValue": "string"
+                }
+              ],
+              "Deleted": false,
+              "LinkedPullZones": [
+                {
+                  "Id": 1,
+                  "PullZoneName": "string",
+                  "DefaultHostname": "string"
+                }
+              ],
+              "Integration": null,
+              "DefaultHostname": "string",
+              "SystemHostname": "string",
+              "DeploymentKey": null,
+              "RepositoryId": null,
+              "IntegrationId": null,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 2,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [],
+              "Deleted": false,
+              "LinkedPullZones": [],
+              "Integration": null,
+              "DefaultHostname": null,
+              "SystemHostname": null,
+              "DeploymentKey": "string",
+              "RepositoryId": null,
+              "IntegrationId": null,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            },
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06",
+              "ScriptType": 1,
+              "CurrentReleaseId": 1,
+              "EdgeScriptVariables": [],
+              "Deleted": false,
+              "LinkedPullZones": [
+                {
+                  "Id": 1,
+                  "PullZoneName": "string",
+                  "DefaultHostname": "string"
+                }
+              ],
+              "Integration": null,
+              "DefaultHostname": "string",
+              "SystemHostname": "string",
+              "DeploymentKey": "string",
+              "RepositoryId": 1,
+              "IntegrationId": null,
+              "MonthlyCost": 1,
+              "MonthlyRequestCount": 1,
+              "MonthlyCpuTime": 1
+            }
+          ],
+          "CurrentPage": 1,
+          "TotalItems": 1,
+          "HasMoreItems": false
+        }
+      }
+    },
+    {
+      "label": "scripts/list/rejected-key",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script",
+        "query": [
+          {
+            "name": "includeLinkedPullzones",
+            "value": "true"
+          },
+          {
+            "name": "type",
+            "value": "1"
+          },
+          {
+            "name": "type",
+            "value": "2"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 401,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "ErrorKey": "string",
+          "Field": null,
+          "Message": "string"
+        }
+      }
+    },
+    {
+      "label": "script/get",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "LastModified": "2001-02-03T04:05:06",
+          "ScriptType": 1,
+          "CurrentReleaseId": 1,
+          "EdgeScriptVariables": [],
+          "Deleted": false,
+          "LinkedPullZones": [],
+          "Integration": null,
+          "DefaultHostname": null,
+          "SystemHostname": null,
+          "DeploymentKey": "string",
+          "RepositoryId": null,
+          "IntegrationId": null,
+          "MonthlyCost": 1,
+          "MonthlyRequestCount": 1,
+          "MonthlyCpuTime": 1
+        }
+      }
+    },
+    {
+      "label": "script/get/missing",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 404,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "ErrorKey": "string",
+          "Field": "string",
+          "Message": "string"
+        }
+      }
+    },
+    {
+      "label": "secrets/list/empty",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/secrets",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Secrets": []
+        }
+      }
+    },
+    {
+      "label": "releases/list/empty",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/releases",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Items": [],
+          "CurrentPage": 1,
+          "TotalItems": 1,
+          "HasMoreItems": false
+        }
+      }
+    },
+    {
+      "label": "publish/nothing-uploaded",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/compute/script/{id}/publish",
+        "query": [],
+        "body": {}
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "code/upload",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/compute/script/{id}/code",
+        "query": [],
+        "body": {
+          "Code": "string"
+        }
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "releases/list/before-publish",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/releases",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Items": [
+            {
+              "Id": 1,
+              "Deleted": false,
+              "Code": "string",
+              "Uuid": "string",
+              "Note": null,
+              "Author": "string",
+              "AuthorEmail": "string",
+              "CommitSha": null,
+              "Status": 1,
+              "DateReleased": "2001-02-03T04:05:06",
+              "DatePublished": "2001-02-03T04:05:06"
+            }
+          ],
+          "CurrentPage": 1,
+          "TotalItems": 1,
+          "HasMoreItems": false
+        }
+      }
+    },
+    {
+      "label": "publish",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/compute/script/{id}/publish",
+        "query": [],
+        "body": {}
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "publish/nothing-changed",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/compute/script/{id}/publish",
+        "query": [],
+        "body": {}
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "code/upload/revision-2",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/compute/script/{id}/code",
+        "query": [],
+        "body": {
+          "Code": "string"
+        }
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "publish/revision-2",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/compute/script/{id}/publish",
+        "query": [],
+        "body": {}
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "code/upload/revision-3",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/compute/script/{id}/code",
+        "query": [],
+        "body": {
+          "Code": "string"
+        }
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "publish/revision-3",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/compute/script/{id}/publish",
+        "query": [],
+        "body": {}
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "releases/list",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/releases",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Items": [
+            {
+              "Id": 1,
+              "Deleted": false,
+              "Code": "string",
+              "Uuid": "string",
+              "Note": null,
+              "Author": "string",
+              "AuthorEmail": "string",
+              "CommitSha": null,
+              "Status": 1,
+              "DateReleased": "2001-02-03T04:05:06",
+              "DatePublished": "2001-02-03T04:05:06"
+            },
+            {
+              "Id": 1,
+              "Deleted": false,
+              "Code": "string",
+              "Uuid": "string",
+              "Note": null,
+              "Author": "string",
+              "AuthorEmail": "string",
+              "CommitSha": null,
+              "Status": 0,
+              "DateReleased": "2001-02-03T04:05:06",
+              "DatePublished": "2001-02-03T04:05:06"
+            }
+          ],
+          "CurrentPage": 1,
+          "TotalItems": 1,
+          "HasMoreItems": false
+        }
+      }
+    },
+    {
+      "label": "releases/list/paged",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/releases",
+        "query": [
+          {
+            "name": "page",
+            "value": "1"
+          },
+          {
+            "name": "perPage",
+            "value": "1000"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Items": [
+            {
+              "Id": 1,
+              "Deleted": false,
+              "Code": "string",
+              "Uuid": "string",
+              "Note": null,
+              "Author": "string",
+              "AuthorEmail": "string",
+              "CommitSha": null,
+              "Status": 1,
+              "DateReleased": "2001-02-03T04:05:06",
+              "DatePublished": "2001-02-03T04:05:06"
+            },
+            {
+              "Id": 1,
+              "Deleted": false,
+              "Code": "string",
+              "Uuid": "string",
+              "Note": null,
+              "Author": "string",
+              "AuthorEmail": "string",
+              "CommitSha": null,
+              "Status": 0,
+              "DateReleased": "2001-02-03T04:05:06",
+              "DatePublished": "2001-02-03T04:05:06"
+            }
+          ],
+          "CurrentPage": 1,
+          "TotalItems": 1,
+          "HasMoreItems": false
+        }
+      }
+    },
+    {
+      "label": "releases/list/page-of-one",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/releases",
+        "query": [
+          {
+            "name": "page",
+            "value": "1"
+          },
+          {
+            "name": "perPage",
+            "value": "1"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Items": [
+            {
+              "Id": 1,
+              "Deleted": false,
+              "Code": "string",
+              "Uuid": "string",
+              "Note": null,
+              "Author": "string",
+              "AuthorEmail": "string",
+              "CommitSha": null,
+              "Status": 1,
+              "DateReleased": "2001-02-03T04:05:06",
+              "DatePublished": "2001-02-03T04:05:06"
+            },
+            {
+              "Id": 1,
+              "Deleted": false,
+              "Code": "string",
+              "Uuid": "string",
+              "Note": null,
+              "Author": "string",
+              "AuthorEmail": "string",
+              "CommitSha": null,
+              "Status": 0,
+              "DateReleased": "2001-02-03T04:05:06",
+              "DatePublished": "2001-02-03T04:05:06"
+            }
+          ],
+          "CurrentPage": 1,
+          "TotalItems": 1,
+          "HasMoreItems": false
+        }
+      }
+    },
+    {
+      "label": "releases/list/second-page",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/releases",
+        "query": [
+          {
+            "name": "page",
+            "value": "2"
+          },
+          {
+            "name": "perPage",
+            "value": "1"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Items": [
+            {
+              "Id": 1,
+              "Deleted": false,
+              "Code": "string",
+              "Uuid": "string",
+              "Note": null,
+              "Author": "string",
+              "AuthorEmail": "string",
+              "CommitSha": null,
+              "Status": 0,
+              "DateReleased": "2001-02-03T04:05:06",
+              "DatePublished": "2001-02-03T04:05:06"
+            }
+          ],
+          "CurrentPage": 1,
+          "TotalItems": 1,
+          "HasMoreItems": false
+        }
+      }
+    },
+    {
+      "label": "releases/list/past-the-end",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/releases",
+        "query": [
+          {
+            "name": "page",
+            "value": "99"
+          },
+          {
+            "name": "perPage",
+            "value": "1"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Items": [],
+          "CurrentPage": 1,
+          "TotalItems": 1,
+          "HasMoreItems": false
+        }
+      }
+    },
+    {
+      "label": "publish/by-uuid",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/compute/script/{id}/publish/{uuid}",
+        "query": [],
+        "body": {}
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "releases/list/after-rollback",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/releases",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Items": [
+            {
+              "Id": 1,
+              "Deleted": false,
+              "Code": "string",
+              "Uuid": "string",
+              "Note": null,
+              "Author": "string",
+              "AuthorEmail": "string",
+              "CommitSha": null,
+              "Status": 0,
+              "DateReleased": "2001-02-03T04:05:06",
+              "DatePublished": "2001-02-03T04:05:06"
+            },
+            {
+              "Id": 1,
+              "Deleted": false,
+              "Code": "string",
+              "Uuid": "string",
+              "Note": null,
+              "Author": "string",
+              "AuthorEmail": "string",
+              "CommitSha": null,
+              "Status": 1,
+              "DateReleased": "2001-02-03T04:05:06",
+              "DatePublished": "2001-02-03T04:05:06"
+            }
+          ],
+          "CurrentPage": 1,
+          "TotalItems": 1,
+          "HasMoreItems": false
+        }
+      }
+    },
+    {
+      "label": "publish/by-uuid/unknown",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/compute/script/{id}/publish/{uuid}",
+        "query": [],
+        "body": {}
+      },
+      "response": {
+        "status": 400,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "script/get/after-publish",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "LastModified": "2001-02-03T04:05:06",
+          "ScriptType": 1,
+          "CurrentReleaseId": 1,
+          "EdgeScriptVariables": [],
+          "Deleted": false,
+          "LinkedPullZones": [],
+          "Integration": null,
+          "DefaultHostname": null,
+          "SystemHostname": null,
+          "DeploymentKey": "string",
+          "RepositoryId": null,
+          "IntegrationId": null,
+          "MonthlyCost": 1,
+          "MonthlyRequestCount": 1,
+          "MonthlyCpuTime": 1
+        }
+      }
+    },
+    {
+      "label": "stats/no-dates",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/statistics",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "TotalRequestsServed": 1,
+          "TotalCpuUsed": 1,
+          "TotalMonthlyCost": 1,
+          "AverageCpuTimePerExecution": 1,
+          "RequestsServedChart": {
+            "2001-02-03T04:05:06Z": 1
+          },
+          "AverageCpuTimeChart": {},
+          "TotalCpuTimeChart": {
+            "2001-02-03T04:05:06Z": 1
+          }
+        }
+      }
+    },
+    {
+      "label": "stats/date-only",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/statistics",
+        "query": [
+          {
+            "name": "dateFrom",
+            "value": "2001-02-03"
+          },
+          {
+            "name": "dateTo",
+            "value": "2001-02-03"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "TotalRequestsServed": 1,
+          "TotalCpuUsed": 1,
+          "TotalMonthlyCost": 1,
+          "AverageCpuTimePerExecution": 1,
+          "RequestsServedChart": {
+            "2001-02-03T04:05:06Z": 1
+          },
+          "AverageCpuTimeChart": {},
+          "TotalCpuTimeChart": {
+            "2001-02-03T04:05:06Z": 1
+          }
+        }
+      }
+    },
+    {
+      "label": "stats/date-only/hourly",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/statistics",
+        "query": [
+          {
+            "name": "dateFrom",
+            "value": "2001-02-03"
+          },
+          {
+            "name": "dateTo",
+            "value": "2001-02-03"
+          },
+          {
+            "name": "hourly",
+            "value": "true"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "TotalRequestsServed": 1,
+          "TotalCpuUsed": 1,
+          "TotalMonthlyCost": 1,
+          "AverageCpuTimePerExecution": 1,
+          "RequestsServedChart": {
+            "2001-02-03T04:05:06Z": 1
+          },
+          "AverageCpuTimeChart": {},
+          "TotalCpuTimeChart": {
+            "2001-02-03T04:05:06Z": 1
+          }
+        }
+      }
+    },
+    {
+      "label": "stats/iso",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/statistics",
+        "query": [
+          {
+            "name": "dateFrom",
+            "value": "2001-02-03T04:05:06.123Z"
+          },
+          {
+            "name": "dateTo",
+            "value": "2001-02-03T04:05:06.123Z"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "TotalRequestsServed": 1,
+          "TotalCpuUsed": 1,
+          "TotalMonthlyCost": 1,
+          "AverageCpuTimePerExecution": 1,
+          "RequestsServedChart": {
+            "2001-02-03T04:05:06Z": 1
+          },
+          "AverageCpuTimeChart": {},
+          "TotalCpuTimeChart": {
+            "2001-02-03T04:05:06Z": 1
+          }
+        }
+      }
+    },
+    {
+      "label": "stats/iso/hourly",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/statistics",
+        "query": [
+          {
+            "name": "dateFrom",
+            "value": "2001-02-03T04:05:06.123Z"
+          },
+          {
+            "name": "dateTo",
+            "value": "2001-02-03T04:05:06.123Z"
+          },
+          {
+            "name": "hourly",
+            "value": "true"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "TotalRequestsServed": 1,
+          "TotalCpuUsed": 1,
+          "TotalMonthlyCost": 1,
+          "AverageCpuTimePerExecution": 1,
+          "RequestsServedChart": {
+            "2001-02-03T04:05:06Z": 1
+          },
+          "AverageCpuTimeChart": {},
+          "TotalCpuTimeChart": {
+            "2001-02-03T04:05:06Z": 1
+          }
+        }
+      }
+    },
+    {
+      "label": "stats/iso-from/date-only-to",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/statistics",
+        "query": [
+          {
+            "name": "dateFrom",
+            "value": "2001-02-03T04:05:06.123Z"
+          },
+          {
+            "name": "dateTo",
+            "value": "2001-02-03"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "TotalRequestsServed": 1,
+          "TotalCpuUsed": 1,
+          "TotalMonthlyCost": 1,
+          "AverageCpuTimePerExecution": 1,
+          "RequestsServedChart": {
+            "2001-02-03T04:05:06Z": 1
+          },
+          "AverageCpuTimeChart": {},
+          "TotalCpuTimeChart": {
+            "2001-02-03T04:05:06Z": 1
+          }
+        }
+      }
+    },
+    {
+      "label": "stats/date-only-from",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/statistics",
+        "query": [
+          {
+            "name": "dateFrom",
+            "value": "2001-02-03"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "TotalRequestsServed": 1,
+          "TotalCpuUsed": 1,
+          "TotalMonthlyCost": 1,
+          "AverageCpuTimePerExecution": 1,
+          "RequestsServedChart": {
+            "2001-02-03T04:05:06Z": 1
+          },
+          "AverageCpuTimeChart": {},
+          "TotalCpuTimeChart": {
+            "2001-02-03T04:05:06Z": 1
+          }
+        }
+      }
+    },
+    {
+      "label": "variable/upsert/create",
+      "source": "recording",
+      "request": {
+        "method": "PUT",
+        "path": "/compute/script/{id}/variables",
+        "query": [],
+        "body": {
+          "Name": "string",
+          "DefaultValue": "string"
+        }
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "Required": false,
+          "DefaultValue": "string"
+        }
+      }
+    },
+    {
+      "label": "variable/upsert/update",
+      "source": "recording",
+      "request": {
+        "method": "PUT",
+        "path": "/compute/script/{id}/variables",
+        "query": [],
+        "body": {
+          "Name": "string",
+          "DefaultValue": "string"
+        }
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "variable/upsert/mixed-case",
+      "source": "recording",
+      "request": {
+        "method": "PUT",
+        "path": "/compute/script/{id}/variables",
+        "query": [],
+        "body": {
+          "Name": "string",
+          "DefaultValue": "string"
+        }
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "Required": false,
+          "DefaultValue": "string"
+        }
+      }
+    },
+    {
+      "label": "script/get/with-variables",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "LastModified": "2001-02-03T04:05:06",
+          "ScriptType": 1,
+          "CurrentReleaseId": 1,
+          "EdgeScriptVariables": [
+            {
+              "Id": 1,
+              "Name": "string",
+              "Required": false,
+              "DefaultValue": "string"
+            }
+          ],
+          "Deleted": false,
+          "LinkedPullZones": [],
+          "Integration": null,
+          "DefaultHostname": null,
+          "SystemHostname": null,
+          "DeploymentKey": "string",
+          "RepositoryId": null,
+          "IntegrationId": null,
+          "MonthlyCost": 1,
+          "MonthlyRequestCount": 1,
+          "MonthlyCpuTime": 1
+        }
+      }
+    },
+    {
+      "label": "variable/upsert/case-variant",
+      "source": "recording",
+      "request": {
+        "method": "PUT",
+        "path": "/compute/script/{id}/variables",
+        "query": [],
+        "body": {
+          "Name": "string",
+          "DefaultValue": "string"
+        }
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "Required": false,
+          "DefaultValue": "string"
+        }
+      }
+    },
+    {
+      "label": "script/get/after-case-variant",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "LastModified": "2001-02-03T04:05:06",
+          "ScriptType": 1,
+          "CurrentReleaseId": 1,
+          "EdgeScriptVariables": [
+            {
+              "Id": 1,
+              "Name": "string",
+              "Required": false,
+              "DefaultValue": "string"
+            }
+          ],
+          "Deleted": false,
+          "LinkedPullZones": [],
+          "Integration": null,
+          "DefaultHostname": null,
+          "SystemHostname": null,
+          "DeploymentKey": "string",
+          "RepositoryId": null,
+          "IntegrationId": null,
+          "MonthlyCost": 1,
+          "MonthlyRequestCount": 1,
+          "MonthlyCpuTime": 1
+        }
+      }
+    },
+    {
+      "label": "secret/upsert/create",
+      "source": "recording",
+      "request": {
+        "method": "PUT",
+        "path": "/compute/script/{id}/secrets",
+        "query": [],
+        "body": {
+          "Name": "string",
+          "Secret": "string"
+        }
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "LastModified": "2001-02-03T04:05:06.1234567"
+        }
+      }
+    },
+    {
+      "label": "secret/upsert/update",
+      "source": "recording",
+      "request": {
+        "method": "PUT",
+        "path": "/compute/script/{id}/secrets",
+        "query": [],
+        "body": {
+          "Name": "string",
+          "Secret": "string"
+        }
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "secrets/list",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/secrets",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Secrets": [
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "label": "secret/upsert/name-held-by-variable",
+      "source": "recording",
+      "request": {
+        "method": "PUT",
+        "path": "/compute/script/{id}/secrets",
+        "query": [],
+        "body": {
+          "Name": "string",
+          "Secret": "string"
+        }
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "LastModified": "2001-02-03T04:05:06.1234567"
+        }
+      }
+    },
+    {
+      "label": "variable/upsert/name-held-by-secret",
+      "source": "recording",
+      "request": {
+        "method": "PUT",
+        "path": "/compute/script/{id}/variables",
+        "query": [],
+        "body": {
+          "Name": "string",
+          "DefaultValue": "string"
+        }
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "Required": false,
+          "DefaultValue": "string"
+        }
+      }
+    },
+    {
+      "label": "script/get/after-conflicts",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "LastModified": "2001-02-03T04:05:06",
+          "ScriptType": 1,
+          "CurrentReleaseId": 1,
+          "EdgeScriptVariables": [
+            {
+              "Id": 1,
+              "Name": "string",
+              "Required": false,
+              "DefaultValue": "string"
+            }
+          ],
+          "Deleted": false,
+          "LinkedPullZones": [],
+          "Integration": null,
+          "DefaultHostname": null,
+          "SystemHostname": null,
+          "DeploymentKey": "string",
+          "RepositoryId": null,
+          "IntegrationId": null,
+          "MonthlyCost": 1,
+          "MonthlyRequestCount": 1,
+          "MonthlyCpuTime": 1
+        }
+      }
+    },
+    {
+      "label": "secrets/list/after-conflicts",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}/secrets",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Secrets": [
+            {
+              "Id": 1,
+              "Name": "string",
+              "LastModified": "2001-02-03T04:05:06"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "label": "variable/delete",
+      "source": "recording",
+      "request": {
+        "method": "DELETE",
+        "path": "/compute/script/{id}/variables/{variableId}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "variable/delete/again",
+      "source": "recording",
+      "request": {
+        "method": "DELETE",
+        "path": "/compute/script/{id}/variables/{variableId}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 404,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "ErrorKey": "string",
+          "Field": "string",
+          "Message": "string"
+        }
+      }
+    },
+    {
+      "label": "secret/delete",
+      "source": "recording",
+      "request": {
+        "method": "DELETE",
+        "path": "/compute/script/{id}/secrets/{secretId}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "secret/delete/again",
+      "source": "recording",
+      "request": {
+        "method": "DELETE",
+        "path": "/compute/script/{id}/secrets/{secretId}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 404,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "ErrorKey": "string",
+          "Field": "string",
+          "Message": "string"
+        }
+      }
+    },
+    {
+      "label": "script/delete",
+      "source": "recording",
+      "request": {
+        "method": "DELETE",
+        "path": "/compute/script/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "script/get/after-delete",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/compute/script/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 404,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "ErrorKey": "string",
+          "Field": "string",
+          "Message": "string"
+        }
+      }
+    },
+    {
+      "label": "script/delete/again",
+      "source": "recording",
+      "request": {
+        "method": "DELETE",
+        "path": "/compute/script/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 404,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "ErrorKey": "string",
+          "Field": "string",
+          "Message": "string"
+        }
+      }
+    }
+  ]
+}

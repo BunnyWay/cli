@@ -20,6 +20,9 @@ const TARGETS_DIR = join(import.meta.dir, "__snapshots__");
 const ADDED_LATER =
   "Added with its command, after the targets were written. Its document is held to its schema by the test of every migrated document below.";
 
+const ADDED_WITH_THE_RECORDING =
+  "Added when the fake API was aligned with a recording, after the targets were written: the answer it prints did not exist in the fake before. Its document is held to its schema by the test of every migrated document below.";
+
 /**
  * D1 scenarios with no target document, and why. Everything else that
  * declares D1 and prints JSON has one.
@@ -27,6 +30,8 @@ const ADDED_LATER =
 const NO_TARGET: Record<string, string> = {
   "stats/zoned-date-json": ADDED_LATER,
   "stats/not-hourly": ADDED_LATER,
+  "stats/quiet-json": ADDED_WITH_THE_RECORDING,
+  "stats/quiet-hourly-json": ADDED_WITH_THE_RECORDING,
   "show/unreadable-zone-json": ADDED_LATER,
   "show/zone-outside-the-spec-json": ADDED_LATER,
 };

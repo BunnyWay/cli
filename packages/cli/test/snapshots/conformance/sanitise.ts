@@ -604,7 +604,7 @@ function scriptFindings(byLabel: Map<string, Exchange>): string[] {
   if (byLabel.has("releases/list/before-publish")) {
     const unpublished = listOf(body("releases/list/before-publish"), "Items");
     out.push(
-      `code uploaded and never published shows as a release: ${yesNo(unpublished.length > 0)}`,
+      `a release is listed after the first upload and before the publish that follows it: ${yesNo(unpublished.length > 0)}`,
     );
   }
   const published = new Set<string>();

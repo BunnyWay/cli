@@ -241,4 +241,13 @@ describe("the committed files", () => {
     );
     expect(snapshots.length).toBeGreaterThan(0);
   });
+
+  test("the scan reads the fixtures: each committed one, and its findings", () => {
+    // The same control for `fixtures/`: a moved directory would be scanned as nothing.
+    const scanned = scannedFiles()
+      .filter((file) => file.includes("/conformance/fixtures/"))
+      .map((file) => file.slice(file.lastIndexOf("/") + 1))
+      .sort();
+    expect(scanned).toEqual(["script.findings.txt", "script.json"]);
+  });
 });

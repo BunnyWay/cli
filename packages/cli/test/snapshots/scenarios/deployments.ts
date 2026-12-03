@@ -13,6 +13,8 @@ import {
 
 /** A history of `count` releases, newest first, every tenth one deleted. */
 const longHistory = (count: number) => (fake: FakeApi) => {
+  // Pages as the spec describes them; the recorded API sends the whole history at once.
+  fake.state.pagedReleases = true;
   const entry = fake.state.scripts.get(IDS.alpha);
   if (!entry) return;
   entry.releases = Array.from({ length: count }, (_, index) => ({
@@ -92,10 +94,11 @@ export const deploymentsScenarios = [
   spawned(
     "deployments-list/first-page-only",
     `scripts deployments list ${ALPHA} --output json`,
-    "Only the first page is read, even when the API says there are more.",
+    "Only the first page is read, even when the API says there are more (an API that pages as the spec describes).",
     {
       declared: ["D1"],
       api: (fake) => {
+        fake.state.pagedReleases = true;
         const entry = fake.state.scripts.get(IDS.alpha);
         if (!entry) return;
         entry.releases = Array.from({ length: 1001 }, (_, index) => ({
@@ -218,9 +221,10 @@ export const deploymentsScenarios = [
   spawned(
     "deployments-publish/found-on-second-page",
     `scripts deployments publish 3004 ${ALPHA} --force --output json`,
-    "The lookup pages until the release is found.",
+    "The lookup pages until the release is found (an API that pages as the spec describes).",
     {
       api: (fake) => {
+        fake.state.pagedReleases = true;
         const entry = fake.state.scripts.get(IDS.alpha);
         if (!entry) return;
         const filler = Array.from({ length: 1000 }, (_, index) => ({
@@ -243,7 +247,8 @@ export const deploymentsScenarios = [
   spawned(
     "deployments-publish/script-not-found-json",
     `scripts deployments publish 3004 ${MISSING} --force --output json`,
-    "A missing script: `status: 404`.",
+    "A missing script: `status: 404` and the `field` of the API's error body.",
+    { declared: ["D20"] },
   ),
   spawned(
     "deployments-publish/no-force-no-terminal",

@@ -4,8 +4,13 @@
  * Every field carries a distinct, non-default value so that a document which
  * swaps two fields cannot pass. Hostnames use reserved test domains only.
  *
- * Nothing here was recorded from the live API yet: shapes come from the
- * OpenAPI spec. `conformance/` ties them to recordings once those exist.
+ * The seeded scripts hold more than the API was seen to send: a Git
+ * integration, a variable with no default value, and dates in several forms
+ * (with a zone, with a fraction, the zero date, none at all), where the
+ * recorded API sends dates with no zone and no fraction on every read. They
+ * are there so that whoever reads an answer is tried on each form. The
+ * conformance replay therefore runs on an account with no seeded script: what
+ * it compares is what the handler writes.
  */
 
 export interface WireVariable {
@@ -92,9 +97,10 @@ export interface FakeScript {
   script: WireScript;
   secrets: FakeSecret[];
   releases: WireRelease[];
-  /** Code uploaded and not yet published. */
-  draft: string | null;
-  statistics: { daily: WireStatistics; hourly: WireStatistics };
+  /** The script's code as last uploaded. Publishing makes a release of it. */
+  code: string;
+  /** Absent for a script with no traffic: the API then sends a zero for each step of the window. */
+  statistics?: { daily: WireStatistics; hourly: WireStatistics };
 }
 
 export interface WireHostname {
@@ -141,6 +147,13 @@ export interface FakeState {
   certificateRefused: Set<string>;
   /** Hostnames for which issuance answers 200 and no certificate lands. */
   certificateSilent: Set<string>;
+  /**
+   * The release listing is cut into pages, as the OpenAPI spec describes.
+   * Off by default: the recorded API returns the whole history in one answer
+   * and never says there is more. A test turns it on to hold the paging the
+   * release adapter still does.
+   */
+  pagedReleases: boolean;
   nextId: number;
 }
 
@@ -153,7 +166,12 @@ export const CANARY = {
   zonePassword: "CANARY-zone-password-do-not-print",
 } as const;
 
-const EMPTY_STATS: WireStatistics = {
+/**
+ * An answer with no bucket at all. The API was not seen to send one: for a
+ * script with no traffic it sends zeroes (a script seeded without statistics
+ * gets those). Gamma holds it so that the reading of an empty chart is tried.
+ */
+const NO_BUCKETS: WireStatistics = {
   TotalRequestsServed: 0,
   TotalCpuUsed: 0,
   TotalMonthlyCost: 0,
@@ -163,12 +181,9 @@ const EMPTY_STATS: WireStatistics = {
   TotalCpuTimeChart: {},
 };
 
-function emptyStats(): FakeScript["statistics"] {
-  return {
-    daily: structuredClone(EMPTY_STATS),
-    hourly: structuredClone(EMPTY_STATS),
-  };
-}
+/** The code a script holds before anything is uploaded to it. */
+export const DEFAULT_CODE =
+  'export default { fetch: () => new Response("fake default code") };';
 
 export const IDS = {
   /** Standalone, one pull zone, variables, a secret, releases, an integration. */
@@ -303,7 +318,7 @@ export function seedState(): FakeState {
         DatePublished: null,
       },
     ],
-    draft: null,
+    code: CANARY.releaseCode,
     statistics: {
       daily: {
         TotalRequestsServed: 1234567,
@@ -383,8 +398,7 @@ export function seedState(): FakeState {
     },
     secrets: [],
     releases: [],
-    draft: null,
-    statistics: emptyStats(),
+    code: DEFAULT_CODE,
   });
 
   scripts.set(IDS.gamma, {
@@ -410,8 +424,11 @@ export function seedState(): FakeState {
     },
     secrets: [],
     releases: [],
-    draft: null,
-    statistics: emptyStats(),
+    code: DEFAULT_CODE,
+    statistics: {
+      daily: structuredClone(NO_BUCKETS),
+      hourly: structuredClone(NO_BUCKETS),
+    },
   });
 
   scripts.set(IDS.delta, {
@@ -437,8 +454,7 @@ export function seedState(): FakeState {
     },
     secrets: [],
     releases: [],
-    draft: null,
-    statistics: emptyStats(),
+    code: DEFAULT_CODE,
   });
 
   pullZones.set(IDS.alphaZone, {
@@ -557,6 +573,7 @@ export function seedState(): FakeState {
     dnsZones: [],
     certificateRefused: new Set(["plain.example.org"]),
     certificateSilent: new Set(),
+    pagedReleases: false,
     nextId: 9001,
   };
 }

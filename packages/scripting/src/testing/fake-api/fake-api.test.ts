@@ -3,7 +3,7 @@ import { effectTest, fakeApi } from "@bunny.net/effect-kit/testing";
 import { HttpClient, HttpClientRequest } from "@effect/platform";
 import { Effect } from "effect";
 import { createFakeApi, type FakeApi } from "./handler.ts";
-import { CANARY, IDS } from "./seed.ts";
+import { CANARY, DEFAULT_CODE, IDS } from "./seed.ts";
 
 const KEY = "test-key";
 
@@ -91,7 +91,23 @@ for (const [name, mount] of mounts) {
             DefaultValue: "new value",
           },
         );
-        expect(put).toEqual({ status: 204, body: null, contentType: null });
+        // Creating answers with what was created; writing it again answers with nothing.
+        expect(put).toEqual({
+          status: 200,
+          body: {
+            Id: expect.any(Number),
+            Name: "NEW_NAME",
+            Required: false,
+            DefaultValue: "new value",
+          },
+          contentType: "application/json; charset=utf-8",
+        });
+        expect(
+          await send("PUT", `/compute/script/${IDS.gamma}/variables`, {
+            Name: "NEW_NAME",
+            DefaultValue: "new value",
+          }),
+        ).toEqual({ status: 204, body: null, contentType: null });
         const script = await send("GET", `/compute/script/${IDS.gamma}`);
         expect(
           (script.body as { EdgeScriptVariables: unknown[] })
@@ -114,12 +130,40 @@ for (const [name, mount] of mounts) {
     test("a secret's value is stored and never sent back", async () => {
       const { send, stop, fake } = start();
       try {
-        await send("PUT", `/compute/script/${IDS.gamma}/secrets`, {
-          Name: "TOKEN",
-          Secret: "stored-not-returned",
+        const created = await send(
+          "PUT",
+          `/compute/script/${IDS.gamma}/secrets`,
+          { Name: "TOKEN", Secret: "stored-not-returned" },
+        );
+        // The answer to a create carries seven fractional digits and no zone; the listing carries neither.
+        expect(created).toEqual({
+          status: 200,
+          body: {
+            Id: expect.any(Number),
+            Name: "TOKEN",
+            LastModified: "2026-03-05T12:00:00.1234567",
+          },
+          contentType: "application/json; charset=utf-8",
         });
+        expect(
+          await send("PUT", `/compute/script/${IDS.gamma}/secrets`, {
+            Name: "TOKEN",
+            Secret: "stored-not-returned",
+          }),
+        ).toEqual({ status: 204, body: null, contentType: null });
         const list = await send("GET", `/compute/script/${IDS.gamma}/secrets`);
-        expect(JSON.stringify(list.body)).not.toContain("stored-not-returned");
+        expect(list.body).toEqual({
+          Secrets: [
+            {
+              Id: expect.any(Number),
+              Name: "TOKEN",
+              LastModified: "2026-03-05T12:00:00",
+            },
+          ],
+        });
+        expect(JSON.stringify(created.body)).not.toContain(
+          "stored-not-returned",
+        );
         expect(fake.state.scripts.get(IDS.gamma)?.secrets[0]?.value).toBe(
           "stored-not-returned",
         );
@@ -146,32 +190,18 @@ for (const [name, mount] of mounts) {
             { Name: "A", DefaultValue: "b" },
             404,
           ],
-          // A name held by the other kind, in both directions.
-          [
-            "PUT",
-            `/compute/script/${IDS.alpha}/variables`,
-            { Name: "api_token", DefaultValue: "x" },
-            400,
-          ],
-          [
-            "PUT",
-            `/compute/script/${IDS.alpha}/secrets`,
-            { Name: "greeting", Secret: "x" },
-            400,
-          ],
-          // Publishing with nothing to publish, a release that does not exist, a deleted one.
-          ["POST", `/compute/script/${IDS.alpha}/publish`, {}, 400],
+          // Publishing a release that does not exist, or a deleted one: a 400, not a 404.
           [
             "POST",
             `/compute/script/${IDS.alpha}/publish/no-such-uuid`,
             {},
-            404,
+            400,
           ],
           [
             "POST",
             `/compute/script/${IDS.alpha}/publish/release-uuid-3002`,
             {},
-            404,
+            400,
           ],
           // Removing what is not there.
           [
@@ -254,13 +284,187 @@ for (const [name, mount] of mounts) {
       }
     });
 
-    test("a request without a known key is answered 401 with no body", async () => {
+    test("what is not there is answered 404 with the API's error body, and an unknown release 400 with none", async () => {
+      const { send, stop } = start();
+      const body = (what: string) => ({
+        ErrorKey: "edgeScript.not_found",
+        Field: "EdgeScript",
+        Message: `The requested ${what} was not found`,
+      });
+      try {
+        for (const [method, path, what] of [
+          ["GET", `/compute/script/${IDS.missing}`, "Edge Script"],
+          ["DELETE", `/compute/script/${IDS.missing}`, "Edge Script"],
+          [
+            "DELETE",
+            `/compute/script/${IDS.alpha}/variables/1`,
+            "environment variable",
+          ],
+          ["DELETE", `/compute/script/${IDS.alpha}/secrets/1`, "secret"],
+        ] as const) {
+          expect([path, await send(method, path)]).toEqual([
+            path,
+            {
+              status: 404,
+              body: body(what),
+              contentType: "application/json; charset=utf-8",
+            },
+          ]);
+        }
+        expect(
+          await send(
+            "POST",
+            `/compute/script/${IDS.alpha}/publish/no-such-uuid`,
+            {},
+          ),
+        ).toEqual({ status: 400, body: null, contentType: null });
+      } finally {
+        stop();
+      }
+    });
+
+    test("a variable and a secret may hold the same name, and a name is its exact spelling", async () => {
+      const { send, stop, fake } = start();
+      const variables = `/compute/script/${IDS.alpha}/variables`;
+      const secrets = `/compute/script/${IDS.alpha}/secrets`;
+      try {
+        // `API_TOKEN` is a secret of alpha, `GREETING` a variable.
+        expect(
+          (
+            await send("PUT", variables, {
+              Name: "API_TOKEN",
+              DefaultValue: "x",
+            })
+          ).status,
+        ).toBe(200);
+        expect(
+          (await send("PUT", secrets, { Name: "GREETING", Secret: "x" }))
+            .status,
+        ).toBe(200);
+        // Another spelling is another name: created, not updated.
+        expect(
+          (
+            await send("PUT", variables, {
+              Name: "greeting",
+              DefaultValue: "x",
+            })
+          ).status,
+        ).toBe(200);
+        expect(
+          (await send("PUT", secrets, { Name: "api_token", Secret: "x" }))
+            .status,
+        ).toBe(200);
+        const entry = fake.state.scripts.get(IDS.alpha);
+        expect(
+          entry?.script.EdgeScriptVariables.map((held) => held.Name),
+        ).toEqual([
+          "GREETING",
+          "Mixed_Case",
+          "REGION",
+          "API_TOKEN",
+          "greeting",
+        ]);
+        expect(entry?.secrets.map((held) => held.Name)).toEqual([
+          "API_TOKEN",
+          "GREETING",
+          "api_token",
+        ]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a created script answers 201 with a zoned date of seven digits, and reads back with neither", async () => {
+      const { send, stop } = start();
+      try {
+        const created = await send("POST", "/compute/script", {
+          Name: "new-script",
+          ScriptType: 1,
+        });
+        const body = created.body as { Id: number; LastModified: string };
+        expect([created.status, body.LastModified]).toEqual([
+          201,
+          "2026-03-05T12:00:00.1234567Z",
+        ]);
+        const read = (await send("GET", `/compute/script/${body.Id}`)).body as {
+          LastModified: string;
+          CurrentReleaseId: number;
+        };
+        expect([read.LastModified, read.CurrentReleaseId]).toEqual([
+          "2026-03-05T12:00:00",
+          -1,
+        ]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a script with no traffic gets a zero for each step of the window, and no average", async () => {
+      const { send, stop } = start();
+      const counts = async (query: string) => {
+        const body = (
+          await send("GET", `/compute/script/${IDS.beta}/statistics${query}`)
+        ).body as Record<string, Record<string, number>>;
+        const keys = Object.keys(body.RequestsServedChart ?? {});
+        return [
+          keys.length,
+          Object.keys(body.AverageCpuTimeChart ?? {}).length,
+          Object.keys(body.TotalCpuTimeChart ?? {}).length,
+          keys[0],
+          keys.at(-1),
+        ];
+      };
+      try {
+        // No window: from a month before the fake's today to today.
+        expect(await counts("")).toEqual([
+          29,
+          0,
+          29,
+          "2026-02-05T00:00:00Z",
+          "2026-03-05T00:00:00Z",
+        ]);
+        expect(await counts("?dateFrom=2026-03-01")).toEqual([
+          5,
+          0,
+          5,
+          "2026-03-01T00:00:00Z",
+          "2026-03-05T00:00:00Z",
+        ]);
+        // An instant and a date alone name the same days, and an hourly window runs to the end of its last day.
+        for (const to of ["2026-03-03", "2026-03-03T00:00:00.000Z"]) {
+          expect(await counts(`?dateFrom=2026-03-01&dateTo=${to}`)).toEqual([
+            3,
+            0,
+            3,
+            "2026-03-01T00:00:00Z",
+            "2026-03-03T00:00:00Z",
+          ]);
+          expect(
+            await counts(`?dateFrom=2026-03-01&dateTo=${to}&hourly=true`),
+          ).toEqual([
+            72,
+            0,
+            72,
+            "2026-03-01T00:00:00Z",
+            "2026-03-03T23:00:00Z",
+          ]);
+        }
+      } finally {
+        stop();
+      }
+    });
+
+    test("a request without a known key is answered 401 with the API's error body", async () => {
       const { send, stop } = start();
       try {
         expect(await send("GET", "/compute/script", undefined, null)).toEqual({
           status: 401,
-          body: null,
-          contentType: null,
+          body: {
+            ErrorKey: "authentication.failed",
+            Field: null,
+            Message: "Authentication is required.",
+          },
+          contentType: "application/json; charset=utf-8",
         });
         expect(
           (await send("GET", "/compute/script", undefined, "other")).status,
@@ -280,8 +484,8 @@ for (const [name, mount] of mounts) {
       }
     });
 
-    test("publishing uploaded code creates a live release and archives the previous one", async () => {
-      const { send, stop } = start();
+    test("every publish makes a live release of the script's code and archives the previous one", async () => {
+      const { send, stop, fake } = start();
       try {
         await send("POST", `/compute/script/${IDS.alpha}/code`, {
           Code: "new code",
@@ -296,13 +500,78 @@ for (const [name, mount] of mounts) {
           }
         ).Items;
         expect(releases.filter((release) => release.Status === 1)).toEqual([
-          expect.objectContaining({ Code: "new code" }),
+          expect.objectContaining({
+            Code: "new code",
+            Author: "Fake Author",
+            DateReleased: "2026-03-05T12:00:00",
+            DatePublished: "2026-03-05T12:00:00",
+          }),
         ]);
-        // And then there is nothing left to publish.
+        // Publishing again, with nothing changed, makes one more release of the same code.
         expect(
           (await send("POST", `/compute/script/${IDS.alpha}/publish`, {}))
             .status,
-        ).toBe(400);
+        ).toBe(204);
+        // And so does publishing a script nothing was ever uploaded to.
+        expect(
+          (await send("POST", `/compute/script/${IDS.gamma}/publish`, {}))
+            .status,
+        ).toBe(204);
+        const after = async (id: number) =>
+          (
+            (await send("GET", `/compute/script/${id}/releases`)).body as {
+              Items: Array<{ Status: number; Code: string }>;
+            }
+          ).Items.map((release) => [
+            release.Status,
+            release.Code === "new code",
+          ]);
+        expect((await after(IDS.alpha)).slice(0, 2)).toEqual([
+          [1, true],
+          [0, true],
+        ]);
+        expect(await after(IDS.gamma)).toEqual([[1, false]]);
+        // The script names the release that is live.
+        const current = async (id: number) => {
+          const script = (await send("GET", `/compute/script/${id}`)).body as {
+            CurrentReleaseId: number;
+          };
+          const live = (
+            (await send("GET", `/compute/script/${id}/releases`)).body as {
+              Items: Array<{ Id: number; Status: number }>;
+            }
+          ).Items.filter((release) => release.Status === 1);
+          return [live.length, live[0]?.Id === script.CurrentReleaseId];
+        };
+        expect(await current(IDS.alpha)).toEqual([1, true]);
+        expect(await current(IDS.gamma)).toEqual([1, true]);
+        // Publishing a release by name makes it the live one, and the script says so.
+        expect(
+          (
+            await send(
+              "POST",
+              `/compute/script/${IDS.alpha}/publish/release-uuid-3004`,
+              {},
+            )
+          ).status,
+        ).toBe(204);
+        expect(await current(IDS.alpha)).toEqual([1, true]);
+        expect(fake.state.scripts.get(IDS.alpha)?.script.CurrentReleaseId).toBe(
+          3004,
+        );
+        // A script holds code from the moment it is created: publishing it at once makes a release of that.
+        const created = (
+          await send("POST", "/compute/script", {
+            Name: "published-at-once",
+            ScriptType: 1,
+          })
+        ).body as { Id: number };
+        await send("POST", `/compute/script/${created.Id}/publish`, {});
+        const first = (
+          (await send("GET", `/compute/script/${created.Id}/releases`))
+            .body as { Items: Array<{ Code: string }> }
+        ).Items;
+        expect(first.map((release) => release.Code)).toEqual([DEFAULT_CODE]);
       } finally {
         stop();
       }
@@ -385,6 +654,38 @@ for (const [name, mount] of mounts) {
           paged.HasMoreItems,
           paged.CurrentPage,
         ]).toEqual([1, false, 2]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("the release listing holds the whole history from the asked page on, unless a test asks for pages", async () => {
+      const { send, stop, fake } = start();
+      const listing = async (query: string) => {
+        const body = (
+          await send("GET", `/compute/script/${IDS.alpha}/releases${query}`)
+        ).body as {
+          Items: unknown[];
+          HasMoreItems: boolean;
+          CurrentPage: number;
+          TotalItems: number;
+        };
+        return [
+          body.Items.length,
+          body.HasMoreItems,
+          body.CurrentPage,
+          body.TotalItems,
+        ];
+      };
+      try {
+        // Alpha has four releases. `perPage` cuts nothing.
+        expect(await listing("")).toEqual([4, false, 1, 4]);
+        expect(await listing("?page=1&perPage=1")).toEqual([4, false, 1, 4]);
+        expect(await listing("?page=2&perPage=1")).toEqual([3, false, 2, 4]);
+        expect(await listing("?page=99&perPage=1")).toEqual([0, false, 99, 4]);
+        fake.state.pagedReleases = true;
+        expect(await listing("?page=1&perPage=1")).toEqual([1, true, 1, 4]);
+        expect(await listing("?page=4&perPage=1")).toEqual([1, false, 4, 4]);
       } finally {
         stop();
       }

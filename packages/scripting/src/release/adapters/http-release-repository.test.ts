@@ -19,8 +19,14 @@ import { MAX_PAGES } from "./http-release-repository.ts";
 const RELEASES = `/compute/script/${SEEDED.alpha}/releases`;
 const LIST = "getEdgeScriptReleaseEndpointGetReleases";
 
-/** A history of `count` releases, newest first, every tenth one deleted. */
-const longHistory = (fake: FakeApi, count: number) => {
+/**
+ * A history of `count` releases, newest first, every tenth one deleted, on an
+ * API that cuts it into pages as the spec describes. The recorded API sends
+ * the whole history at once; the adapter still pages, and these tests hold
+ * that, until the production recording settles it.
+ */
+const longHistory = (fake: FakeApi, count: number, paged = true) => {
+  fake.state.pagedReleases = paged;
   const entry = fake.state.scripts.get(SEEDED.alpha);
   if (entry === undefined) throw new Error("the fake holds no alpha");
   entry.releases = Array.from({ length: count }, (_, index) => ({
@@ -62,6 +68,27 @@ for (const mount of MOUNTS) {
           );
           expect(asked(fake)).toEqual([RELEASES]);
           expect(listed).toHaveLength(900);
+        }),
+    );
+
+    effectTest(
+      "on the API as recorded, one answer holds the whole history and a limit cuts it",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          longHistory(fake, 2500, false);
+          const listed = yield* Context.get(services, ReleaseRepository).list(
+            SEEDED.alpha,
+            limit(1500),
+          );
+          expect(asked(fake)).toEqual([RELEASES]);
+          expect(listed).toHaveLength(1500);
+          expect(
+            yield* Context.get(services, ReleaseRepository).list(
+              SEEDED.alpha,
+              Option.none(),
+            ),
+          ).toHaveLength(2250);
         }),
     );
 
@@ -194,6 +221,7 @@ for (const mount of MOUNTS) {
       () =>
         Effect.gen(function* () {
           const { fake, services } = yield* scriptingOverFake(mount);
+          fake.state.pagedReleases = true;
           const entry = fake.state.scripts.get(SEEDED.alpha);
           if (entry === undefined) throw new Error("the fake holds no alpha");
           // Sixty pages of deleted releases, each one new: only the cap stops the reading before the history does.

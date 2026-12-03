@@ -148,7 +148,7 @@ A hostname the CLI prints itself goes in `ALLOWED_HOSTNAMES` in `scan.ts`; a fil
 
 It searches the fixtures, every snapshot, the fake API's `seed.ts` and `handler.ts`, and `../scenarios/` (the places a recorded value gets written back by hand). Each literal is searched plain, JSON-escaped, URL-encoded once and twice, hex-encoded, and base64-encoded at every alignment. It prints one count per literal, named by its line number and length, and exits 1 unless every count is 0. Those counts go in the review brief.
 
-Then commit `fixtures/`. Remove from `FROM_SPEC` in `packages/scripting/src/testing/fake-api/handler.ts` the routes the conformance report lists as tied.
+Then commit `fixtures/`. Remove from `FROM_SPEC` in `packages/scripting/src/testing/fake-api/handler.ts` the routes the conformance report lists as tied: the conformance test fails while one is left. Add the new fixture and its findings to the list in `scan.test.ts` that holds which files the scan reads.
 
 ## What the conformance test does with a fixture
 
@@ -166,14 +166,30 @@ It does not go through the generated schemas: they would share the spec's mistak
 
 The fake serves a subset of a pull zone's properties and of a DNS zone's. The exchanges listed in `SUBSET_LABELS` (`replay.ts`) are compared one way: every key the fake sends must be recorded with the same kind, and the count of recorded keys the fake omits is printed.
 
+A listing of scripts holds what the recorded account held, not what the API can send. The exchanges listed in `ACCOUNT_LABELS` (`replay.ts`) are compared one way too: every script the fake lists must match a recorded one, and the count of recorded shapes the fake does not send is printed.
+
 The test prints a report by route: how many of the fake's routes are tied to at least one recorded exchange, and which are still written from the spec. With no fixture committed, every route is from the spec.
+
+## What the fake holds beyond the recording
+
+The replay starts on the seeded account without its scripts (`replayState()`), so every script it compares was written by the handler. The seeded scripts are test data and are not compared. They hold forms the recorded API did not send, so that whoever reads an answer is tried on them:
+
+- dates with a zone, with a fraction, as the zero date and as `null`, where the API sent every date it read back with no zone and no fraction;
+- a script with a Git integration, and a variable with no default value;
+- a statistics answer with no bucket at all (`gamma`), where the API sent a zero for each step of the window. A script seeded without statistics (`beta`) gets the API's answer.
+
+One switch of the fake is outside the recording as well. `state.pagedReleases` cuts the release listing into pages as the OpenAPI spec describes. The recorded API returns the whole history from the asked page on, whatever `perPage` says, and never says there is more; that is the fake's default. The release adapter and the old `deployments publish` still ask for further pages, so the tests and scenarios that hold that turn the switch on, and say so. It goes when the production recording settles whether the API ever pages.
+
+Four answers of the fake are not recorded: the offset of a release page asked without `perPage`; the publishing of a deleted release (answered like an unknown one); a secret's name in another case (stored as another secret, as the API was seen to do for a variable); and the order of releases made within one second (the fake lists the newest first, and the recording shows no order of id among them).
+
+The comparison sees status, content type, key sets, kinds and date forms. It does not see a value, a count, a flag, an order or the text of an error. `sanitise.test.ts` covers counts, flags and order: the findings of a session on the fake must be the lines of the committed findings file, a few named lines aside. The fixture holds placeholders for every error text, so the sentences the fake sends for a 401 and a 404 were copied from the raw capture by hand and are compared with nothing.
 
 ## What cannot be recorded
 
 Written from the spec, by hand, as an exchange with `"source": "spec"` in the fixture. The sanitiser keeps such exchanges when a session is recorded again, the conformance test compares them like any other, and the route report does not count them as tied.
 
 - **An integrated script** (`Integration` set), if the account has none: the session creates a plain script.
-- **A release that was never published.** The API has no call the commands use that makes one. The session lists releases after an upload that was not published, and the findings say whether that shows as a release and which forms of `DatePublished` were seen.
+- **A release that was never published.** The API has no call the commands use that makes one: every publish makes a release, with or without an upload before it, and an upload alone makes none. The findings say whether a release is listed between the first upload and the publish that follows it (on staging it was: the publish sent before the upload had made it), and which forms of `DatePublished` were seen.
 - **"Issued, but the zone shows no certificate"**: the API answers 200 and the hostname has no certificate afterwards. It needs an overlapping wildcard hostname on another pull zone.
 - **The Bunny DNS branch**, if no DNS zone on the account matches the domain. The findings say whether `dnszone/search` returned a zone.
 - **The default page size of releases.** The spec says 1000; the session makes a handful of releases, so it shows the order and that they fit in one answer, and no more.

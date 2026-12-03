@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { countLiteral } from "./literal-search.ts";
-import { replayOnFake } from "./replay.ts";
+import { FIXTURES_DIRECTORY, replayOnFake } from "./replay.ts";
 import {
   ENUM_FIELDS,
   formatJson,
@@ -661,29 +662,31 @@ describe("the session's own literals", () => {
 });
 
 describe("the findings of a session recorded on the fake", () => {
-  test("script: the facts the plan's open questions wait for", async () => {
+  test("script: the findings are those of the committed recording, seven named lines aside", async () => {
     const { result } = await replayOnFake("script", { issue: false });
     const { findings } = sanitiseCapture(result.capture);
-    for (const line of [
-      "  releases, no page asked: 3 items, TotalItems 3, HasMoreItems false",
-      "  releases default page size: not reached by this session (the spec says 1000)",
+    const recorded = readFileSync(
+      join(FIXTURES_DIRECTORY, "script.findings.txt"),
+      "utf-8",
+    )
+      .trimEnd()
+      .split("\n");
+    // Counts, flags and order are in the findings and nowhere in the fixture: this is what ties the fake to them.
+    // One shared line says less than it seems: "order by DateReleased: neither" is written for tied dates as for disordered ones.
+    expect(recorded.filter((line) => !findings.includes(line))).toEqual([
+      // The recorded account lists scripts of both kinds, and some with no deployment key; the replay's holds the session's script alone.
+      "  GET /compute/script Items[].ScriptType: 1 | 2",
+      "  GET /compute/script Items[].DeploymentKey",
+      // Releases made within one second came back in no order of id; the fake's clock does not move and it lists the newest first.
+      "  releases order by Id: neither ascending nor descending",
+      // A month back from the recording's day is 32 days; from the fake's today, in March, it is 29.
+      "  stats/no-dates: RequestsServedChart 32 buckets, AverageCpuTimeChart 0 buckets, TotalCpuTimeChart 32 buckets",
+    ]);
+    expect(findings.filter((line) => !recorded.includes(line))).toEqual([
+      "  GET /compute/script Items[].ScriptType: 1",
       "  releases order by Id: descending",
-      "  code uploaded and never published shows as a release: no",
-      "  releases/list/page-of-one: 1 items, CurrentPage 1, HasMoreItems true",
-      "  releases/list/past-the-end: 0 items, CurrentPage 99, HasMoreItems false",
-      "  stats/iso returns the same buckets as stats/date-only: yes (both empty: this settles nothing)",
-      "  mixed-case variable name, as stored: as sent",
-      "  same variable name in another case: updates the existing variable",
-      "  after setting a secret under the variable's name: a variable holds it yes, a secret holds it no",
-      "  after setting a variable under the secret's name: a variable holds it no, a secret holds it yes",
-      "  variable/upsert/create: 204, no content type, empty body",
-      "  publish/nothing-uploaded: 400, application/json; charset=utf-8, JSON object with 3 keys",
-      "  publish/nothing-uploaded Message: replaced (not on the list of kept messages)",
-      "  publish/nothing-uploaded ErrorKey: kept",
-      "  script/get/missing: 404, no content type, empty body",
-    ]) {
-      expect(findings).toContain(line);
-    }
+      "  stats/no-dates: RequestsServedChart 29 buckets, AverageCpuTimeChart 0 buckets, TotalCpuTimeChart 29 buckets",
+    ]);
     expect(scanText(findings.join("\n"))).toEqual([]);
   });
 

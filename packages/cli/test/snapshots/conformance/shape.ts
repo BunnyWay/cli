@@ -127,6 +127,12 @@ export interface CompareOptions {
    * omits are not a mismatch.
    */
   subset?: boolean;
+  /**
+   * The recorded lists hold what one account held, not what the API can
+   * send: every element the fake sends must match a recorded shape, and a
+   * recorded shape the fake does not send is not a mismatch.
+   */
+  account?: boolean;
 }
 
 /** Fields of an error body whose text is compared when the recording kept it. */
@@ -173,6 +179,7 @@ function compareMembers(
       );
     }
   });
+  if (options.account) return out;
   recorded.forEach((item, index) => {
     if (!actual.some((candidate) => matches(item, candidate, options))) {
       out.push(
@@ -260,6 +267,15 @@ export function compareValues(
     return out;
   }
   return [];
+}
+
+/** Count of recorded elements no element of the fake matches, for an `account` comparison's report. */
+export function countUnsentShapes(recorded: unknown, actual: unknown): number {
+  if (!Array.isArray(recorded) || !Array.isArray(actual)) return 0;
+  return recorded.filter(
+    (item) =>
+      !actual.some((candidate) => matches(item, candidate, { account: true })),
+  ).length;
 }
 
 /** Count of recorded keys the fake omits, for a `subset` comparison's report. */

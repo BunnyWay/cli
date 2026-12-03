@@ -16,7 +16,7 @@ export interface Scenario extends SandboxOptions {
   harness: "spawned" | "in-process";
   /** Arguments after `bunny`. `{SANDBOX}` is replaced by the sandbox root. */
   args: string[];
-  /** Declared changes (D-numbers of the plan) that will alter this scenario's feature snapshot. */
+  /** Declared changes that alter this scenario's feature snapshot, by D-number; the snapshots README lists them. */
   declared?: ReadonlyArray<string>;
   /** What this scenario pins, in a sentence. */
   pins: string;

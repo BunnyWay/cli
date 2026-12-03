@@ -14,7 +14,8 @@ const world = (): Omit<StatisticsRepositorySubject, "repository"> => {
   if (held === undefined) throw new Error("the seeded account has no report");
   return {
     busy: { script: SEEDED.alpha, ...held },
-    idle: SEEDED.gamma,
+    // Beta is seeded without statistics, so the fake answers for it as the API does for a script with no traffic.
+    idle: SEEDED.beta,
     missing: SEEDED.missing,
   };
 };

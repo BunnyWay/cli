@@ -43,7 +43,8 @@ export const deleteScenarios = [
   spawned(
     "delete/not-found-json",
     `scripts delete ${MISSING} --force --output json`,
-    "A missing script: `status: 404`, no delete sent.",
+    "A missing script: `status: 404` and the `field` of the API's error body, no delete sent.",
+    { declared: ["D20"] },
   ),
   spawned(
     "delete/no-force-no-terminal",
