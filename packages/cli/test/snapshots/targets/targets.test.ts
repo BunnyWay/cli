@@ -58,6 +58,11 @@ const REACHED: ReadonlyArray<string> = [
   "deployments-list/alias-ls",
   "deployments-list/linked",
   "deployments-list/first-page-only",
+  "domains-list/json",
+  "domains-list/alias-ls-linked",
+  "domains-list/hidden-hostnames-alias",
+  "domains-list/pull-zone-chosen",
+  "domains-list/http01-zone-json",
 ];
 
 const targeted = SCENARIOS.filter(
@@ -191,7 +196,13 @@ describe("target documents (D1)", () => {
   }
 
   test("every document a migrated command prints fits its schema, target or not", () => {
-    const migrated = ["list", "show", "stats", "deployments list"];
+    const migrated = [
+      "list",
+      "show",
+      "stats",
+      "deployments list",
+      "domains list",
+    ];
     const checked: string[] = [];
     for (const scenario of SCENARIOS) {
       const document = documentOf(scenario);
@@ -211,6 +222,7 @@ describe("target documents (D1)", () => {
     expect(checked).toContain("show/unreadable-zone-json");
     expect(checked).toContain("deployments-list/limit-across-pages");
     expect(checked).toContain("stats/zoned-date-json");
+    expect(checked).toContain("domains-list/http01-zone-json");
     expect(checked.length).toBeGreaterThan(20);
   });
 

@@ -264,6 +264,8 @@ bunny scripts domains remove shop.example.com         # system hostnames cannot 
 bunny scripts domains remove shop.example.com --force
 ```
 
+`domains list --output json` is an array of hostnames with the keys `show` uses for them: `id`, `hostname`, `system`, `managed`, `ssl`, `forceSSL`, `certificateProvisionType`, `certificateKeyType`. `domains remove --output json` asks nothing, so it needs `--force`.
+
 ---
 
 ## `bunny scripts docs`

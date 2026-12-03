@@ -1,0 +1,13 @@
+scenario: domains-remove/pull-zone-word
+harness: spawned
+argv: scripts domains remove plain.example.org 1001 --pull-zone abc --force
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files: (none)

@@ -60,9 +60,13 @@ export {
   publishRelease,
 } from "./release/usecases/publish-release.ts";
 export {
+  AmbiguousPullZone,
   type Integration,
   type LinkedPullZone,
   type ListedScript,
+  NoLinkedPullZone,
+  PullZoneNotLinked,
+  pullZoneOf,
   ReleaseId,
   type Script,
   ScriptId,

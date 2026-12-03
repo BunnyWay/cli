@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { join, posix } from "node:path";
 import { LEGACY_IMPORTS, type LegacyImport } from "./legacy-imports.ts";
@@ -47,7 +47,16 @@ const targetOf = (file: SourceFile, module: string): string | undefined => {
   if (module.startsWith(".")) {
     return posix.normalize(posix.join(posix.dirname(file.path), module));
   }
-  if (module.startsWith("@/")) return `${CLI_SRC}/${module.slice(2)}`;
+  // Normalised, so `@/core/../core/ui.ts` and `@/core//ui.ts` are the file they load.
+  if (module.startsWith("@/")) {
+    return posix.normalize(`${CLI_SRC}/${module.slice(2)}`);
+  }
+  // The CLI by its package name, which resolves to the same files.
+  if (module.startsWith("@bunny.net/cli/src/")) {
+    return posix.normalize(
+      `${CLI_SRC}/${module.slice("@bunny.net/cli/src/".length)}`,
+    );
+  }
   if (module.startsWith("@bunny.net/scripting/")) {
     return `${SCRIPTING_SRC}/${module.slice("@bunny.net/scripting/".length)}`;
   }
@@ -63,10 +72,45 @@ const SPELLINGS: ReadonlyArray<readonly [prefix: string, spelling: string]> = [
   ["packages/openapi-client/src/", "@bunny.net/openapi-client/"],
   ["packages/openapi-client/", "@bunny.net/openapi-client/"],
   [`${SCRIPTING_SRC}/`, "@bunny.net/scripting/"],
+  ["packages/sandbox/", "@bunny.net/sandbox"],
 ];
 
 const packageOf = (path: string): string =>
   path.split("/").slice(0, 2).join("/");
+
+/**
+ * A specifier of this repository as the file it loads. Bun resolves
+ * `@/core/ui`, `@/core/ui.js` and `@/core/hostnames` (a directory) as it
+ * does `@/core/ui.ts` and `@/core/hostnames/index.ts`, and neither the
+ * linter nor `tsc` refuses those forms; a rule that compares names as text
+ * would be passed by leaving two letters out. A specifier that points at
+ * no file is left as written.
+ */
+const withExtension = (file: SourceFile, module: string): string => {
+  // A package's entry (`@bunny.net/scripting/pullzone`) is a name, not a path: only the CLI's alias and a relative path are files.
+  if (
+    !module.startsWith("@/") &&
+    !module.startsWith(".") &&
+    !module.startsWith("@bunny.net/cli/src/")
+  ) {
+    return module;
+  }
+  const target = targetOf(file, module);
+  if (target === undefined) return module;
+  const isFile = (path: string): boolean => {
+    const full = join(REPO, path);
+    return existsSync(full) && statSync(full).isFile();
+  };
+  if (isFile(target)) return module;
+  const bare = module
+    .replace(/\.(?:js|mjs|cjs|jsx|tsx)$/, "")
+    .replace(/\/$/, "");
+  const bareTarget = targetOf(file, bare);
+  if (bareTarget === undefined) return module;
+  if (isFile(`${bareTarget}.ts`)) return `${bare}.ts`;
+  if (isFile(`${bareTarget}/index.ts`)) return `${bare}/index.ts`;
+  return module;
+};
 
 /**
  * One spelling per module, so a rule written for `@/core/hostnames/` also
@@ -74,7 +118,15 @@ const packageOf = (path: string): string =>
  * of what it points at, except inside the kit or a family's package, where
  * relative imports are the rule and the layer checks read them as paths.
  */
-const spelled = (file: SourceFile, module: string): string => {
+const spelled = (file: SourceFile, written: string): string => {
+  const module = withExtension(file, written);
+  if (module.startsWith("@/") || module.startsWith("@bunny.net/cli/src/")) {
+    // The alias of the file it loads, whatever was written on the way to it.
+    const loaded = targetOf(file, module);
+    return loaded?.startsWith(`${CLI_SRC}/`)
+      ? `@/${loaded.slice(CLI_SRC.length + 1)}`
+      : module;
+  }
   if (!module.startsWith(".")) return module;
   const target = targetOf(file, module);
   if (target === undefined) return module;
@@ -626,6 +678,143 @@ const legacyRule = (
 };
 
 // ---------------------------------------------------------------------------
+// The process guard
+// ---------------------------------------------------------------------------
+
+/**
+ * In the scripting commands and the scripting package, a process is
+ * started through the kit's `ProcessRunner` and a browser opened through
+ * the `Browser` service, whose live implementations give the child none of
+ * the credentials. So no file there starts one itself, in the spellings the
+ * planted offenders below list. Test files and contract files are not read.
+ *
+ * What it does not see, and is known: a module that starts processes and
+ * is not one of the CLI's own files (`SPAWNING_MODULES` is a list by
+ * name; a test below holds it to every file of the CLI outside this family
+ * that calls `Bun.spawn`, so a new one fails until it is listed, but a
+ * package from the registry that spawns is not seen); a file that reaches the old browser opener through an
+ * excepted file, as `create.ts` does through `api.ts` until it moves; and
+ * whatever reaches `Bun` or `process` through `any`. A command on the
+ * bridge that imports the old stack is caught by `legacyRule` first.
+ */
+const SPAWNING_MODULES: ReadonlyArray<string> = [
+  "@/core/package-manager.ts",
+  "@/core/git.ts",
+  "@/core/docker.ts",
+  "@/commands/apps/docker.ts",
+  "@/commands/sandbox/ssh-exec.ts",
+  "@/commands/sites/build.ts",
+  "@/commands/sandbox/ssh.ts",
+  "@/commands/sandbox/exec.ts",
+  "@/commands/sites/ci/scaffold.ts",
+  "@/commands/dns/scripts/init.ts",
+  "@bunny.net/sandbox",
+];
+
+const PROCESS_BUILTINS: ReadonlyArray<string> = [
+  "child_process",
+  "node:child_process",
+  "cluster",
+  "node:cluster",
+];
+
+/** Files that still do, each until its command moves. The tree test fails an entry that no longer offends. */
+const PROCESS_EXCEPTIONS: ReadonlyMap<string, string> = new Map([
+  [
+    `${CLI_SRC}/commands/scripts/init.ts`,
+    "clones and installs itself until `init` moves",
+  ],
+  [
+    `${CLI_SRC}/commands/scripts/api.ts`,
+    "the old browser offer, gone when `init` moves",
+  ],
+  [
+    `${CLI_SRC}/commands/scripts/docs.ts`,
+    "opens the documentation with the old opener",
+  ],
+]);
+
+const processRule = (file: SourceFile): ReadonlyArray<string> => {
+  if (isTest(file.path)) return [];
+  const found: string[] = [];
+  const source = code(file);
+  if (/\bBun\s*(?:\?\.|\.)\s*(?:spawn|spawnSync|\$)/.test(source)) {
+    found.push(`${file.path}: starts a process with Bun`);
+  }
+  if (/\bBun\s*(?:\?\.)?\s*\[/.test(source)) {
+    found.push(`${file.path}: indexes Bun, which can name spawn`);
+  }
+  // `const { spawn } = Bun`, `const b = Bun`, `(Bun)`, `f(Bun)`: Bun handed on as a value, not used by a member.
+  if (/\bBun\b(?!\s*(?:\?\.|\.|\[))/.test(source)) {
+    found.push(`${file.path}: takes Bun as a value, which can be destructured`);
+  }
+  if (/\bglobalThis\s*(?:\?\.|\.)\s*Bun\b|\bglobalThis\s*\[/.test(source)) {
+    found.push(`${file.path}: reaches Bun through globalThis`);
+  }
+  if (/\bBun\s*(?:\?\.|\.)\s*openInEditor\b/.test(source)) {
+    found.push(`${file.path}: starts an editor with Bun.openInEditor`);
+  }
+  // The routes to a built-in module, or to another program, that are not an import.
+  if (/\bgetBuiltinModule\b/.test(source)) {
+    found.push(`${file.path}: loads a built-in module with getBuiltinModule`);
+  }
+  if (/\bcreateRequire\b/.test(source)) {
+    found.push(`${file.path}: makes a require with createRequire`);
+  }
+  if (/\bimport\s*\.\s*meta\s*\.\s*require\b/.test(source)) {
+    found.push(`${file.path}: loads a module with import.meta.require`);
+  }
+  if (/\bexecve\b/.test(source)) {
+    found.push(`${file.path}: replaces the process with execve`);
+  }
+  for (const { module } of scan(file)) {
+    if (PROCESS_BUILTINS.includes(module)) {
+      found.push(`${file.path}: imports ${module}`);
+    }
+    if (SPAWNING_MODULES.includes(spelled(file, module))) {
+      found.push(
+        `${file.path}: imports ${spelled(file, module)}, which starts processes itself`,
+      );
+    }
+  }
+  const taken = (module: string): ReadonlyArray<string> => [
+    ...statements(file)
+      .filter((statement) => statement.module === module)
+      .flatMap((statement) => (statement.everything ? ["*"] : statement.names)),
+    // A dynamic import or a `require` takes everything.
+    ...scan(file)
+      .filter((found) => spelled(file, found.module) === module)
+      .filter(
+        (found) =>
+          found.dynamic ||
+          !statements(file).some((statement) => statement.module === module),
+      )
+      .map(() => "*"),
+  ];
+  if (
+    taken("bun").some((name) =>
+      ["spawn", "spawnSync", "$", "*", "default"].includes(name),
+    )
+  ) {
+    found.push(`${file.path}: imports a way to start a process from "bun"`);
+  }
+  if (
+    taken("@/core/ui.ts").some((name) => name === "openBrowser" || name === "*")
+  ) {
+    found.push(
+      `${file.path}: imports openBrowser from @/core/ui.ts, which gives the browser the credentials`,
+    );
+  }
+  return found;
+};
+
+/** The files the process guard reads. */
+const processGuarded = (): ReadonlyArray<SourceFile> => [
+  ...filesUnder(`${CLI_SRC}/commands/scripts`),
+  ...filesUnder(SCRIPTING_SRC),
+];
+
+// ---------------------------------------------------------------------------
 // The tree
 // ---------------------------------------------------------------------------
 
@@ -739,6 +928,24 @@ describe("the tree", () => {
   test("bridge commands import from the old stack exactly what LEGACY_IMPORTS lists", () => {
     expect(legacyRule(commandFiles(), LEGACY_IMPORTS)).toEqual([]);
   });
+
+  test("nothing in the scripting commands or the scripting package starts a process or opens a browser itself in a spelling the guard knows, but the files listed", () => {
+    const files = processGuarded().filter((file) => !isTest(file.path));
+    expect(files.length).toBeGreaterThan(80);
+    expect(
+      files
+        .filter((file) => !PROCESS_EXCEPTIONS.has(file.path))
+        .flatMap(processRule),
+    ).toEqual([]);
+    // An exception that no longer offends, or names no file, has to go: the list only shrinks.
+    for (const path of PROCESS_EXCEPTIONS.keys()) {
+      const file = files.find((candidate) => candidate.path === path);
+      expect([
+        path,
+        file === undefined ? 0 : processRule(file).length > 0,
+      ]).toEqual([path, true]);
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -816,6 +1023,245 @@ describe("commandRule", () => {
     const found = commandRule(command(`${source}\nexport const used = 1;`));
     expect(found).toHaveLength(1);
     expect(found[0]).toContain(expected);
+  });
+});
+
+describe("processRule", () => {
+  const command = (source: string) =>
+    planted(`${CLI_SRC}/commands/scripts/thing.ts`, source);
+
+  test("passes a file that starts nothing: Bun used for a file, the runner and the browser service, and prose that names spawn", () => {
+    expect(
+      processRule(
+        command(
+          `// Never Bun.spawn here, nor child_process.\nimport { ProcessRunner } from "@bunny.net/effect-kit";\nimport { Browser } from "@/core/effect/browser.ts";\nimport { confirm } from "@/core/ui.ts";\nimport type { Subprocess } from "bun";\nexport const x = [ProcessRunner, Browser, confirm, Bun.file("a"), Bun.version];`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("does not read a test file", () => {
+    expect(
+      processRule(
+        planted(
+          `${CLI_SRC}/commands/scripts/thing.test.ts`,
+          `export const run = () => Bun.spawn(["x"]);`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    [`export const run = () => Bun.spawn(["x"]);`, "starts a process with Bun"],
+    [
+      `export const run = () => Bun.spawnSync(["x"]);`,
+      "starts a process with Bun",
+    ],
+    ["export const run = () => Bun.$`ls`;", "starts a process with Bun"],
+    [
+      `export const run = () => Bun?.spawn(["x"]);`,
+      "starts a process with Bun",
+    ],
+    [`export const run = () => Bun["spawn"](["x"]);`, "indexes Bun"],
+    [
+      `const { spawn } = Bun;\nexport const run = () => spawn(["x"]);`,
+      "takes Bun as a value",
+    ],
+    [
+      `const runtime = Bun;\nexport const run = () => runtime.spawn(["x"]);`,
+      "takes Bun as a value",
+    ],
+    [
+      `export const run = () => globalThis.Bun.spawn(["x"]);`,
+      "through globalThis",
+    ],
+    [
+      `export const run = () => globalThis["Bun"].spawn(["x"]);`,
+      "through globalThis",
+    ],
+    [`import { spawn } from "bun";\nexport const run = spawn;`, 'from "bun"'],
+    [`import { $ } from "bun";\nexport const run = $;`, 'from "bun"'],
+    [`import * as bun from "bun";\nexport const run = bun;`, 'from "bun"'],
+    [
+      `export const run = async () => (await import("bun")).spawn(["x"]);`,
+      'from "bun"',
+    ],
+    [
+      `import { spawn } from "child_process";\nexport const run = spawn;`,
+      "imports child_process",
+    ],
+    [
+      `import { execFile } from "node:child_process";\nexport const run = execFile;`,
+      "imports node:child_process",
+    ],
+    [
+      `const { fork } = require("node:child_process");\nexport const run = fork;`,
+      "imports node:child_process",
+    ],
+    [
+      `import cluster from "cluster";\nexport const run = cluster;`,
+      "imports cluster",
+    ],
+    [
+      `import cluster from "node:cluster";\nexport const run = cluster;`,
+      "imports node:cluster",
+    ],
+    [
+      `import { detectPackageManager } from "@/core/package-manager.ts";\nexport const run = detectPackageManager;`,
+      "@/core/package-manager.ts",
+    ],
+    [
+      `import { gitInit } from "../../core/git.ts";\nexport const run = gitInit;`,
+      "@/core/git.ts",
+    ],
+    [
+      `import { docker } from "@/core/docker.ts";\nexport const run = docker;`,
+      "@/core/docker.ts",
+    ],
+    [
+      `import { confirm, openBrowser } from "@/core/ui.ts";\nexport const run = [confirm, openBrowser];`,
+      "openBrowser",
+    ],
+    [
+      `import * as ui from "@/core/ui.ts";\nexport const run = ui;`,
+      "openBrowser",
+    ],
+    [
+      `export const run = async () => (await import("@/core/ui.ts")).openBrowser("x");`,
+      "openBrowser",
+    ],
+  ])("fails %p", (source, reason) => {
+    const found = processRule(command(source));
+    expect(found.join("\n")).toContain(reason);
+  });
+
+  test.each([
+    [
+      `import { gitInit } from "@/core/git";\nexport const run = gitInit;`,
+      "@/core/git.ts",
+    ],
+    [
+      `import { detectPackageManager } from "@/core/package-manager.js";\nexport const run = detectPackageManager;`,
+      "@/core/package-manager.ts",
+    ],
+    [
+      `import { gitInit } from "../../core/git";\nexport const run = gitInit;`,
+      "@/core/git.ts",
+    ],
+    [
+      `import { openBrowser } from "@/core/ui";\nexport const run = openBrowser;`,
+      "openBrowser",
+    ],
+    [
+      `import { openBrowser } from "@/core/ui.js";\nexport const run = openBrowser;`,
+      "openBrowser",
+    ],
+    [
+      `import { build } from "@/commands/sites/build.ts";\nexport const run = build;`,
+      "@/commands/sites/build.ts",
+    ],
+    [
+      `import { exec } from "@/commands/sandbox/ssh-exec";\nexport const run = exec;`,
+      "@/commands/sandbox/ssh-exec.ts",
+    ],
+    [
+      `import { docker } from "@/commands/apps/docker.ts";\nexport const run = docker;`,
+      "@/commands/apps/docker.ts",
+    ],
+    [
+      `import { Sandbox } from "@bunny.net/sandbox";\nexport const run = Sandbox;`,
+      "@bunny.net/sandbox",
+    ],
+    [`export const run = () => Bun.openInEditor("a.ts");`, "openInEditor"],
+    [
+      `export const run = () => process.getBuiltinModule("node:child_process").spawn("x");`,
+      "getBuiltinModule",
+    ],
+    [
+      `import { createRequire } from "node:module";\nexport const run = () => createRequire(import.meta.url)("child_process");`,
+      "createRequire",
+    ],
+    [`export const run = () => process.execve("/bin/sh", ["sh"]);`, "execve"],
+  ])("fails %p, a spelling without its extension or a route that is no import", (source, reason) => {
+    expect(processRule(command(source)).join("\n")).toContain(reason);
+  });
+
+  test.each([
+    [
+      `import { openBrowser } from "@/core/../core/ui.ts";\nexport const run = openBrowser;`,
+      "openBrowser",
+    ],
+    [
+      `import { openBrowser } from "@/core//ui.ts";\nexport const run = openBrowser;`,
+      "openBrowser",
+    ],
+    [
+      `import { openBrowser } from "@/./core/ui";\nexport const run = openBrowser;`,
+      "openBrowser",
+    ],
+    [
+      `import { gitInit } from "@/commands/../core/git.ts";\nexport const run = gitInit;`,
+      "@/core/git.ts",
+    ],
+    [
+      `import { openBrowser } from "@bunny.net/cli/src/core/ui.ts";\nexport const run = openBrowser;`,
+      "openBrowser",
+    ],
+    [
+      `import { gitInit } from "@bunny.net/cli/src/core/git";\nexport const run = gitInit;`,
+      "@/core/git.ts",
+    ],
+    [
+      `import { Sandbox } from "../../../../sandbox/src/index.ts";\nexport const run = Sandbox;`,
+      "@bunny.net/sandbox",
+    ],
+    [
+      `export const run = () => import.meta.require("node:child_process").spawn("x");`,
+      "import.meta.require",
+    ],
+    [
+      `import { ssh } from "@/commands/sandbox/ssh.ts";\nexport const run = ssh;`,
+      "@/commands/sandbox/ssh.ts",
+    ],
+    [
+      `import { exec } from "@/commands/sandbox/exec.ts";\nexport const run = exec;`,
+      "@/commands/sandbox/exec.ts",
+    ],
+    [
+      `import { scaffold } from "@/commands/sites/ci/scaffold.ts";\nexport const run = scaffold;`,
+      "@/commands/sites/ci/scaffold.ts",
+    ],
+    [
+      `import { init } from "@/commands/dns/scripts/init.ts";\nexport const run = init;`,
+      "@/commands/dns/scripts/init.ts",
+    ],
+  ])("fails %p, a path that is not normalised, the CLI by its package name, or a module added to the list", (source, reason) => {
+    expect(processRule(command(source)).join("\n")).toContain(reason);
+  });
+
+  test("the list of spawning modules names every file outside this family that calls Bun.spawn today", () => {
+    const spawning = filesUnder(CLI_SRC)
+      .filter((file) => !isTest(file.path))
+      .filter((file) => !file.path.startsWith(`${CLI_SRC}/commands/scripts/`))
+      .filter((file) => !file.path.startsWith(`${CLI_SRC}/core/effect/`))
+      .filter((file) => /\bBun\s*\.\s*(?:spawn|spawnSync|\$)/.test(code(file)))
+      .map((file) => `@/${file.path.slice(CLI_SRC.length + 1)}`);
+    expect(spawning.length).toBeGreaterThan(5);
+    expect(
+      spawning.filter((module) => !SPAWNING_MODULES.includes(module)),
+      // `core/ui.ts` starts the browser, and is refused by the one export that does it, not as a whole: its prompts are what every command asks with.
+    ).toEqual(["@/core/ui.ts"]);
+  });
+
+  test("reads the scripting package as it reads the commands", () => {
+    expect(
+      processRule(
+        planted(
+          `${SCRIPTING_SRC}/project/adapters/git.ts`,
+          `export const run = () => Bun.spawn(["git"]);`,
+        ),
+      ).length,
+    ).toBe(1);
   });
 });
 
@@ -1472,6 +1918,28 @@ describe("legacyRule", () => {
         [],
       ),
     ).toEqual([]);
+  });
+
+  test.each([
+    ["@/core/hostnames/bunny-dns", "@/core/hostnames/bunny-dns.ts"],
+    ["@/core/hostnames/bunny-dns.js", "@/core/hostnames/bunny-dns.ts"],
+    ["@/core/hostnames", "@/core/hostnames/index.ts"],
+    ["@/core/client-options", "@/core/client-options.ts"],
+    ["@/commands/scripts/api", "@/commands/scripts/api.ts"],
+    ["@/core/../core/client-options.ts", "@/core/client-options.ts"],
+    ["@/core//hostnames/bunny-dns.ts", "@/core/hostnames/bunny-dns.ts"],
+    ["@bunny.net/cli/src/core/client-options.ts", "@/core/client-options.ts"],
+  ])("fails an unlisted import written as %p, read as the file it loads", (written, loaded) => {
+    const name = loaded.endsWith("client-options.ts")
+      ? "clientOptions"
+      : "findBunnyDnsZone";
+    const found = legacyRule(
+      [command(`${TODO}import { ${name} } from "${written}";`)],
+      [],
+    );
+    expect(found.join("\n")).toContain(
+      `imports ${name} from ${loaded}, which is on the old stack`,
+    );
   });
 
   test("fails an import that is not listed", () => {

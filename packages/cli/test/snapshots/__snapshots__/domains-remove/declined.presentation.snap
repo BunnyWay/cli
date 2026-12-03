@@ -4,6 +4,7 @@ scenario: domains-remove/declined
 Cancelled.
 
 --- stderr
+- Fetching Edge Script...
 - Fetching hostnames...
 
 --- prompts

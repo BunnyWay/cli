@@ -1,0 +1,9 @@
+scenario: domains-remove/pull-zone-word
+
+--- stdout
+
+--- stderr
+✖ Invalid value for --pull-zone: expected a number.
+Run `bunny scripts domains remove --help` for usage.
+
+--- end

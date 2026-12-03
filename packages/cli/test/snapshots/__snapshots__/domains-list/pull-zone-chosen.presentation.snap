@@ -3,24 +3,24 @@ scenario: domains-list/pull-zone-chosen
 --- stdout
 [
   {
-    "Id": 7003,
-    "Value": "beta-zone-b.b-cdn.test",
-    "ForceSSL": false,
-    "IsSystemHostname": true,
-    "IsManagedHostname": false,
-    "HasCertificate": true,
-    "CertificateProvisionType": 4,
-    "CertificateKeyType": 0
+    "id": 7003,
+    "hostname": "beta-zone-b.b-cdn.test",
+    "system": true,
+    "managed": false,
+    "ssl": true,
+    "forceSSL": false,
+    "certificateProvisionType": "managed",
+    "certificateKeyType": "ecdsa"
   },
   {
-    "Id": 6102,
-    "Value": "custom.example.net",
-    "ForceSSL": true,
-    "IsSystemHostname": false,
-    "IsManagedHostname": false,
-    "HasCertificate": true,
-    "CertificateProvisionType": 3,
-    "CertificateKeyType": 1
+    "id": 6102,
+    "hostname": "custom.example.net",
+    "system": false,
+    "managed": false,
+    "ssl": true,
+    "forceSSL": true,
+    "certificateProvisionType": "custom",
+    "certificateKeyType": "rsa"
   }
 ]
 

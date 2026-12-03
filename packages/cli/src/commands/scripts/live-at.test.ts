@@ -39,6 +39,7 @@ const hostname = (
   system: false,
   managed: false,
   certified: false,
+  certificateStated: true,
   forceSsl: false,
   provision: "unknown",
   key: "ecdsa",

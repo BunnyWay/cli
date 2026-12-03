@@ -1102,6 +1102,8 @@ bunny scripts domains ls
 bunny scripts domains list --output json
 ```
 
+`--output json` prints an array with one entry per hostname, the zone's system hostname first and then by name. Each entry has the keys of a hostname in `bunny scripts show`: `id`, `hostname`, `system`, `managed`, `ssl`, `forceSSL`, `certificateProvisionType` and `certificateKeyType`.
+
 ##### `bunny scripts domains remove`
 
 Remove a custom domain. System hostnames controlled by bunny.net cannot be removed.

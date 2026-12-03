@@ -30,7 +30,7 @@ export const domainsScenarios = [
   spawned(
     "domains-list/json",
     `scripts domains list ${ALPHA} --output json`,
-    "Today's document: the eight safe fields in the API's spelling; no certificate material.",
+    "The document: one entry per hostname with the keys `show` gives them (D1); no certificate material. Before the move, the eight safe fields in the API's spelling.",
     { declared: ["D1"] },
   ),
   spawned(
@@ -255,12 +255,12 @@ export const domainsScenarios = [
   spawned(
     "domains-ssl/refused",
     `scripts domains ssl plain.example.org ${ALPHA}`,
-    "Issuance refused by the API: the message is wrapped with a DNS hint, exit 1.",
+    "Issuance refused by the API: its sentence as sent, exit 1.",
   ),
   spawned(
     "domains-ssl/refused-json",
     `scripts domains ssl plain.example.org ${ALPHA} --output json`,
-    "The same under JSON: a user error, so no `status` key.",
+    "The same under JSON: the API's refusal as it sent it, with `status: 400` and its `field`.",
     { declared: ["D20"] },
   ),
   spawned(
@@ -364,5 +364,542 @@ export const domainsScenarios = [
         body: {},
       }),
     },
+  ),
+
+  // `domains list`, `remove` and `ssl` on Effect: each scenario was recorded on the old command first, unless its description says otherwise.
+  ...(
+    [
+      "list",
+      "remove plain.example.org --force",
+      "ssl plain.example.org",
+    ] as const
+  ).flatMap((command) => {
+    const name = `domains-${command.split(" ")[0]}`;
+    return [
+      spawned(
+        `${name}/script-drift`,
+        `scripts domains ${command} ${ALPHA}`,
+        "A script the API sends without a name is an error naming the operation, exit 1, and the pull zone is not read (D16). Before the move the command went on.",
+        {
+          api: fault({
+            method: "GET",
+            path: `/compute/script/${ALPHA}`,
+            status: 200,
+            body: {
+              Id: 1001,
+              ScriptType: 1,
+              DeploymentKey: "CANARY-deployment-key-do-not-print",
+              LinkedPullZones: [
+                {
+                  Id: IDS.alphaZone,
+                  PullZoneName: "alpha-zone",
+                  DefaultHostname: "alpha-zone.b-cdn.test",
+                },
+              ],
+            },
+          }),
+          declared: ["D16"],
+        },
+      ),
+      spawned(
+        `${name}/script-broken-json`,
+        `scripts domains ${command} ${ALPHA} --verbose --output json`,
+        "The script's answer sent as JSON and cut short, under --verbose and JSON: an error that quotes none of it, exit 1 (D19). Before the move, exit 2.",
+        {
+          api: fault({
+            method: "GET",
+            path: `/compute/script/${ALPHA}`,
+            status: 200,
+            body: '{"Id":1001,"Name":"alpha-standalone","Value":"CANARY-deployment-key-do-not-print","Sc',
+            contentType: "application/json",
+          }),
+          declared: ["D19"],
+        },
+      ),
+      spawned(
+        `${name}/zero-id-linked`,
+        `scripts domains ${command} 0`,
+        "An id of zero in a linked directory is refused, and the link is not used in its place (D17). Before the move it was read as no id, and the link was used.",
+        { files: LINKED_ALPHA, declared: ["D17"] },
+      ),
+      spawned(
+        `${name}/fraction-id-json`,
+        `scripts domains ${command} 1.5 --output json`,
+        "An id that is not a whole number is refused before any request, under JSON: an error and a hint, no status (D17). Recorded after the move only: before it the id was sent to an API route the fake does not serve.",
+        { declared: ["D17"] },
+      ),
+      spawned(
+        `${name}/zone-drift-json`,
+        `scripts domains ${command} ${ALPHA} --output json`,
+        "A hostname the API sends without an id fails the zone's reading (D16). Before the move it was listed, removed or certified all the same.",
+        {
+          api: (fake) => {
+            const zone = fake.state.pullZones.get(IDS.alphaZone);
+            const plain = zone?.Hostnames?.find(
+              (hostname) => hostname.Value === "plain.example.org",
+            );
+            // The fake's own type always has an id: taken off untyped, as an API that drifts would.
+            if (plain) Reflect.deleteProperty(plain, "Id");
+          },
+          declared: ["D16"],
+        },
+      ),
+      spawned(
+        `${name}/zone-not-found`,
+        `scripts domains ${command} ${ALPHA}`,
+        "The script's pull zone is gone: the zone read's 404. Before the move the API's sentence; after it `Pull zone N not found.` (D2).",
+        {
+          api: (fake) => {
+            fake.state.pullZones.delete(IDS.alphaZone);
+          },
+          declared: ["D2"],
+        },
+      ),
+      spawned(
+        `${name}/zone-not-found-json`,
+        `scripts domains ${command} ${ALPHA} --output json`,
+        "The same under JSON: `status: 404` and the API's `field` are kept (D2 changes the sentence only).",
+        {
+          api: (fake) => {
+            fake.state.pullZones.delete(IDS.alphaZone);
+          },
+        },
+      ),
+    ];
+  }),
+  spawned(
+    "domains-remove/empty-domain-logged-out",
+    ["scripts", "domains", "remove", " ", ALPHA, "--force"],
+    "An empty domain is refused before the login is checked.",
+    { auth: "none" },
+  ),
+  spawned(
+    "domains-ssl/empty-domain-logged-out",
+    ["scripts", "domains", "ssl", " https:// ", ALPHA],
+    "An empty domain, here a bare scheme, is refused before the login is checked.",
+    { auth: "none" },
+  ),
+  spawned(
+    "domains-ssl/normalised-json",
+    [
+      "scripts",
+      "domains",
+      "ssl",
+      " https://PLAIN.example.org/ ",
+      ALPHA,
+      "--output",
+      "json",
+    ],
+    "The scheme, the trailing slash and the spaces are dropped; the certificate is asked for, and the document printed, in the spelling typed.",
+    { api: (fake) => fake.state.certificateRefused.clear() },
+  ),
+  spawned(
+    "domains-ssl/zone-read-500",
+    `scripts domains ssl plain.example.org ${ALPHA}`,
+    "The zone read answers 500: the API's answer, with no certificate wording around it.",
+    {
+      api: fault({
+        method: "GET",
+        path: `/pullzone/${IDS.alphaZone}`,
+        status: 500,
+      }),
+    },
+  ),
+  spawned(
+    "domains-ssl/zone-read-500-json",
+    `scripts domains ssl plain.example.org ${ALPHA} --output json`,
+    "The same under JSON: `status: 500`.",
+    {
+      api: fault({
+        method: "GET",
+        path: `/pullzone/${IDS.alphaZone}`,
+        status: 500,
+      }),
+    },
+  ),
+  spawned(
+    "domains-ssl/zone-read-broken-json",
+    `scripts domains ssl plain.example.org ${ALPHA} --output json`,
+    "The zone read answers JSON cut short: reworded as a certificate that could not be issued, with the DNS hint, exit 1 and no `status`. The reason inside the sentence is the stack's own wording of an answer that does not parse.",
+    {
+      api: fault({
+        method: "GET",
+        path: `/pullzone/${IDS.alphaZone}`,
+        status: 200,
+        body: '{"Hostnames":[{"Id":6002,"Value":"CANARY-cut-sh',
+        contentType: "application/json",
+      }),
+    },
+  ),
+  spawned(
+    "domains-ssl/zone-read-text-json",
+    `scripts domains ssl plain.example.org ${ALPHA} --output json`,
+    "The zone read answers 200 with a page of text: refused, and no certificate is asked for. The sentence names the content type and the start of the page, with `status: 200`, before and after the move.",
+    {
+      api: fault({
+        method: "GET",
+        path: `/pullzone/${IDS.alphaZone}`,
+        status: 200,
+        body: "<html>CANARY-proxy-page</html>",
+        contentType: "text/html",
+      }),
+    },
+  ),
+  spawned(
+    "domains-ssl/certificate-text-json",
+    `scripts domains ssl plain.example.org ${ALPHA} --output json`,
+    "The certificate request answers 200 with a page of text: not the API's yes. Before the move the old client's sentence quoting the page, with `status: 200`; after it the family's (D16).",
+    {
+      api: (fake) => {
+        fake.state.certificateRefused.clear();
+        fake.faults.push({
+          method: "GET",
+          path: "/pullzone/loadFreeCertificate",
+          status: 200,
+          body: "<html>CANARY-proxy-page</html>",
+          contentType: "text/html",
+        });
+      },
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "domains-ssl/force-ssl-text-json",
+    `scripts domains ssl plain.example.org ${ALPHA} --output json`,
+    "Force SSL answers 200 with a page of text after the certificate landed: not the API's yes. Before the move the old client's sentence quoting the page; after it the family's (D16).",
+    {
+      api: (fake) => {
+        fake.state.certificateRefused.clear();
+        fake.faults.push({
+          method: "POST",
+          path: /\/setForceSSL$/,
+          status: 200,
+          body: "<html>CANARY-proxy-page</html>",
+          contentType: "text/html",
+        });
+      },
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "domains-ssl/force-ssl-refused-uncertified",
+    `scripts domains ssl plain.example.org ${ALPHA}`,
+    "The request is accepted, no certificate lands and the check after it cannot be read: force SSL is sent all the same and the API refuses it, as recorded (400 `pullzone.hostname_ssl_not_enabled`): its sentence as sent, with no certificate wording around it, exit 1.",
+    {
+      api: (fake) => {
+        fake.state.certificateRefused.clear();
+        fake.state.certificateSilent.add("plain.example.org");
+        fake.faults.push({
+          method: "GET",
+          path: `/pullzone/${IDS.alphaZone}`,
+          status: 500,
+          after: 1,
+        });
+      },
+    },
+  ),
+  spawned(
+    "domains-ssl/force-ssl-refused-uncertified-json",
+    `scripts domains ssl plain.example.org ${ALPHA} --output json`,
+    "The same under JSON.",
+    {
+      api: (fake) => {
+        fake.state.certificateRefused.clear();
+        fake.state.certificateSilent.add("plain.example.org");
+        fake.faults.push({
+          method: "GET",
+          path: `/pullzone/${IDS.alphaZone}`,
+          status: 500,
+          after: 1,
+        });
+      },
+    },
+  ),
+  spawned(
+    "domains-ssl/check-unreadable-json",
+    `scripts domains ssl plain.example.org ${ALPHA} --output json`,
+    "The certificate lands and the check after it cannot be read: not a failure, force SSL is set.",
+    {
+      api: (fake) => {
+        fake.state.certificateRefused.clear();
+        fake.faults.push({
+          method: "GET",
+          path: `/pullzone/${IDS.alphaZone}`,
+          status: 500,
+          after: 1,
+        });
+      },
+    },
+  ),
+  spawned(
+    "domains-ssl/certificate-not-on-account-json",
+    `scripts domains ssl plain.example.org ${ALPHA} --output json`,
+    "The certificate request answers 404 for a name the zone listed a moment before: the API's refusal.",
+    {
+      api: fault({
+        method: "GET",
+        path: "/pullzone/loadFreeCertificate",
+        status: 404,
+        body: {
+          ErrorKey: "pullzone.hostname_not_found",
+          Field: "hostname",
+          Message: "The requested hostname was not found",
+        },
+      }),
+    },
+  ),
+  spawned(
+    "domains-remove/refused",
+    `scripts domains remove plain.example.org ${ALPHA} --force`,
+    "The delete is refused by the API: its sentence, exit 1.",
+    {
+      api: fault({
+        method: "DELETE",
+        path: /\/removeHostname$/,
+        status: 400,
+        body: {
+          ErrorKey: "pullzone.hostname_not_found",
+          Field: "Hostname",
+          Message: "The requested hostname was not found",
+        },
+      }),
+    },
+  ),
+  spawned(
+    "domains-remove/refused-json",
+    `scripts domains remove plain.example.org ${ALPHA} --force --output json`,
+    "The same under JSON: `status: 400` and the API's `field`.",
+    {
+      api: fault({
+        method: "DELETE",
+        path: /\/removeHostname$/,
+        status: 400,
+        body: {
+          ErrorKey: "pullzone.hostname_not_found",
+          Field: "Hostname",
+          Message: "The requested hostname was not found",
+        },
+      }),
+    },
+  ),
+  spawned(
+    "domains-remove/text-answer-json",
+    `scripts domains remove plain.example.org ${ALPHA} --force --output json`,
+    "The delete answers 200 with a page of text: not the API's yes. Before the move the old client's sentence quoting the page; after it the family's (D16).",
+    {
+      api: fault({
+        method: "DELETE",
+        path: /\/removeHostname$/,
+        status: 200,
+        body: "<html>CANARY-proxy-page</html>",
+        contentType: "text/html",
+      }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "domains-remove/undeclared-success-status",
+    `scripts domains remove plain.example.org ${ALPHA} --force`,
+    "The delete answered 200 with an empty JSON body where the spec declares 204: removed, exit 0.",
+    {
+      api: fault({
+        method: "DELETE",
+        path: /\/removeHostname$/,
+        status: 200,
+        body: {},
+      }),
+    },
+  ),
+  spawned(
+    "domains-list/forcing-without-certificate",
+    `scripts domains list ${ALPHA}`,
+    "A hostname that forces SSL and that the API says has no certificate is listed under `http`.",
+    {
+      api: (fake) => {
+        const plain = fake.state.pullZones
+          .get(IDS.alphaZone)
+          ?.Hostnames?.find(
+            (hostname) => hostname.Value === "plain.example.org",
+          );
+        if (plain) plain.ForceSSL = true;
+      },
+    },
+  ),
+  spawned(
+    "domains-list/forcing-certificate-unstated",
+    `scripts domains list ${ALPHA}`,
+    "A hostname that forces SSL and whose certificate the API does not state is listed under `https`, with `No` in the SSL column.",
+    {
+      api: (fake) => {
+        const plain = fake.state.pullZones
+          .get(IDS.alphaZone)
+          ?.Hostnames?.find(
+            (hostname) => hostname.Value === "plain.example.org",
+          );
+        if (plain) {
+          plain.ForceSSL = true;
+          // Outside the fake's own type, as the spec allows: the API not saying.
+          Reflect.set(plain, "HasCertificate", null);
+        }
+      },
+    },
+  ),
+  spawned(
+    "domains-list/empty-zone",
+    `scripts domains list ${ALPHA}`,
+    "A zone that answers with no hostname at all: `No domains found.`",
+    {
+      api: (fake) => {
+        const zone = fake.state.pullZones.get(IDS.alphaZone);
+        if (zone) zone.Hostnames = [];
+      },
+    },
+  ),
+  spawned(
+    "domains-list/verbose",
+    `scripts domains list ${ALPHA} --verbose`,
+    "Under --verbose the zone's answer is printed with each hostname's `Certificate` and `CertificateKey` redacted, and one credential line. Recorded after the move: before it both bodies were printed too, with the certificate as sent.",
+  ),
+  spawned(
+    "domains-list/pull-zone-zero",
+    `scripts domains list ${ALPHA} --pull-zone 0`,
+    "`--pull-zone 0` is a zone the script is not linked to, not a missing flag.",
+  ),
+  spawned(
+    "domains-add/ssl-force-refused-uncertified-json",
+    `scripts domains add plain.example.org ${ALPHA} --ssl --output json`,
+    "With --ssl: accepted, no certificate lands, the check cannot be read, and force SSL is refused as recorded: the document with `sslError`, exit 1.",
+    {
+      api: (fake) => {
+        fake.state.certificateRefused.clear();
+        fake.state.certificateSilent.add("plain.example.org");
+        fake.faults.push({
+          method: "GET",
+          path: `/pullzone/${IDS.alphaZone}`,
+          status: 500,
+          after: 1,
+        });
+      },
+    },
+  ),
+
+  spawned(
+    "domains-ssl/certificate-broken-json",
+    `scripts domains ssl plain.example.org ${ALPHA} --output json`,
+    "The certificate request answers 200 with JSON cut short: not the API's yes: the family's sentence for an answer it cannot read, with its hint. Before the move it was reworded as a certificate that could not be issued, with the DNS hint. Exit 1 and the same keys both times, so the feature snapshot does not move; the wording does.",
+    {
+      api: (fake) => {
+        fake.state.certificateRefused.clear();
+        fake.faults.push({
+          method: "GET",
+          path: "/pullzone/loadFreeCertificate",
+          status: 200,
+          body: '{"CANARY-cut-sh',
+          contentType: "application/json",
+        });
+      },
+    },
+  ),
+  spawned(
+    "domains-ssl/force-ssl-broken-json",
+    `scripts domains ssl plain.example.org ${ALPHA} --output json`,
+    "Force SSL answers 200 with JSON cut short after the certificate landed: the family's sentence for an answer it cannot read, with its hint. Before the move it was reworded with the DNS hint. Exit 1 and the same keys both times.",
+    {
+      api: (fake) => {
+        fake.state.certificateRefused.clear();
+        fake.faults.push({
+          method: "POST",
+          path: /\/setForceSSL$/,
+          status: 200,
+          body: '{"CANARY-cut-sh',
+          contentType: "application/json",
+        });
+      },
+    },
+  ),
+  ...(["list", "remove plain.example.org --force"] as const).map((command) =>
+    spawned(
+      `domains-${command.split(" ")[0]}/zone-broken-json`,
+      `scripts domains ${command} ${ALPHA} --output json`,
+      "The pull zone sent as JSON cut short: an error that quotes none of it, exit 1, with `status` (D19). Before the move, exit 2.",
+      {
+        api: fault({
+          method: "GET",
+          path: `/pullzone/${IDS.alphaZone}`,
+          status: 200,
+          body: '{"Hostnames":[{"Id":6002,"Value":"CANARY-cut-sh',
+          contentType: "application/json",
+        }),
+        declared: ["D19"],
+      },
+    ),
+  ),
+  spawned(
+    "domains-remove/delete-broken-json",
+    `scripts domains remove plain.example.org ${ALPHA} --force --output json`,
+    "The delete answers 200 with JSON cut short: not the API's yes, exit 1 with the family's sentence for an answer it cannot read (D16). Before the move, an unexpected error with exit 2.",
+    {
+      api: fault({
+        method: "DELETE",
+        path: /\/removeHostname$/,
+        status: 200,
+        body: '{"CANARY-cut-sh',
+        contentType: "application/json",
+      }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "domains-ssl/certificate-400-broken-json",
+    `scripts domains ssl plain.example.org ${ALPHA} --output json`,
+    "The certificate request is refused with a 400 whose JSON body is cut short: still the API's refusal, with `status: 400` and no certificate wording around it.",
+    {
+      api: (fake) => {
+        fake.state.certificateRefused.clear();
+        fake.faults.push({
+          method: "GET",
+          path: "/pullzone/loadFreeCertificate",
+          status: 400,
+          body: '{"ErrorKey":"CANARY-cut-sh',
+          contentType: "application/json",
+        });
+      },
+    },
+  ),
+  spawned(
+    "domains-remove/delete-400-broken-json",
+    `scripts domains remove plain.example.org ${ALPHA} --force --output json`,
+    "The delete is refused with a 400 whose JSON body is cut short: `status: 400`, exit 1.",
+    {
+      api: fault({
+        method: "DELETE",
+        path: /\/removeHostname$/,
+        status: 400,
+        body: '{"ErrorKey":"CANARY-cut-sh',
+        contentType: "application/json",
+      }),
+    },
+  ),
+  spawned(
+    "domains-ssl/no-force-text",
+    `scripts domains ssl plain.example.org ${ALPHA} --no-force-ssl`,
+    "--no-force-ssl in text: the issued line does not say HTTPS was forced.",
+    { api: (fake) => fake.state.certificateRefused.clear() },
+  ),
+  spawned(
+    "domains-remove/system-hostname-no-force",
+    `scripts domains remove alpha-zone.b-cdn.test ${ALPHA}`,
+    "A system hostname is refused before the confirmation is: with no --force and no terminal the message is the hostname's, not the prompt's.",
+  ),
+  spawned(
+    "domains-list/zero-id-logged-out",
+    "scripts domains list 0",
+    "Login is checked before the id is looked at.",
+    { auth: "none" },
+  ),
+  spawned(
+    "domains-remove/pull-zone-word",
+    `scripts domains remove plain.example.org ${ALPHA} --pull-zone abc --force`,
+    "--pull-zone given a word is refused by the parser: nothing is read and nothing removed.",
   ),
 ];

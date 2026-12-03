@@ -1,11 +1,12 @@
 import {
   type CredentialFailure,
+  doneOnAnySuccess,
   readAnswer,
   withApiFailures,
 } from "@bunny.net/effect-kit/api";
 import { Effect, Option, Schema } from "effect";
 import { type Compute, OPERATIONS } from "../../script/adapters/compute-api.ts";
-import { doneOnAnySuccess, missingScript } from "../../script/adapters/wire.ts";
+import { missingScript } from "../../script/adapters/wire.ts";
 import { instantOf } from "../../script/adapters/wire-instant.ts";
 import { ReleaseId, type ScriptId } from "../../script/domain/script.ts";
 import {

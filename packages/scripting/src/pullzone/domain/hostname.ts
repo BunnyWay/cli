@@ -1,4 +1,4 @@
-import { Data, Option, Schema } from "effect";
+import { Brand, Data, Either, Option, Schema } from "effect";
 
 /** What identifies a pull zone on the account. */
 export const PullZoneId = Schema.Number.pipe(
@@ -50,6 +50,12 @@ export interface ZoneHostname {
   /** Its DNS is kept by bunny.net. */
   readonly managed: boolean;
   readonly certified: boolean;
+  /**
+   * Whether the API said if the hostname has a certificate. When it did
+   * not, `certified` is false: "not stated, yet certified" is a state
+   * nothing means, and nothing builds it.
+   */
+  readonly certificateStated: boolean;
   readonly forceSsl: boolean;
   readonly provision: CertificateProvision;
   readonly key: CertificateKey;
@@ -66,6 +72,126 @@ export const hostnameUrl = (
   /^https?:\/\//i.test(hostname.name)
     ? hostname.name
     : `${hostname.certified ? "https" : "http"}://${hostname.name}`;
+
+/**
+ * Where a hostname is listed as answering, in a listing of a zone's
+ * domains: by its certificate when the API states one way or the other,
+ * and by whether it forces SSL when the API does not say. Elsewhere
+ * (`hostnameUrl`) a hostname with no stated certificate is plain HTTP; the
+ * two disagree on that one case, and the listing's rule is the older.
+ */
+export const listedUrl = (
+  hostname: Pick<
+    ZoneHostname,
+    "name" | "certified" | "certificateStated" | "forceSsl"
+  >,
+): string =>
+  hostnameUrl({
+    name: hostname.name,
+    certified: hostname.certificateStated
+      ? hostname.certified
+      : hostname.forceSsl,
+  });
+
+/** The name a custom hostname is pointed at with a CNAME: the zone's system hostname, without a scheme. None for a zone that has no system hostname. */
+export const cnameTargetOf = (
+  hostnames: ReadonlyArray<ZoneHostname>,
+): Option.Option<string> =>
+  Option.map(
+    Option.fromNullable(hostnames.find((hostname) => hostname.system)),
+    (hostname) => hostname.name.replace(/^https?:\/\//i, ""),
+  );
+
+/**
+ * A domain name as someone typed it, cleaned of what is not part of it:
+ * the spaces around it, a scheme, trailing slashes. The spelling is kept,
+ * capitals included: it is what the API is sent.
+ */
+export type DomainName = string & Brand.Brand<"DomainName">;
+
+const asDomainName = Brand.nominal<DomainName>();
+
+/** The domain name in what was typed, or none when nothing is left of it. */
+export const domainNameFrom = (typed: string): Option.Option<DomainName> => {
+  const name = typed
+    .trim()
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/+$/, "");
+  return name === "" ? Option.none() : Option.some(asDomainName(name));
+};
+
+/** Held by this module alone: a constructor that asks for it can be called from nowhere else. */
+const made: unique symbol = Symbol("made by the pull-zone domain");
+
+/**
+ * A domain name found on a pull zone: the zone, the zone's entry for it
+ * as it was read, and the spelling typed. Only `attachedTo` builds one, so
+ * a write that takes one is a write for a name that was on the zone when
+ * it was last read. The entry is that reading: it goes stale like any other.
+ *
+ * A class with a private field, and not an interface: a copy made by a
+ * spread (`{ ...attached, zone: other }`) lacks the field and is not one,
+ * and an instance is frozen, so its zone, entry and name are not changed
+ * in place. What goes through `any` or a structured clone is not guarded:
+ * that is a bypass a reader sees as one.
+ */
+export class AttachedHostname {
+  readonly #made = made;
+  constructor(
+    token: typeof made,
+    readonly zone: PullZoneId,
+    readonly entry: ZoneHostname,
+    /** The spelling typed, which is the one sent. */
+    readonly name: DomainName,
+  ) {
+    if (token !== this.#made) {
+      throw new Error("an AttachedHostname is made by attachedTo");
+    }
+    Object.freeze(this);
+  }
+}
+
+/** A hostname of a zone that someone added, and so can take away. Only `removable` builds one. */
+export class RemovableHostname {
+  readonly #made = made;
+  constructor(
+    token: typeof made,
+    readonly attached: AttachedHostname,
+  ) {
+    if (token !== this.#made) {
+      throw new Error("a RemovableHostname is made by removable");
+    }
+    Object.freeze(this);
+  }
+}
+
+/** Whether a zone's entry is this name: without regard to case, as the API matches them. */
+const answersTo = (hostname: ZoneHostname, name: DomainName): boolean =>
+  hostname.name.toLowerCase() === name.toLowerCase();
+
+/**
+ * The name as attached to the zone, given the zone's hostnames as just
+ * read; none when the zone has no such entry. The only maker of an
+ * `AttachedHostname`, and not part of the package's entry: a command gets
+ * one from a use case that has read the zone.
+ */
+export const attachedTo = (
+  zone: PullZoneId,
+  hostnames: ReadonlyArray<ZoneHostname>,
+  name: DomainName,
+): Option.Option<AttachedHostname> =>
+  Option.map(
+    Option.fromNullable(hostnames.find((entry) => answersTo(entry, name))),
+    (entry) => new AttachedHostname(made, zone, entry, name),
+  );
+
+/** The attached hostname as one that can be removed, which a zone's system hostname cannot. */
+export const removable = (
+  attached: AttachedHostname,
+): Either.Either<RemovableHostname, SystemHostnameNotRemovable> =>
+  attached.entry.system
+    ? Either.left(new SystemHostnameNotRemovable({ name: attached.name }))
+    : Either.right(new RemovableHostname(made, attached));
 
 /**
  * Where a script is live, from the hostnames of its zones: the first
@@ -90,4 +216,26 @@ export const liveAddresses = (
 /** No pull zone has this id on the account. */
 export class PullZoneNotFound extends Data.TaggedError("PullZoneNotFound")<{
   readonly zone: PullZoneId;
+  /** The field the API's error names, when it names one. */
+  readonly field?: string;
+}> {}
+
+/** The zone has no hostname of this name. */
+export class HostnameNotOnZone extends Data.TaggedError("HostnameNotOnZone")<{
+  readonly zone: PullZoneId;
+  readonly name: DomainName;
+}> {}
+
+/** The name is the zone's own hostname, which stays as long as the zone does. */
+export class SystemHostnameNotRemovable extends Data.TaggedError(
+  "SystemHostnameNotRemovable",
+)<{
+  readonly name: DomainName;
+}> {}
+
+/** The API accepted the request for a certificate, and the zone then shows none on the hostname. */
+export class CertificateNotIssued extends Data.TaggedError(
+  "CertificateNotIssued",
+)<{
+  readonly name: DomainName;
 }> {}

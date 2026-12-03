@@ -3,24 +3,24 @@ scenario: domains-list/http01-zone-json
 --- stdout
 [
   {
-    "Id": 7002,
-    "Value": "beta-zone-a.b-cdn.test",
-    "ForceSSL": false,
-    "IsSystemHostname": true,
-    "IsManagedHostname": false,
-    "HasCertificate": true,
-    "CertificateProvisionType": 4,
-    "CertificateKeyType": 0
+    "id": 7002,
+    "hostname": "beta-zone-a.b-cdn.test",
+    "system": true,
+    "managed": false,
+    "ssl": true,
+    "forceSSL": false,
+    "certificateProvisionType": "managed",
+    "certificateKeyType": "ecdsa"
   },
   {
-    "Id": 6101,
-    "Value": "http01.example.net",
-    "ForceSSL": false,
-    "IsSystemHostname": false,
-    "IsManagedHostname": false,
-    "HasCertificate": true,
-    "CertificateProvisionType": 1,
-    "CertificateKeyType": 0
+    "id": 6101,
+    "hostname": "http01.example.net",
+    "system": false,
+    "managed": false,
+    "ssl": true,
+    "forceSSL": false,
+    "certificateProvisionType": "http01",
+    "certificateKeyType": "ecdsa"
   }
 ]
 

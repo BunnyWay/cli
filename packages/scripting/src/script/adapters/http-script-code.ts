@@ -1,11 +1,12 @@
 import {
   type CredentialFailure,
+  doneOnAnySuccess,
   withApiFailures,
 } from "@bunny.net/effect-kit/api";
 import { Effect } from "effect";
 import type { ScriptCodeService } from "../ports/script-code.ts";
 import type { Compute } from "./compute-api.ts";
-import { doneOnAnySuccess, missingScript } from "./wire.ts";
+import { missingScript } from "./wire.ts";
 
 /** `ScriptCode` over the Compute API. */
 export const httpScriptCode = (

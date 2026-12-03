@@ -1,0 +1,9 @@
+scenario: domains-list/zero-id-logged-out
+
+--- stdout
+
+--- stderr
+✖ Not logged in.
+Run "bunny login" to authenticate.
+
+--- end

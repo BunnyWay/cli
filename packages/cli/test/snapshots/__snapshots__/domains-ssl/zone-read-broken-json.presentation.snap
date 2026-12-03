@@ -1,0 +1,8 @@
+scenario: domains-ssl/zone-read-broken-json
+
+--- stdout
+{"error":"Couldn't issue a certificate for plain.example.org: API returned a 200 response that is not valid JSON.","hint":"Make sure the domain's DNS points at bunny.net, then try again."}
+
+--- stderr
+
+--- end

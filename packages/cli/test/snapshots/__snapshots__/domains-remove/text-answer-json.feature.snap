@@ -1,0 +1,23 @@
+scenario: domains-remove/text-answer-json
+harness: spawned
+argv: scripts domains remove plain.example.org 1001 --force --output json
+declared changes: D16
+
+exit: 1
+
+writes, in order:
+  DELETE /pullzone/2001/removeHostname
+    body: {"Hostname":"plain.example.org"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "hint": "<wording>"
+  }

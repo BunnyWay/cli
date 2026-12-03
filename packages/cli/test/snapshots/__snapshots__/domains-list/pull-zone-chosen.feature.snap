@@ -17,23 +17,23 @@ files: (none)
 json document, keys sorted:
   [
     {
-      "CertificateKeyType": 0,
-      "CertificateProvisionType": 4,
-      "ForceSSL": false,
-      "HasCertificate": true,
-      "Id": 7003,
-      "IsManagedHostname": false,
-      "IsSystemHostname": true,
-      "Value": "beta-zone-b.b-cdn.test"
+      "certificateKeyType": "ecdsa",
+      "certificateProvisionType": "managed",
+      "forceSSL": false,
+      "hostname": "beta-zone-b.b-cdn.test",
+      "id": 7003,
+      "managed": false,
+      "ssl": true,
+      "system": true
     },
     {
-      "CertificateKeyType": 1,
-      "CertificateProvisionType": 3,
-      "ForceSSL": true,
-      "HasCertificate": true,
-      "Id": 6102,
-      "IsManagedHostname": false,
-      "IsSystemHostname": false,
-      "Value": "custom.example.net"
+      "certificateKeyType": "rsa",
+      "certificateProvisionType": "custom",
+      "forceSSL": true,
+      "hostname": "custom.example.net",
+      "id": 6102,
+      "managed": false,
+      "ssl": true,
+      "system": false
     }
   ]

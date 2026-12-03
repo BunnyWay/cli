@@ -1,9 +1,11 @@
 export {
+  domainNamed,
   outOfOrder,
   renameOutOfOrder,
   SEEDED,
   SEEDED_ZONES,
   seededAccount,
+  seededAttached,
   seededPullZones,
 } from "./account.ts";
 export {
@@ -20,8 +22,11 @@ export type { MemoryAccount } from "./memory/account.ts";
 export { memoryEnvironmentRepository } from "./memory/environment-repository.ts";
 export { memoryScripting } from "./memory/layer.ts";
 export {
+  type MemoryFault,
+  type MemoryPullZoneHostnames,
   type MemoryPullZones,
   memoryPullZoneHostnames,
+  memoryPullZones,
 } from "./memory/pull-zone-hostnames.ts";
 export { memoryReleaseRepository } from "./memory/release-repository.ts";
 export { memoryScriptCode } from "./memory/script-code.ts";

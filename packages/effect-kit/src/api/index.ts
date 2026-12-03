@@ -7,6 +7,7 @@ export {
   type FieldProblem,
   fieldProblems,
 } from "./describe.ts";
+export { doneOnAnySuccess } from "./done.ts";
 export {
   ApiDrift,
   type ApiFailure,

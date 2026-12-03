@@ -1,0 +1,8 @@
+scenario: domains-remove/system-hostname-no-force
+
+--- stdout
+
+--- stderr
+✖ "alpha-zone.b-cdn.test" is a bunny.net system hostname and cannot be removed.
+
+--- end

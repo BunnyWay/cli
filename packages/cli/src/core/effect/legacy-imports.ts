@@ -20,4 +20,12 @@ export interface LegacyImport {
   readonly reason: string;
 }
 
-export const LEGACY_IMPORTS: ReadonlyArray<LegacyImport> = [];
+export const LEGACY_IMPORTS: ReadonlyArray<LegacyImport> = [
+  {
+    file: "commands/scripts/family.ts",
+    module: "@/core/hostnames/client.ts",
+    symbol: "probeTlsCertificate",
+    reason:
+      "The HTTPS handshake check after a certificate is issued, behind the TlsProbe service. It reads no account and writes nothing. Rewritten when `domains add` moves.",
+  },
+];

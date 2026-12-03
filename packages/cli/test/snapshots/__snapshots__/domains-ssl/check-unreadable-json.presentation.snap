@@ -1,0 +1,13 @@
+scenario: domains-ssl/check-unreadable-json
+
+--- stdout
+{
+  "hostname": "plain.example.org",
+  "pullZoneId": 2001,
+  "ssl": true,
+  "forceSSL": true
+}
+
+--- stderr
+
+--- end

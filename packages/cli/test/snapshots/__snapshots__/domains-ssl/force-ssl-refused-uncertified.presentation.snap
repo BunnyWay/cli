@@ -1,0 +1,8 @@
+scenario: domains-ssl/force-ssl-refused-uncertified
+
+--- stdout
+
+--- stderr
+✖ The requested hostname does not support SSL
+
+--- end

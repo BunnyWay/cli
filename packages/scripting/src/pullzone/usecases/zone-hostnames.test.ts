@@ -57,6 +57,7 @@ describe("hostnamesOfZones", () => {
           SEEDED_ZONES.alpha,
         ]).pipe(
           Effect.provideService(PullZoneHostnames, {
+            ...memory,
             list: (zone) =>
               zone === SEEDED_ZONES.alpha
                 ? Effect.fail(down)

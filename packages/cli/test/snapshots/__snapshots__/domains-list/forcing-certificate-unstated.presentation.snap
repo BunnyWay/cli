@@ -1,0 +1,11 @@
+scenario: domains-list/forcing-certificate-unstated
+
+--- stdout
+ Domain                          Type     SSL   Force SSL
+ https://alpha-zone.b-cdn.test   System   Yes   No       
+ https://plain.example.org       Custom   No    Yes      
+ https://shop.example.com        Custom   Yes   Yes      
+
+--- stderr
+
+--- end

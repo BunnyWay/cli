@@ -5,11 +5,20 @@ import { Context, Effect, Either, Layer, Option, Redacted } from "effect";
 import { envName, SecretId } from "../../environment/domain/env-entry.ts";
 import { EnvironmentRepository } from "../../environment/ports/environment-repository.ts";
 import { scriptingLayer } from "../../live.ts";
-import { PullZoneHostnames, pullZoneLayer } from "../../pullzone/index.ts";
+import {
+  PullZoneHostnames,
+  pullZoneLayer,
+  removable,
+} from "../../pullzone/index.ts";
 import { ReleaseUuid } from "../../release/domain/release.ts";
 import { ReleaseRepository } from "../../release/ports/release-repository.ts";
 import { StatisticsRepository } from "../../statistics/ports/statistics-repository.ts";
-import { SEEDED, SEEDED_ZONES } from "../../testing/account.ts";
+import {
+  domainNamed,
+  SEEDED,
+  SEEDED_ZONES,
+  seededAttached,
+} from "../../testing/account.ts";
 import { createFakeApi } from "../../testing/fake-api/handler.ts";
 import { CANARY } from "../../testing/fake-api/seed.ts";
 import {
@@ -181,13 +190,39 @@ for (const mount of MOUNTS) {
             yield* Effect.flip(
               Context.get(services, PullZoneHostnames).list(SEEDED_ZONES.alpha),
             ),
+            yield* Effect.flip(
+              Context.get(services, PullZoneHostnames).add(
+                SEEDED_ZONES.alpha,
+                domainNamed("new.example.net"),
+              ),
+            ),
+            yield* Effect.flip(
+              Context.get(services, PullZoneHostnames).remove(
+                Either.getOrThrow(
+                  removable(
+                    seededAttached(SEEDED_ZONES.alpha, "plain.example.org"),
+                  ),
+                ),
+              ),
+            ),
+            yield* Effect.flip(
+              Context.get(services, PullZoneHostnames).setForceSsl(
+                seededAttached(SEEDED_ZONES.alpha, "plain.example.org"),
+                false,
+              ),
+            ),
+            yield* Effect.flip(
+              Context.get(services, PullZoneHostnames).issueCertificate(
+                seededAttached(SEEDED_ZONES.alpha, "plain.example.org"),
+              ),
+            ),
           ];
           expect(
             failures.map((failure) => [
               failure._tag,
               "status" in failure ? failure.status : undefined,
             ]),
-          ).toEqual(Array(15).fill(["ApiRejected", 401]));
+          ).toEqual(Array(19).fill(["ApiRejected", 401]));
         }),
     );
 
@@ -857,9 +892,35 @@ describe("without a credential", () => {
           yield* Effect.flip(
             Context.get(services, PullZoneHostnames).list(SEEDED_ZONES.alpha),
           ),
+          yield* Effect.flip(
+            Context.get(services, PullZoneHostnames).add(
+              SEEDED_ZONES.alpha,
+              domainNamed("new.example.net"),
+            ),
+          ),
+          yield* Effect.flip(
+            Context.get(services, PullZoneHostnames).remove(
+              Either.getOrThrow(
+                removable(
+                  seededAttached(SEEDED_ZONES.alpha, "plain.example.org"),
+                ),
+              ),
+            ),
+          ),
+          yield* Effect.flip(
+            Context.get(services, PullZoneHostnames).setForceSsl(
+              seededAttached(SEEDED_ZONES.alpha, "plain.example.org"),
+              false,
+            ),
+          ),
+          yield* Effect.flip(
+            Context.get(services, PullZoneHostnames).issueCertificate(
+              seededAttached(SEEDED_ZONES.alpha, "plain.example.org"),
+            ),
+          ),
         ];
         expect(failures.map((failure) => failure._tag)).toEqual(
-          Array(15).fill("NotLoggedIn"),
+          Array(19).fill("NotLoggedIn"),
         );
         // Every port of the two layers is asked above: a port added without a line here fails this count.
         expect(services.unsafeMap.size).toBe(6);

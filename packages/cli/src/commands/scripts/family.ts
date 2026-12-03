@@ -4,8 +4,12 @@ import {
   type ScriptNotFound,
   scriptingLayer,
 } from "@bunny.net/scripting";
-import { pullZoneLayer } from "@bunny.net/scripting/pullzone";
-import { Data, Layer } from "effect";
+import {
+  type PullZoneNotFound,
+  pullZoneLayer,
+} from "@bunny.net/scripting/pullzone";
+import { Data, Effect, Layer } from "effect";
+import { TlsProbe } from "@/commands/scripts/domains/tls-probe.ts";
 import {
   type SharedFailure,
   sharedErrorsFor,
@@ -17,6 +21,8 @@ import {
 } from "@/core/effect/define-effect-command.ts";
 import { edgeLayer } from "@/core/effect/layer.ts";
 import type { LegacyFailure } from "@/core/effect/legacy.ts";
+// TODO(effect-migration): the handshake check is still the old stack's function; it is rewritten with `domains add`.
+import { probeTlsCertificate } from "@/core/hostnames/client.ts";
 
 /** The id given for a script is not one a script can have. Nothing was asked of the API. */
 export class InvalidScriptId extends Data.TaggedError("InvalidScriptId")<{
@@ -42,6 +48,11 @@ const familyErrors = {
     // The key the old commands printed from the API's error body.
     ...(failure.field === undefined ? {} : { field: failure.field }),
   }),
+  PullZoneNotFound: (failure: PullZoneNotFound) => ({
+    message: `Pull zone ${failure.zone} not found.`,
+    status: 404,
+    ...(failure.field === undefined ? {} : { field: failure.field }),
+  }),
   NoLinkedScript: (_: NoLinkedScript) => ({
     message: "No script ID provided and no linked script found.",
     hint: "Run `bunny scripts link` or pass an ID explicitly.",
@@ -59,6 +70,11 @@ const familyErrors = {
   }),
 };
 
+/** The HTTPS probe over the network. The old function catches what the handshake throws and answers with one of the three words, so this does not fail. */
+export const TlsProbeLive: Layer.Layer<TlsProbe> = Layer.succeed(TlsProbe, {
+  probe: (hostname) => Effect.promise(() => probeTlsCertificate(hostname)),
+});
+
 /**
  * `bunny scripts` on the Effect bridge: the services its commands run on,
  * and how the failures they share are worded. A command of the family that
@@ -67,9 +83,10 @@ const familyErrors = {
 export const scripts = effectCommands({
   layer: (args) =>
     Layer.provideMerge(
-      Layer.merge(
+      Layer.mergeAll(
         scriptingLayer(accountAccess(BUNNY_API_URL)),
         pullZoneLayer(accountAccess(BUNNY_API_URL)),
+        TlsProbeLive,
       ),
       edgeLayer(args, { withhold: WITHHELD }),
     ),

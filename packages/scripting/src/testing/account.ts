@@ -1,6 +1,10 @@
 import { Option } from "effect";
 import { SecretId } from "../environment/domain/env-entry.ts";
 import {
+  type AttachedHostname,
+  attachedTo,
+  type DomainName,
+  domainNameFrom,
   HostnameId,
   PullZoneId,
   type ZoneHostname,
@@ -256,6 +260,7 @@ const hostname = (
   system: false,
   managed: false,
   certified: true,
+  certificateStated: true,
   forceSsl: false,
   provision: "managed",
   key: "ecdsa",
@@ -304,6 +309,19 @@ export const seededPullZones = (): MemoryPullZones =>
     ],
     [SEEDED_ZONES.stray, [systemHostname(IDS.strayZone, "stray-zone")]],
   ]);
+
+/** A domain name, for a test that has one in hand. Throws on a name that leaves nothing. */
+export const domainNamed = (text: string): DomainName =>
+  Option.getOrThrow(domainNameFrom(text));
+
+/** A hostname of a seeded zone as attached, as a use case hands one over after reading the zone. Throws when the seed has no such hostname. */
+export const seededAttached = (
+  zone: PullZoneId,
+  name: string,
+): AttachedHostname =>
+  Option.getOrThrow(
+    attachedTo(zone, seededPullZones().get(zone) ?? [], domainNamed(name)),
+  );
 
 /**
  * Names that put the seeded scripts out of order three ways at once: as

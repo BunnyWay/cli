@@ -1,4 +1,4 @@
-import { Data, type Option, Schema } from "effect";
+import { Data, Either, Option, Schema } from "effect";
 
 /** What identifies an Edge Script on the account. */
 export const ScriptId = Schema.Number.pipe(
@@ -157,3 +157,55 @@ export class ScriptNotFound extends Data.TaggedError("ScriptNotFound")<{
   readonly id: ScriptId;
   readonly field?: string;
 }> {}
+
+/** The script has no pull zone linked to it. */
+export class NoLinkedPullZone extends Data.TaggedError("NoLinkedPullZone")<{
+  readonly script: ScriptId;
+}> {}
+
+/** The script has several pull zones linked to it and none was chosen. */
+export class AmbiguousPullZone extends Data.TaggedError("AmbiguousPullZone")<{
+  readonly script: ScriptId;
+  readonly zones: ReadonlyArray<Pick<LinkedPullZone, "id" | "name">>;
+}> {}
+
+/** The pull zone chosen is not one of the script's. */
+export class PullZoneNotLinked extends Data.TaggedError("PullZoneNotLinked")<{
+  readonly script: ScriptId;
+  /** What was given, which need not be an id a zone can have. */
+  readonly chosen: number;
+}> {}
+
+/**
+ * The pull zone of a script a command acts on: the one chosen, which must
+ * be one of the script's, else the script's only one. A choice is checked
+ * before anything else, so a zone that is not the script's is said even of
+ * a script with no zone.
+ */
+export const pullZoneOf = (
+  script: Pick<Script, "id" | "pullZones">,
+  chosen: Option.Option<number>,
+): Either.Either<
+  LinkedPullZone,
+  NoLinkedPullZone | AmbiguousPullZone | PullZoneNotLinked
+> => {
+  const zones = script.pullZones;
+  if (Option.isSome(chosen)) {
+    return Either.fromNullable(
+      zones.find((zone) => zone.id === chosen.value),
+      () => new PullZoneNotLinked({ script: script.id, chosen: chosen.value }),
+    );
+  }
+  const [only, ...others] = zones;
+  if (only === undefined) {
+    return Either.left(new NoLinkedPullZone({ script: script.id }));
+  }
+  return others.length === 0
+    ? Either.right(only)
+    : Either.left(
+        new AmbiguousPullZone({
+          script: script.id,
+          zones: zones.map(({ id, name }) => ({ id, name })),
+        }),
+      );
+};

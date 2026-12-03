@@ -32,6 +32,8 @@ type Failure<F> = F extends (
   : never;
 
 type Generated = BunnyCoreService["pullZonePublicIndex"];
+type GeneratedCertificate =
+  BunnyCoreService["pullZonePublicLoadFreeCertificate"];
 
 // Each of these is a compile error when the copy and the generated operation part ways.
 const sameTypes: {
@@ -40,7 +42,20 @@ const sameTypes: {
     Failure<CoreApiService["readPullZone"]>,
     Failure<Generated>
   >;
-} = { input: true, failure: true };
+  readonly certificateInput: Same<
+    Input<CoreApiService["loadFreeCertificate"]>,
+    Input<GeneratedCertificate>
+  >;
+  readonly certificateFailure: Same<
+    Failure<CoreApiService["loadFreeCertificate"]>,
+    Failure<GeneratedCertificate>
+  >;
+} = {
+  input: true,
+  failure: true,
+  certificateInput: true,
+  certificateFailure: true,
+};
 
 // Never read when the tests run: it is here for the typecheck.
 void sameTypes;
@@ -81,6 +96,66 @@ describe("the pull-zone read declared again for the core client", () => {
         expect(copy.seen).toEqual(generated.seen);
         expect(copy.seen).toEqual(["GET https://api.bunny.net/pullzone/7"]);
         expect(failure._tag).toBe("BunnyResponseError");
+      }),
+  );
+});
+
+describe("the certificate request declared again for the core client", () => {
+  effectTest(
+    "sends the request the generated operation sends for the same input, and declares its 404",
+    () =>
+      Effect.gen(function* () {
+        const copy = captured();
+        const api = yield* CoreApi.make().pipe(
+          Effect.provide(copy.http),
+          Effect.provideService(BunnyCredentials, credentials),
+        );
+        const generated = captured();
+        const client = yield* BunnyCore.make().pipe(
+          Effect.provide(generated.http),
+          Effect.provideService(BunnyCredentials, credentials),
+        );
+        const input = { query: { hostname: "Shop.example.com" } };
+        const failure = yield* Effect.flip(api.loadFreeCertificate(input));
+        yield* Effect.either(client.pullZonePublicLoadFreeCertificate(input));
+        expect(copy.seen).toEqual(generated.seen);
+        expect(copy.seen).toEqual([
+          "GET https://api.bunny.net/pullzone/loadFreeCertificate?hostname=Shop.example.com",
+        ]);
+        expect(failure._tag).toBe("BunnyResponseError");
+      }),
+  );
+
+  // What the copy is for: the generated operation does not read the body of its 200.
+  effectTest(
+    "the generated operation takes a page of text under 200 for its empty answer; the copy hands the page over",
+    () =>
+      Effect.gen(function* () {
+        const http = bunnyHttpClient({
+          userAgent: "scripting-test/0.0.0",
+          fetch: async () =>
+            new Response("<html>a proxy</html>", {
+              status: 200,
+              headers: { "content-type": "text/html" },
+            }),
+        });
+        const input = { query: { hostname: "shop.example.com" } };
+        const client = yield* BunnyCore.make().pipe(
+          Effect.provide(http),
+          Effect.provideService(BunnyCredentials, credentials),
+        );
+        expect(yield* client.pullZonePublicLoadFreeCertificate(input)).toEqual({
+          status: 200,
+          value: undefined,
+        });
+        const api = yield* CoreApi.make().pipe(
+          Effect.provide(http),
+          Effect.provideService(BunnyCredentials, credentials),
+        );
+        expect(yield* api.loadFreeCertificate(input)).toEqual({
+          status: 200,
+          value: "<html>a proxy</html>",
+        });
       }),
   );
 });

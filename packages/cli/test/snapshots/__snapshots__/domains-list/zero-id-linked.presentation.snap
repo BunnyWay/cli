@@ -1,0 +1,9 @@
+scenario: domains-list/zero-id-linked
+
+--- stdout
+
+--- stderr
+✖ 0 is not an Edge Script ID.
+An ID is a positive whole number; `bunny scripts list` shows them.
+
+--- end

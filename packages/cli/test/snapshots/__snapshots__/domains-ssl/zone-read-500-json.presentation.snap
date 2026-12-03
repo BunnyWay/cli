@@ -1,0 +1,8 @@
+scenario: domains-ssl/zone-read-500-json
+
+--- stdout
+{"error":"Internal server error.","status":500}
+
+--- stderr
+
+--- end

@@ -1,11 +1,12 @@
 import {
   type CredentialFailure,
+  doneOnAnySuccess,
   readAnswer,
   withApiFailures,
 } from "@bunny.net/effect-kit/api";
 import { Effect, Redacted, Schema } from "effect";
 import { type Compute, OPERATIONS } from "../../script/adapters/compute-api.ts";
-import { doneOnAnySuccess, missingScript } from "../../script/adapters/wire.ts";
+import { missingScript } from "../../script/adapters/wire.ts";
 import { SecretId } from "../domain/env-entry.ts";
 import type { EnvironmentRepositoryService } from "../ports/environment-repository.ts";
 

@@ -123,3 +123,39 @@ test("a release id no release can have is answered without a search, and a searc
   expect(capped).toHaveLength(51);
   expect(capped.filter((request) => request.startsWith("POST"))).toEqual([]);
 });
+
+test("`domains ssl` reads the zone before and after the certificate request, and `domains remove` reads it once before the delete", async () => {
+  expect(await requestsOf("domains-ssl/json")).toEqual([
+    "GET /compute/script/1001",
+    "GET /pullzone/2001",
+    "GET /pullzone/loadFreeCertificate",
+    "GET /pullzone/2001",
+    "POST /pullzone/2001/setForceSSL",
+  ]);
+  expect(await requestsOf("domains-remove/force")).toEqual([
+    "GET /compute/script/1001",
+    "GET /pullzone/2001",
+    "DELETE /pullzone/2001/removeHostname",
+  ]);
+  expect(await requestsOf("domains-list/json")).toEqual([
+    "GET /compute/script/1001",
+    "GET /pullzone/2001",
+  ]);
+});
+
+test("`domains ssl` sends nothing after a certificate that does not land, and nothing at all for a hostname the zone does not have", async () => {
+  expect(await requestsOf("domains-ssl/no-certificate")).toEqual([
+    "GET /compute/script/1001",
+    "GET /pullzone/2001",
+    "GET /pullzone/loadFreeCertificate",
+    "GET /pullzone/2001",
+  ]);
+  expect(await requestsOf("domains-ssl/on-another-zone-json")).toEqual([
+    "GET /compute/script/1001",
+    "GET /pullzone/2001",
+  ]);
+  expect(await requestsOf("domains-remove/system-hostname")).toEqual([
+    "GET /compute/script/1001",
+    "GET /pullzone/2001",
+  ]);
+});

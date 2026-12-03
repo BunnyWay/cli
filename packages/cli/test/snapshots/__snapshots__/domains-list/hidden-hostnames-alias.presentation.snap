@@ -3,34 +3,34 @@ scenario: domains-list/hidden-hostnames-alias
 --- stdout
 [
   {
-    "Id": 6001,
-    "Value": "alpha-zone.b-cdn.test",
-    "ForceSSL": false,
-    "IsSystemHostname": true,
-    "IsManagedHostname": false,
-    "HasCertificate": true,
-    "CertificateProvisionType": 4,
-    "CertificateKeyType": 0
+    "id": 6001,
+    "hostname": "alpha-zone.b-cdn.test",
+    "system": true,
+    "managed": false,
+    "ssl": true,
+    "forceSSL": false,
+    "certificateProvisionType": "managed",
+    "certificateKeyType": "ecdsa"
   },
   {
-    "Id": 6002,
-    "Value": "plain.example.org",
-    "ForceSSL": false,
-    "IsSystemHostname": false,
-    "IsManagedHostname": true,
-    "HasCertificate": false,
-    "CertificateProvisionType": 0,
-    "CertificateKeyType": 0
+    "id": 6002,
+    "hostname": "plain.example.org",
+    "system": false,
+    "managed": true,
+    "ssl": false,
+    "forceSSL": false,
+    "certificateProvisionType": "unknown",
+    "certificateKeyType": "ecdsa"
   },
   {
-    "Id": 6003,
-    "Value": "shop.example.com",
-    "ForceSSL": true,
-    "IsSystemHostname": false,
-    "IsManagedHostname": false,
-    "HasCertificate": true,
-    "CertificateProvisionType": 2,
-    "CertificateKeyType": 1
+    "id": 6003,
+    "hostname": "shop.example.com",
+    "system": false,
+    "managed": false,
+    "ssl": true,
+    "forceSSL": true,
+    "certificateProvisionType": "dns01",
+    "certificateKeyType": "rsa"
   }
 ]
 

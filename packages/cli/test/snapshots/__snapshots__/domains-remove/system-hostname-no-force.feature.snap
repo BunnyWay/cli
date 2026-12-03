@@ -1,0 +1,16 @@
+scenario: domains-remove/system-hostname-no-force
+harness: spawned
+argv: scripts domains remove alpha-zone.b-cdn.test 1001
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
