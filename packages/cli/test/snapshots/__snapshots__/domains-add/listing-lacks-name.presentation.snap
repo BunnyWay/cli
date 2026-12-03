@@ -1,0 +1,14 @@
+scenario: domains-add/listing-lacks-name
+
+--- stdout
+
+Point your DNS at bunny.net to activate it:
+
+Then enable HTTPS once DNS is live:
+
+--- stderr
+✓ Added new.example.net to pull zone 2001.
+  CNAME  new.example.net  →  alpha-zone.b-cdn.test
+  bunny scripts domains ssl new.example.net 1001
+
+--- end

@@ -1,0 +1,22 @@
+scenario: domains-add/terminal-ssl-refused-wait-declined
+
+--- stdout
+
+Point your DNS at bunny.net to activate it:
+
+Then enable HTTPS once DNS is live:
+
+--- stderr
+- Fetching Edge Script...
+- Adding new.example.net...
+- Requesting free SSL certificate...
+✓ Added new.example.net to pull zone 2001.
+⚠ Couldn't issue a certificate yet: The domain new.example.net is not pointing to our servers.
+  This is normal until DNS propagates.
+- Checking nameservers...
+  CNAME  new.example.net  →  alpha-zone.b-cdn.test
+  bunny scripts domains ssl new.example.net 1001
+
+--- prompts
+confirm: Wait for DNS and enable HTTPS now? (initial: true)
+--- end

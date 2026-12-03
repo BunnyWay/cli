@@ -247,6 +247,8 @@ bunny scripts domains add shop.example.com 12345      # non-linked script
 | `--no-force-ssl` | When issuing SSL, keep serving HTTP instead of redirecting to HTTPS     |
 | `--pull-zone`    | Pull zone ID (required if the script has multiple linked zones)         |
 
+`domains add --output json` asks nothing and prints `hostname`, `pullZoneId`, `cnameTarget`, `ssl`, `forceSSL`, `sslError`. Exit code 1 with that document printed means the domain was added and a certificate asked for with `--ssl` or `--wait` was not issued; `sslError` says why. Any other failure prints an error document (`error`) instead, and the domain may not have been added. `--wait` gives up after 10 minutes, and at once on a failure waiting cannot fix (a rejected API key, a hostname no longer on the pull zone).
+
 ### `bunny scripts domains ssl`
 
 Request a free SSL certificate after DNS points at bunny.net. HTTP redirects to HTTPS by default.

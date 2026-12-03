@@ -14,6 +14,7 @@ import {
   addHostname,
   enableSsl,
   findAttached,
+  HostnameAddedZoneUnread,
   removeHostname,
 } from "./hostnames.ts";
 
@@ -131,7 +132,7 @@ describe("addHostname", () => {
   );
 
   effectTest(
-    "an add that worked and a zone that then cannot be read: the read's failure",
+    "an add that worked and a zone that then cannot be read: a failure that says the name was added, with the read's failure inside",
     () =>
       Effect.gen(function* () {
         const { memory, provide } = world();
@@ -139,7 +140,18 @@ describe("addHostname", () => {
         const failure = yield* Effect.flip(
           provide(addHostname(ZONE, named("new.example.net"))),
         );
-        expect(failure).toBe(unreachable);
+        expect(failure).toEqual(
+          new HostnameAddedZoneUnread({
+            zone: ZONE,
+            name: named("new.example.net"),
+            cause: unreachable,
+          }),
+        );
+        // The add was sent, and happened.
+        expect(memory.calls).toEqual(["add", "list"]);
+        expect(
+          (memory.zones().get(ZONE) ?? []).map((hostname) => hostname.name),
+        ).toContain("new.example.net");
       }),
   );
 

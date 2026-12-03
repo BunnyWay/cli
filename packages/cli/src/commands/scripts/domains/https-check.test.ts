@@ -7,8 +7,8 @@ import {
   type CapturedLine,
   capturedOutput,
 } from "@/core/effect/testing/captured-output.ts";
+import { TlsProbe, type TlsProbeResult } from "@/core/effect/tls-probe.ts";
 import { checkHttps, issuedLine } from "./https-check.ts";
-import { TlsProbe, type TlsProbeResult } from "./tls-probe.ts";
 
 /** The check after a certificate is issued, on a probe that answers what the test says. */
 

@@ -1,4 +1,4 @@
-import { IDS } from "@bunny.net/scripting/testing";
+import { CANARY, type FakeApi, IDS } from "@bunny.net/scripting/testing";
 import {
   ALPHA,
   atTerminal,
@@ -10,11 +10,72 @@ import {
   spawned,
 } from "./helpers.ts";
 
+/** Alpha's zone without its system hostname: no CNAME target to give. */
+const withoutSystemHostname = (fake: FakeApi): void => {
+  const zone = fake.state.pullZones.get(IDS.alphaZone);
+  if (zone) {
+    zone.Hostnames = zone.Hostnames.filter(
+      (hostname) => !hostname.IsSystemHostname,
+    );
+  }
+};
+
+/** A body that carries a hostname's certificate and its key, as a zone read does. */
+const ECHOED_ZONE = {
+  ErrorKey: "pullzone.certificate_request_failed",
+  Field: "hostname",
+  Message: "The domain new.example.net is not pointing to our servers.",
+  Hostnames: [
+    {
+      Id: 6003,
+      Value: "shop.example.com",
+      Certificate: CANARY.certificate,
+      CertificateKey: CANARY.certificateKey,
+    },
+  ],
+};
+
+const CERTIFICATE_ECHO = {
+  method: "GET",
+  path: "/pullzone/loadFreeCertificate",
+  body: ECHOED_ZONE,
+};
+
+/** Alpha's zone read answering with its system hostname alone: a listing that does not show a name just added. */
+const LISTING_WITHOUT_THE_NAME = {
+  method: "GET",
+  path: `/pullzone/${IDS.alphaZone}`,
+  status: 200,
+  body: {
+    Id: IDS.alphaZone,
+    Name: "alpha-zone",
+    Hostnames: [
+      {
+        Id: 6001,
+        Value: "alpha-zone.b-cdn.test",
+        ForceSSL: false,
+        IsSystemHostname: true,
+        IsManagedHostname: false,
+        HasCertificate: true,
+        Certificate: null,
+        CertificateKey: null,
+        CertificateKeyType: 0,
+        CertificateProvisionType: 4,
+      },
+    ],
+  },
+};
+
 /**
- * Not covered here, and why: `domains add` at a terminal and `--wait` enter
- * the Bunny DNS lookup and the DNS wait, which query real resolvers. They are
- * specified from `core/hostnames/flow.ts` and tested under a scripted
- * resolver and `TestClock` when they are rewritten.
+ * `domains add` at a terminal enters the Bunny DNS lookup: the account's
+ * DNS zones, read from the fake, then the nameserver check, whose name
+ * lookups the guard refuses (they are in the feature snapshot). Each such
+ * scenario declines the wait.
+ *
+ * Not covered here, and why: the wait itself (`--wait`, or the offer
+ * accepted) asks real resolvers through functions the guard does not see.
+ * It is tested under a scripted resolver and `TestClock`, in
+ * `commands/scripts/domains/flow.test.ts` and `add.test.ts`.
  *
  * After a certificate is issued in text mode the command probes
  * `https://<domain>/`. The guard refuses it, which the command reads as
@@ -355,7 +416,7 @@ export const domainsScenarios = [
   spawned(
     "domains-add/undeclared-success-status",
     `scripts domains add new.example.net ${ALPHA}`,
-    "The add answered 200 where the spec declares 204: added, exit 0, nothing said today (D14 adds a warning on stderr, which is presentation).",
+    "The add answered 200 where the spec declares 204: added, exit 0, nothing said, before the move and after it (D14, a warning there, was withdrawn).",
     {
       api: fault({
         method: "POST",
@@ -901,5 +962,344 @@ export const domainsScenarios = [
     "domains-remove/pull-zone-word",
     `scripts domains remove plain.example.org ${ALPHA} --pull-zone abc --force`,
     "--pull-zone given a word is refused by the parser: nothing is read and nothing removed.",
+  ),
+  // `domains add` on Effect: each scenario was recorded on the old command first, unless its description says otherwise.
+  spawned(
+    "domains-add/script-drift",
+    `scripts domains add new.example.net ${ALPHA}`,
+    "A script the API sends without a name is an error naming the operation, exit 1, and nothing is added (D16). Before the move the command went on and added the name.",
+    {
+      api: fault({
+        method: "GET",
+        path: `/compute/script/${ALPHA}`,
+        status: 200,
+        body: {
+          Id: 1001,
+          ScriptType: 1,
+          DeploymentKey: "CANARY-deployment-key-do-not-print",
+          LinkedPullZones: [
+            {
+              Id: IDS.alphaZone,
+              PullZoneName: "alpha-zone",
+              DefaultHostname: "alpha-zone.b-cdn.test",
+            },
+          ],
+        },
+      }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "domains-add/script-broken-json",
+    `scripts domains add new.example.net ${ALPHA} --verbose --output json`,
+    "The script's answer sent as JSON and cut short, under --verbose and JSON: an error that quotes none of it, exit 1 with `status` (D19). Before the move, exit 2.",
+    {
+      api: fault({
+        method: "GET",
+        path: `/compute/script/${ALPHA}`,
+        status: 200,
+        body: '{"Id":1001,"Name":"alpha-standalone","Value":"CANARY-deployment-key-do-not-print","Sc',
+        contentType: "application/json",
+      }),
+      declared: ["D19"],
+    },
+  ),
+  spawned(
+    "domains-add/zero-id-linked",
+    "scripts domains add new.example.net 0",
+    "An id of zero in a linked directory is refused before any request, and the link is not used in its place (D17). Before the move it was read as no id, and the name was added to the linked script.",
+    { files: LINKED_ALPHA, declared: ["D17"] },
+  ),
+  spawned(
+    "domains-add/fraction-id-json",
+    "scripts domains add new.example.net 1.5 --output json",
+    "An id that is not a whole number is refused before any request, under JSON: an error and a hint, no status (D17). Recorded after the move only: before it the id was sent to an API route the fake does not serve.",
+    { declared: ["D17"] },
+  ),
+  spawned(
+    "domains-add/zone-drift-json",
+    `scripts domains add new.example.net ${ALPHA} --output json`,
+    "A hostname the API sends without an id fails the reading of the zone after the add: an error, exit 1, the name added all the same, which the error's hint says (D16). Before the move the document was printed, exit 0.",
+    {
+      api: (fake) => {
+        const zone = fake.state.pullZones.get(IDS.alphaZone);
+        const plain = zone?.Hostnames?.find(
+          (hostname) => hostname.Value === "plain.example.org",
+        );
+        // The fake's own type always has an id: taken off untyped, as an API that drifts would.
+        if (plain) Reflect.deleteProperty(plain, "Id");
+      },
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "domains-add/zone-drift",
+    `scripts domains add new.example.net ${ALPHA}`,
+    "The same in text: the error for the zone's reading, and a hint that starts by saying the domain was added. Recorded after the move only.",
+    {
+      api: (fake) => {
+        const zone = fake.state.pullZones.get(IDS.alphaZone);
+        const plain = zone?.Hostnames?.find(
+          (hostname) => hostname.Value === "plain.example.org",
+        );
+        // The fake's own type always has an id: taken off untyped, as an API that drifts would.
+        if (plain) Reflect.deleteProperty(plain, "Id");
+      },
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "domains-add/zone-not-found",
+    `scripts domains add new.example.net ${ALPHA}`,
+    "The script's pull zone is gone: the add's own 404 is the error, as the API sent it, before and after the move; the read that follows fails too and changes nothing.",
+    {
+      api: (fake) => {
+        fake.state.pullZones.delete(IDS.alphaZone);
+      },
+    },
+  ),
+  spawned(
+    "domains-add/zone-not-found-json",
+    `scripts domains add new.example.net ${ALPHA} --output json`,
+    "The same under JSON: `status: 404` and the API's `field`.",
+    {
+      api: (fake) => {
+        fake.state.pullZones.delete(IDS.alphaZone);
+      },
+    },
+  ),
+  spawned(
+    "domains-add/text-answer",
+    `scripts domains add new.example.net ${ALPHA}`,
+    "The add answers 200 with a page of text: not the API's yes, and the zone does not show the name. Before the move the old client's sentence quoting the page; after it the family's sentence for an answer it cannot read, with its hint (D16).",
+    {
+      api: fault({
+        method: "POST",
+        path: /\/addHostname$/,
+        status: 200,
+        body: "<html>CANARY-proxy-page</html>",
+        contentType: "text/html",
+      }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "domains-add/text-answer-json",
+    `scripts domains add new.example.net ${ALPHA} --output json`,
+    "The same under JSON: before the move `status: 200`, after it a `hint` and no `status` (D16).",
+    {
+      api: fault({
+        method: "POST",
+        path: /\/addHostname$/,
+        status: 200,
+        body: "<html>CANARY-proxy-page</html>",
+        contentType: "text/html",
+      }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "domains-add/malformed-json",
+    ["scripts", "domains", "add", "bad name!", ALPHA, "--output", "json"],
+    "A name with a space and a `!`, the one the API was recorded answering 500 to: its sentence, `status: 500` and no `field`.",
+  ),
+  spawned(
+    "domains-add/ssl-add-500-json",
+    `scripts domains add new.example.net ${ALPHA} --ssl --output json`,
+    "With --ssl and the add answering 500: the add's failure is the command's error, and no certificate is asked for.",
+    {
+      api: fault({
+        method: "POST",
+        path: /\/addHostname$/,
+        status: 500,
+      }),
+    },
+  ),
+  spawned(
+    "domains-add/ssl-wait-json",
+    `scripts domains add new.example.net ${ALPHA} --ssl --wait --output json`,
+    "--ssl --wait under JSON where the certificate is issued at once: there is nothing left to wait for, and no resolver is asked.",
+  ),
+  spawned(
+    "domains-add/no-system-hostname",
+    `scripts domains add new.example.net ${ALPHA}`,
+    "A zone without a system hostname: added, no CNAME to give, the SSL hint.",
+    { api: withoutSystemHostname },
+  ),
+  spawned(
+    "domains-add/no-system-hostname-json",
+    `scripts domains add new.example.net ${ALPHA} --output json`,
+    "The same under JSON: `cnameTarget: null`.",
+    { api: withoutSystemHostname },
+  ),
+  spawned(
+    "domains-add/no-system-hostname-wait-json",
+    `scripts domains add new.example.net ${ALPHA} --wait --output json`,
+    "--wait under JSON on a zone without a system hostname: nothing to wait for, so no certificate was wanted and the exit code is 0.",
+    { api: withoutSystemHostname },
+  ),
+  spawned(
+    "domains-add/no-system-hostname-wait",
+    `scripts domains add new.example.net ${ALPHA} --wait`,
+    "The same in text: --wait changes nothing, the hint is printed.",
+    { api: withoutSystemHostname },
+  ),
+  spawned(
+    "domains-add/no-system-hostname-ssl-refused",
+    `scripts domains add new.example.net ${ALPHA} --ssl`,
+    "--ssl refused on a zone without a system hostname: the error with the SSL hint, exit 1, and no CNAME line before it.",
+    {
+      api: (fake) => {
+        withoutSystemHostname(fake);
+        fake.state.certificateRefused.add("new.example.net");
+      },
+    },
+  ),
+  spawned(
+    "domains-add/listing-lacks-name",
+    `scripts domains add new.example.net ${ALPHA}`,
+    "The add works and the zone's listing does not show the name: added all the same, with the CNAME and the hint.",
+    { api: fault(LISTING_WITHOUT_THE_NAME) },
+  ),
+  spawned(
+    "domains-add/listing-lacks-name-ssl-json",
+    `scripts domains add new.example.net ${ALPHA} --ssl --output json`,
+    "The same with --ssl under JSON: no certificate is asked for, `sslError` is what `domains ssl` says of a name that is not on the zone, exit 1.",
+    { api: fault(LISTING_WITHOUT_THE_NAME) },
+  ),
+  spawned(
+    "domains-add/listing-lacks-name-ssl",
+    `scripts domains add new.example.net ${ALPHA} --ssl`,
+    "The same in text: the error carries that sentence, exit 1.",
+    { api: fault(LISTING_WITHOUT_THE_NAME) },
+  ),
+  atTerminal(
+    "domains-add/terminal-json",
+    `scripts domains add new.example.net ${ALPHA} --output json`,
+    [],
+    "At a terminal under JSON: nobody is asked, Bunny DNS is not looked at, the document is the only output.",
+  ),
+  atTerminal(
+    "domains-add/terminal-wait-declined",
+    `scripts domains add new.example.net ${ALPHA}`,
+    [false],
+    "At a terminal: Bunny DNS is looked at (the account's zones, then the nameservers, whose lookups the guard refuses), the CNAME, the offer to wait; declined: the hint, exit 0.",
+  ),
+  atTerminal(
+    "domains-add/terminal-ssl-refused-wait-declined",
+    `scripts domains add new.example.net ${ALPHA} --ssl`,
+    [false],
+    "At a terminal with --ssl refused: a warning that it is normal in place of the error, then as above; declined: exit 0, force SSL not touched.",
+    { api: (fake) => fake.state.certificateRefused.add("new.example.net") },
+  ),
+  atTerminal(
+    "domains-add/terminal-ssl-issued",
+    `scripts domains add new.example.net ${ALPHA} --ssl`,
+    [],
+    "At a terminal with --ssl issued: the certificate's line and the HTTPS check; Bunny DNS is not looked at and nobody is asked.",
+  ),
+  // A write answered with a zone's hostnames, certificate and key included, under an error status and under a success one: none of it reaches the output.
+  spawned(
+    "domains-add/ssl-refused-echo-verbose-json",
+    `scripts domains add new.example.net ${ALPHA} --ssl --verbose --output json`,
+    "The certificate request is refused with a body that also carries a hostname's certificate and its key, under --verbose and JSON: `sslError` is the API's sentence, and the body printed for --verbose has both redacted. Recorded after the move only.",
+    { api: fault({ ...CERTIFICATE_ECHO, status: 400 }) },
+  ),
+  spawned(
+    "domains-add/ssl-refused-echo-verbose",
+    `scripts domains add new.example.net ${ALPHA} --ssl --verbose`,
+    "The same in text: the error carries the API's sentence and nothing else of the body. Recorded after the move only.",
+    { api: fault({ ...CERTIFICATE_ECHO, status: 400 }) },
+  ),
+  spawned(
+    "domains-add/add-echo-verbose",
+    `scripts domains add new.example.net ${ALPHA} --verbose`,
+    "The add answers 200 with a zone's hostnames, certificate and key included: taken as done, and the body printed for --verbose has both redacted. Recorded after the move only.",
+    {
+      api: fault({
+        method: "POST",
+        path: /\/addHostname$/,
+        status: 200,
+        body: ECHOED_ZONE,
+      }),
+    },
+  ),
+  spawned(
+    "domains-add/zone-broken-json",
+    `scripts domains add new.example.net ${ALPHA} --output json`,
+    "The zone's read after the add answers JSON cut short: an error that quotes none of it, exit 1 with `status` and a hint that the name was added (D19). Before the move, the runtime's parse error and exit 2. Recorded after the move only: the old command was run on this input by hand, and no recording of that run is kept.",
+    {
+      api: fault({
+        method: "GET",
+        path: `/pullzone/${IDS.alphaZone}`,
+        status: 200,
+        body: '{"Hostnames":[{"Id":6002,"Value":"CANARY-cut-sh',
+        contentType: "application/json",
+      }),
+      declared: ["D19"],
+    },
+  ),
+  spawned(
+    "domains-add/broken-json-answer-json",
+    `scripts domains add new.example.net ${ALPHA} --output json`,
+    "The add answers 200 with JSON cut short: not the API's yes, and the zone does not show the name: the family's sentence for an answer it cannot read, with its hint, exit 1 (D16). Before the move, the runtime's parse error and exit 2. Recorded after the move only: the old command was run on this input by hand, and no recording of that run is kept.",
+    {
+      api: fault({
+        method: "POST",
+        path: /\/addHostname$/,
+        status: 200,
+        body: '{"Hostname":"CANARY-cut-sh',
+        contentType: "application/json",
+      }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "domains-add/ssl-refused-page-json",
+    `scripts domains add new.example.net ${ALPHA} --ssl --output json`,
+    "The certificate request is refused with a page that is not JSON: `sslError` names the content type and the start of the page, exit 1. Before the move it read `API request failed (400).`. Recorded after the move only: the old command was run on this input by hand, and no recording of that run is kept.",
+    {
+      api: fault({
+        method: "GET",
+        path: "/pullzone/loadFreeCertificate",
+        status: 400,
+        body: "<html>CANARY-proxy-page</html>",
+        contentType: "text/html",
+      }),
+    },
+  ),
+  spawned(
+    "domains-add/script-not-found-json",
+    `scripts domains add new.example.net ${MISSING} --output json`,
+    "A missing script: `Edge Script N not found.`, `status: 404` and the `field` of the API's error body; nothing is added. Recorded after the move only.",
+  ),
+  spawned(
+    "domains-add/already-attached-zone-drift-json",
+    `scripts domains add shop.example.com ${ALPHA} --output json`,
+    "A name the zone already has, on a zone whose listing does not decode: the read that would show the name is there fails, so the add's own refusal stands, with `status` and `field` (D16). Before the move, the document and exit 0. Recorded after the move only: the old command was run on this input by hand, and no recording of that run is kept.",
+    {
+      api: (fake) => {
+        const zone = fake.state.pullZones.get(IDS.alphaZone);
+        const plain = zone?.Hostnames?.find(
+          (hostname) => hostname.Value === "plain.example.org",
+        );
+        // The fake's own type always has an id: taken off untyped, as an API that drifts would.
+        if (plain) Reflect.deleteProperty(plain, "Id");
+      },
+      declared: ["D16"],
+    },
+  ),
+  atTerminal(
+    "domains-add/terminal-verbose",
+    `scripts domains add new.example.net ${ALPHA} --verbose`,
+    [false],
+    "At a terminal under --verbose, where both stacks send requests: one credential line, and both send the same key to the same host. Recorded after the move only.",
+  ),
+  atTerminal(
+    "domains-add/terminal-no-system-hostname",
+    `scripts domains add new.example.net ${ALPHA}`,
+    [],
+    "At a terminal on a zone without a system hostname: Bunny DNS is not looked at, nobody is asked, the hint.",
+    { api: withoutSystemHostname },
   ),
 ];

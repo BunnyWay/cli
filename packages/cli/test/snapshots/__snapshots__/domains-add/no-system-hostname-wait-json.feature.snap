@@ -1,0 +1,27 @@
+scenario: domains-add/no-system-hostname-wait-json
+harness: spawned
+argv: scripts domains add new.example.net 1001 --wait --output json
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  POST /pullzone/2001/addHostname
+    body: {"Hostname":"new.example.net"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "cnameTarget": null,
+    "forceSSL": false,
+    "hostname": "new.example.net",
+    "pullZoneId": 2001,
+    "ssl": false,
+    "sslError": null
+  }

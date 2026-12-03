@@ -94,7 +94,7 @@ scenario: domains-add/verbose
       "IsSystemHostname": false,
       "IsManagedHostname": false,
       "HasCertificate": true,
-      "Certificate": "CANARY-certificate-do-not-print",
+      "Certificate": "[redacted]",
       "CertificateKey": "[redacted]",
       "CertificateKeyType": 1,
       "CertificateProvisionType": 2

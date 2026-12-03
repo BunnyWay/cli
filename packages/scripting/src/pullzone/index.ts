@@ -35,6 +35,7 @@ export {
   addHostname,
   enableSsl,
   findAttached,
+  HostnameAddedZoneUnread,
   removeHostname,
 } from "./usecases/hostnames.ts";
 export {

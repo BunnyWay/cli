@@ -18,8 +18,11 @@
  * Known gap: DNS. The resolver methods are replaced on their objects, but
  * `core/hostnames/dns.ts` imports `resolve4` and `resolveCname` by name, and
  * a named import of a built-in keeps the original (measured). So no snapshot
- * scenario, in either harness, enters a flow that resolves names: the DNS
- * wait and the Bunny DNS lookup. The scenario files say so.
+ * scenario, in either harness, enters the DNS wait, which is where those two
+ * are called. The Bunny DNS lookup is another matter: its nameserver check
+ * goes through a `Resolver` object, which is replaced, so a scenario may
+ * enter it (the `domains add` scenarios at a terminal do) and its lookups
+ * are refused and logged. The scenario files say which is which.
  *
  * This file imports nothing from the CLI: it is preloaded before it.
  */

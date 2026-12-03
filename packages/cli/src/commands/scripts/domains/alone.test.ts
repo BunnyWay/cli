@@ -2,14 +2,24 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 
 /**
- * Each `domains` command file loads when it is the first module imported.
- * The namespace takes `add` out of the old hostnames module, which imports
- * the family's old helpers: a cycle between the two would show only when
- * one of these files happens to be loaded before the rest, as a value that
- * is `undefined` at import. So each is imported alone, in a process of its
- * own, where nothing else has been loaded yet.
+ * Each file of the `domains` commands loads when it is the first module
+ * imported. The family's layer takes the live Bunny DNS service from the
+ * seam, which takes its tag from here: a cycle between them would show
+ * only when one of these files happens to be loaded before the rest, as a
+ * value that is `undefined` at import. So each is imported alone, in a
+ * process of its own, where nothing else has been loaded yet.
  */
-const FILES = ["list.ts", "remove.ts", "ssl.ts", "index.ts"] as const;
+const FILES = [
+  "add.ts",
+  "list.ts",
+  "remove.ts",
+  "ssl.ts",
+  "index.ts",
+  "flow.ts",
+  "live.ts",
+  "bunny-dns.ts",
+  "../hostnames/index.ts",
+] as const;
 
 for (const file of FILES) {
   test(`domains/${file} loads on its own, first`, async () => {
@@ -31,7 +41,7 @@ for (const file of FILES) {
   });
 }
 
-test("the namespace holds the old add and the three commands that moved, in help's order, twice", async () => {
+test("the namespace holds the four commands in help's order, twice", async () => {
   const { scriptsDomainsNamespaces } = await import("./index.ts");
   const namespaces = scriptsDomainsNamespaces();
   expect(

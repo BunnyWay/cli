@@ -45,6 +45,17 @@ export const domainTargetBuilder = <T>(
       describe: ARG_PULL_ZONE_DESCRIPTION,
     }) as Argv<T & DomainTargetArgs>;
 
+/** The targeting a person gave, to repeat in a command they are told to run next: the script id when it was given, and `--pull-zone`. */
+export const targetSuffix = (args: DomainTargetArgs): string =>
+  [
+    ...(args.id == null ? [] : [String(args.id)]),
+    ...(args[ARG_PULL_ZONE] == null
+      ? []
+      : [`--pull-zone ${args[ARG_PULL_ZONE]}`]),
+  ]
+    .map((part) => ` ${part}`)
+    .join("");
+
 /** Nothing is left of the domain given once the spaces, a scheme and trailing slashes are taken off. */
 export class DomainRequired extends Data.TaggedError("DomainRequired") {}
 

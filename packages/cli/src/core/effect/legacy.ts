@@ -1,4 +1,4 @@
-import { Data, Effect } from "effect";
+import { Data, Effect, Option } from "effect";
 
 export interface LegacyValidationError {
   readonly field?: string;
@@ -69,6 +69,18 @@ const toLegacyFailure = (thrown: ThrownUserError): LegacyFailure => {
 };
 
 /**
+ * What code on the old stack threw, when it is a `UserError` or an
+ * `ApiError`. For a caller that types the rest of what that code throws
+ * itself, where `fromLegacy` would make a defect of it.
+ */
+export const legacyFailureFrom = (
+  thrown: unknown,
+): Option.Option<LegacyFailure> =>
+  isThrownUserError(thrown)
+    ? Option.some(toLegacyFailure(thrown))
+    : Option.none();
+
+/**
  * Run code from the old promise stack inside an effect. What it throws as a
  * `UserError` or an `ApiError` becomes a `LegacyFailure`; anything else is a
  * defect, as on the old stack.
@@ -84,8 +96,9 @@ export const fromLegacy = <A>(
     catch: (thrown) => thrown,
   }).pipe(
     Effect.catchAll((thrown) =>
-      isThrownUserError(thrown)
-        ? Effect.fail(toLegacyFailure(thrown))
-        : Effect.die(thrown),
+      Option.match(legacyFailureFrom(thrown), {
+        onSome: (failure) => Effect.fail(failure),
+        onNone: () => Effect.die(thrown),
+      }),
     ),
   );

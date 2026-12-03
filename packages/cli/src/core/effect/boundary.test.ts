@@ -275,8 +275,13 @@ const hasComputedImport = (file: SourceFile): boolean => {
 // ---------------------------------------------------------------------------
 
 /** A command stays above the clients and the transport: it reaches an API through its family's package. */
-const commandRule = (file: SourceFile): ReadonlyArray<string> =>
-  scan(file).flatMap(({ module }) => {
+const commandRule = (file: SourceFile): ReadonlyArray<string> => [
+  // The kit's `api` entry is not named in any form, a type included: a command takes a failure's type from the edge's table.
+  ...(named(file).some(isKitApi) &&
+  !scan(file).some(({ module }) => isKitApi(module))
+    ? [`${file.path}: a command imports a type from @bunny.net/effect-kit/api`]
+    : []),
+  ...scan(file).flatMap(({ module }) => {
     if (isGeneratedClient(module)) {
       return [`${file.path}: a command imports the generated client ${module}`];
     }
@@ -292,7 +297,8 @@ const commandRule = (file: SourceFile): ReadonlyArray<string> =>
       ];
     }
     return [];
-  });
+  }),
+];
 
 /** The kit is headless and below everything: no `Bun` outside its testing entry, no scripting, no CLI, no prompts. */
 const kitRule = (file: SourceFile): ReadonlyArray<string> => {
@@ -465,10 +471,13 @@ const edgeRule = (file: SourceFile): ReadonlyArray<string> => {
  * The account key is revealed in one place, when a request is sent, inside
  * the generated client's runtime. Nothing here turns it back into a string.
  */
+const revealsIn = (file: SourceFile): number =>
+  isTest(file.path)
+    ? 0
+    : (code(file).match(/\bRedacted\s*\.\s*value\b/g) ?? []).length;
+
 const revealRule = (file: SourceFile): ReadonlyArray<string> =>
-  isTest(file.path) || !/\bRedacted\s*\.\s*value\b/.test(code(file))
-    ? []
-    : [`${file.path}: reveals a redacted value`];
+  revealsIn(file) === 0 ? [] : [`${file.path}: reveals a redacted value`];
 
 /**
  * A contract is run by each file that should run it: the file exists and
@@ -914,7 +923,7 @@ describe("the tree", () => {
     ).toEqual([]);
   });
 
-  test("a script secret's value is revealed in one file, the adapter that sends it", () => {
+  test("a redacted value is revealed in two files: the adapter that sends a script secret, and the seam that hands the account key to the old client", () => {
     expect(
       [
         ...filesUnder(SCRIPTING_SRC),
@@ -922,7 +931,21 @@ describe("the tree", () => {
       ].flatMap(revealRule),
     ).toEqual([
       `${SCRIPTING_SRC}/environment/adapters/http-environment-repository.ts: reveals a redacted value`,
+      `${CLI_SRC}/commands/scripts/hostnames/index.ts: reveals a redacted value`,
     ]);
+  });
+
+  test("the seam reveals once, and the legacy list names it as the one file that takes a client factory", () => {
+    const seam = `${CLI_SRC}/commands/scripts/hostnames/index.ts`;
+    const source = filesUnder(`${CLI_SRC}/commands/scripts`).find(
+      (file) => file.path === seam,
+    );
+    expect(revealsIn(source ?? { path: seam, source: "" })).toBe(1);
+    expect(
+      LEGACY_IMPORTS.filter((entry) =>
+        /^create\w+Client$/.test(entry.symbol),
+      ).map((entry) => entry.file),
+    ).toEqual(["commands/scripts/hostnames/index.ts"]);
   });
 
   test("bridge commands import from the old stack exactly what LEGACY_IMPORTS lists", () => {
@@ -970,6 +993,27 @@ describe("commandRule", () => {
         command(`import { fake } from "${module}";\nexport const x = fake;`),
       ).join("\n"),
     ).toContain("a package's test entry");
+  });
+
+  test("fails a command that takes a type from the kit's api entry, and one that takes a value", () => {
+    expect(
+      commandRule(
+        command(
+          `import type { NotLoggedIn } from "@bunny.net/effect-kit/api";\nexport type X = NotLoggedIn;`,
+        ),
+      ),
+    ).toEqual([
+      `${CLI_SRC}/commands/things/list.ts: a command imports a type from @bunny.net/effect-kit/api`,
+    ]);
+    expect(
+      commandRule(
+        command(
+          `import { NotLoggedIn } from "@bunny.net/effect-kit/api";\nexport const x = NotLoggedIn;`,
+        ),
+      ),
+    ).toEqual([
+      `${CLI_SRC}/commands/things/list.ts: a command imports @bunny.net/effect-kit/api`,
+    ]);
   });
 
   test("passes a command that goes through its family and the edge", () => {
@@ -1620,6 +1664,17 @@ describe("edgeRule", () => {
 });
 
 describe("revealRule", () => {
+  test("counts every reveal of a file, which is how the seam is held to one", () => {
+    const twice = planted(
+      `${CLI_SRC}/commands/scripts/hostnames/index.ts`,
+      `import { Redacted } from "effect";\n// Never Redacted.value in a comment counts.\nexport const k = (r: Redacted.Redacted<string>) => [Redacted.value(r), Redacted . value(r)];`,
+    );
+    expect(revealsIn(twice)).toBe(2);
+    expect(
+      revealsIn(planted(`${CLI_SRC}/commands/x.test.ts`, twice.source)),
+    ).toBe(0);
+  });
+
   test("passes a file that keeps the key redacted, and a test that reads one", () => {
     expect(
       revealRule(

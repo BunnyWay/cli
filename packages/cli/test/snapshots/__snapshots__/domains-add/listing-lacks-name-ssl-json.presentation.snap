@@ -1,0 +1,15 @@
+scenario: domains-add/listing-lacks-name-ssl-json
+
+--- stdout
+{
+  "hostname": "new.example.net",
+  "pullZoneId": 2001,
+  "cnameTarget": "alpha-zone.b-cdn.test",
+  "ssl": false,
+  "forceSSL": false,
+  "sslError": "\"new.example.net\" is not on pull zone 2001."
+}
+
+--- stderr
+
+--- end

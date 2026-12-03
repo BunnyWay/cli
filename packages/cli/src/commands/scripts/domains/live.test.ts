@@ -1,8 +1,8 @@
 import { describe, expect } from "bun:test";
 import { effectTest } from "@bunny.net/effect-kit/testing";
 import { Effect } from "effect";
-import { TlsProbeLive } from "@/commands/scripts/family.ts";
-import { TlsProbe } from "./tls-probe.ts";
+import { TlsProbe } from "@/core/effect/tls-probe.ts";
+import { TlsProbeLive } from "./live.ts";
 
 /**
  * The live probe, on loopback. These hold the wrapper and two of the old
@@ -19,7 +19,11 @@ const probe = (hostname: string) =>
 describe("the live TLS probe", () => {
   effectTest("a port nothing listens on is unreachable", () =>
     Effect.gen(function* () {
-      const server = Bun.serve({ port: 0, fetch: () => new Response("") });
+      const server = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch: () => new Response(""),
+      });
       const port = server.port;
       yield* Effect.promise(() => server.stop(true));
       expect(yield* probe(`127.0.0.1:${port}`)).toBe("unreachable");
@@ -30,7 +34,11 @@ describe("the live TLS probe", () => {
     Effect.gen(function* () {
       const server = yield* Effect.acquireRelease(
         Effect.sync(() =>
-          Bun.serve({ port: 0, fetch: () => new Response("plain") }),
+          Bun.serve({
+            port: 0,
+            hostname: "127.0.0.1",
+            fetch: () => new Response("plain"),
+          }),
         ),
         (running) => Effect.promise(() => running.stop(true)),
       );

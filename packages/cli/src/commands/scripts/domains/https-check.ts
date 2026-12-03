@@ -2,7 +2,7 @@ import { Progress } from "@bunny.net/effect-kit";
 import { hostnameUrl } from "@bunny.net/scripting/pullzone";
 import { Effect } from "effect";
 import { Output } from "@/core/effect/output.ts";
-import { TlsProbe } from "./tls-probe.ts";
+import { TlsProbe } from "@/core/effect/tls-probe.ts";
 
 /** One retry: a certificate issued a moment ago can still be rolling out to the edge. */
 export const TLS_PROBE_RETRY_DELAY = "5 seconds";
@@ -49,3 +49,12 @@ export const checkHttps = (hostname: string) =>
       `  Live at: ${hostnameUrl({ name: hostname, certified: true })}`,
     );
   });
+
+/** What a person is told once a certificate is issued, in text mode: the line that says so, then the check. */
+export const reportIssued = (hostname: string, forceSsl: boolean) =>
+  Effect.zipRight(
+    Effect.flatMap(Output, (output) =>
+      output.success(issuedLine(hostname, forceSsl)),
+    ),
+    checkHttps(hostname),
+  );

@@ -495,6 +495,31 @@ describe("the snapshots", () => {
     expect(leaks).toEqual([]);
   });
 
+  test("no snapshot of the `domains` commands holds a certificate, and the scenarios that send one in a write's answer exist", () => {
+    const leaks = files
+      .filter((path) => idOf(path).startsWith("domains-"))
+      .filter(
+        (path) => count(readFileSync(path, "utf-8"), CANARY.certificate) > 0,
+      );
+    expect(leaks).toEqual([]);
+    // Without these three the test above would hold of commands that were never shown one in a write's answer. Each prints two bodies that carry a certificate: the write's answer and the zone's read.
+    for (const id of [
+      "domains-add/ssl-refused-echo-verbose-json",
+      "domains-add/ssl-refused-echo-verbose",
+      "domains-add/add-echo-verbose",
+    ]) {
+      const presentation = readFileSync(
+        snapshotPaths(id).presentation,
+        "utf-8",
+      );
+      expect([
+        id,
+        count(presentation, '"Certificate": "[redacted]"'),
+        count(presentation, '"CertificateKey": "[redacted]"'),
+      ]).toEqual([id, 2, 2]);
+    }
+  });
+
   test("a secret's value is never in what a command prints", () => {
     const values = [
       "fake-secret-value-for-tests",

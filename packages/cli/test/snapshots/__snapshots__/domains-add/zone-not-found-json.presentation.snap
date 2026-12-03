@@ -1,0 +1,8 @@
+scenario: domains-add/zone-not-found-json
+
+--- stdout
+{"error":"The requested Pull Zone was not found","status":404,"field":"PullZone"}
+
+--- stderr
+
+--- end

@@ -1,0 +1,25 @@
+scenario: domains-add/terminal-ssl-issued
+harness: in-process
+argv: scripts domains add new.example.net 1001 --ssl
+declared changes: (none)
+terminal: yes
+answers: []
+prompts opened, in order: (none)
+
+exit: 0
+
+writes, in order:
+  POST /pullzone/2001/addHostname
+    body: {"Hostname":"new.example.net"}
+  GET /pullzone/loadFreeCertificate?hostname=new.example.net
+  POST /pullzone/2001/setForceSSL
+    body: {"ForceSSL":true,"Hostname":"new.example.net"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused:
+  refuse fetch new.example.net:443
+processes started: (none)
+files: (none)

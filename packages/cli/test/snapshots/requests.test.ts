@@ -159,3 +159,40 @@ test("`domains ssl` sends nothing after a certificate that does not land, and no
     "GET /pullzone/2001",
   ]);
 });
+
+test("`domains add` reads the zone once after the add, once more for a certificate, and once in all when the add is refused for a name already there", async () => {
+  expect(await requestsOf("domains-add/json")).toEqual([
+    "GET /compute/script/1001",
+    "POST /pullzone/2001/addHostname",
+    "GET /pullzone/2001",
+  ]);
+  // The listing after the add is where the name is looked up: no read before the certificate request, one after it.
+  expect(await requestsOf("domains-add/ssl-json")).toEqual([
+    "GET /compute/script/1001",
+    "POST /pullzone/2001/addHostname",
+    "GET /pullzone/2001",
+    "GET /pullzone/loadFreeCertificate",
+    "GET /pullzone/2001",
+    "POST /pullzone/2001/setForceSSL",
+  ]);
+  // The read made after the refused add is reused for the CNAME target.
+  expect(await requestsOf("domains-add/already-attached-json")).toEqual([
+    "GET /compute/script/1001",
+    "POST /pullzone/2001/addHostname",
+    "GET /pullzone/2001",
+  ]);
+});
+
+test("`domains add` sends no certificate request for a name its listing does not show, and nothing after a refused certificate", async () => {
+  expect(await requestsOf("domains-add/listing-lacks-name-ssl-json")).toEqual([
+    "GET /compute/script/1001",
+    "POST /pullzone/2001/addHostname",
+    "GET /pullzone/2001",
+  ]);
+  expect(await requestsOf("domains-add/ssl-refused-json")).toEqual([
+    "GET /compute/script/1001",
+    "POST /pullzone/2001/addHostname",
+    "GET /pullzone/2001",
+    "GET /pullzone/loadFreeCertificate",
+  ]);
+});

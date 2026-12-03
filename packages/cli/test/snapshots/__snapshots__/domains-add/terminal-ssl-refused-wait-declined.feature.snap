@@ -1,0 +1,27 @@
+scenario: domains-add/terminal-ssl-refused-wait-declined
+harness: in-process
+argv: scripts domains add new.example.net 1001 --ssl
+declared changes: (none)
+terminal: yes
+answers: [false]
+prompts opened, in order:
+  confirm: Wait for DNS and enable HTTPS now?
+
+exit: 0
+
+writes, in order:
+  POST /pullzone/2001/addHostname
+    body: {"Hostname":"new.example.net"}
+  GET /pullzone/loadFreeCertificate?hostname=new.example.net
+reads, as a set:
+  GET /compute/script/1001
+  GET /dnszone?page=1&perPage=1000
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused:
+  refuse dns example.net
+  refuse dns net
+  refuse dns new.example.net
+processes started: (none)
+files: (none)

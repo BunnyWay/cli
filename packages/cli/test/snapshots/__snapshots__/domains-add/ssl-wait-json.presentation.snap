@@ -1,0 +1,15 @@
+scenario: domains-add/ssl-wait-json
+
+--- stdout
+{
+  "hostname": "new.example.net",
+  "pullZoneId": 2001,
+  "cnameTarget": "alpha-zone.b-cdn.test",
+  "ssl": true,
+  "forceSSL": true,
+  "sslError": null
+}
+
+--- stderr
+
+--- end

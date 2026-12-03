@@ -8,21 +8,25 @@ import {
   type PullZoneNotFound,
   pullZoneLayer,
 } from "@bunny.net/scripting/pullzone";
-import { Data, Effect, Layer } from "effect";
-import { TlsProbe } from "@/commands/scripts/domains/tls-probe.ts";
+import { Data, Layer } from "effect";
+import {
+  DnsResolverLive,
+  TlsProbeLive,
+} from "@/commands/scripts/domains/live.ts";
+import { bunnyDnsLive } from "@/commands/scripts/hostnames/index.ts";
 import {
   type SharedFailure,
   sharedErrorsFor,
 } from "@/core/effect/api-failures.ts";
 import { accountAccess, BUNNY_API_URL } from "@/core/effect/credential.ts";
 import {
+  type ErrorPresentation,
   effectCommands,
   messageOf,
+  presentedBy,
 } from "@/core/effect/define-effect-command.ts";
 import { edgeLayer } from "@/core/effect/layer.ts";
 import type { LegacyFailure } from "@/core/effect/legacy.ts";
-// TODO(effect-migration): the handshake check is still the old stack's function; it is rewritten with `domains add`.
-import { probeTlsCertificate } from "@/core/hostnames/client.ts";
 
 /** The id given for a script is not one a script can have. Nothing was asked of the API. */
 export class InvalidScriptId extends Data.TaggedError("InvalidScriptId")<{
@@ -70,11 +74,6 @@ const familyErrors = {
   }),
 };
 
-/** The HTTPS probe over the network. The old function catches what the handshake throws and answers with one of the three words, so this does not fail. */
-export const TlsProbeLive: Layer.Layer<TlsProbe> = Layer.succeed(TlsProbe, {
-  probe: (hostname) => Effect.promise(() => probeTlsCertificate(hostname)),
-});
-
 /**
  * `bunny scripts` on the Effect bridge: the services its commands run on,
  * and how the failures they share are worded. A command of the family that
@@ -87,16 +86,27 @@ export const scripts = effectCommands({
         scriptingLayer(accountAccess(BUNNY_API_URL)),
         pullZoneLayer(accountAccess(BUNNY_API_URL)),
         TlsProbeLive,
+        DnsResolverLive,
+        bunnyDnsLive(args),
       ),
       edgeLayer(args, { withhold: WITHHELD }),
     ),
   errors: familyErrors,
 });
 
+/** A failure the family's table words, as a command may report one inside a result or inside a failure of its own. */
+type FamilyWorded =
+  | ScriptNotFound
+  | PullZoneNotFound
+  | Exclude<SharedFailure, LegacyFailure>;
+
 /**
  * The family's wording of a failed request, for a command that reports it
  * as part of its result and goes on, as a push does for each entry.
  */
-export const failureMessage = (
-  failure: ScriptNotFound | Exclude<SharedFailure, LegacyFailure>,
-): string => messageOf(familyErrors, failure);
+export const failureMessage = (failure: FamilyWorded): string =>
+  messageOf(familyErrors, failure);
+
+/** The family's whole presentation of a failed request, for a command that adds to it. */
+export const failurePresentation = (failure: FamilyWorded): ErrorPresentation =>
+  presentedBy(familyErrors, failure);

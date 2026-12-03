@@ -8,6 +8,7 @@ import {
 import { Data, Effect } from "effect";
 import { failureMessage, scripts } from "@/commands/scripts/family.ts";
 import { Output } from "@/core/effect/output.ts";
+import { certificateErrors } from "./flow.ts";
 import { checkHttps, issuedLine } from "./https-check.ts";
 import {
   type DomainTargetArgs,
@@ -162,14 +163,7 @@ export const scriptsDomainsSslCommand = scripts.staged<SslArgs>()({
 
   errors: {
     ...targetErrors,
-    HostnameNotOnZone: (failure) => ({
-      message: `"${failure.name}" is not on pull zone ${failure.zone}.`,
-      hint: "Add it first, then request a certificate.",
-    }),
-    CertificateNotIssued: (failure) => ({
-      message: `bunny.net accepted the request, but no certificate is active on "${failure.name}" yet.`,
-      hint: "Retry in a minute; if it keeps happening, check for a wildcard hostname on another pull zone that overlaps this name.",
-    }),
+    ...certificateErrors,
     CertificateStepFailed: (failure) => ({
       message: `Couldn't issue a certificate for ${failure.name}: ${failure.reason}`,
       hint: "Make sure the domain's DNS points at bunny.net, then try again.",

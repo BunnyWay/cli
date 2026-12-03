@@ -1,0 +1,18 @@
+scenario: domains-add/terminal-json
+
+--- stdout
+{
+  "hostname": "new.example.net",
+  "pullZoneId": 2001,
+  "cnameTarget": "alpha-zone.b-cdn.test",
+  "ssl": false,
+  "forceSSL": false,
+  "sslError": null
+}
+
+--- stderr
+- Fetching Edge Script...
+- Adding new.example.net...
+
+--- prompts
+--- end

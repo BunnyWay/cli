@@ -1083,6 +1083,8 @@ bunny scripts domains add shop.example.com 12345
 | `[id]` / `--id`  | Edge Script ID (uses linked script if omitted)                          |
 | `--pull-zone`    | Pull zone ID (required if the script has multiple linked zones)         |
 
+`--output json` prints `hostname`, `pullZoneId`, `cnameTarget`, `ssl`, `forceSSL` and `sslError`, and asks nothing. The exit code is 1 when a certificate was asked for and was not issued (`--ssl`, or `--wait` when the pull zone has a hostname to point the domain at); the domain is on the pull zone all the same, and `sslError` says why. The wait gives up after 10 minutes, and stops at once on a failure that waiting cannot fix, such as a rejected API key or a hostname that is no longer on the pull zone.
+
 ##### `bunny scripts domains ssl`
 
 Request a free SSL certificate for a custom domain. Run this after the domain's DNS points at bunny.net (see the `CNAME` printed by `domains add`). HTTP is redirected to HTTPS by default; pass `--no-force-ssl` to keep plain HTTP.

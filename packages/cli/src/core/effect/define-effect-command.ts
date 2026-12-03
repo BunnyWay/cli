@@ -287,6 +287,16 @@ export const messageOf = <E extends Tagged>(
   failure: E,
 ): string => presentationOf(table, failure).message;
 
+/**
+ * What a failure looks like in a table that has an entry for it. For a
+ * command that presents one failure inside another: the same sentence,
+ * status and detail, with something of its own added.
+ */
+export const presentedBy = <E extends Tagged>(
+  table: ErrorTable<E>,
+  failure: E,
+): ErrorPresentation => presentationOf(table, failure);
+
 const presentationOf = (
   table: AnyTable,
   failure: Tagged,

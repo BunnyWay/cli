@@ -1,0 +1,24 @@
+scenario: domains-add/already-attached-zone-drift-json
+harness: spawned
+argv: scripts domains add shop.example.com 1001 --output json
+declared changes: D16
+
+exit: 1
+
+writes, in order:
+  POST /pullzone/2001/addHostname
+    body: {"Hostname":"shop.example.com"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "field": "Hostname",
+    "status": 400
+  }

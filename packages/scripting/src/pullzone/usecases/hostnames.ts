@@ -1,5 +1,5 @@
 import type { RemoteFailure } from "@bunny.net/effect-kit/api";
-import { Effect, Either, Option } from "effect";
+import { Data, Effect, Either, Option } from "effect";
 import {
   type AttachedHostname,
   attachedTo,
@@ -44,6 +44,19 @@ export interface AddedHostname {
 }
 
 /**
+ * The name was put on the zone, and the zone could not be read afterwards:
+ * the add happened, and what it leaves could not be handed back. `cause`
+ * is that read's failure, for whoever reports it.
+ */
+export class HostnameAddedZoneUnread extends Data.TaggedError(
+  "HostnameAddedZoneUnread",
+)<{
+  readonly zone: PullZoneId;
+  readonly name: DomainName;
+  readonly cause: PullZoneNotFound | RemoteFailure;
+}> {}
+
+/**
  * Puts a name on a zone. A name the zone already has is not a failure:
  * when the add fails, whatever it failed with, the zone is read, and a
  * zone that lists the name counts as done, so that a setup left half way
@@ -53,8 +66,9 @@ export interface AddedHostname {
  * An add that worked is a success whatever the listing after it shows,
  * the name absent included. A listing that cannot be read at all is
  * another matter: the zone's hostnames and the CNAME target are what this
- * returns, so that read's failure is the failure, as it was in the old
- * client. (`issueCertificate` tolerates its unreadable check; an add has
+ * returns, so it fails, as the old client did, and with
+ * `HostnameAddedZoneUnread`, which says the name is on the zone all the
+ * same. (`issueCertificate` tolerates its unreadable check; an add has
  * nothing to hand back without the read.)
  */
 export const addHostname = (
@@ -62,7 +76,7 @@ export const addHostname = (
   name: DomainName,
 ): Effect.Effect<
   AddedHostname,
-  PullZoneNotFound | RemoteFailure,
+  HostnameAddedZoneUnread | PullZoneNotFound | RemoteFailure,
   PullZoneHostnames
 > =>
   Effect.gen(function* () {
@@ -83,7 +97,10 @@ export const addHostname = (
         alreadyAttached: true,
       };
     }
-    const hostnames = yield* port.list(zone);
+    const hostnames = yield* Effect.mapError(
+      port.list(zone),
+      (cause) => new HostnameAddedZoneUnread({ zone, name, cause }),
+    );
     return {
       hostnames,
       cnameTarget: cnameTargetOf(hostnames),
