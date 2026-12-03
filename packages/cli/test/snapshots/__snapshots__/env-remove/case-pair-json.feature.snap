@@ -1,0 +1,22 @@
+scenario: env-remove/case-pair-json
+harness: spawned
+argv: scripts env remove GREETING --id 1001 --force --output json
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  DELETE /compute/script/1001/secrets/4199
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "name": "Greeting",
+    "secret": true
+  }

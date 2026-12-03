@@ -100,6 +100,8 @@ bunny scripts link                                    # interactive selection
 bunny scripts link --id <script-id>                   # non-interactive
 ```
 
+Under `--output json` nothing is asked: pass `--id`.
+
 ---
 
 ## `bunny scripts list` / `show`
@@ -142,7 +144,7 @@ Dates are UTC: `2026-05-01` is midnight UTC, `2026-05-01T10:00` is UTC unless it
 
 ## `bunny scripts delete` — Delete a script
 
-Requires double confirmation (or `--force`).
+Requires double confirmation (or `--force`). Under `--output json`, or with no terminal, `--force` is required.
 
 ```bash
 bunny scripts delete <script-id>
@@ -204,7 +206,7 @@ bunny scripts env set API_KEY secret-value --secret   # encrypted secret
 
 ### `bunny scripts env remove`
 
-Interactive picker when no name is given; confirms unless `--force`.
+Interactive picker when no name is given; confirms unless `--force`. Under `--output json` pass the name and `--force`; with nothing to remove it prints `{ "removed": false }`.
 
 ```bash
 bunny scripts env remove MY_VAR
@@ -213,7 +215,7 @@ bunny scripts env rm MY_VAR -f
 
 ### `bunny scripts env pull`
 
-Pull environment variables to a local `.env` file.
+Pull environment variables to `.bunny/.env` (secrets are not included). Under `--output json` they are printed and no file is written.
 
 ```bash
 bunny scripts env pull

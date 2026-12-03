@@ -1,0 +1,8 @@
+scenario: env-remove/delete-500
+
+--- stdout
+
+--- stderr
+✖ The delete failed.
+
+--- end

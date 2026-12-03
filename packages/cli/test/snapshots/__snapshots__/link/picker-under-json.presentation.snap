@@ -1,16 +1,9 @@
 scenario: link/picker-under-json
 
 --- stdout
-
-{"id":1001,"name":"alpha-standalone"}
+{"error":"A script ID is required under --output json.","hint":"Pass --id <id>; `bunny scripts list` shows them."}
 
 --- stderr
-- Fetching Edge Scripts...
-ℹ Found 3 Edge Scripts.
 
 --- prompts
-select: Select script to link:
-  - alpha-standalone (1001)
-  - beta-middleware (1002)
-  - gamma-bare (1003)
 --- end

@@ -1,9 +1,18 @@
-export type { EnvEntry } from "./environment/domain/env-entry.ts";
+export {
+  type EnvEntry,
+  EnvEntryNotFound,
+  findEntry,
+} from "./environment/domain/env-entry.ts";
 export {
   EnvironmentRepository,
   type EnvironmentRepositoryService,
 } from "./environment/ports/environment-repository.ts";
 export { listEnvironment } from "./environment/usecases/list-environment.ts";
+export {
+  pullEnvironment,
+  pulledEnvFile,
+} from "./environment/usecases/pull-environment.ts";
+export { removeEntry } from "./environment/usecases/remove-entry.ts";
 export { type ScriptingServices, scriptingLayer } from "./live.ts";
 export { NoLinkedScript } from "./project/domain/link.ts";
 export {
@@ -41,6 +50,7 @@ export {
   ScriptRepository,
   type ScriptRepositoryService,
 } from "./script/ports/script-repository.ts";
+export { deleteScript } from "./script/usecases/delete-script.ts";
 export {
   type Bucket,
   type Grouping,

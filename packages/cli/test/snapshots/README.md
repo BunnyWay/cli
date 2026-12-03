@@ -32,7 +32,7 @@ A declared change is a difference in what a command does that the owner accepted
 | D1     | The JSON documents of `list`, `show`, `stats`, `deployments list`, `domains list`, `create` and `init`                                     |
 | D2     | Error wording: one table of messages for the family; a missing script reads `Edge Script <id> not found.`                                  |
 | D3     | `link --output json` prints pretty JSON (the parsed document is unchanged)                                                                 |
-| D4     | No prompt under `--output json`: a missing value fails with a hint naming the flag                                                         |
+| D4     | No prompt under `--output json`: a missing value fails with a hint naming the flag, and a confirmation requires `--force`                  |
 | D5     | `env remove <name> --output json` on a script with nothing to remove prints `{ "removed": false }`                                         |
 | D6     | `deployments list --limit <n>` refuses `0`, a negative and a fraction before any request                                                   |
 | D7     | A pull zone whose hostnames cannot be read gives a warning on stderr, in every format                                                      |
@@ -49,7 +49,7 @@ A declared change is a difference in what a command does that the owner accepted
 | D20    | Not a change of the CLI: the fake API's answer changed when it was aligned with a recording                                                |
 | D21    | A correction: a moved command keeps the `field` of the API's error body on a missing script                                                |
 
-D20 is the exception in kind, and the owner has not ruled on it yet. It fits a scenario when no file a command runs is in the change and the fake's new answer is tied to a recording. `reviewer/cli.md` holds the rulings, with their reasons. D3, D4, D5, D11, D12 and D14 belong to commands that have not moved yet. That file does not name them by number, and the row above is what the scenarios are held to.
+D20 is the exception in kind, and the owner has not ruled on it yet. It fits a scenario when no file a command runs is in the change and the fake's new answer is tied to a recording. `reviewer/cli.md` holds the rulings, with their reasons. D11, D12 and D14 belong to commands that have not moved yet. That file does not name them by number, and the row above is what the scenarios are held to.
 
 ## Two harnesses
 
@@ -88,8 +88,8 @@ Each scenario file repeats what it leaves out, and why.
 This is the harness half of what must exist before any command is rewritten. The other half needs recordings of the real API, described in `conformance/README.md`, and is not done:
 
 - The fake API answers the Compute routes as the script session recorded on production on 2026-11-23 did (`conformance/fixtures/script.json`; the same session on staging, 2026-11-18, gave the same findings), and the conformance test fails on any difference. The pull-zone routes and `GET /dnszone` are still written from the OpenAPI spec; the test prints that list on every run. The pull-zone session has not been recorded, on any deployment.
-- Which command may migrate is not decided. It depends on what the recordings show: date formats, the status of each write, error bodies, paging, name rules.
-- No command migrates before that is decided for it, with two exceptions the owner made. On 2026-11-16 `env list` moved to Effect in the tree, and on 2026-11-18 `list`, `show`, `stats` and `deployments list` followed, all five checked against the fake API only. The five were held from release until the real API was shown to answer in a form they decode, on these routes:
+- What the script session settles is settled: date formats, the status and body of each write, error bodies, name rules (`conformance/fixtures/script.findings.txt`). Paging of a long release history, and everything about pull zones and hostnames, is not.
+- A command migrates when the routes it calls are recorded. `env list` (2026-11-16) and `list`, `show`, `stats` and `deployments list` (2026-11-18) moved before any recording, by the owner's exception, checked against the fake API only. `link`, `delete`, `env pull` and `env remove` moved on 2026-11-23, after the production recording. `env set` and `env push` wait for a release of the compute client that reads the API's empty 204 on a variable update; `deploy` and `deployments publish` are next and wait for nothing; `create`, `init` and `scripts domains` wait for the pull-zone session. The five were held from release until the real API was shown to answer in a form they decode, on these routes:
 
   | Command            | Routes                                                                                                       |
   | ------------------ | ------------------------------------------------------------------------------------------------------------ |

@@ -1,0 +1,11 @@
+scenario: delete/answers-200-json
+
+--- stdout
+{
+  "id": 1003,
+  "deleted": true
+}
+
+--- stderr
+
+--- end

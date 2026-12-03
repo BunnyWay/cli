@@ -3,25 +3,19 @@ harness: in-process
 argv: scripts env remove --id 1001 --output json
 declared changes: D4
 terminal: yes
-answers: ["GREETING",true]
-prompts opened, in order:
-  select: Select a variable to remove:
-  confirm: Remove variable "GREETING"?
+answers: []
+prompts opened, in order: (none)
 
-exit: 0
+exit: 1
 
-writes, in order:
-  DELETE /compute/script/1001/variables/4001
-reads, as a set:
-  GET /compute/script/1001
-  GET /compute/script/1001/secrets
-credentials seen by the API:
-  env key, user agent bunny-cli/<VERSION>
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
 network refused: (none)
 processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "name": "GREETING",
-    "secret": false
+    "error": "<wording>",
+    "hint": "<wording>"
   }

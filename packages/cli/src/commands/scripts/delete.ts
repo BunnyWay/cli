@@ -1,15 +1,17 @@
-import { createComputeClient } from "@bunny.net/openapi-client";
-import type { components } from "@bunny.net/openapi-client/generated/compute.d.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { resolveManifestId } from "@/core/manifest.ts";
-import { confirm, confirmTyped, spinner } from "@/core/ui.ts";
-import { fetchScript } from "./api.ts";
-import { SCRIPT_MANIFEST } from "./constants.ts";
-
-type EdgeScript = components["schemas"]["EdgeScriptModel"];
+import { Progress } from "@bunny.net/effect-kit";
+import {
+  deleteScript,
+  resolveScript,
+  ScriptRepository,
+  scriptIdFrom,
+} from "@bunny.net/scripting";
+import { Effect, Option } from "effect";
+import { requireConfirmable } from "@/core/effect/confirm.ts";
+import { requireLogin } from "@/core/effect/credential.ts";
+import { Declined } from "@/core/effect/define-effect-command.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
+import { InvalidScriptId, scripts } from "./family.ts";
 
 const COMMAND = "delete [id]";
 const DESCRIPTION = "Delete an Edge Script.";
@@ -18,7 +20,7 @@ const ARG_ID = "id";
 const ARG_FORCE = "force";
 
 interface DeleteArgs {
-  [ARG_ID]?: EdgeScript["Id"];
+  [ARG_ID]?: number;
   [ARG_FORCE]?: boolean;
 }
 
@@ -31,6 +33,8 @@ interface DeleteArgs {
  * Requires two confirmations unless `--force` is passed:
  * 1. A yes/no confirmation prompt
  * 2. Typing the script name to verify
+ *
+ * Under `--output json` nobody is asked, so `--force` is required.
  *
  * @example
  * ```bash
@@ -47,7 +51,7 @@ interface DeleteArgs {
  * bunny scripts delete 12345 --force --output json
  * ```
  */
-export const scriptsDeleteCommand = defineCommand<DeleteArgs>({
+export const scriptsDeleteCommand = scripts.staged<DeleteArgs>()({
   command: COMMAND,
   aliases: ["rm"],
   describe: DESCRIPTION,
@@ -70,50 +74,62 @@ export const scriptsDeleteCommand = defineCommand<DeleteArgs>({
         describe: "Skip confirmation prompts",
       }),
 
-  handler: async ({
-    [ARG_ID]: rawId,
-    force,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const id = resolveManifestId(SCRIPT_MANIFEST, rawId, "script");
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createComputeClient(clientOptions(config, verbose));
+  prepare: (args) =>
+    Effect.gen(function* () {
+      // The id is settled before the login is looked at, as it always was: a missing id is reported to someone logged out too.
+      const given = args[ARG_ID];
+      const asked =
+        given === undefined
+          ? Option.none()
+          : Option.some(
+              yield* Option.match(scriptIdFrom(given), {
+                onSome: Effect.succeed,
+                onNone: () => Effect.fail(new InvalidScriptId({ given })),
+              }),
+            );
+      const id = yield* resolveScript(asked);
+      yield* requireLogin;
+      const repository = yield* ScriptRepository;
+      const script = yield* Progress.step("Fetching Edge Script...")(
+        repository.get(id),
+      );
+      yield* requireConfirmable(args, {
+        message: `Deleting "${script.name}" needs a confirmation prompt.`,
+        hint: "Re-run with --force to delete non-interactively.",
+      });
+      if (!args[ARG_FORCE]) {
+        const prompt = yield* Prompt;
+        const sure =
+          (yield* prompt.gate({
+            message: `Delete Edge Script "${script.name}" (${script.id})? This cannot be undone.`,
+          })) && (yield* prompt.typedGate(script.name));
+        if (!sure) return Declined;
+      }
+      return script;
+    }),
 
-    const fetchSpin = spinner("Fetching Edge Script...");
-    fetchSpin.start();
+  program: (script) =>
+    Effect.as(
+      Progress.step("Deleting Edge Script...")(deleteScript(script.id)),
+      script,
+    ),
 
-    const script = await fetchScript(client, id);
+  render: (script) =>
+    Effect.flatMap(Output, (output) =>
+      output.success(`Edge Script "${script.name}" (${script.id}) deleted.`),
+    ),
 
-    fetchSpin.stop();
+  json: (script) => ({ id: script.id, deleted: true }),
 
-    const confirmed =
-      (await confirm(
-        `Delete Edge Script "${script.Name}" (${id})? This cannot be undone.`,
-        { force },
-      )) && (await confirmTyped(script.Name ?? "", { force }));
-
-    if (!confirmed) {
-      logger.log("Cancelled.");
-      return;
-    }
-
-    const deleteSpin = spinner("Deleting Edge Script...");
-    deleteSpin.start();
-
-    await client.DELETE("/compute/script/{id}", {
-      params: { path: { id } },
-    });
-
-    deleteSpin.stop();
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ id, deleted: true }, null, 2));
-      return;
-    }
-
-    logger.success(`Edge Script "${script.Name}" (${id}) deleted.`);
+  errors: {
+    ConfirmationNeedsForce: (failure) => ({
+      message: failure.message,
+      hint: failure.hint,
+    }),
+    PromptUnanswered: {
+      message:
+        "Confirmation required, but stdin is not an interactive terminal.",
+      hint: "Re-run with --force to skip the confirmation.",
+    },
   },
 });

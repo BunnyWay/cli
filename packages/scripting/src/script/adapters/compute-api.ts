@@ -123,6 +123,9 @@ export interface ComputeApiService {
   readonly listReleases: Operation<typeof listReleasesOperation>;
   readonly listSecrets: BunnyComputeService["listEdgeScriptSecretsEndpointListEdgeScriptSecrets"];
   readonly statistics: BunnyComputeService["edgeScriptStatisticsEndpointGetEdgeScriptStatisticsEndpoint"];
+  readonly deleteScript: BunnyComputeService["deleteEdgeScriptEndpointDelete"];
+  readonly deleteVariable: BunnyComputeService["deleteEdgeScriptVariableEndpointDeleteVariable"];
+  readonly deleteSecret: BunnyComputeService["deleteEdgeScriptSecretEndpointDeleteSecret"];
 }
 
 /** The operations this package calls, by the name a failure reports them under. */
@@ -163,6 +166,10 @@ export const ComputeApi = {
           generated.listEdgeScriptSecretsEndpointListEdgeScriptSecrets,
         statistics:
           generated.edgeScriptStatisticsEndpointGetEdgeScriptStatisticsEndpoint,
+        deleteScript: generated.deleteEdgeScriptEndpointDelete,
+        deleteVariable:
+          generated.deleteEdgeScriptVariableEndpointDeleteVariable,
+        deleteSecret: generated.deleteEdgeScriptSecretEndpointDeleteSecret,
       };
     }),
 };

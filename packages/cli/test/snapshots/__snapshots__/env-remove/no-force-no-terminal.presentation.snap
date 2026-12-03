@@ -2,10 +2,8 @@ scenario: env-remove/no-force-no-terminal
 
 --- stdout
 
-
 --- stderr
-⚠ Can't prompt: stdin is not an interactive terminal. Pass values as flags, or --force to skip confirmations.
-✖ Confirmation required, but stdin is not an interactive terminal.
-Re-run with --force to skip the confirmation.
+✖ Removing "GREETING" needs a confirmation prompt.
+Re-run with --force to remove it non-interactively.
 
 --- end

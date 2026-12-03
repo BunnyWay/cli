@@ -1,10 +1,8 @@
 scenario: delete/no-force-no-terminal-json
 
 --- stdout
-
-{"error":"Confirmation required, but stdin is not an interactive terminal.","hint":"Re-run with --force to skip the confirmation."}
+{"error":"Deleting \"gamma-bare\" needs a confirmation prompt.","hint":"Re-run with --force to delete non-interactively."}
 
 --- stderr
-⚠ Can't prompt: stdin is not an interactive terminal. Pass values as flags, or --force to skip confirmations.
 
 --- end

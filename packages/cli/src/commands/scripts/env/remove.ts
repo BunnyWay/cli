@@ -1,16 +1,23 @@
-import { createComputeClient } from "@bunny.net/openapi-client";
-import { fetchEnvEntries } from "@/commands/scripts/api.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import {
+  type EnvEntry,
+  EnvEntryNotFound,
+  findEntry,
+  listEnvironment,
+  removeEntry,
+} from "@bunny.net/scripting";
+import { Data, Effect, Option } from "effect";
+import { scripts } from "@/commands/scripts/family.ts";
+import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
   type ScriptSelectorArgs,
   scriptIdOptionBuilder,
-  selectScript,
-} from "@/commands/scripts/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, prompts, spinner } from "@/core/ui.ts";
+} from "@/commands/scripts/selector-flags.ts";
+import { gateUnlessForced, requireConfirmable } from "@/core/effect/confirm.ts";
+import { requireLogin } from "@/core/effect/credential.ts";
+import { Declined } from "@/core/effect/define-effect-command.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 
 const COMMAND = "remove [name]";
 const ALIASES = ["rm"] as const;
@@ -27,6 +34,15 @@ interface RemoveArgs extends ScriptSelectorArgs {
   [ARG_NAME]?: string;
   [ARG_FORCE]?: boolean;
 }
+
+/** Under `--output json` nobody picks: the name must be given. */
+class RemoveNeedsName extends Data.TaggedError("RemoveNeedsName") {}
+
+/** The pick of an entry went unanswered. */
+class PickCancelled extends Data.TaggedError("PickCancelled") {}
+
+const kindOf = (entry: EnvEntry) =>
+  entry._tag === "Secret" ? "secret" : "variable";
 
 /**
  * Remove an environment variable or secret from an Edge Script.
@@ -52,7 +68,7 @@ interface RemoveArgs extends ScriptSelectorArgs {
  * bunny scripts env remove MY_VAR --id 12345
  * ```
  */
-export const scriptsEnvRemoveCommand = defineCommand<RemoveArgs>({
+export const scriptsEnvRemoveCommand = scripts.staged<RemoveArgs>()({
   command: COMMAND,
   aliases: ALIASES,
   describe: DESCRIPTION,
@@ -75,97 +91,101 @@ export const scriptsEnvRemoveCommand = defineCommand<RemoveArgs>({
       describe: ARG_FORCE_DESCRIPTION,
     }),
 
-  handler: async ({
-    [ARG_NAME]: rawName,
-    id: rawId,
-    [ARG_FORCE]: force,
-    link,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createComputeClient(clientOptions(config, verbose));
-
-    const { id, offerLink } = await selectScript(client, {
-      id: rawId,
-      link,
-      output,
-    });
-
-    const spin = spinner("Fetching environment variables...");
-    spin.start();
-
-    const entries = await fetchEnvEntries(client, id);
-
-    spin.stop();
-
-    if (entries.length === 0) {
-      logger.info("No environment variables or secrets found.");
-      await offerLink();
-      return;
-    }
-
-    let name = rawName;
-    if (!name) {
-      const { value } = await prompts({
-        type: "select",
-        name: "value",
-        message: "Select a variable to remove:",
-        choices: entries.map((e) => ({
-          title: e.secret ? `${e.name} (secret)` : e.name,
-          value: e.name,
-        })),
-      });
-      name = value;
-    }
-    if (!name) {
-      throw new UserError("Cancelled.");
-    }
-
-    const entry = entries.find(
-      (e) => e.name.toUpperCase() === name?.toUpperCase(),
-    );
-    if (!entry) {
-      throw new UserError(`No variable or secret named "${name}" found.`);
-    }
-
-    const confirmed = await confirm(
-      `Remove ${entry.secret ? "secret" : "variable"} "${entry.name}"?`,
-      { force },
-    );
-    if (!confirmed) {
-      logger.log("Cancelled.");
-      return;
-    }
-
-    const deleteSpin = spinner(`Removing "${entry.name}"...`);
-    deleteSpin.start();
-
-    if (entry.secret) {
-      await client.DELETE("/compute/script/{id}/secrets/{secretId}", {
-        params: { path: { id, secretId: entry.id } },
-      });
-    } else {
-      await client.DELETE("/compute/script/{id}/variables/{variableId}", {
-        params: { path: { id, variableId: entry.id } },
-      });
-    }
-
-    deleteSpin.stop();
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify({ name: entry.name, secret: entry.secret }, null, 2),
+  prepare: (args) =>
+    Effect.gen(function* () {
+      const name = args[ARG_NAME];
+      if (args.output === "json" && !name) {
+        // Nobody picks under JSON: said after the login check and before any request.
+        yield* requireLogin;
+        return yield* Effect.fail(new RemoveNeedsName());
+      }
+      const selected = yield* selectScript(args);
+      const entries = yield* Progress.step("Fetching environment variables...")(
+        listEnvironment(selected.script),
       );
-      return;
-    }
+      if (entries.length === 0) {
+        return { selected, entry: Option.none<EnvEntry>() };
+      }
+      // The pick answers with a name, as the argument does, and both go through the same lookup.
+      const asked =
+        name ||
+        (yield* Effect.flatMap(Prompt, (prompt) =>
+          prompt.select({
+            message: "Select a variable to remove:",
+            choices: entries.map((candidate) => ({
+              title:
+                candidate._tag === "Secret"
+                  ? `${candidate.name} (secret)`
+                  : candidate.name,
+              value: candidate.name,
+            })),
+          }),
+        ).pipe(Effect.mapError(() => new PickCancelled())));
+      const entry = yield* Option.match(findEntry(entries, asked), {
+        onSome: Effect.succeed,
+        onNone: () => Effect.fail(new EnvEntryNotFound({ name: asked })),
+      });
+      yield* requireConfirmable(args, {
+        message: `Removing "${entry.name}" needs a confirmation prompt.`,
+        hint: "Re-run with --force to remove it non-interactively.",
+      });
+      const sure = yield* gateUnlessForced(
+        args[ARG_FORCE],
+        `Remove ${kindOf(entry)} "${entry.name}"?`,
+      );
+      if (!sure) return Declined;
+      return { selected, entry: Option.some(entry) };
+    }),
 
-    logger.success(
-      `Removed ${entry.secret ? "secret" : "variable"} "${entry.name}".`,
-    );
+  program: ({ selected, entry }) =>
+    Effect.as(
+      Option.match(entry, {
+        onNone: () => Effect.void,
+        onSome: (held) =>
+          Progress.step(`Removing "${held.name}"...`)(
+            removeEntry(selected.script.id, held),
+          ),
+      }),
+      entry,
+    ),
 
-    await offerLink();
+  render: (entry) =>
+    Effect.flatMap(Output, (output) =>
+      Option.match(entry, {
+        onNone: () => output.info("No environment variables or secrets found."),
+        onSome: (held) =>
+          output.success(`Removed ${kindOf(held)} "${held.name}".`),
+      }),
+    ),
+
+  json: (entry) =>
+    Option.match(entry, {
+      onNone: (): unknown => ({ removed: false }),
+      onSome: (held) => ({ name: held.name, secret: held._tag === "Secret" }),
+    }),
+
+  after: (_, { selected }, args) => offerLink(selected, args.link),
+
+  errors: {
+    RemoveNeedsName: {
+      message: "A variable or secret name is required under --output json.",
+      hint: "Pass the name: `bunny scripts env remove <name> --force`.",
+    },
+    EnvEntryNotFound: (failure) => ({
+      message: `No variable or secret named "${failure.name}" found.`,
+    }),
+    PickCancelled: { message: "Cancelled." },
+    ConfirmationNeedsForce: (failure) => ({
+      message: failure.message,
+      hint: failure.hint,
+    }),
+    PromptUnanswered: (failure) =>
+      failure.operation === "select"
+        ? { message: "A script is required." }
+        : {
+            message:
+              "Confirmation required, but stdin is not an interactive terminal.",
+            hint: "Re-run with --force to skip the confirmation.",
+          },
   },
 });

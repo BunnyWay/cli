@@ -1,10 +1,8 @@
 scenario: env-remove/no-name-no-terminal-json
 
 --- stdout
-
-{"error":"Cancelled."}
+{"error":"A variable or secret name is required under --output json.","hint":"Pass the name: `bunny scripts env remove <name> --force`."}
 
 --- stderr
-⚠ Can't prompt: stdin is not an interactive terminal. Pass values as flags, or --force to skip confirmations.
 
 --- end

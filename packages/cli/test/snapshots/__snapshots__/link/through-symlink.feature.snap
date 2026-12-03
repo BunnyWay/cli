@@ -3,7 +3,7 @@ harness: spawned
 argv: scripts link --id 1001
 declared changes: D13
 
-exit: 0
+exit: 1
 
 writes, in order: (none)
 reads, as a set:
@@ -14,11 +14,3 @@ network refused: (none)
 processes started: (none)
 files:
   .bunny -> <SANDBOX>/outside
-files outside the project:
-  script.json 600
-      | {
-      |   "id": 1001,
-      |   "name": "alpha-standalone",
-      |   "scriptType": 1
-      | }
-      | 

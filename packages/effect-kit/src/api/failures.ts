@@ -32,7 +32,8 @@ export class ApiRejected extends Data.TaggedError("ApiRejected")<{
 /**
  * The API answered with success, but not the success the spec describes: a
  * body the schema rejects, or a success status the spec does not declare.
- * A write that ends here has happened.
+ * A write that ends here has usually happened, but not always: a proxy
+ * answers 200 with a page of its own for a request that never arrived.
  *
  * `cause` quotes the response and is never shown as it is: see
  * `describeCause`.

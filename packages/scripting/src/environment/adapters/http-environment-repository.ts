@@ -5,7 +5,7 @@ import {
 } from "@bunny.net/effect-kit/api";
 import { Effect, Schema } from "effect";
 import { type Compute, OPERATIONS } from "../../script/adapters/compute-api.ts";
-import { missingScript } from "../../script/adapters/wire.ts";
+import { doneOnAnySuccess, missingScript } from "../../script/adapters/wire.ts";
 import { SecretId } from "../domain/env-entry.ts";
 import type { EnvironmentRepositoryService } from "../ports/environment-repository.ts";
 
@@ -34,4 +34,25 @@ export const httpEnvironmentRepository = (
       // The spec declares no 404 for this route; the fake API answers one for a script that does not exist, and so, it is assumed, does the API.
       missingScript(script),
     ),
+
+  // A 404 is not turned into a domain error here: see the port.
+  removeVariable: (script, variable) =>
+    Effect.gen(function* () {
+      const api = yield* compute;
+      yield* doneOnAnySuccess(
+        withApiFailures(
+          api.deleteVariable({ path: { id: script, variableId: variable } }),
+        ),
+      );
+    }),
+
+  removeSecret: (script, secret) =>
+    Effect.gen(function* () {
+      const api = yield* compute;
+      yield* doneOnAnySuccess(
+        withApiFailures(
+          api.deleteSecret({ path: { id: script, secretId: secret } }),
+        ),
+      );
+    }),
 });

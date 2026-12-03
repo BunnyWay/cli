@@ -1,10 +1,8 @@
 scenario: env-remove/no-force-no-terminal-json
 
 --- stdout
-
-{"error":"Confirmation required, but stdin is not an interactive terminal.","hint":"Re-run with --force to skip the confirmation."}
+{"error":"Removing \"GREETING\" needs a confirmation prompt.","hint":"Re-run with --force to remove it non-interactively."}
 
 --- stderr
-⚠ Can't prompt: stdin is not an interactive terminal. Pass values as flags, or --force to skip confirmations.
 
 --- end

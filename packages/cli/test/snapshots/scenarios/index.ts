@@ -12,6 +12,7 @@ import { listScenarios } from "./list.ts";
 import { outsideScenarios } from "./outside.ts";
 import { showScenarios } from "./show.ts";
 import { statsScenarios } from "./stats.ts";
+import { writeCommandScenarios } from "./write-commands.ts";
 
 /** Every scenario, in one table that outlives the migration. */
 export const SCENARIOS: Scenario[] = [
@@ -23,6 +24,7 @@ export const SCENARIOS: Scenario[] = [
   ...deploymentsScenarios,
   ...statsScenarios,
   ...envScenarios,
+  ...writeCommandScenarios,
   ...createScenarios,
   ...initScenarios,
   ...domainsScenarios,

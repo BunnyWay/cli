@@ -15,5 +15,6 @@ network refused: (none)
 processes started: (none)
 files: (none)
 json document, keys sorted:
-  (stdout is not one JSON document)
-
+  {
+    "removed": false
+  }

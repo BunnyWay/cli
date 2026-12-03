@@ -1,21 +1,14 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { createComputeClient } from "@bunny.net/openapi-client";
-import type { components } from "@bunny.net/openapi-client/generated/compute.d.ts";
-import { SCRIPT_MANIFEST } from "@/commands/scripts/constants.ts";
+import { pullEnvironment, pulledEnvFile } from "@bunny.net/scripting";
+import { Effect, Option } from "effect";
+import { scripts } from "@/commands/scripts/family.ts";
+import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
   type ScriptSelectorArgs,
   scriptSelectorBuilder,
-  selectScript,
-} from "@/commands/scripts/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { manifestDir } from "@/core/manifest.ts";
-import { confirm } from "@/core/ui.ts";
-
-type EdgeScriptVariable = components["schemas"]["EdgeScriptVariableModel"];
+} from "@/commands/scripts/selector-flags.ts";
+import { gateUnlessForced } from "@/core/effect/confirm.ts";
+import { Declined } from "@/core/effect/define-effect-command.ts";
+import { Output } from "@/core/effect/output.ts";
 
 const COMMAND = "pull [id]";
 const DESCRIPTION = "Pull environment variables to a local .env file.";
@@ -27,6 +20,9 @@ const ARG_FORCE_DESCRIPTION = "Overwrite existing .env file without prompting";
 interface PullArgs extends ScriptSelectorArgs {
   [ARG_FORCE]?: boolean;
 }
+
+const SECRETS_WARNING =
+  "Secrets are not included — their values cannot be read from the API.";
 
 /**
  * Pull environment variables from an Edge Script to a local `.bunny/.env` file.
@@ -46,7 +42,7 @@ interface PullArgs extends ScriptSelectorArgs {
  * bunny scripts env pull --force
  * ```
  */
-export const scriptsEnvPullCommand = defineCommand<PullArgs>({
+export const scriptsEnvPullCommand = scripts.staged<PullArgs>()({
   command: COMMAND,
   describe: DESCRIPTION,
   examples: [
@@ -63,75 +59,58 @@ export const scriptsEnvPullCommand = defineCommand<PullArgs>({
       describe: ARG_FORCE_DESCRIPTION,
     }),
 
-  handler: async ({
-    id: rawId,
-    [ARG_FORCE]: force,
-    link,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createComputeClient(clientOptions(config, verbose));
-
-    const { script, offerLink } = await selectScript(client, {
-      id: rawId,
-      link,
-      output,
-    });
-
-    const variables = script.EdgeScriptVariables ?? [];
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          variables.map((v: EdgeScriptVariable) => ({
-            name: v.Name ?? "",
-            value: v.DefaultValue ?? "",
-          })),
-          null,
-          2,
-        ),
-      );
-      return;
-    }
-
-    if (variables.length === 0) {
-      logger.info("No environment variables found.");
-      logger.warn(
-        "Secrets are not included — their values cannot be read from the API.",
-      );
-      await offerLink();
-      return;
-    }
-
-    const dir = manifestDir(SCRIPT_MANIFEST);
-    const envPath = join(dir, ".env");
-
-    if (existsSync(envPath)) {
-      const confirmed = await confirm(
-        `File ${envPath} already exists. Overwrite?`,
-        { force },
-      );
-      if (!confirmed) {
-        logger.log("Cancelled.");
-        return;
+  prepare: (args) =>
+    Effect.gen(function* () {
+      const selected = yield* selectScript(args);
+      const { variables } = selected.script;
+      // Under JSON the variables are printed and nothing is written; with none there is nothing to write.
+      if (args.output === "json" || variables.length === 0) {
+        return { selected, write: false };
       }
-    }
+      const file = yield* pulledEnvFile;
+      if (file.exists) {
+        const overwrite = yield* gateUnlessForced(
+          args[ARG_FORCE],
+          `File ${file.path} already exists. Overwrite?`,
+        );
+        if (!overwrite) return Declined;
+      }
+      return { selected, write: true };
+    }),
 
-    const content = `${variables
-      .map((v: EdgeScriptVariable) => `${v.Name ?? ""}=${v.DefaultValue ?? ""}`)
-      .join("\n")}\n`;
+  program: ({ selected, write }) =>
+    Effect.map(
+      write ? pullEnvironment(selected.script.variables) : Effect.succeedNone,
+      (written) => ({ variables: selected.script.variables, written }),
+    ),
 
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(envPath, content, { mode: 0o600 });
+  render: ({ variables, written }) =>
+    Effect.gen(function* () {
+      const output = yield* Output;
+      yield* Option.match(written, {
+        onNone: () => output.info("No environment variables found."),
+        onSome: (path) =>
+          output.success(`Wrote ${variables.length} variable(s) to ${path}`),
+      });
+      yield* output.warn(SECRETS_WARNING);
+    }),
 
-    logger.success(`Wrote ${variables.length} variable(s) to ${envPath}`);
-    logger.warn(
-      "Secrets are not included — their values cannot be read from the API.",
-    );
+  json: ({ variables }) =>
+    variables.map((variable) => ({
+      name: variable.name,
+      value: Option.getOrElse(variable.defaultValue, () => ""),
+    })),
 
-    await offerLink();
+  after: (_, { selected }, args) => offerLink(selected, args.link),
+
+  errors: {
+    PromptUnanswered: (failure) =>
+      failure.operation === "select"
+        ? { message: "A script is required." }
+        : {
+            message:
+              "Confirmation required, but stdin is not an interactive terminal.",
+            hint: "Re-run with --force to skip the confirmation.",
+          },
   },
 });

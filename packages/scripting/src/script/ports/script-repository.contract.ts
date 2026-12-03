@@ -76,5 +76,38 @@ export const scriptRepositoryContract = defineContract<ScriptRepositorySubject>(
           expect<ScriptSummary>(summary).toEqual(rest);
         }
       }),
+
+    "delete takes the script away: it is no longer read or listed, and the others are":
+      (s) =>
+        Effect.gen(function* () {
+          const [gone, ...kept] = (yield* s.repository.list).map(
+            (script) => script.id,
+          );
+          if (gone === undefined) throw new Error("the account lists nothing");
+          expect(kept.length).toBeGreaterThan(0);
+          yield* s.repository.delete(gone);
+          const failure = yield* Effect.flip(s.repository.get(gone));
+          expect(failure).toMatchObject({ _tag: "ScriptNotFound", id: gone });
+          expect((yield* s.repository.list).map((script) => script.id)).toEqual(
+            kept,
+          );
+          for (const id of kept)
+            expect((yield* s.repository.get(id)).id).toBe(id);
+        }),
+
+    "delete fails with ScriptNotFound, naming the id, when no script has it, and when the script is already gone":
+      (s) =>
+        Effect.gen(function* () {
+          const failure = yield* Effect.flip(s.repository.delete(s.missing));
+          expect(failure).toMatchObject({
+            _tag: "ScriptNotFound",
+            id: s.missing,
+          });
+          const [once] = (yield* s.repository.list).map((script) => script.id);
+          if (once === undefined) throw new Error("the account lists nothing");
+          yield* s.repository.delete(once);
+          const again = yield* Effect.flip(s.repository.delete(once));
+          expect(again).toMatchObject({ _tag: "ScriptNotFound", id: once });
+        }),
   },
 );

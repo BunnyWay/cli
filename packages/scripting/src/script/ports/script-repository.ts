@@ -19,6 +19,10 @@ export interface ScriptRepositoryService {
   readonly get: (
     id: ScriptId,
   ) => Effect.Effect<Script, ScriptNotFound | RemoteFailure>;
+  /** Deletes a script for good, with its releases, its variables and its secrets. */
+  readonly delete: (
+    id: ScriptId,
+  ) => Effect.Effect<void, ScriptNotFound | RemoteFailure>;
 }
 
 /** The scripts of the account. */

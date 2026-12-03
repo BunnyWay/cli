@@ -82,7 +82,9 @@ const addresses = (zones: ReadonlyArray<PullZoneId>) =>
 
 ## Workarounds for the spec
 
-One per generated client: the compute client's is for dates, the core client's for the pull-zone read. Each is a copy of a generated descriptor, because the clients do not export them, with one named difference and nothing else, and each has a control test that fails on the day it can be deleted. The package holds no other workaround.
+One per generated client: the compute client's is for dates, the core client's for the pull-zone read. Each is a copy of a generated descriptor, because the clients do not export them, with one named difference and nothing else, and each has a control test that fails on the day it can be deleted. The package holds no other workaround. One rule of the adapters is about the API and not the spec: a write whose answer is not read is done on any 2xx whose body is JSON or absent, since the generated client reports a success status the spec does not declare as an answer it does not expect, after the write has happened (`doneOnAnySuccess` in `script/adapters/wire.ts`).
+
+The first writes are `ScriptRepository.delete` and `EnvironmentRepository.removeVariable` and `removeSecret`. A remove promises nothing for an entry the script does not hold.
 
 ### The compute client: dates
 
@@ -101,6 +103,7 @@ A script that was never released carries `CurrentReleaseId: -1` (on staging, 202
 ## `@bunny.net/scripting/testing`
 
 - `createFakeApi()` is a stateful fake of the bunny.net routes `bunny scripts` calls, as a plain request handler. The snapshots of the CLI and this package's contracts run against the same one. Its Compute routes answer as a recording of the API did, and the CLI's conformance test holds them to it; the routes still written from the OpenAPI spec are listed in `FROM_SPEC`.
+- The in-memory adapters of one `memoryScripting` layer share one account (`MemoryStore`), so a write through one port is read through another, as with the ports of one API.
 - The fake's answers are typed by the generated clients, Compute and Core. `testing/fake-api/wire.ts` derives what the fake holds from the generated schemas and names where it differs. Each success answer with a body is written against the schema of its operation and status, and `spec.test.ts` decodes every one of them with that schema, refusing unknown keys, over a session that reaches every route of the fake. One value disagrees on purpose and is named there: a release never published holds `DatePublished: null`. This holds the fake to the spec: when a client upgrade changes a schema, the answer that no longer fits fails there. What holds the fake to the API is the conformance test in the CLI's snapshots. A key left out of an answer is not caught this way, since the spec makes every key optional; `fake-api.test.ts` holds each answer's content. Of a pull zone, a storage zone and a DNS zone the fake holds a few keys of the many the spec lists, each typed by the spec. Error answers are not typed (the spec leaves them open).
 - `scriptingOverFake(mount)` gives the ports of both contexts over that fake, through the real transport, in memory or over a loopback socket.
 - `seededAccount()` is the account the fake starts with, written as the model reads it: its scripts, their releases and their statistics. `memoryScripting(account)` gives the scripting ports over an account held in memory.

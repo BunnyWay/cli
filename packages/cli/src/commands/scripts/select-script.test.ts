@@ -55,6 +55,7 @@ const world = (options: World = {}) => {
         Effect.sync(() => void reads.push(`get ${id}`)),
         held.get(id),
       ),
+    delete: held.delete,
   };
   const files = options.files ?? new MemoryFiles("/work/project");
   const prompt = scriptedPrompt(options.answers?.(listed) ?? []);

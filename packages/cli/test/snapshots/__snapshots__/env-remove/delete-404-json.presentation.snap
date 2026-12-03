@@ -1,0 +1,8 @@
+scenario: env-remove/delete-404-json
+
+--- stdout
+{"error":"The requested environment variable was not found","status":404,"field":"EdgeScript"}
+
+--- stderr
+
+--- end

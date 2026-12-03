@@ -6,15 +6,13 @@ declared changes: D4
 exit: 1
 
 writes, in order: (none)
-reads, as a set:
-  GET /compute/script/1001
-  GET /compute/script/1001/secrets
-credentials seen by the API:
-  env key, user agent bunny-cli/<VERSION>
+reads, as a set: (none)
+credentials seen by the API: (none)
 network refused: (none)
 processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>"
+    "error": "<wording>",
+    "hint": "<wording>"
   }

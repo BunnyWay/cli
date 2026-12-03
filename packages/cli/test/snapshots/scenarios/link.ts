@@ -17,7 +17,7 @@ export const linkScenarios = [
   spawned(
     "link/by-id-json",
     `scripts link --id ${ALPHA} --output json`,
-    "The document is compact today (D3 makes it pretty; the parsed document is unchanged).",
+    "The document is printed on several lines (D3). Before the move it was compact; the parsed document is unchanged.",
   ),
   spawned(
     "link/replaces-existing",
@@ -75,14 +75,14 @@ export const linkScenarios = [
   atTerminal(
     "link/picker-under-json",
     "scripts link --output json",
-    [PICK_ALPHA],
-    "Today the picker opens under JSON when there is a terminal (D4 makes it fail with a hint naming --id).",
+    [],
+    "Under JSON nobody picks, even at a terminal: an error with a hint naming --id, before any request (D4). Before the move the picker opened.",
     { declared: ["D4"] },
   ),
   spawned(
     "link/through-symlink",
     `scripts link --id ${ALPHA}`,
-    "Today `.bunny` as a link out of the project is written through (D13 refuses it).",
+    "`.bunny` as a link out of the project is refused, and nothing is written through it (D13). Before the move the link was written outside the project.",
     {
       links: { ".bunny": "{SANDBOX}/outside" },
       outside: true,
@@ -101,7 +101,7 @@ export const linkScenarios = [
   spawned(
     "link/existing-loose-mode",
     `scripts link --id ${ALPHA}`,
-    "Today a manifest that exists with mode 644 keeps it when rewritten (D13 sets 600).",
+    "A manifest that exists with mode 644 is set to 600 when rewritten (D13). Before the move it kept its mode.",
     {
       files: {
         ".bunny/script.json": { content: "{}\n", mode: 0o644 },

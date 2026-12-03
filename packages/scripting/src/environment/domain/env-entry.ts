@@ -1,4 +1,4 @@
-import { type Option, Schema } from "effect";
+import { Data, Option, Schema } from "effect";
 import {
   byName,
   type ScriptVariable,
@@ -55,3 +55,37 @@ export const environmentOf = (
       }),
     ),
   ].sort(byName);
+
+/**
+ * The entry a name means: the first whose name is that one without regard
+ * to case, in the environment's order. The API tells `Foo` from `FOO`; the
+ * commands do not, and where a script holds both, the one that sorts first
+ * is taken, a variable before a secret of the same spelling.
+ */
+export const findEntry = (
+  entries: ReadonlyArray<EnvEntry>,
+  name: string,
+): Option.Option<EnvEntry> =>
+  Option.fromNullable(
+    entries.find((entry) => entry.name.toUpperCase() === name.toUpperCase()),
+  );
+
+/** The name asked for is not in the script's environment. */
+export class EnvEntryNotFound extends Data.TaggedError("EnvEntryNotFound")<{
+  readonly name: string;
+}> {}
+
+/**
+ * A `.env` file of variables: one `NAME=value` per line, each value written
+ * as it is stored, with no quoting, and a final newline. A variable with no
+ * value gives `NAME=`. Secrets are not part of it: their values cannot be read.
+ */
+export const envFileText = (
+  variables: ReadonlyArray<Pick<ScriptVariable, "name" | "defaultValue">>,
+): string =>
+  `${variables
+    .map(
+      (variable) =>
+        `${variable.name}=${Option.getOrElse(variable.defaultValue, () => "")}`,
+    )
+    .join("\n")}\n`;

@@ -13,7 +13,7 @@ credentials seen by the API:
 network refused: (none)
 processes started: (none)
 files:
-  .bunny/script.json 644
+  .bunny/script.json 600
       | {
       |   "id": 1001,
       |   "name": "alpha-standalone",

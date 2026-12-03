@@ -1,8 +1,10 @@
 scenario: env-remove/nothing-to-remove-json
 
 --- stdout
+{
+  "removed": false
+}
 
 --- stderr
-ℹ No environment variables or secrets found.
 
 --- end

@@ -1,0 +1,8 @@
+scenario: env-remove/unknown-name-no-force
+
+--- stdout
+
+--- stderr
+✖ No variable or secret named "NOPE" found.
+
+--- end

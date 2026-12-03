@@ -1,7 +1,7 @@
 scenario: delete/not-found-json
 
 --- stdout
-{"error":"The requested Edge Script was not found","status":404,"field":"EdgeScript"}
+{"error":"Edge Script 1999 not found.","status":404,"field":"EdgeScript"}
 
 --- stderr
 

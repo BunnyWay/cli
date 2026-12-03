@@ -77,8 +77,8 @@ export const deleteScenarios = [
   atTerminal(
     "delete/confirmed-under-json",
     `scripts delete ${GAMMA} --output json`,
-    [true, "gamma-bare"],
-    "Today the confirmations open under JSON at a terminal (D4 requires --force).",
+    [],
+    "Under JSON nobody is asked, even at a terminal: --force is required, and nothing is deleted (D4). Before the move the two confirmations opened.",
     { declared: ["D4"] },
   ),
 ];

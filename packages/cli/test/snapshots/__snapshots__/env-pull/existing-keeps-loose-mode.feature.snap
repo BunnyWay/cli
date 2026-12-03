@@ -13,7 +13,7 @@ credentials seen by the API:
 network refused: (none)
 processes started: (none)
 files:
-  .bunny/.env 644
+  .bunny/.env 600
       | GREETING=hello
       | Mixed_Case=
       | REGION=

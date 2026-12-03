@@ -1,12 +1,8 @@
 scenario: link/no-id-no-terminal-json
 
 --- stdout
-
-
-{"error":"Link cancelled."}
+{"error":"A script ID is required under --output json.","hint":"Pass --id <id>; `bunny scripts list` shows them."}
 
 --- stderr
-ℹ Found 3 Edge Scripts.
-⚠ Can't prompt: stdin is not an interactive terminal. Pass values as flags, or --force to skip confirmations.
 
 --- end

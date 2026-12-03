@@ -395,7 +395,7 @@ export const envScenarios = [
   spawned(
     "env-pull/existing-keeps-loose-mode",
     "scripts env pull -f",
-    "Today an existing file keeps its mode when rewritten (D13 sets 600).",
+    "An existing file is set to mode 600 when rewritten (D13). Before the move it kept its mode.",
     {
       files: {
         ...LINKED_ALPHA,
@@ -442,7 +442,7 @@ export const envScenarios = [
   spawned(
     "env-pull/through-symlink",
     `scripts env pull ${ALPHA}`,
-    "Today `.bunny` as a link out of the project is written through (D13 refuses it).",
+    "`.bunny` as a link out of the project is refused, and nothing is written through it (D13). Before the move the file was written outside the project.",
     {
       links: { ".bunny": "{SANDBOX}/outside" },
       outside: true,
@@ -490,7 +490,7 @@ export const envScenarios = [
   spawned(
     "env-remove/nothing-to-remove-json",
     `scripts env remove ANY --id ${GAMMA} --force --output json`,
-    "The same under JSON prints nothing today (D5 prints `{ removed: false }`).",
+    "The same under JSON prints `{ removed: false }` (D5). Before the move it printed nothing.",
     { declared: ["D5"] },
   ),
   spawned(
@@ -541,8 +541,8 @@ export const envScenarios = [
   atTerminal(
     "env-remove/picked-under-json",
     `scripts env remove --id ${ALPHA} --output json`,
-    ["GREETING", true],
-    "Today the pick and the confirmation open under JSON at a terminal (D4).",
+    [],
+    "Under JSON nobody picks, even at a terminal: an error with a hint naming the argument, before any request (D4). Before the move the pick and the confirmation opened.",
     { declared: ["D4"] },
   ),
 

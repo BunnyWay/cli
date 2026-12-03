@@ -796,6 +796,8 @@ bunny scripts link
 bunny scripts link --id <script-id>
 ```
 
+Under `--output json` nothing is asked: `--id` is required, and the command prints `{ "id": …, "name": … }`.
+
 #### `bunny scripts list`
 
 List all Edge Scripts.
@@ -896,7 +898,7 @@ bunny scripts stats --no-link
 
 #### `bunny scripts delete`
 
-Delete an Edge Script. Uses the linked script if no ID is provided. Requires double confirmation (or `--force` to skip).
+Delete an Edge Script. Uses the linked script if no ID is provided. Requires double confirmation (or `--force` to skip). Under `--output json`, and wherever there is no terminal to answer, `--force` is required.
 
 ```bash
 bunny scripts delete <script-id>
@@ -1001,7 +1003,7 @@ bunny scripts env set --from-file .env   # same as `scripts env push .env`
 
 ##### `bunny scripts env remove`
 
-Remove an environment variable or secret. Shows an interactive picker when no name is given; prompts for confirmation unless `--force`.
+Remove an environment variable or secret. Shows an interactive picker when no name is given; prompts for confirmation unless `--force`. Under `--output json` nothing is asked: the name and `--force` are required. Wherever there is no terminal to answer, `--force` is required too. On a script with nothing to remove it prints `{ "removed": false }` under `--output json`.
 
 ```bash
 bunny scripts env remove MY_VAR
@@ -1010,7 +1012,7 @@ bunny scripts env rm MY_VAR -f
 
 ##### `bunny scripts env pull`
 
-Pull environment variables to a local `.env` file.
+Pull environment variables to `.bunny/.env`, readable by you only. Secrets are not included: their values cannot be read back. Under `--output json` the variables are printed and no file is written.
 
 ```bash
 bunny scripts env pull

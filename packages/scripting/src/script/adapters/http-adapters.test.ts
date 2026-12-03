@@ -7,6 +7,7 @@ import {
 } from "@bunny.net/effect-kit/api";
 import { effectTest, fakeApi } from "@bunny.net/effect-kit/testing";
 import { Context, Effect, Layer, Option, Redacted } from "effect";
+import { SecretId } from "../../environment/domain/env-entry.ts";
 import { EnvironmentRepository } from "../../environment/ports/environment-repository.ts";
 import { scriptingLayer } from "../../live.ts";
 import { PullZoneHostnames, pullZoneLayer } from "../../pullzone/index.ts";
@@ -20,7 +21,12 @@ import {
   scriptingOverFake,
   TEST_KEY,
 } from "../../testing/over-fake.ts";
-import { ReleaseId, ScriptId, ScriptNotFound } from "../domain/script.ts";
+import {
+  ReleaseId,
+  ScriptId,
+  ScriptNotFound,
+  VariableId,
+} from "../domain/script.ts";
 import { ScriptRepository } from "../ports/script-repository.ts";
 
 /** What the HTTP adapters do that a contract cannot state: the requests they send, and each way the API can fail them. */
@@ -124,6 +130,21 @@ for (const mount of MOUNTS) {
               ),
             ),
             yield* Effect.flip(
+              Context.get(services, ScriptRepository).delete(SEEDED.gamma),
+            ),
+            yield* Effect.flip(
+              Context.get(services, EnvironmentRepository).removeVariable(
+                SEEDED.alpha,
+                VariableId.make(4001),
+              ),
+            ),
+            yield* Effect.flip(
+              Context.get(services, EnvironmentRepository).removeSecret(
+                SEEDED.alpha,
+                SecretId.make(4101),
+              ),
+            ),
+            yield* Effect.flip(
               Context.get(services, PullZoneHostnames).list(SEEDED_ZONES.alpha),
             ),
           ];
@@ -132,7 +153,7 @@ for (const mount of MOUNTS) {
               failure._tag,
               "status" in failure ? failure.status : undefined,
             ]),
-          ).toEqual(Array(6).fill(["ApiRejected", 401]));
+          ).toEqual(Array(9).fill(["ApiRejected", 401]));
         }),
     );
 
@@ -229,7 +250,7 @@ for (const mount of MOUNTS) {
     );
 
     effectTest(
-      "a 404 keeps the field the API names, on each read of a script",
+      "a 404 keeps the field the API names, on each read of a script and on its delete",
       () =>
         Effect.gen(function* () {
           const { services } = yield* scriptingOverFake(mount);
@@ -264,6 +285,186 @@ for (const mount of MOUNTS) {
             ),
           ];
           expect(failures).toEqual([expected, expected, expected, expected]);
+          // A write to a missing script keeps the field too.
+          expect(
+            yield* Effect.flip(
+              Context.get(services, ScriptRepository).delete(missing),
+            ),
+          ).toEqual(expected);
+        }),
+    );
+
+    effectTest(
+      "each write sends the request the old command sent: its method and path, no query and no body",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          const environment = Context.get(services, EnvironmentRepository);
+          yield* environment.removeVariable(
+            SEEDED.alpha,
+            VariableId.make(4001),
+          );
+          yield* environment.removeSecret(SEEDED.alpha, SecretId.make(4101));
+          yield* Context.get(services, ScriptRepository).delete(SEEDED.gamma);
+          expect(
+            fake.log.map((request) => [
+              request.method,
+              request.path,
+              request.query,
+              request.body,
+            ]),
+          ).toEqual([
+            ["DELETE", "/compute/script/1001/variables/4001", [], undefined],
+            ["DELETE", "/compute/script/1001/secrets/4101", [], undefined],
+            ["DELETE", "/compute/script/1003", [], undefined],
+          ]);
+        }),
+    );
+
+    effectTest(
+      "a remove the API refuses with a 404 stays the API's rejection, with its status, field and sentence",
+      () =>
+        Effect.gen(function* () {
+          const { services } = yield* scriptingOverFake(mount);
+          const environment = Context.get(services, EnvironmentRepository);
+          const failures = [
+            yield* Effect.flip(
+              environment.removeVariable(SEEDED.alpha, VariableId.make(9999)),
+            ),
+            yield* Effect.flip(
+              environment.removeSecret(SEEDED.alpha, SecretId.make(9999)),
+            ),
+            // The script itself is missing: the same answer, which is why no domain error is made of it.
+            yield* Effect.flip(
+              environment.removeVariable(SEEDED.missing, VariableId.make(4001)),
+            ),
+          ];
+          expect(failures).toMatchObject([
+            {
+              _tag: "ApiRejected",
+              status: 404,
+              field: "EdgeScript",
+              message: "The requested environment variable was not found",
+            },
+            {
+              _tag: "ApiRejected",
+              status: 404,
+              field: "EdgeScript",
+              message: "The requested secret was not found",
+            },
+            { _tag: "ApiRejected", status: 404, field: "EdgeScript" },
+          ]);
+        }),
+    );
+
+    effectTest(
+      "a write answered with a success status the spec does not declare is done all the same",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          // The generated operations declare 204 alone; a 200 with a body nobody expects must not send the person to delete twice.
+          const strange = { status: 200, body: { Unexpected: ["shape"] } };
+          fake.faults.push(
+            { method: "DELETE", path: /\/variables\/\d+$/, ...strange },
+            { method: "DELETE", path: /\/secrets\/\d+$/, ...strange },
+            { method: "DELETE", path: "/compute/script/1003", ...strange },
+          );
+          const environment = Context.get(services, EnvironmentRepository);
+          yield* environment.removeVariable(
+            SEEDED.alpha,
+            VariableId.make(4001),
+          );
+          yield* environment.removeSecret(SEEDED.alpha, SecretId.make(4101));
+          yield* Context.get(services, ScriptRepository).delete(SEEDED.gamma);
+          expect(fake.log.map((request) => request.status)).toEqual([
+            200, 200, 200,
+          ]);
+        }),
+    );
+
+    effectTest(
+      "a 2xx that carries text is not the API's yes: a proxy's page, or JSON cut short, leaves the write a failure",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          const page = {
+            status: 200,
+            body: "<html><body>Access denied by proxy</body></html>",
+            contentType: "text/html",
+          };
+          fake.faults.push(
+            { method: "DELETE", path: "/compute/script/1003", ...page },
+            { method: "DELETE", path: /\/variables\/\d+$/, ...page },
+            {
+              method: "DELETE",
+              path: /\/secrets\/\d+$/,
+              status: 200,
+              body: '{"cut":"sho',
+              contentType: "application/json",
+            },
+          );
+          const environment = Context.get(services, EnvironmentRepository);
+          const failures = [
+            yield* Effect.flip(
+              Context.get(services, ScriptRepository).delete(SEEDED.gamma),
+            ),
+            yield* Effect.flip(
+              environment.removeVariable(SEEDED.alpha, VariableId.make(4001)),
+            ),
+            yield* Effect.flip(
+              environment.removeSecret(SEEDED.alpha, SecretId.make(4101)),
+            ),
+          ];
+          expect(failures.map((failure) => failure._tag)).toEqual([
+            "ApiDrift",
+            "ApiDrift",
+            "ApiDrift",
+          ]);
+        }),
+    );
+
+    effectTest(
+      "a 2xx with no body at all, declared or not, is a write done",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          fake.faults.push(
+            { method: "DELETE", path: "/compute/script/1003", status: 201 },
+            { method: "DELETE", path: /\/variables\/\d+$/, status: 202 },
+          );
+          yield* Context.get(services, ScriptRepository).delete(SEEDED.gamma);
+          yield* Context.get(services, EnvironmentRepository).removeVariable(
+            SEEDED.alpha,
+            VariableId.make(4001),
+          );
+        }),
+    );
+
+    effectTest(
+      "a write answered with a failure status is a failure, declared or not",
+      () =>
+        Effect.gen(function* () {
+          const { fake, services } = yield* scriptingOverFake(mount);
+          fake.faults.push(
+            { method: "DELETE", path: "/compute/script/1003", status: 500 },
+            { method: "DELETE", path: /\/variables\/\d+$/, status: 418 },
+          );
+          const failures = [
+            yield* Effect.flip(
+              Context.get(services, ScriptRepository).delete(SEEDED.gamma),
+            ),
+            yield* Effect.flip(
+              Context.get(services, EnvironmentRepository).removeVariable(
+                SEEDED.alpha,
+                VariableId.make(4001),
+              ),
+            ),
+          ];
+          expect(
+            failures.map((failure) =>
+              "status" in failure ? failure.status : failure._tag,
+            ),
+          ).toEqual([500, 418]);
         }),
     );
 
@@ -388,11 +589,26 @@ describe("without a credential", () => {
             ),
           ),
           yield* Effect.flip(
+            Context.get(services, ScriptRepository).delete(SEEDED.gamma),
+          ),
+          yield* Effect.flip(
+            Context.get(services, EnvironmentRepository).removeVariable(
+              SEEDED.alpha,
+              VariableId.make(4001),
+            ),
+          ),
+          yield* Effect.flip(
+            Context.get(services, EnvironmentRepository).removeSecret(
+              SEEDED.alpha,
+              SecretId.make(4101),
+            ),
+          ),
+          yield* Effect.flip(
             Context.get(services, PullZoneHostnames).list(SEEDED_ZONES.alpha),
           ),
         ];
         expect(failures.map((failure) => failure._tag)).toEqual(
-          Array(6).fill("NotLoggedIn"),
+          Array(9).fill("NotLoggedIn"),
         );
         // Every port of the two layers is asked above: a port added without a line here fails this count.
         expect(services.unsafeMap.size).toBe(5);

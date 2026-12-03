@@ -174,3 +174,42 @@ export const missingScript =
           }),
         ),
     );
+
+/**
+ * Whether an answer the client did not expect is the API saying yes in its
+ * own way: a 2xx whose body is JSON or empty. A body that is text is not
+ * the API's: it is a proxy's page, or JSON cut short, and says nothing
+ * about the write.
+ */
+const isUndeclaredSuccess = (failure: { readonly _tag: string }): boolean => {
+  if (failure._tag !== "ApiDrift") return false;
+  if (!("status" in failure) || typeof failure.status !== "number") {
+    return false;
+  }
+  if (failure.status < 200 || failure.status >= 300) return false;
+  const cause: unknown = "cause" in failure ? failure.cause : undefined;
+  return (
+    typeof cause === "object" &&
+    cause !== null &&
+    "_tag" in cause &&
+    cause._tag === "BunnyUnexpectedStatusError" &&
+    "body" in cause &&
+    typeof cause.body !== "string"
+  );
+};
+
+/**
+ * A write whose answer is not read is done on any 2xx the API sends. The
+ * generated operations declare one success status each (204 for a delete),
+ * and the runtime reports another as an answer it does not expect; but the
+ * write has happened by then, and reporting a failure would send the person
+ * to do it again. Recorded on staging and on production: 204.
+ *
+ * This is the one place an adapter looks inside a drift's cause, and only
+ * at the kind of its body: a 2xx that carries text is left a failure, since
+ * a proxy answers 200 with a page for a request that never reached the API.
+ */
+export const doneOnAnySuccess = <E extends { readonly _tag: string }, R>(
+  effect: Effect.Effect<unknown, E, R>,
+): Effect.Effect<void, E, R> =>
+  Effect.asVoid(Effect.catchIf(effect, isUndeclaredSuccess, () => Effect.void));
