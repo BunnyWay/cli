@@ -152,7 +152,8 @@ export interface Script extends ScriptOverview {
 export const byName = (a: { name: string }, b: { name: string }): number =>
   a.name.localeCompare(b.name);
 
-/** No script has this id on the account. */
+/** No script has this id on the account. `field` is what the API named as missing, when it named something: error documents print it. */
 export class ScriptNotFound extends Data.TaggedError("ScriptNotFound")<{
   readonly id: ScriptId;
+  readonly field?: string;
 }> {}

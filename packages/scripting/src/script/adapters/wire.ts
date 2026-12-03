@@ -153,7 +153,7 @@ export const scriptOf = (wire: typeof WireScript.Type): Script => ({
   variables: (wire.EdgeScriptVariables ?? []).map(variableOf),
 });
 
-/** The API has no script with this id: its 404 is the domain's `ScriptNotFound`. Any other rejection stays what it is. */
+/** The API has no script with this id: its 404 is the domain's `ScriptNotFound`, with the field the API named. Any other rejection stays what it is. */
 export const missingScript =
   (id: ScriptId) =>
   <A, R>(
@@ -164,5 +164,13 @@ export const missingScript =
       // A plain predicate, not a refinement: a refinement would take every rejection out of the channel.
       (failure): boolean =>
         failure._tag === "ApiRejected" && failure.status === 404,
-      () => Effect.fail(new ScriptNotFound({ id })),
+      (failure) =>
+        Effect.fail(
+          new ScriptNotFound({
+            id,
+            ...(failure._tag === "ApiRejected" && failure.field !== undefined
+              ? { field: failure.field }
+              : {}),
+          }),
+        ),
     );

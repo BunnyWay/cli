@@ -4,7 +4,7 @@ import { atTerminal, fault, LINKED_GAMMA, spawned } from "./helpers.ts";
  * Not covered here, and why: a custom domain given at a terminal enters the
  * Bunny DNS lookup and the DNS wait, which query real resolvers. Those paths
  * are specified from `core/hostnames/flow.ts` and tested under a scripted
- * resolver when they are rewritten (plan 8.3).
+ * resolver when they are rewritten.
  */
 export const createScenarios = [
   spawned(

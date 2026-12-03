@@ -80,7 +80,21 @@ export const showScenarios = [
   spawned(
     "show/not-found-json",
     `scripts show ${MISSING} --output json`,
-    "A missing script keeps `status: 404` in the JSON error document.",
+    "A missing script keeps `status: 404` and the `field` of the API's error body in the JSON error document.",
+    { declared: ["D21"] },
+  ),
+  spawned(
+    "show/not-found-no-field-json",
+    `scripts show ${MISSING} --output json`,
+    "A 404 that names no field prints no `field` key: the key is the API's, not a constant of the CLI.",
+    {
+      api: fault({
+        method: "GET",
+        path: `/compute/script/${MISSING}`,
+        status: 404,
+        body: { Message: "No such thing." },
+      }),
+    },
   ),
   spawned(
     "show/no-id-json",

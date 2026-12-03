@@ -54,7 +54,8 @@ export const envScenarios = [
   spawned(
     "env-list/not-found-json",
     `scripts env list ${MISSING} --output json`,
-    "A missing script: `status: 404`.",
+    "A missing script: `status: 404` and the `field` of the API's error body.",
+    { declared: ["D21"] },
   ),
   spawned(
     "env-list/no-id-json",

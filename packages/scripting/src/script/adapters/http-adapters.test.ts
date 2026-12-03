@@ -20,7 +20,7 @@ import {
   scriptingOverFake,
   TEST_KEY,
 } from "../../testing/over-fake.ts";
-import { ReleaseId } from "../domain/script.ts";
+import { ReleaseId, ScriptId, ScriptNotFound } from "../domain/script.ts";
 import { ScriptRepository } from "../ports/script-repository.ts";
 
 /** What the HTTP adapters do that a contract cannot state: the requests they send, and each way the API can fail them. */
@@ -224,7 +224,46 @@ for (const mount of MOUNTS) {
             yield* Effect.flip(
               Context.get(services, ScriptRepository).get(SEEDED.alpha),
             ),
-          ).toMatchObject({ _tag: "ScriptNotFound", id: SEEDED.alpha });
+          ).toEqual(new ScriptNotFound({ id: SEEDED.alpha }));
+        }),
+    );
+
+    effectTest(
+      "a 404 keeps the field the API names, on each read of a script",
+      () =>
+        Effect.gen(function* () {
+          const { services } = yield* scriptingOverFake(mount);
+          const missing = ScriptId.make(1999);
+          const nothing = {
+            from: Option.none(),
+            to: Option.none(),
+            grouping: Option.none(),
+          };
+          const expected = new ScriptNotFound({
+            id: missing,
+            field: "EdgeScript",
+          });
+          const failures = [
+            yield* Effect.flip(
+              Context.get(services, ScriptRepository).get(missing),
+            ),
+            yield* Effect.flip(
+              Context.get(services, EnvironmentRepository).listSecrets(missing),
+            ),
+            yield* Effect.flip(
+              Context.get(services, ReleaseRepository).list(
+                missing,
+                Option.none(),
+              ),
+            ),
+            yield* Effect.flip(
+              Context.get(services, StatisticsRepository).query(
+                missing,
+                nothing,
+              ),
+            ),
+          ];
+          expect(failures).toEqual([expected, expected, expected, expected]);
         }),
     );
 

@@ -1,7 +1,7 @@
 scenario: deployments-list/not-found-json
 harness: spawned
 argv: scripts deployments list 1999 --output json
-declared changes: (none)
+declared changes: D21
 
 exit: 1
 
@@ -16,5 +16,6 @@ files: (none)
 json document, keys sorted:
   {
     "error": "<wording>",
+    "field": "EdgeScript",
     "status": 404
   }

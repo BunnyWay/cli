@@ -38,6 +38,8 @@ export const scripts = effectCommands({
     ScriptNotFound: (failure: ScriptNotFound) => ({
       message: `Edge Script ${failure.id} not found.`,
       status: 404,
+      // The key the old commands printed from the API's error body.
+      ...(failure.field === undefined ? {} : { field: failure.field }),
     }),
     NoLinkedScript: (_: NoLinkedScript) => ({
       message: "No script ID provided and no linked script found.",

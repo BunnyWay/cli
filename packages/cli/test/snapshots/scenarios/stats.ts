@@ -144,7 +144,8 @@ export const statsScenarios = [
   spawned(
     "stats/not-found-json",
     `scripts stats ${MISSING} --output json`,
-    "A missing script: `status: 404`, the statistics are not requested.",
+    "A missing script: `status: 404` and the `field` of the API's error body, the statistics are not requested.",
+    { declared: ["D21"] },
   ),
   spawned(
     "stats/no-id-json",

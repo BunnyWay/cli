@@ -14,7 +14,7 @@ import {
  * Not covered here, and why: `domains add` at a terminal and `--wait` enter
  * the Bunny DNS lookup and the DNS wait, which query real resolvers. They are
  * specified from `core/hostnames/flow.ts` and tested under a scripted
- * resolver and `TestClock` when they are rewritten (plan 8.3).
+ * resolver and `TestClock` when they are rewritten.
  *
  * After a certificate is issued in text mode the command probes
  * `https://<domain>/`. The guard refuses it, which the command reads as
