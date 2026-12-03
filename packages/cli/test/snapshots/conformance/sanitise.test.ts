@@ -791,8 +791,99 @@ describe("the findings of a session recorded on the fake", () => {
     expect(scanText(findings.join("\n"))).toEqual([]);
   });
 
+  test("a number under an enum's name is printed only when it is small: a larger one could be an id", () => {
+    const body = {
+      Status: 482913077,
+      Items: [{ Status: 2, Nested: { Status: 482913078 } }],
+      // The edges: a fraction below the bound, a large negative, the first number past it, the last one printed, and -1.
+      Edges: [
+        { ScriptType: 1.5 },
+        { CertificateKeyType: -482913 },
+        { CertificateProvisionType: 100 },
+      ],
+      Last: { Status: 99 },
+      Unset: { Status: -1 },
+    };
+    const { findings } = sanitiseCapture({
+      session: "pullzone",
+      options: { issue: false },
+      complete: true,
+      exchanges: [
+        {
+          label: "dnszone/list",
+          request: { method: "GET", path: "/dnszone", query: [], body: null },
+          response: {
+            status: 200,
+            contentType: "application/json",
+            bodyKind: "json",
+            body,
+          },
+        },
+      ],
+    });
+    const written = findings.join("\n");
+    expect(written).not.toContain("48291307");
+    expect(written).toContain("  GET /dnszone Status: (not an enum value)");
+    expect(written).toContain("  GET /dnszone Items[].Status: 2");
+    // A key the spec does not name is written `(key)`.
+    for (const name of [
+      "ScriptType",
+      "CertificateKeyType",
+      "CertificateProvisionType",
+    ]) {
+      expect(written).toContain(
+        `  GET /dnszone (key)[].${name}: (not an enum value)`,
+      );
+    }
+    expect(written).toContain("  GET /dnszone (key) > Status: -1 | 99");
+    expect(written).not.toContain("482913");
+  });
+
+  test("a field inside an object inside a list is named without a dotted pair, which the scan would take for a hostname", () => {
+    // Production's DNS zones hold records with a nested object; staging's had none, and the sanitiser refused its own findings.
+    const { findings } = sanitiseCapture({
+      session: "pullzone",
+      options: { issue: false },
+      complete: true,
+      exchanges: [
+        {
+          label: "dnszone/list",
+          request: {
+            method: "GET",
+            path: "/dnszone",
+            query: [],
+            body: null,
+          },
+          response: {
+            status: 200,
+            contentType: "application/json",
+            bodyKind: "json",
+            body: {
+              Items: [
+                {
+                  Id: 1,
+                  Records: [
+                    { GeolocationInfo: { Latitude: 48.5, City: null } },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      ],
+    });
+    expect(findings).toContain(
+      "  GET /dnszone Items[].Records[].GeolocationInfo > Latitude",
+    );
+    expect(findings).toContain(
+      "  GET /dnszone Items[].Records[].GeolocationInfo > City",
+    );
+    expect(findings.join("\n")).not.toContain("GeolocationInfo.");
+    expect(scanText(findings.join("\n"))).toEqual([]);
+  });
+
   test("pullzone: every answer's status and kind, the error text kept, and what the session settles are those of the committed recording", async () => {
-    // The account recorded holds a DNS zone for a parent of the domain, and none for the domain.
+    // An account with a DNS zone for a parent of the domain and none for the domain, as staging's was; production's, whose fixture is committed, had neither. Both searches returned no zone.
     const { result } = await replayOnFake(
       "pullzone",
       { issue: false },

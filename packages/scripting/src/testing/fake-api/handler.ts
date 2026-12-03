@@ -9,13 +9,15 @@
  * It answers as the API was recorded to answer (the script session, on
  * staging on 2026-11-18 and on production on 2026-11-23; the creation of a
  * script with a pull zone, on staging and production on 2026-11-24; the
- * pull-zone session, on staging on 2026-11-25, without a certificate). A
+ * pull-zone session, on staging and production on 2026-11-25, without a
+ * certificate). A
  * route with no recorded answer is listed in `FROM_SPEC`, which is empty
  * since that day. A tied route still holds answers no session asked for,
  * written by inference: a write to a pull zone that is not there, the
  * removal of a system hostname, a hostname held by another zone, any
  * malformed name but the one recorded, a rejected key on the DNS and storage
- * routes, and everything a certificate changes. One route is in no list: `DELETE /pullzone/{id}`,
+ * routes, a DNS zone search that finds a zone (only searches that found none
+ * are recorded), and everything a certificate changes. One route is in no list: `DELETE /pullzone/{id}`,
  * which no command sends and no session records; the recorder's cleanup of
  * its creation session is its only caller.
  */

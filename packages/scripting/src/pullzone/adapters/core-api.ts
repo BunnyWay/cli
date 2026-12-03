@@ -28,7 +28,7 @@ import { Effect, Schema } from "effect";
  * zone was (seen on staging by a read-only probe, 2026-11-18:
  * `EdgeScriptExecutionPhase: 3`, which the client accepts since core 1.4),
  * and with it went the hostnames, which is all this context reads. The
- * pull-zone session recorded since (staging, 2026-11-25) reads one zone,
+ * pull-zone session recorded since (staging and production, 2026-11-25) reads one zone on each,
  * and its fixture keeps shapes, not values: it does not say that every
  * zone's values are in the generated lists. So
  * the answer is declared here as its hostnames and nothing else; whatever

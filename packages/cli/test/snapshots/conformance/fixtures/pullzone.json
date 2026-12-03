@@ -81,38 +81,9 @@
           "OptimizerPricing": 1.5,
           "AddCanonicalHeader": false,
           "EnableLogging": true,
-          "EnableCacheSlice": true,
+          "EnableCacheSlice": false,
           "EnableSmartCache": false,
-          "EdgeRules": [
-            {
-              "Guid": "string",
-              "ActionType": 1,
-              "ActionParameter1": "string",
-              "ActionParameter2": "string",
-              "ActionParameter3": "string",
-              "Triggers": [
-                {
-                  "Type": 1,
-                  "PatternMatches": ["string"],
-                  "PatternMatchingType": 1,
-                  "Parameter1": null
-                }
-              ],
-              "ExtraActions": [
-                {
-                  "ActionType": 1,
-                  "ActionParameter1": "string",
-                  "ActionParameter2": "string",
-                  "ActionParameter3": "string"
-                }
-              ],
-              "TriggerMatchingType": 1,
-              "Description": "string",
-              "Enabled": true,
-              "OrderIndex": 1,
-              "ReadOnly": false
-            }
-          ],
+          "EdgeRules": [],
           "EnableWebPVary": false,
           "EnableAvifVary": false,
           "EnableCountryCodeVary": false,
@@ -307,24 +278,6 @@
             {
               "Id": 1,
               "Domain": "string",
-              "Records": [],
-              "DateModified": "2001-02-03T04:05:06",
-              "DateCreated": "2001-02-03T04:05:06",
-              "NameserversDetected": true,
-              "CustomNameserversEnabled": false,
-              "Nameserver1": "string",
-              "Nameserver2": "string",
-              "SoaEmail": "string",
-              "NameserversNextCheck": "2001-02-03T04:05:06",
-              "LoggingEnabled": false,
-              "LoggingIPAnonymizationEnabled": true,
-              "LogAnonymizationType": 1,
-              "DnsSecEnabled": false,
-              "CertificateKeyType": 0
-            },
-            {
-              "Id": 1,
-              "Domain": "string",
               "Records": [
                 {
                   "Id": 1,
@@ -364,6 +317,246 @@
               "SoaEmail": "string",
               "NameserversNextCheck": "2001-02-03T04:05:06",
               "LoggingEnabled": false,
+              "LoggingIPAnonymizationEnabled": true,
+              "LogAnonymizationType": 1,
+              "DnsSecEnabled": false,
+              "CertificateKeyType": 0
+            },
+            {
+              "Id": 1,
+              "Domain": "string",
+              "Records": [
+                {
+                  "Id": 1,
+                  "Type": 1,
+                  "Ttl": 1,
+                  "Value": "string",
+                  "Name": "string",
+                  "Weight": 1,
+                  "Priority": 1,
+                  "Port": 1,
+                  "Flags": 1,
+                  "Tag": "string",
+                  "Accelerated": false,
+                  "AcceleratedPullZoneId": 1,
+                  "LinkName": "string",
+                  "IPGeoLocationInfo": {
+                    "CountryCode": "string",
+                    "Country": "string",
+                    "ASN": 1,
+                    "OrganizationName": "string",
+                    "City": null
+                  },
+                  "GeolocationInfo": {
+                    "Country": "string",
+                    "City": "string",
+                    "Latitude": 1.5,
+                    "Longitude": 1.5
+                  },
+                  "MonitorStatus": 1,
+                  "MonitorType": 1,
+                  "GeolocationLatitude": 1.5,
+                  "GeolocationLongitude": 1.5,
+                  "EnviromentalVariables": [],
+                  "LatencyZone": null,
+                  "SmartRoutingType": 1,
+                  "Disabled": false,
+                  "Comment": null,
+                  "AutoSslIssuance": true,
+                  "AccelerationStatus": 1
+                },
+                {
+                  "Id": 1,
+                  "Type": 1,
+                  "Ttl": 1,
+                  "Value": "string",
+                  "Name": "string",
+                  "Weight": 1,
+                  "Priority": 1,
+                  "Port": 1,
+                  "Flags": 1,
+                  "Tag": "string",
+                  "Accelerated": false,
+                  "AcceleratedPullZoneId": 1,
+                  "LinkName": "string",
+                  "IPGeoLocationInfo": {
+                    "CountryCode": "string",
+                    "Country": "string",
+                    "ASN": 1,
+                    "OrganizationName": "string",
+                    "City": "string"
+                  },
+                  "GeolocationInfo": {
+                    "Country": "string",
+                    "City": "string",
+                    "Latitude": 1.5,
+                    "Longitude": 1.5
+                  },
+                  "MonitorStatus": 1,
+                  "MonitorType": 1,
+                  "GeolocationLatitude": 1.5,
+                  "GeolocationLongitude": 1.5,
+                  "EnviromentalVariables": [],
+                  "LatencyZone": null,
+                  "SmartRoutingType": 1,
+                  "Disabled": false,
+                  "Comment": null,
+                  "AutoSslIssuance": true,
+                  "AccelerationStatus": 1
+                }
+              ],
+              "DateModified": "2001-02-03T04:05:06",
+              "DateCreated": "2001-02-03T04:05:06",
+              "NameserversDetected": true,
+              "CustomNameserversEnabled": false,
+              "Nameserver1": "string",
+              "Nameserver2": "string",
+              "SoaEmail": "string",
+              "NameserversNextCheck": "2001-02-03T04:05:06",
+              "LoggingEnabled": true,
+              "LoggingIPAnonymizationEnabled": true,
+              "LogAnonymizationType": 1,
+              "DnsSecEnabled": false,
+              "CertificateKeyType": 0
+            },
+            {
+              "Id": 1,
+              "Domain": "string",
+              "Records": [],
+              "DateModified": "2001-02-03T04:05:06",
+              "DateCreated": "2001-02-03T04:05:06",
+              "NameserversDetected": true,
+              "CustomNameserversEnabled": false,
+              "Nameserver1": "string",
+              "Nameserver2": "string",
+              "SoaEmail": "string",
+              "NameserversNextCheck": "2001-02-03T04:05:06",
+              "LoggingEnabled": false,
+              "LoggingIPAnonymizationEnabled": true,
+              "LogAnonymizationType": 1,
+              "DnsSecEnabled": false,
+              "CertificateKeyType": 0
+            },
+            {
+              "Id": 1,
+              "Domain": "string",
+              "Records": [
+                {
+                  "Id": 1,
+                  "Type": 1,
+                  "Ttl": 1,
+                  "Value": "string",
+                  "Name": "string",
+                  "Weight": 1,
+                  "Priority": 1,
+                  "Port": 1,
+                  "Flags": 1,
+                  "Tag": "string",
+                  "Accelerated": false,
+                  "AcceleratedPullZoneId": 1,
+                  "LinkName": "string",
+                  "IPGeoLocationInfo": {
+                    "CountryCode": "string",
+                    "Country": "string",
+                    "ASN": 1,
+                    "OrganizationName": "string",
+                    "City": null
+                  },
+                  "GeolocationInfo": {
+                    "Country": "string",
+                    "City": "string",
+                    "Latitude": 1.5,
+                    "Longitude": 1.5
+                  },
+                  "MonitorStatus": 1,
+                  "MonitorType": 1,
+                  "GeolocationLatitude": 1.5,
+                  "GeolocationLongitude": 1.5,
+                  "EnviromentalVariables": [],
+                  "LatencyZone": null,
+                  "SmartRoutingType": 1,
+                  "Disabled": false,
+                  "Comment": null,
+                  "AutoSslIssuance": true,
+                  "AccelerationStatus": 1
+                },
+                {
+                  "Id": 1,
+                  "Type": 1,
+                  "Ttl": 1,
+                  "Value": "string",
+                  "Name": "string",
+                  "Weight": 1,
+                  "Priority": 1,
+                  "Port": 1,
+                  "Flags": 1,
+                  "Tag": "string",
+                  "Accelerated": false,
+                  "AcceleratedPullZoneId": 1,
+                  "LinkName": "string",
+                  "IPGeoLocationInfo": {
+                    "CountryCode": "string",
+                    "Country": "string",
+                    "ASN": 1,
+                    "OrganizationName": "string",
+                    "City": "string"
+                  },
+                  "GeolocationInfo": {
+                    "Country": "string",
+                    "City": "string",
+                    "Latitude": 1.5,
+                    "Longitude": 1.5
+                  },
+                  "MonitorStatus": 1,
+                  "MonitorType": 1,
+                  "GeolocationLatitude": 1.5,
+                  "GeolocationLongitude": 1.5,
+                  "EnviromentalVariables": [],
+                  "LatencyZone": null,
+                  "SmartRoutingType": 1,
+                  "Disabled": false,
+                  "Comment": null,
+                  "AutoSslIssuance": true,
+                  "AccelerationStatus": 1
+                },
+                {
+                  "Id": 1,
+                  "Type": 1,
+                  "Ttl": 1,
+                  "Value": "string",
+                  "Name": "string",
+                  "Weight": 1,
+                  "Priority": 1,
+                  "Port": 1,
+                  "Flags": 1,
+                  "Tag": "string",
+                  "Accelerated": true,
+                  "AcceleratedPullZoneId": 1,
+                  "LinkName": "string",
+                  "IPGeoLocationInfo": null,
+                  "GeolocationInfo": null,
+                  "MonitorStatus": 1,
+                  "MonitorType": 1,
+                  "GeolocationLatitude": 1,
+                  "GeolocationLongitude": 1,
+                  "EnviromentalVariables": [],
+                  "LatencyZone": null,
+                  "SmartRoutingType": 1,
+                  "Disabled": false,
+                  "Comment": null,
+                  "AutoSslIssuance": true,
+                  "AccelerationStatus": 1
+                }
+              ],
+              "DateModified": "2001-02-03T04:05:06",
+              "DateCreated": "2001-02-03T04:05:06",
+              "NameserversDetected": true,
+              "CustomNameserversEnabled": false,
+              "Nameserver1": "string",
+              "Nameserver2": "string",
+              "SoaEmail": "string",
+              "NameserversNextCheck": "2001-02-03T04:05:06",
+              "LoggingEnabled": true,
               "LoggingIPAnonymizationEnabled": true,
               "LogAnonymizationType": 1,
               "DnsSecEnabled": false,
@@ -588,38 +781,9 @@
           "OptimizerPricing": 1.5,
           "AddCanonicalHeader": false,
           "EnableLogging": true,
-          "EnableCacheSlice": true,
+          "EnableCacheSlice": false,
           "EnableSmartCache": false,
-          "EdgeRules": [
-            {
-              "Guid": "string",
-              "ActionType": 1,
-              "ActionParameter1": "string",
-              "ActionParameter2": "string",
-              "ActionParameter3": "string",
-              "Triggers": [
-                {
-                  "Type": 1,
-                  "PatternMatches": ["string"],
-                  "PatternMatchingType": 1,
-                  "Parameter1": null
-                }
-              ],
-              "ExtraActions": [
-                {
-                  "ActionType": 1,
-                  "ActionParameter1": "string",
-                  "ActionParameter2": "string",
-                  "ActionParameter3": "string"
-                }
-              ],
-              "TriggerMatchingType": 1,
-              "Description": "string",
-              "Enabled": true,
-              "OrderIndex": 1,
-              "ReadOnly": false
-            }
-          ],
+          "EdgeRules": [],
           "EnableWebPVary": false,
           "EnableAvifVary": false,
           "EnableCountryCodeVary": false,
@@ -978,38 +1142,9 @@
           "OptimizerPricing": 1.5,
           "AddCanonicalHeader": false,
           "EnableLogging": true,
-          "EnableCacheSlice": true,
+          "EnableCacheSlice": false,
           "EnableSmartCache": false,
-          "EdgeRules": [
-            {
-              "Guid": "string",
-              "ActionType": 1,
-              "ActionParameter1": "string",
-              "ActionParameter2": "string",
-              "ActionParameter3": "string",
-              "Triggers": [
-                {
-                  "Type": 1,
-                  "PatternMatches": ["string"],
-                  "PatternMatchingType": 1,
-                  "Parameter1": null
-                }
-              ],
-              "ExtraActions": [
-                {
-                  "ActionType": 1,
-                  "ActionParameter1": "string",
-                  "ActionParameter2": "string",
-                  "ActionParameter3": "string"
-                }
-              ],
-              "TriggerMatchingType": 1,
-              "Description": "string",
-              "Enabled": true,
-              "OrderIndex": 1,
-              "ReadOnly": false
-            }
-          ],
+          "EdgeRules": [],
           "EnableWebPVary": false,
           "EnableAvifVary": false,
           "EnableCountryCodeVary": false,

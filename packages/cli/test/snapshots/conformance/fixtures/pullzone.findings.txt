@@ -35,6 +35,7 @@ Fields seen null:
   GET /dnszone Items[].Records[].Comment
   GET /dnszone Items[].Records[].GeolocationInfo
   GET /dnszone Items[].Records[].IPGeoLocationInfo
+  GET /dnszone Items[].Records[].IPGeoLocationInfo > City
   GET /dnszone Items[].Records[].LatencyZone
   GET /pullzone/{id} (key)
   GET /pullzone/{id} AWSSigningKey
@@ -42,7 +43,6 @@ Fields seen null:
   GET /pullzone/{id} AWSSigningSecret
   GET /pullzone/{id} CacheKeyHeaders
   GET /pullzone/{id} DnsRecordValue
-  GET /pullzone/{id} EdgeRules[].Triggers[].Parameter1
   GET /pullzone/{id} ErrorPageCustomCode
   GET /pullzone/{id} ErrorPageStatuspageCode
   GET /pullzone/{id} Hostnames[].Certificate
@@ -59,6 +59,10 @@ Fields seen null:
   GET /pullzone/{id} StickySessionCookieName
 
 Numbers seen with a fraction:
+  GET /dnszone Items[].Records[].GeolocationInfo > Latitude
+  GET /dnszone Items[].Records[].GeolocationInfo > Longitude
+  GET /dnszone Items[].Records[].GeolocationLatitude
+  GET /dnszone Items[].Records[].GeolocationLongitude
   GET /pullzone/{id} OptimizerPricing
 
 Error text:

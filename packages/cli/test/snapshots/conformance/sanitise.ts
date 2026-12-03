@@ -90,7 +90,7 @@ export const KEPT_ERROR_MESSAGES: ReadonlyArray<string> = [
   "The requested environment variable was not found",
   "The requested secret was not found",
   "Authentication is required.",
-  // Core, from the staging recording of the pull-zone session (2026-11-25); the owner read the six that day.
+  // Core, from the recordings of the pull-zone session (staging, then production, 2026-11-25); the owner read the six that day.
   "Authorization has been denied for this request.",
   "The requested Pull Zone was not found",
   "The requested hostname was not found",
@@ -550,7 +550,16 @@ function walk(
   } else if (isRecord(value)) {
     for (const [name, inner] of Object.entries(value)) {
       const safe = isKeptKey(name, []) ? name : "(key)";
-      walk(inner, path === "" ? safe : `${path}.${safe}`, visit, safe);
+      // A key inside an object that is itself a key's value is joined with " > ": two names
+      // joined by a dot (`GeolocationInfo.Latitude`) read as a hostname to the scan, which
+      // then refuses the findings. After `[]` or `{value}` the dot stays.
+      const joined =
+        path === ""
+          ? safe
+          : /[\]}]$/.test(path)
+            ? `${path}.${safe}`
+            : `${path} > ${safe}`;
+      walk(inner, joined, visit, safe);
     }
   }
 }
@@ -953,7 +962,14 @@ function deriveFindings(capture: Capture, fixture: Fixture): string[] {
       if (typeof value === "number") {
         if (!Number.isInteger(value)) fractions.add(where);
         if (key !== null && ENUM_FIELDS.includes(key)) {
-          add(enums, where, String(value));
+          // An enum's value is a small whole number. Anything else under such a name is not printed: it could be an id.
+          add(
+            enums,
+            where,
+            Number.isInteger(value) && value >= -1 && value < 100
+              ? String(value)
+              : "(not an enum value)",
+          );
         }
       }
       if (typeof value === "string") {

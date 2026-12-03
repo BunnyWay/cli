@@ -145,7 +145,7 @@ export async function replayOnFake(
     fake.state.dnsZones.push({ Id: 7001, Domain: REPLAY_DOMAIN });
   }
   if (seed.otherDnsZone) {
-    // A zone for a parent of the session's domain, as on the recorded account: the search for the domain itself found none.
+    // A zone for a parent of the session's domain, as on staging's account when the session was recorded there: the search for the domain itself found none.
     fake.state.dnsZones.push({ Id: 7002, Domain: "example.com" });
   }
   if (session === "pullzone") {
