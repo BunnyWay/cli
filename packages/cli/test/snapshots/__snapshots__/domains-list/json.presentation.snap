@@ -1,0 +1,39 @@
+scenario: domains-list/json
+
+--- stdout
+[
+  {
+    "Id": 6001,
+    "Value": "alpha-zone.b-cdn.test",
+    "ForceSSL": false,
+    "IsSystemHostname": true,
+    "IsManagedHostname": false,
+    "HasCertificate": true,
+    "CertificateProvisionType": 4,
+    "CertificateKeyType": 0
+  },
+  {
+    "Id": 6002,
+    "Value": "plain.example.org",
+    "ForceSSL": false,
+    "IsSystemHostname": false,
+    "IsManagedHostname": true,
+    "HasCertificate": false,
+    "CertificateProvisionType": 0,
+    "CertificateKeyType": 0
+  },
+  {
+    "Id": 6003,
+    "Value": "shop.example.com",
+    "ForceSSL": true,
+    "IsSystemHostname": false,
+    "IsManagedHostname": false,
+    "HasCertificate": true,
+    "CertificateProvisionType": 2,
+    "CertificateKeyType": 1
+  }
+]
+
+--- stderr
+
+--- end

@@ -1,0 +1,16 @@
+scenario: env-remove/nothing-to-remove
+harness: spawned
+argv: scripts env remove ANY --id 1003 --force
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1003
+  GET /compute/script/1003/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

@@ -1,0 +1,142 @@
+import {
+  ALPHA,
+  atTerminal,
+  GAMMA,
+  LINKED_ALPHA,
+  MISSING,
+  PICK_ALPHA,
+  spawned,
+} from "./helpers.ts";
+
+export const statsScenarios = [
+  spawned(
+    "stats/text",
+    `scripts stats ${ALPHA}`,
+    "The summary and the bar chart; no date is sent, the server owns the window.",
+  ),
+  spawned(
+    "stats/json",
+    `scripts stats ${ALPHA} --output json`,
+    "The document (D1): the window asked for, the totals, and the three charts merged into buckets.",
+    { declared: ["D1"] },
+  ),
+  spawned(
+    "stats/linked",
+    "scripts stats --output json",
+    "With no id the linked script is used.",
+    { files: LINKED_ALPHA, declared: ["D1"] },
+  ),
+  spawned(
+    "stats/date-range",
+    `scripts stats ${ALPHA} --from 2026-05-01 --to 2026-05-31`,
+    "Dates are sent as UTC instants (D10). Before the move they were sent as typed.",
+    { declared: ["D10"] },
+  ),
+  spawned(
+    "stats/date-range-json",
+    `scripts stats ${ALPHA} --from 2026-05-01 --to 2026-05-31 --output json`,
+    "The same under JSON.",
+    { declared: ["D1", "D10"] },
+  ),
+  spawned(
+    "stats/from-only",
+    `scripts stats ${ALPHA} --from 2026-05-01T10:00`,
+    "Only a start: a time without a zone is UTC, sent as an instant (D10).",
+    { declared: ["D10"] },
+  ),
+  spawned(
+    "stats/undocumented-date-form",
+    ["scripts", "stats", ALPHA, "--from", "May 1 2026", "--to", "2026/05/31"],
+    "Forms outside ISO 8601 are refused before any request (D10). Before the move they were sent as typed.",
+    { declared: ["D10"] },
+  ),
+  spawned(
+    "stats/impossible-date-json",
+    `scripts stats ${ALPHA} --from 2026-02-30 --output json`,
+    "A date that does not exist is refused before any request (D10).",
+    { declared: ["D10"] },
+  ),
+  spawned(
+    "stats/zoned-date-json",
+    [
+      "scripts",
+      "stats",
+      ALPHA,
+      "--from",
+      "2026-05-01T10:00+02:00",
+      "--to",
+      "2026-05-02T00:00:00Z",
+      "--output",
+      "json",
+    ],
+    "A time with a zone is converted to UTC, in the request and in the document (D10).",
+    { declared: ["D1", "D10"] },
+  ),
+  spawned(
+    "stats/bad-date-before-missing-script",
+    `scripts stats ${MISSING} --from yesterday`,
+    "A date that cannot be read is refused before the script is looked for: no request at all (D10).",
+    { declared: ["D10"] },
+  ),
+  spawned(
+    "stats/bad-date-logged-out",
+    "scripts stats --from yesterday",
+    "The login is still checked first.",
+    { auth: "none" },
+  ),
+  spawned(
+    "stats/not-hourly",
+    `scripts stats ${ALPHA} --no-hourly --output json`,
+    "`--no-hourly` sends `hourly=false`, as before the move.",
+    { declared: ["D1"] },
+  ),
+  spawned(
+    "stats/hourly",
+    `scripts stats ${ALPHA} --hourly`,
+    "Hourly grouping sends `hourly=true` and labels buckets by hour.",
+  ),
+  spawned(
+    "stats/hourly-json",
+    `scripts stats ${ALPHA} --hourly --output json`,
+    "Hourly under JSON.",
+    { declared: ["D1"] },
+  ),
+  spawned(
+    "stats/table-format",
+    `scripts stats ${ALPHA} --output table`,
+    "The `table` format prints buckets as a table, not a chart.",
+  ),
+  spawned(
+    "stats/no-traffic",
+    `scripts stats ${GAMMA}`,
+    "A script without traffic: zeroes, no chart.",
+  ),
+  spawned(
+    "stats/no-traffic-json",
+    `scripts stats ${GAMMA} --output json`,
+    "The same under JSON.",
+    { declared: ["D1"] },
+  ),
+  spawned(
+    "stats/not-found-json",
+    `scripts stats ${MISSING} --output json`,
+    "A missing script: `status: 404`, the statistics are not requested.",
+  ),
+  spawned(
+    "stats/no-id-json",
+    "scripts stats --output json",
+    "No id and no link under JSON: an error naming `link`.",
+  ),
+  atTerminal(
+    "stats/picker",
+    "scripts stats",
+    [PICK_ALPHA, true],
+    "The picker, the statistics, then the link offer accepted.",
+  ),
+  spawned(
+    "stats/no-id-logged-out",
+    "scripts stats",
+    "Login is checked before the missing id.",
+    { auth: "none" },
+  ),
+];

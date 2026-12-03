@@ -1,0 +1,10 @@
+scenario: env-remove/no-name-no-terminal-json
+
+--- stdout
+
+{"error":"Cancelled."}
+
+--- stderr
+⚠ Can't prompt: stdin is not an interactive terminal. Pass values as flags, or --force to skip confirmations.
+
+--- end

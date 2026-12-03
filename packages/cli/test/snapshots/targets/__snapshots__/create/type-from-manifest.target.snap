@@ -1,0 +1,12 @@
+target: create/type-from-manifest
+document: create
+origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
+
+{
+  "customDomain": null,
+  "hostname": "my-script-zone.b-cdn.test",
+  "id": 9001,
+  "linked": true,
+  "name": "my-script",
+  "type": "middleware"
+}

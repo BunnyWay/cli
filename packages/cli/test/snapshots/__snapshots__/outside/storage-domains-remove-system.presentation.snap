@@ -1,0 +1,8 @@
+scenario: outside/storage-domains-remove-system
+
+--- stdout
+
+--- stderr
+✖ "stray-zone.b-cdn.test" is a bunny.net system hostname and cannot be removed.
+
+--- end

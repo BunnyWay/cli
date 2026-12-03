@@ -1,0 +1,13 @@
+scenario: deployments-list/no-live-release
+
+--- stdout
+
+ ID     Status       Author       Released             Published         
+ 3004   ○ Archived   Dana Draft   Mar 03, 2026 20:00   —                 
+ 3003   ○ Archived   Lee Live     Mar 03, 2026 15:30   Mar 03, 2026 15:45
+ 3001   ○ Archived                Mar 01, 2026 00:00   —                 
+
+--- stderr
+ℹ Deployments for alpha-standalone:
+
+--- end

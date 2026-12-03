@@ -1,0 +1,8 @@
+scenario: env-list/empty
+
+--- stdout
+
+--- stderr
+ℹ No environment variables or secrets found.
+
+--- end

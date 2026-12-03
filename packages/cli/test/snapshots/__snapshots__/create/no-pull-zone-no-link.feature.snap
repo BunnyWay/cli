@@ -1,0 +1,25 @@
+scenario: create/no-pull-zone-no-link
+harness: spawned
+argv: scripts create my-script --type standalone --no-pull-zone --no-link --output json
+declared changes: D1
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":false,"Name":"my-script","ScriptType":1}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "customDomain": null,
+    "hostname": null,
+    "id": 9001,
+    "linked": false,
+    "name": "my-script",
+    "scriptType": 1
+  }

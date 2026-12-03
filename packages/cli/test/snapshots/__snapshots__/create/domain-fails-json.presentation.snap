@@ -1,0 +1,16 @@
+scenario: create/domain-fails-json
+
+--- stdout
+{
+  "id": 9001,
+  "name": "my-script",
+  "scriptType": 1,
+  "hostname": "my-script-zone.b-cdn.test",
+  "linked": true,
+  "customDomain": null,
+  "customDomainError": "The hostname is already registered."
+}
+
+--- stderr
+
+--- end

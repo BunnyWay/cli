@@ -1,0 +1,16 @@
+scenario: env-remove/pick-cancelled
+
+--- stdout
+
+--- stderr
+- Fetching Edge Script...
+- Fetching environment variables...
+✖ Cancelled.
+
+--- prompts
+select: Select a variable to remove:
+  - API_TOKEN (secret)
+  - GREETING
+  - Mixed_Case
+  - REGION
+--- end

@@ -1,0 +1,9 @@
+scenario: outside/storage-domains-no-zone
+
+--- stdout
+
+--- stderr
+✖ A storage zone is required.
+Pass the zone name or ID, or link one with `bunny storage link`.
+
+--- end

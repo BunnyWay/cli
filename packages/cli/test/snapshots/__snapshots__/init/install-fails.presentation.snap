@@ -1,0 +1,13 @@
+scenario: init/install-fails
+
+--- stdout
+
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ Failed to install dependencies. Run `bun install` manually.
+✓ Initialized git repository.
+✓ Project created in my-script
+  cd my-script
+
+--- end

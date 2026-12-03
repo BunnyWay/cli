@@ -1,0 +1,15 @@
+scenario: create/name-from-directory
+
+--- stdout
+{
+  "id": 9001,
+  "name": "dir-named-script",
+  "scriptType": 1,
+  "hostname": "dir-named-script-zone.b-cdn.test",
+  "linked": true,
+  "customDomain": null
+}
+
+--- stderr
+
+--- end

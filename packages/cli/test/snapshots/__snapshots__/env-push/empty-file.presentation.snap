@@ -1,0 +1,8 @@
+scenario: env-push/empty-file
+
+--- stdout
+
+--- stderr
+✖ No variables found in <SANDBOX>/work/.env.
+
+--- end

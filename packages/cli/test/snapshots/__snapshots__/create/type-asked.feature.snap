@@ -1,0 +1,29 @@
+scenario: create/type-asked
+harness: in-process
+argv: scripts create my-script
+declared changes: (none)
+terminal: yes
+answers: [2,"",false]
+prompts opened, in order:
+  select: Script type:
+  text: Custom domain (leave blank to skip):
+  confirm: Open script in browser?
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":2}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 9001,
+      |   "name": "my-script",
+      |   "scriptType": 2
+      | }
+      | 

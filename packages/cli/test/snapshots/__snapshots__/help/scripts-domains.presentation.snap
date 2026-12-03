@@ -1,0 +1,29 @@
+scenario: help/scripts-domains
+
+--- stdout
+bunny scripts domains
+
+Manage custom domains for an Edge Script.
+
+Commands:
+  bunny scripts domains add <domain> [id]   Add a custom domain to a pull zone.
+  bunny scripts domains ssl <domain> [id]   Request a free SSL certificate for a
+                                            custom domain.
+  bunny scripts domains list [id]           List the domains on a pull zone.
+                                                                   [aliases: ls]
+  bunny scripts domains remove <domain>     Remove a custom domain from a pull
+  [id]                                      zone.                  [aliases: rm]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

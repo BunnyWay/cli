@@ -1,0 +1,20 @@
+{
+  "name": "@bunny.net/scripting",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "module": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./pullzone": "./src/pullzone/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "dependencies": {
+    "@bunny.net/api-client-effect-compute": "^1.1.202611172020",
+    "@bunny.net/api-client-effect-core": "^1.2.202611172017",
+    "@bunny.net/api-client-effect-runtime": "^1.2.1",
+    "@bunny.net/effect-kit": "workspace:*",
+    "@effect/platform": "^0.97.1",
+    "effect": "^3"
+  }
+}

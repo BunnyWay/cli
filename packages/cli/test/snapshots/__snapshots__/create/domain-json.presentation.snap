@@ -1,0 +1,18 @@
+scenario: create/domain-json
+
+--- stdout
+{
+  "id": 9001,
+  "name": "my-script",
+  "scriptType": 1,
+  "hostname": "my-script-zone.b-cdn.test",
+  "linked": true,
+  "customDomain": {
+    "hostname": "Shop.Example.net",
+    "cnameTarget": "my-script-zone.b-cdn.test"
+  }
+}
+
+--- stderr
+
+--- end

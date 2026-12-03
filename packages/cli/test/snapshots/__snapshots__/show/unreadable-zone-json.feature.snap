@@ -1,0 +1,74 @@
+scenario: show/unreadable-zone-json
+harness: spawned
+argv: scripts show 1001 --output json
+declared changes: D1
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "currentReleaseId": 3003,
+    "defaultHostname": "alpha-default.b-cdn.test",
+    "hostnames": [],
+    "id": 1001,
+    "integration": {
+      "deploy": {
+        "branch": "release",
+        "buildCommand": "pnpm run build",
+        "createWorkflow": true,
+        "entryFile": "dist/worker.js",
+        "installCommand": "pnpm install --frozen-lockfile"
+      },
+      "id": 5001,
+      "repository": {
+        "id": 5101,
+        "name": "example-org/alpha-repo",
+        "private": true,
+        "templateUrl": "https://github.example/example-org/template"
+      },
+      "repositoryId": 5201
+    },
+    "lastModified": "2026-03-04T05:06:07.891Z",
+    "monthlyCost": 12.345,
+    "monthlyCpuTimeMs": 4321,
+    "monthlyRequests": 67890,
+    "name": "alpha-standalone",
+    "pullZones": [
+      {
+        "hostname": "alpha-zone.b-cdn.test",
+        "id": 2001,
+        "name": "alpha-zone"
+      }
+    ],
+    "systemHostname": "alpha-system.bunny.test",
+    "type": "standalone",
+    "variables": [
+      {
+        "defaultValue": "hello",
+        "id": 4001,
+        "name": "GREETING",
+        "required": true
+      },
+      {
+        "defaultValue": "",
+        "id": 4002,
+        "name": "Mixed_Case",
+        "required": false
+      },
+      {
+        "defaultValue": null,
+        "id": 4003,
+        "name": "REGION",
+        "required": false
+      }
+    ]
+  }

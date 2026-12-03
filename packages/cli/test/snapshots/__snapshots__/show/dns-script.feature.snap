@@ -1,0 +1,15 @@
+scenario: show/dns-script
+harness: spawned
+argv: scripts show 1004
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1004
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

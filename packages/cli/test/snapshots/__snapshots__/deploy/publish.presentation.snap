@@ -1,0 +1,12 @@
+scenario: deploy/publish
+
+--- stdout
+  http://plain.example.org
+  https://shop.example.com
+
+--- stderr
+✓ Code uploaded.
+✓ Deployment published.
+ℹ Live at: https://alpha-zone.b-cdn.test
+
+--- end

@@ -1,0 +1,8 @@
+scenario: domains-ssl/refused
+
+--- stdout
+
+--- stderr
+✖ The domain is not pointing to bunny.net.
+
+--- end

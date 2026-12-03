@@ -1,0 +1,8 @@
+scenario: link/replaces-existing
+
+--- stdout
+
+--- stderr
+✓ Linked to alpha-standalone (1001).
+
+--- end

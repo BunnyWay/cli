@@ -1,0 +1,15 @@
+scenario: outside/storage-domains-add-json
+
+--- stdout
+{
+  "hostname": "new.example.net",
+  "pullZoneId": 2004,
+  "cnameTarget": "stray-zone.b-cdn.test",
+  "ssl": false,
+  "forceSSL": false,
+  "sslError": null
+}
+
+--- stderr
+
+--- end

@@ -1,0 +1,23 @@
+scenario: show/dns-script-json
+
+--- stdout
+{
+  "id": 1004,
+  "name": "delta-dns",
+  "type": "dns",
+  "lastModified": "2025-11-11T11:11:11.000Z",
+  "defaultHostname": null,
+  "systemHostname": null,
+  "currentReleaseId": null,
+  "pullZones": [],
+  "integration": null,
+  "monthlyRequests": 1,
+  "monthlyCpuTimeMs": 2,
+  "monthlyCost": 0.01,
+  "variables": [],
+  "hostnames": []
+}
+
+--- stderr
+
+--- end

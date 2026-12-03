@@ -1,0 +1,15 @@
+scenario: domains-add/already-attached-json
+
+--- stdout
+{
+  "hostname": "PLAIN.example.org",
+  "pullZoneId": 2001,
+  "cnameTarget": "alpha-zone.b-cdn.test",
+  "ssl": false,
+  "forceSSL": false,
+  "sslError": null
+}
+
+--- stderr
+
+--- end

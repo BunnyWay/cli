@@ -1,0 +1,8 @@
+scenario: list/html-on-200-json
+
+--- stdout
+{"error":"API returned a non-JSON 200 response (content-type: text/html). This usually means an intermediate proxy or CDN is intercepting the request. Body starts with: <html><body>captive portal</body></html>","status":200}
+
+--- stderr
+
+--- end

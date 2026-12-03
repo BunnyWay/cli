@@ -1,0 +1,91 @@
+{
+  "CurrentReleaseId": 3003,
+  "DefaultHostname": "alpha-default.b-cdn.test",
+  "Deleted": false,
+  "DeploymentKey": "CANARY-deployment-key-do-not-print",
+  "EdgeScriptVariables": [
+    {
+      "DefaultValue": "hello",
+      "Id": 4001,
+      "Name": "GREETING",
+      "Required": true
+    },
+    {
+      "DefaultValue": "",
+      "Id": 4002,
+      "Name": "Mixed_Case",
+      "Required": false
+    },
+    {
+      "DefaultValue": null,
+      "Id": 4003,
+      "Name": "REGION",
+      "Required": false
+    }
+  ],
+  "Hostnames": [
+    {
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 4,
+      "ForceSSL": false,
+      "HasCertificate": true,
+      "Id": 6001,
+      "IsManagedHostname": false,
+      "IsSystemHostname": true,
+      "Value": "alpha-zone.b-cdn.test"
+    },
+    {
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 0,
+      "ForceSSL": false,
+      "HasCertificate": false,
+      "Id": 6002,
+      "IsManagedHostname": true,
+      "IsSystemHostname": false,
+      "Value": "plain.example.org"
+    },
+    {
+      "CertificateKeyType": 1,
+      "CertificateProvisionType": 2,
+      "ForceSSL": true,
+      "HasCertificate": true,
+      "Id": 6003,
+      "IsManagedHostname": false,
+      "IsSystemHostname": false,
+      "Value": "shop.example.com"
+    }
+  ],
+  "Id": 1001,
+  "Integration": {
+    "DeployConfiguration": {
+      "Branch": "release",
+      "BuildCommand": "pnpm run build",
+      "CreateWorkflow": true,
+      "EntryFile": "dist/worker.js",
+      "InstallCommand": "pnpm install --frozen-lockfile"
+    },
+    "IntegrationId": 5001,
+    "RepositorySettings": {
+      "Id": 5101,
+      "Name": "example-org/alpha-repo",
+      "Private": true,
+      "TemplateUrl": "https://github.example/example-org/template"
+    }
+  },
+  "IntegrationId": 5001,
+  "LastModified": "2026-03-04T05:06:07.891",
+  "LinkedPullZones": [
+    {
+      "DefaultHostname": "alpha-zone.b-cdn.test",
+      "Id": 2001,
+      "PullZoneName": "alpha-zone"
+    }
+  ],
+  "MonthlyCost": 12.345,
+  "MonthlyCpuTime": 4321,
+  "MonthlyRequestCount": 67890,
+  "Name": "alpha-standalone",
+  "RepositoryId": 5201,
+  "ScriptType": 1,
+  "SystemHostname": "alpha-system.bunny.test"
+}

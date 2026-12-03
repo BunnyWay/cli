@@ -1,0 +1,12 @@
+scenario: domains-remove/confirmed
+
+--- stdout
+
+--- stderr
+- Fetching hostnames...
+- Removing plain.example.org...
+✓ Removed plain.example.org.
+
+--- prompts
+confirm: Remove plain.example.org? (initial: false)
+--- end

@@ -1,0 +1,8 @@
+scenario: delete/force
+
+--- stdout
+
+--- stderr
+✓ Edge Script "gamma-bare" (1003) deleted.
+
+--- end

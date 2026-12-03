@@ -1,0 +1,8 @@
+scenario: init/template-and-repo
+
+--- stdout
+
+--- stderr
+✖ Cannot use both --template and --template-repo.
+
+--- end

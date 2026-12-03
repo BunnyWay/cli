@@ -1,0 +1,14 @@
+scenario: deployments-publish/picker-cancelled
+
+--- stdout
+
+--- stderr
+- Fetching Edge Scripts...
+✖ A script is required.
+
+--- prompts
+select: Select a script:
+  - alpha-standalone (1001)
+  - beta-middleware (1002)
+  - gamma-bare (1003)
+--- end

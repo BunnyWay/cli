@@ -1,0 +1,50 @@
+scenario: env-list/alias-ls-linked
+harness: spawned
+argv: scripts env ls --output json
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 1001,
+      |   "name": "alpha-standalone",
+      |   "scriptType": 1
+      | }
+      | 
+json document, keys sorted:
+  [
+    {
+      "id": 4101,
+      "name": "API_TOKEN",
+      "secret": true,
+      "value": ""
+    },
+    {
+      "id": 4001,
+      "name": "GREETING",
+      "secret": false,
+      "value": "hello"
+    },
+    {
+      "id": 4002,
+      "name": "Mixed_Case",
+      "secret": false,
+      "value": ""
+    },
+    {
+      "id": 4003,
+      "name": "REGION",
+      "secret": false,
+      "value": ""
+    }
+  ]

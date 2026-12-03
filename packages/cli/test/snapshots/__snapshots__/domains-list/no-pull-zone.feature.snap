@@ -1,0 +1,15 @@
+scenario: domains-list/no-pull-zone
+harness: spawned
+argv: scripts domains list 1003
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1003
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

@@ -1,0 +1,15 @@
+scenario: create/middleware-json
+
+--- stdout
+{
+  "id": 9001,
+  "name": "my-middleware",
+  "scriptType": 2,
+  "hostname": "my-middleware-zone.b-cdn.test",
+  "linked": true,
+  "customDomain": null
+}
+
+--- stderr
+
+--- end

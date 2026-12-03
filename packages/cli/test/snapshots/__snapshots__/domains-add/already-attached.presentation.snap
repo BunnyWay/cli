@@ -1,0 +1,14 @@
+scenario: domains-add/already-attached
+
+--- stdout
+
+Point your DNS at bunny.net to activate it:
+
+Then enable HTTPS once DNS is live:
+
+--- stderr
+ℹ plain.example.org is already on pull zone 2001; finishing setup.
+  CNAME  plain.example.org  →  alpha-zone.b-cdn.test
+  bunny scripts domains ssl plain.example.org 1001
+
+--- end

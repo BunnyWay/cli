@@ -1,0 +1,8 @@
+scenario: domains-remove/force
+
+--- stdout
+
+--- stderr
+✓ Removed plain.example.org.
+
+--- end

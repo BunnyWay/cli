@@ -1,0 +1,86 @@
+scenario: show/several-pull-zones
+harness: spawned
+argv: scripts show 1002 --output json
+declared changes: D1
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1002
+  GET /pullzone/2002
+  GET /pullzone/2003
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "currentReleaseId": null,
+    "defaultHostname": "beta-default.b-cdn.test",
+    "hostnames": [
+      {
+        "certificateKeyType": "ecdsa",
+        "certificateProvisionType": "managed",
+        "forceSSL": false,
+        "hostname": "beta-zone-a.b-cdn.test",
+        "id": 7002,
+        "managed": false,
+        "ssl": true,
+        "system": true
+      },
+      {
+        "certificateKeyType": "ecdsa",
+        "certificateProvisionType": "http01",
+        "forceSSL": false,
+        "hostname": "http01.example.net",
+        "id": 6101,
+        "managed": false,
+        "ssl": true,
+        "system": false
+      },
+      {
+        "certificateKeyType": "ecdsa",
+        "certificateProvisionType": "managed",
+        "forceSSL": false,
+        "hostname": "beta-zone-b.b-cdn.test",
+        "id": 7003,
+        "managed": false,
+        "ssl": true,
+        "system": true
+      },
+      {
+        "certificateKeyType": "rsa",
+        "certificateProvisionType": "custom",
+        "forceSSL": true,
+        "hostname": "custom.example.net",
+        "id": 6102,
+        "managed": false,
+        "ssl": true,
+        "system": false
+      }
+    ],
+    "id": 1002,
+    "integration": null,
+    "lastModified": "2026-01-02T03:04:05.123Z",
+    "monthlyCost": 0.5,
+    "monthlyCpuTimeMs": 3,
+    "monthlyRequests": 12,
+    "name": "beta-middleware",
+    "pullZones": [
+      {
+        "hostname": "beta-zone-a.b-cdn.test",
+        "id": 2002,
+        "name": "beta-zone-a"
+      },
+      {
+        "hostname": "beta-zone-b.b-cdn.test",
+        "id": 2003,
+        "name": "beta-zone-b"
+      }
+    ],
+    "systemHostname": "beta-system.bunny.test",
+    "type": "middleware",
+    "variables": []
+  }

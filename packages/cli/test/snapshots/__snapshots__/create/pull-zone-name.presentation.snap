@@ -1,0 +1,15 @@
+scenario: create/pull-zone-name
+
+--- stdout
+{
+  "id": 9001,
+  "name": "my-script",
+  "scriptType": 1,
+  "hostname": "custom-zone.b-cdn.test",
+  "linked": true,
+  "customDomain": null
+}
+
+--- stderr
+
+--- end

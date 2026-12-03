@@ -1,0 +1,9 @@
+scenario: env-pull/empty
+
+--- stdout
+
+--- stderr
+ℹ No environment variables found.
+⚠ Secrets are not included — their values cannot be read from the API.
+
+--- end

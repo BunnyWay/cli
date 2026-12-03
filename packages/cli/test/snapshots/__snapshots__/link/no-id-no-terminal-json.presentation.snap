@@ -1,0 +1,12 @@
+scenario: link/no-id-no-terminal-json
+
+--- stdout
+
+
+{"error":"Link cancelled."}
+
+--- stderr
+ℹ Found 3 Edge Scripts.
+⚠ Can't prompt: stdin is not an interactive terminal. Pass values as flags, or --force to skip confirmations.
+
+--- end

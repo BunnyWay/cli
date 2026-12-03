@@ -1,0 +1,37 @@
+scenario: init/wizard-all-declined
+harness: in-process
+argv: scripts init
+declared changes: (none)
+terminal: yes
+answers: ["wizard-script",2,{"name":"Empty","description":"An empty Edge Script project","repo":"https://github.com/BunnyWay/es-empty-script","scriptType":2},false,false,false,false]
+prompts opened, in order:
+  text: Project directory name:
+  select: Script type:
+  select: Select a template:
+  confirm: Enable continuous integration with GitHub Actions?
+  confirm: Install dependencies?
+  confirm: Initialize git repository?
+  confirm: Create script on bunny.net?
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  wizard-script/.bunny/script.json 600
+      | {
+      |   "scriptType": 2
+      | }
+      | 
+  wizard-script/.gitignore 644
+      | node_modules
+      | 
+  wizard-script/package.json 644
+      | { "name": "template", "scripts": {} }
+      | 
+  wizard-script/src/main.ts 644
+      | export default {};
+      | 

@@ -1,0 +1,109 @@
+# @bunny.net/scripting
+
+The Edge Scripting model behind `bunny scripts`: what a script, its releases, its environment, its statistics and a project link are, the ports that reach the account, and the use cases over them. It also houses a second, separate context: pull zones and their hostnames, behind an entry point of its own. It is headless: no prompt, no printing, no `yargs`, no `Bun` API. It is private to this repository, and the CLI consumes it as source.
+
+It grows one command at a time, as `bunny scripts` moves to Effect. It holds what the commands that have moved need, and nothing for the ones that have not.
+
+## Layout
+
+Edge Scripting is one bounded context, in modules. Each module is laid out by layer:
+
+| Layer       | Holds                                                          | Imports                                                |
+| ----------- | -------------------------------------------------------------- | ------------------------------------------------------ |
+| `domain/`   | Values, their rules and the domain's errors                    | `effect`, other `domain/` files                        |
+| `ports/`    | What the model needs from the world, as `Context.Tag` services | the domain, the kit                                    |
+| `usecases/` | What a command does, over ports                                | the domain, ports, the kit                             |
+| `adapters/` | The ports over the bunny.net API                               | all of the above, the generated client and its runtime |
+
+| Module         | Owns                                                                                                                                                                  |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `script/`      | A script as a listing shows it and as it is read on its own: id, kind, dates, hostnames, linked pull zones, integration, monthly usage, variables; `ScriptRepository` |
+| `release/`     | A release, live or archived, how many to read at most, and whether a script is serving one; `ReleaseRepository`                                                       |
+| `environment/` | A script's environment as one list of variables and secrets; `EnvironmentRepository`                                                                                  |
+| `statistics/`  | What to ask the statistics for, the report, and the dates `--from` and `--to` accept; `StatisticsRepository`                                                          |
+| `project/`     | The link between a directory and a script (`.bunny/script.json`), and which script a command means                                                                    |
+
+`pullzone/` is not a module of that context. It is the pull-zone context, laid out by the same layers; see below.
+
+`packages/cli/src/core/effect/boundary.test.ts` holds part of that table, and reading holds the rest. It fails when a `domain/` file imports anything but `effect` and domain files; when a `ports/` or `usecases/` file imports a generated client, `@effect/platform`, a built-in module, an adapter, or a file of the package outside the three model layers; and it counts type-only imports. It also fails when a file under `pullzone/` imports another module of the package or the package's main entry, and when a model or adapter file of the scripting modules imports `pullzone/`, by a relative path or as `@bunny.net/scripting/pullzone`. It does not stop a port from importing a use case.
+
+The package's entry file does not name the pull-zone context: that context has an entry of its own, `@bunny.net/scripting/pullzone`, and the boundary test fails an entry file that re-exports from it.
+
+## Using it
+
+```typescript
+import { listEnvironment, ScriptId, ScriptRepository, scriptingLayer } from "@bunny.net/scripting";
+import { Effect } from "effect";
+
+const environmentOfScript = (id: ScriptId) =>
+  Effect.gen(function* () {
+    const scripts = yield* ScriptRepository;
+    const script = yield* scripts.get(id); // fails with ScriptNotFound
+    return yield* listEnvironment(script); // variables and secrets, by name
+  });
+
+// `access` yields the account's credential and host; an `HttpClient` layer is provided beside it.
+const run = (id: ScriptId) => environmentOfScript(id).pipe(Effect.provide(scriptingLayer(access)));
+```
+
+- `scriptingLayer(access)` provides the ports over the API. `access` yields the account's credential and host; it runs when a port is first used, so a command that reads nothing needs no login.
+- A port fails with a domain error where the domain has a name for the refusal (`ScriptNotFound`), and otherwise with one of the kit's failures (`ApiRejected`, `ApiDrift`, `NotLoggedIn`, ...). No use case looks inside one of those.
+- No generated type leaves an adapter. The spec marks every field of a script optional; an adapter reads an answer into the model with its own schema, and an answer that lacks what the model needs (a script without an id or a name) is `ApiDrift`.
+- `ScriptRepository.list` holds scripts of the kinds this family creates, in order of name. It is one page of the API's listing: on an account with more scripts than a page holds, some are missing, and not necessarily the last by name.
+- A secret has no value in the model: nothing can read one back. A variable's value is an `Option`: declared without a value is not the same as an empty one.
+- `ReleaseRepository.list(script, limit)` returns releases in the API's order, newest first, and never a deleted one. With no limit it is the start of the history, as many as the API hands over at once. With a limit it reads on until it holds that many or the history ends. The API says when there is more, and the adapter does not take its word for ever: reading also stops at an empty page, at a page that brings no release not seen before, and after `MAX_PAGES` pages. A history longer than the cap is cut there, and nothing reports it.
+- `servesARelease(listed, current)` says whether a script is serving a release, from a listing of its releases and the release the script itself names as current. A listed release that is live settles it. Otherwise the script's word counts only for a release the listing does not hold, since a listing cut by a limit, or to a first page, may not reach it; a current release that is listed and not live is not served.
+- `StatisticsRepository.query(script, query)` sends a start, an end and a grouping only when the query has them: the server owns every default. `statisticsInstant` reads a start or an end as typed: a date (`2026-05-01`, midnight UTC), or a date and time with optional seconds, fraction and zone, UTC unless it carries a zone. Any other form, and a date that does not exist, is `InvalidStatisticsDate`.
+- A date in an answer is an `Option<Date>`: a date the API writes without a zone is UTC, and `null` and the API's zero date (year 1) are no date.
+- The model holds no deployment key, no release code and no certificate: the adapters do not read them.
+
+## `@bunny.net/scripting/pullzone`
+
+Pull zones and their hostnames are not Edge Scripting concepts, so they are a context of their own, housed here until another family needs it. It imports nothing from the scripting model, and the scripting model imports nothing from it. A command joins the two: it takes the ids of a script's linked pull zones and asks this context for their hostnames.
+
+```typescript
+import { hostnamesOfZones, liveAddresses, type PullZoneId } from "@bunny.net/scripting/pullzone";
+import { Effect } from "effect";
+
+const addresses = (zones: ReadonlyArray<PullZoneId>) =>
+  Effect.map(hostnamesOfZones(zones), ({ hostnames, unreadable }) => ({
+    live: liveAddresses(hostnames), // the primary address, then the others
+    unreadable, // each zone that could not be read, with its failure
+  }));
+```
+
+- `pullZoneLayer(access)` provides the context's port, `PullZoneHostnames`, over the core API. It takes the same `access` as `scriptingLayer`.
+- `PullZoneHostnames.list(zone)` returns a zone's hostnames, the system hostname first and then by name. It fails with `PullZoneNotFound` or one of the kit's failures.
+- A pull zone is read for its hostnames only: whatever else the zone carries is not decoded, so a zone with a property the spec does not describe is still read (see "Workarounds for the spec"). A hostname needs an id and a name. Its flags and its certificate types may be left out or `null`: a flag is then off, and a certificate type the first of its list. A hostname without an id or a name, or with a certificate type outside the two lists, is `ApiDrift`, and its zone is not read.
+- `hostnamesOfZones(zones)` reads several zones side by side and never fails: a zone that cannot be read is handed back in `unreadable`, for the caller to say so.
+- `ZoneHostname` says whether a hostname has a certificate and of what sort. It holds no certificate and no key: the answer is declared without them, so they are not decoded.
+- `hostnameUrl` and `liveAddresses` say where a hostname answers and which address is the primary one. A hostname's URL is `https://` only when it has a certificate; forcing SSL does not make it so.
+- It reads only. Adding and removing a hostname, issuing a certificate and forcing SSL arrive with `bunny scripts domains`.
+
+## Workarounds for the spec
+
+One per generated client: the compute client's is for dates, the core client's for the pull-zone read. Each is a copy of a generated descriptor, because the clients do not export them, with one named difference and nothing else, and each has a control test that fails on the day it can be deleted. The package holds no other workaround.
+
+### The compute client: dates
+
+`script/adapters/compute-api.ts` declares again three operations: the two that answer with a script, and the release listing. The one difference: the date fields of a script and a release (`LastModified`, `DateReleased`, `DatePublished`) are taken as text, or `null`, and read by `script/adapters/wire-instant.ts`. The API writes these dates without a zone and means UTC (on staging, 2026-11-18; production not recorded). The generated schema parses a date with `new Date`, so such a date becomes an instant in the machine's zone, and it refuses `null`.
+
+`compute-api.test.ts` holds the three copies to the generated operations: their input and failures by type, and the request they send. The block "the date workaround" in `http-adapters.test.ts` fails on the day the generated client reads a zone-less date as UTC, which is the day to delete the copies. The workaround goes with a fix in `bunnynet-typescript`.
+
+A script that was never released carries `CurrentReleaseId: -1` (on staging, 2026-11-18; production not recorded). That needs no workaround: `script/adapters/wire.ts` reads any number that is not a positive whole number as no release.
+
+### The core client: the pull-zone read
+
+`pullzone/adapters/core-api.ts` declares again the one operation the pull-zone context calls, reading a pull zone, with its answer as `Hostnames` and nothing else. The generated operation decodes the whole pull zone and refuses all of it when one property is outside its list in the spec. Real zones carry such a property (`EdgeScriptExecutionPhase: 3`, where the spec lists 0 to 2; on staging, 2026-11-18; production not recorded), so the generated operation refuses such a zone, and with it the hostnames, which are all this context reads. The rest of the descriptor is the generated one.
+
+`core-api.test.ts` holds the copy to the generated operation: its input and failures by type, and the request by sending the same input through both. Its block "the workaround's reason" has the control: the generated client still refuses such a zone whole. When that fails, delete `core-api.ts` and its test and build the adapter on `BunnyCore` again. The workaround goes when the spec in `bunnynet-typescript` describes what the API sends.
+
+## `@bunny.net/scripting/testing`
+
+- `createFakeApi()` is a stateful fake of the bunny.net routes `bunny scripts` calls, as a plain request handler. The snapshots of the CLI and this package's contracts run against the same one.
+- `scriptingOverFake(mount)` gives the ports of both contexts over that fake, through the real transport, in memory or over a loopback socket.
+- `seededAccount()` is the account the fake starts with, written as the model reads it: its scripts, their releases and their statistics. `memoryScripting(account)` gives the scripting ports over an account held in memory.
+- `seededPullZones()` is the same for the pull zones the fake starts with, and `memoryPullZoneHostnames(zones)` is the pull-zone port over them.
+- The in-memory adapters are fixtures: they live under `testing/`, not `adapters/`.
+
+Each port has a `<port>.contract.ts` beside it, run by a `*.contract.test.ts` against the in-memory adapter and against the HTTP adapter on both mounts.

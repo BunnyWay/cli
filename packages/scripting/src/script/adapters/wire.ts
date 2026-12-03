@@ -1,0 +1,168 @@
+import type { RemoteFailure } from "@bunny.net/effect-kit/api";
+import { Effect, Option, Schema } from "effect";
+import {
+  type Integration,
+  isCreatable,
+  kindWithCode,
+  LinkedPullZoneId,
+  type ListedScript,
+  ReleaseId,
+  type Script,
+  ScriptId,
+  ScriptNotFound,
+  type ScriptOverview,
+  type ScriptVariable,
+  VariableId,
+} from "../domain/script.ts";
+import { WireInstant } from "./wire-instant.ts";
+
+/**
+ * What this package needs an answer to hold, beyond what the spec asks:
+ * the spec marks every field optional, and a script without an id or a
+ * name is not one, nor is a linked pull zone without a hostname. An
+ * answer that lacks them is drift.
+ */
+const absent = <A, I>(schema: Schema.Schema<A, I>) =>
+  Schema.optional(Schema.NullOr(schema));
+
+const WirePullZone = Schema.Struct({
+  Id: LinkedPullZoneId,
+  PullZoneName: Schema.String,
+  DefaultHostname: Schema.String,
+});
+
+const WireIntegration = Schema.Struct({
+  RepositorySettings: absent(
+    Schema.Struct({
+      Id: absent(Schema.Number),
+      Name: absent(Schema.String),
+      Private: Schema.optional(Schema.Boolean),
+      TemplateUrl: absent(Schema.String),
+    }),
+  ),
+  DeployConfiguration: absent(
+    Schema.Struct({
+      Branch: absent(Schema.String),
+      InstallCommand: absent(Schema.String),
+      BuildCommand: absent(Schema.String),
+      EntryFile: absent(Schema.String),
+      CreateWorkflow: Schema.optional(Schema.Boolean),
+    }),
+  ),
+});
+
+const WireOverview = Schema.Struct({
+  Id: ScriptId,
+  Name: Schema.String,
+  ScriptType: Schema.Literal(0, 1, 2),
+  LastModified: Schema.optional(WireInstant),
+  DefaultHostname: absent(Schema.String),
+  SystemHostname: absent(Schema.String),
+  // The API sends -1 for "none": a number that is not a release id is read as no release.
+  CurrentReleaseId: Schema.optional(Schema.Number),
+  LinkedPullZones: absent(Schema.Array(WirePullZone)),
+  Integration: absent(WireIntegration),
+  IntegrationId: absent(Schema.Number),
+  RepositoryId: absent(Schema.Number),
+  MonthlyCost: Schema.optional(Schema.Number),
+  MonthlyRequestCount: Schema.optional(Schema.Number),
+  MonthlyCpuTime: Schema.optional(Schema.Number),
+});
+
+const WireVariable = Schema.Struct({
+  Id: VariableId,
+  Name: Schema.String,
+  Required: Schema.optional(Schema.Boolean),
+  DefaultValue: absent(Schema.String),
+});
+
+export const WireScript = Schema.Struct({
+  ...WireOverview.fields,
+  EdgeScriptVariables: absent(Schema.Array(WireVariable)),
+});
+
+export const WireScripts = Schema.Array(WireOverview);
+
+/** The integration exists when the script names one; its two parts come with it or not at all. */
+const integrationOf = (
+  wire: typeof WireOverview.Type,
+): Option.Option<Integration> =>
+  Option.map(Option.fromNullable(wire.IntegrationId), (id) => ({
+    id,
+    repositoryId: Option.fromNullable(wire.RepositoryId),
+    repository: Option.map(
+      Option.fromNullable(wire.Integration?.RepositorySettings),
+      (repository) => ({
+        id: Option.fromNullable(repository.Id),
+        name: Option.fromNullable(repository.Name),
+        private: repository.Private ?? false,
+        templateUrl: Option.fromNullable(repository.TemplateUrl),
+      }),
+    ),
+    deploy: Option.map(
+      Option.fromNullable(wire.Integration?.DeployConfiguration),
+      (deploy) => ({
+        branch: Option.fromNullable(deploy.Branch),
+        installCommand: Option.fromNullable(deploy.InstallCommand),
+        buildCommand: Option.fromNullable(deploy.BuildCommand),
+        entryFile: Option.fromNullable(deploy.EntryFile),
+        createWorkflow: deploy.CreateWorkflow ?? false,
+      }),
+    ),
+  }));
+
+const overviewOf = (wire: typeof WireOverview.Type): ScriptOverview => ({
+  id: wire.Id,
+  name: wire.Name,
+  kind: kindWithCode(wire.ScriptType),
+  lastModified: wire.LastModified ?? Option.none(),
+  defaultHostname: Option.fromNullable(wire.DefaultHostname),
+  systemHostname: Option.fromNullable(wire.SystemHostname),
+  currentRelease: Schema.decodeUnknownOption(ReleaseId)(wire.CurrentReleaseId),
+  pullZones: (wire.LinkedPullZones ?? []).map((zone) => ({
+    id: zone.Id,
+    name: zone.PullZoneName,
+    hostname: zone.DefaultHostname,
+  })),
+  integration: integrationOf(wire),
+  monthly: {
+    requests: wire.MonthlyRequestCount ?? 0,
+    cpuTimeMs: wire.MonthlyCpuTime ?? 0,
+    cost: wire.MonthlyCost ?? 0,
+  },
+});
+
+const variableOf = (wire: typeof WireVariable.Type): ScriptVariable => ({
+  id: wire.Id,
+  name: wire.Name,
+  defaultValue: Option.fromNullable(wire.DefaultValue),
+  required: wire.Required ?? false,
+});
+
+/** The scripts of a listing. One of a kind the listing was not asked for is left out, not refused. */
+export const listedOf = (
+  wire: typeof WireScripts.Type,
+): ReadonlyArray<ListedScript> =>
+  wire.map(overviewOf).flatMap((script) => {
+    const { kind } = script;
+    return isCreatable(kind) ? [{ ...script, kind }] : [];
+  });
+
+export const scriptOf = (wire: typeof WireScript.Type): Script => ({
+  ...overviewOf(wire),
+  variables: (wire.EdgeScriptVariables ?? []).map(variableOf),
+});
+
+/** The API has no script with this id: its 404 is the domain's `ScriptNotFound`. Any other rejection stays what it is. */
+export const missingScript =
+  (id: ScriptId) =>
+  <A, R>(
+    effect: Effect.Effect<A, RemoteFailure, R>,
+  ): Effect.Effect<A, RemoteFailure | ScriptNotFound, R> =>
+    Effect.catchIf(
+      effect,
+      // A plain predicate, not a refinement: a refinement would take every rejection out of the channel.
+      (failure): boolean =>
+        failure._tag === "ApiRejected" && failure.status === 404,
+      () => Effect.fail(new ScriptNotFound({ id })),
+    );

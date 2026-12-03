@@ -1,0 +1,9 @@
+scenario: outside/storage-domains-ssl-not-on-zone
+
+--- stdout
+
+--- stderr
+✖ "elsewhere.example.net" is not on pull zone 2004.
+Add it first, then request a certificate.
+
+--- end

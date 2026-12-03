@@ -1,0 +1,33 @@
+scenario: env-list/json
+
+--- stdout
+[
+  {
+    "id": 4101,
+    "name": "API_TOKEN",
+    "value": "",
+    "secret": true
+  },
+  {
+    "id": 4001,
+    "name": "GREETING",
+    "value": "hello",
+    "secret": false
+  },
+  {
+    "id": 4002,
+    "name": "Mixed_Case",
+    "value": "",
+    "secret": false
+  },
+  {
+    "id": 4003,
+    "name": "REGION",
+    "value": "",
+    "secret": false
+  }
+]
+
+--- stderr
+
+--- end

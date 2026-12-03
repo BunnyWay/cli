@@ -1,0 +1,12 @@
+scenario: init/custom-repo-skip-install
+
+--- stdout
+
+
+--- stderr
+✓ Created project from "Custom" template.
+✓ Initialized git repository.
+✓ Project created in my-script
+  cd my-script
+
+--- end

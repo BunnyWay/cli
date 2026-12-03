@@ -1,0 +1,15 @@
+scenario: domains-add/ssl-no-certificate-json
+
+--- stdout
+{
+  "hostname": "new.example.net",
+  "pullZoneId": 2001,
+  "cnameTarget": "alpha-zone.b-cdn.test",
+  "ssl": false,
+  "forceSSL": false,
+  "sslError": "bunny.net accepted the request, but no certificate is active on \"new.example.net\" yet."
+}
+
+--- stderr
+
+--- end

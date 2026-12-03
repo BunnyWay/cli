@@ -1,0 +1,19 @@
+scenario: env-list/picker-cancelled
+harness: in-process
+argv: scripts env list
+declared changes: (none)
+terminal: yes
+answers: [{"cancelled":"<the prompt is cancelled>"}]
+prompts opened, in order:
+  select: Select a script:
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script?includeLinkedPullzones=true&type=1&type=2
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

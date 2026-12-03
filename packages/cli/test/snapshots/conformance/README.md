@@ -1,0 +1,181 @@
+# Conformance: tying the fake API to the real one
+
+The snapshot tests run `bunny scripts` against a hand-written fake of the bunny.net API (`packages/scripting/src/testing/fake-api/handler.ts`). A fake that answers 200 where the API answers an empty 204 keeps every test green while the command is broken. This directory checks the fake against recorded answers from the real API.
+
+Three things are committed here: the tools, the sanitised fixtures in `fixtures/`, and the tests. Raw recordings are never committed.
+
+| File                  | What it does                                                                                | Runs in `bun test` |
+| --------------------- | ------------------------------------------------------------------------------------------- | ------------------ |
+| `record-session.ts`   | Records one session against the real API. Run by the repository owner, by hand.             | no                 |
+| `sessions.ts`         | The two sessions: which requests, in which order, and what is removed afterwards.           | against the fake   |
+| `sanitise.ts`         | Builds the committed fixture and its findings from a raw capture.                           | its functions      |
+| `scan.ts`             | Fails on anything in a fixture or a snapshot that looks like a credential or a host.        | yes                |
+| `literal-search.ts`   | Counts the session's known literals in the fixtures and the snapshots.                      | its functions      |
+| `conformance.test.ts` | Runs each session against the fake and compares its answers with the fixtures.              | yes                |
+| `replay.ts`           | The comparison of a fixture with the fake, and the route report.                            | yes                |
+| `shape.ts`            | What is compared: status, media type, key set, the kind of each value, the format of dates. | yes                |
+
+## What stays outside the repository
+
+- The API key. It is read from `BUNNY_RECORD_API_KEY` and from nowhere else: not from `BUNNYNET_API_KEY`, not from a profile, not from a flag. It is not printed, recorded or written. The recorder checks the key's shape before it builds a request (printable ASCII, no space, 16 characters or more), never prints an error it did not write itself, and passes every line it prints and the capture it writes through a last filter that replaces the key and the fake secret values with `[removed]`, in plain, JSON-escaped, URL-encoded and base64 form.
+- The raw captures. `--out` is required and is refused when it is inside this repository (found by its layout, so an export with no `.git` counts) or inside any git work tree. Captures are written with mode `600` in a directory created with mode `700`. The directory is created, and a file written in it, before the first request.
+- The list of literals for `literal-search.ts`, for the same reason. The tool refuses a list inside a work tree.
+
+Request headers are not recorded at all, so a capture holds no key. The capture passes through the same last filter as the terminal, so the three fake secret values the session sent read `[removed]` in the raw capture, in request bodies included; that is intended, and the requests themselves carried the values. It does hold everything the API answered: script code, the deployment key, pull-zone settings, DNS zone names. Delete the captures once the fixtures are committed.
+
+## Recording
+
+You need a key for an account you can create and delete an Edge Script on, and, for the second session, a pull zone and a hostname you control.
+
+Print the plan first. A dry run sends nothing and needs no key:
+
+```sh
+bun packages/cli/test/snapshots/conformance/record-session.ts script --out ~/bunny-captures --dry-run
+```
+
+The recorder refuses to run while a variable that exposes request headers is set: any `BUN_CONFIG_VERBOSE_*` (Bun prints every header, the key included), `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` in either case, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` or `SSL_CERT_DIR` (an added certificate authority), and `NODE_TLS_REJECT_UNAUTHORIZED=0`. Unset them first.
+
+Without `--yes` the tool prints the same plan and stops. With it, it records:
+
+```sh
+export BUNNY_RECORD_API_KEY=...
+
+bun packages/cli/test/snapshots/conformance/record-session.ts script --out ~/bunny-captures --yes
+
+bun packages/cli/test/snapshots/conformance/record-session.ts pullzone \
+  --pull-zone <id> --domain <hostname> --out ~/bunny-captures --yes
+```
+
+### Recording against a staging deployment
+
+By default a recording goes to `https://api.bunny.net`. To record against another deployment of the API, two things are needed together: `BUNNY_RECORD_API_URL` set to its base URL (an origin, or an origin with a plain path prefix), and the same host given again on the command line:
+
+```sh
+export BUNNY_RECORD_API_URL=https://<staging host>[/<prefix>]
+
+bun packages/cli/test/snapshots/conformance/record-session.ts script --out ~/bunny-captures --api-host <staging host> --yes
+```
+
+The variable alone is refused. Bun fills the environment from `.env`, `.env.local` and `.env.development` in the directory it starts in, so a line in such a file, which can arrive in a commit, would otherwise send the key to a host nobody chose. The flag has to come from the person at the keyboard.
+
+The URL must be HTTPS, with no user, no query and no fragment, since the key is sent there; a prefix is one or more plain path segments. `BUNNYNET_API_URL`, which the CLI reads, does not move a recording. No request follows a redirect. The plan the tool prints names the host and says that it is not the production API. The capture records each route without the prefix. A fixture made from such a recording describes that deployment: say so in the commit that adds it, and record again against production before relying on it for a release.
+
+### The `script` session
+
+It creates one standalone Edge Script named `cli-conformance-<date>-<random>`, with no linked pull zone, and deletes it at the end. On that script it uploads code, publishes three times, rolls back, lists releases with and without paging, asks for statistics with each form of the date query, sets and deletes variables and secrets, and tries the refusals: publishing with nothing to publish, a name held by the other kind in both directions, an unknown release, a second delete. It also reads the script list, once with a fake key to record what a refused key gets, and one script id that does not exist.
+
+Secret and variable values are the fixed strings in `SESSION_FAKES` (`sessions.ts`). None is a credential.
+
+### The `pullzone` session
+
+It adds `--domain` to the pull zone, reads the zone, tries a duplicate and an invalid hostname, sets Force SSL on and off, requests a certificate, removes the hostname, and reads the zone again. It lists DNS zones and searches them for the domain. It stops before changing anything if the domain is already on the zone: it only removes what it added.
+
+Force SSL is only set on the hostname the session added, and ends on the value that hostname started with.
+
+The certificate step depends on `--issue`:
+
+- **Without `--issue`** the domain must not point at the pull zone. The session requests a certificate for it to record the refusal. If the domain does point at the zone, a certificate is issued.
+- **With `--issue`** the domain must already point at the pull zone (a CNAME to the zone's system hostname). The session issues a real certificate for it. To record the refusal it also adds a second hostname, `cli-conformance-unpointed-<suffix>.<domain>`, requests a certificate for that, and removes it. If a wildcard DNS record covers that name, a certificate is issued for it too.
+
+In both cases the session also requests a certificate for `cli-conformance-unregistered-<suffix>.<domain>`, a name it never adds to a zone, to record that refusal. If a wildcard hostname on any of your pull zones covers that name, a certificate is issued for it.
+
+### If a session stops early
+
+Everything a session creates is registered before the request that creates it, and removed in a `finally`: on an error, on a lost reply, on Ctrl-C, on a kill (SIGTERM) and when the terminal closes (SIGHUP). A script whose creation reply was lost is found by its name. If a removal fails, the tool prints what is left under `NOT REMOVED`, and exits 1.
+
+A session that stopped early writes a capture marked incomplete. The sanitiser refuses it; record again.
+
+## Sanitising
+
+```sh
+bun packages/cli/test/snapshots/conformance/sanitise.ts ~/bunny-captures/script.json --literals ~/bunny-captures/literals.txt
+bun packages/cli/test/snapshots/conformance/sanitise.ts ~/bunny-captures/pullzone.json --literals ~/bunny-captures/literals.txt
+```
+
+This writes `fixtures/<session>.json` and `fixtures/<session>.findings.txt`.
+
+The fixture is built by allowlist. Nothing is kept because it looked harmless; every value is replaced by a fake of the same kind, and what survives is listed here in full:
+
+- object keys that are property names in the Compute or Core OpenAPI document (any other key is replaced by `key-1`, `key-2`: a key the spec does not name may be a dictionary's key, which is a zone's name or a person's);
+- booleans and `null`;
+- for a number, whether it is an integer (`1`) or has a fraction (`1.5`);
+- for a date-like string, its format class only: zoned with `Z`, zoned with an offset, zone-less, date only, the zero date `0001-01-01T00:00:00`, and the count of fractional digits;
+- the value of `ScriptType`, `Status`, `CertificateProvisionType` and `CertificateKeyType`, when it is an integer from 0 to 255;
+- `ErrorKey` and `Field` at the top level of an error body, when they are a code: at least two words joined by `.` or `_`, 64 characters at most, every word either a word of the spec's property names or on the short list `ERROR_CODE_WORDS` in `sanitise.ts`, nothing the session sent and nothing the scan stops on. A single word is always replaced (so `Field: "Hostname"` becomes `"string"`): one word could be a zone's name or a person's;
+- `Message` at the top level of an error body, only when it is word for word on the list `KEPT_ERROR_MESSAGES` in `sanitise.ts`. The list starts empty, so every message is replaced. A message is free text and can name a zone, a script or a person: read it in the raw capture, and add it to the list only if it names nothing;
+- query values of `type`, `page`, `perPage`, `hourly` and `includeLinkedPullzones`;
+- the status, and the content type when it is a plain media type with an optional charset.
+
+A path is replaced by its route template, so no id reaches the fixture. An array keeps one element per distinct shape. A dictionary keyed by dates (the statistics charts) keeps one entry per kind of key and value. A body that is not JSON is replaced whole.
+
+Before writing anything, the sanitiser scans its own output and searches it for everything the session sent. If either finds something, nothing is written. It starts no other process and lays the JSON out itself, so nothing inherits the shell's environment.
+
+The spec is used as a list of property names only. Nothing is compared through it, and a key it does not name shows in the findings ("Keys the spec does not name") and fails conformance as a key the fake lacks, which is how an undocumented field gets noticed.
+
+**Read the fixture before committing it.** The scan and the literal search know shapes and the values you list. They do not know your account. Read every kept `ErrorKey` and `Field`, and the findings file, for a name that is yours.
+
+The findings file states what the recording settles, as derived facts only: the status and body kind of each write, the date format of each field, which fields were `null`, the order of releases, whether the two forms of the `stats` date query return the same buckets, how a mixed-case name is stored. Paste it into the review brief.
+
+## Scanning and searching, before committing
+
+```sh
+bun test packages/cli/test/snapshots/conformance
+bun packages/cli/test/snapshots/conformance/literal-search.ts ~/bunny-captures/literals.txt
+```
+
+`scan.test.ts` stays in the gate. It fails when any file under `fixtures/`, `../__snapshots__/` or `../targets/__snapshots__/` holds:
+
+- a PEM marker;
+- a UUID;
+- 32 or more hexadecimal characters in a row;
+- 40 or more base64 characters in a row, in both cases;
+- a key-shaped token in any case: 24 or more letters and digits in a row with a digit among them, 44 or more letters in a row, or a run of 32 or more characters of words and separators in which a word mixes letters and digits over more than 6 characters or is a number of more than 12 digits (joined UUIDs, hexadecimal with dashes, base32, base36);
+- an e-mail address or a hostname outside the reserved test domains;
+- an IP address outside loopback and the documentation ranges.
+
+A path or a slug is not key-shaped because its words are plain: letters only, or a short number. The scan reports the file, the place and the length, never the text.
+
+A hostname the CLI prints itself goes in `ALLOWED_HOSTNAMES` in `scan.ts`; a file ending that is not a top-level domain goes in `FILE_EXTENSIONS`; a file name whose ending is one (`README.md`) goes in `ALLOWED_FILE_NAMES`, by its full name. If a snapshot trips the scan, fix the record or add the exact name. Do not widen a rule.
+
+`literal-search.ts` takes a file with one literal per line. Put in it:
+
+- the API key;
+- the account's e-mail address;
+- the domain given to `--domain`;
+- the throwaway script's deployment key (`DeploymentKey` in the `script/create` exchange of the raw capture);
+- the three secret values from `SESSION_FAKES`;
+- any name on the account you would not want published: other pull zones, scripts, team members.
+
+It searches the fixtures, every snapshot, the fake API's `seed.ts` and `handler.ts`, and `../scenarios/` (the places a recorded value gets written back by hand). Each literal is searched plain, JSON-escaped, URL-encoded once and twice, hex-encoded, and base64-encoded at every alignment. It prints one count per literal, named by its line number and length, and exits 1 unless every count is 0. Those counts go in the review brief.
+
+Then commit `fixtures/`. Remove from `FROM_SPEC` in `packages/scripting/src/testing/fake-api/handler.ts` the routes the conformance report lists as tied.
+
+## What the conformance test does with a fixture
+
+For each fixture it runs the same session, with the same code, against a fresh fake API. The fake is therefore asked what the real API was asked, in the same order, on the state the session's earlier requests built. Each exchange is matched to the fake's by its label and compared on:
+
+- the request (method, route, query, shape of the body), so a session edited after the recording fails until it is recorded again;
+- the status;
+- the content type, by media type;
+- whether the body is empty, JSON or text;
+- the key set, recursively, and the kind of every value;
+- the format class of every date;
+- the text of an error's `ErrorKey`, `Field` and `Message`, when the fixture kept it.
+
+It does not go through the generated schemas: they would share the spec's mistakes.
+
+The fake serves a subset of a pull zone's properties and of a DNS zone's. The exchanges listed in `SUBSET_LABELS` (`replay.ts`) are compared one way: every key the fake sends must be recorded with the same kind, and the count of recorded keys the fake omits is printed.
+
+The test prints a report by route: how many of the fake's routes are tied to at least one recorded exchange, and which are still written from the spec. With no fixture committed, every route is from the spec.
+
+## What cannot be recorded
+
+Written from the spec, by hand, as an exchange with `"source": "spec"` in the fixture. The sanitiser keeps such exchanges when a session is recorded again, the conformance test compares them like any other, and the route report does not count them as tied.
+
+- **An integrated script** (`Integration` set), if the account has none: the session creates a plain script.
+- **A release that was never published.** The API has no call the commands use that makes one. The session lists releases after an upload that was not published, and the findings say whether that shows as a release and which forms of `DatePublished` were seen.
+- **"Issued, but the zone shows no certificate"**: the API answers 200 and the hostname has no certificate afterwards. It needs an overlapping wildcard hostname on another pull zone.
+- **The Bunny DNS branch**, if no DNS zone on the account matches the domain. The findings say whether `dnszone/search` returned a zone.
+- **The default page size of releases.** The spec says 1000; the session makes a handful of releases, so it shows the order and that they fit in one answer, and no more.
+- **Statistics values.** The throwaway script serves no traffic, so the charts hold zeros or nothing, and `stats` needs a recording on a script with traffic to show a non-zero bucket.
+- **A server error** (5xx), and a 401 for a missing key as opposed to a wrong one.

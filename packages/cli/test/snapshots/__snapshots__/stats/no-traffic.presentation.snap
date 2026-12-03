@@ -1,0 +1,14 @@
+scenario: stats/no-traffic
+
+--- stdout
+ Key                   Value       
+ Script                gamma-bare  
+ Period                last 30 days
+ Total Requests        0           
+ Total CPU             0ms         
+ Avg CPU / Execution   0.00ms      
+ Total Cost            $0.00       
+
+--- stderr
+
+--- end

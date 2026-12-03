@@ -1,0 +1,14 @@
+scenario: outside/storage-domains-add-ssl-refused
+
+--- stdout
+
+Point your DNS at bunny.net to activate it:
+
+
+--- stderr
+✓ Added refused.example.net to pull zone 2004.
+  CNAME  refused.example.net  →  stray-zone.b-cdn.test
+✖ Couldn't issue a certificate for refused.example.net yet: The domain is not pointing to bunny.net.
+This is normal until DNS propagates. Once it's live, run: bunny storage zones domains ssl refused.example.net assets
+
+--- end

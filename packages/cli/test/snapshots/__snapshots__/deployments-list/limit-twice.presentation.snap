@@ -1,0 +1,8 @@
+scenario: deployments-list/limit-twice
+
+--- stdout
+
+--- stderr
+✖ --limit takes one positive whole number: it was given more than once.
+
+--- end

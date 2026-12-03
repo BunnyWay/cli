@@ -1,0 +1,9 @@
+scenario: deployments-list/limit-without-a-value
+
+--- stdout
+
+--- stderr
+✖ Not enough arguments following: limit
+Run `bunny scripts deployments list --help` for usage.
+
+--- end

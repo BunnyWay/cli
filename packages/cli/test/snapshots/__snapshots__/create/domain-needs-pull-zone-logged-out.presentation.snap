@@ -1,0 +1,9 @@
+scenario: create/domain-needs-pull-zone-logged-out
+
+--- stdout
+
+--- stderr
+✖ --domain requires a linked pull zone.
+Drop --no-pull-zone to attach a custom domain.
+
+--- end

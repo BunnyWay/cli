@@ -1,0 +1,23 @@
+scenario: create/name-from-directory-text
+harness: spawned
+argv: scripts create --type middleware
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"dir-named-script","ScriptType":2}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  dir-named-script/.bunny/script.json 600
+      | {
+      |   "id": 9001,
+      |   "name": "dir-named-script",
+      |   "scriptType": 2
+      | }
+      | 

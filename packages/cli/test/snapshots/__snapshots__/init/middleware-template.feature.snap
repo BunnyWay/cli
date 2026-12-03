@@ -1,0 +1,38 @@
+scenario: init/middleware-template
+harness: spawned
+argv: scripts init --name mw --type middleware --template simple middleware --output json
+declared changes: D1, D4, D12
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started:
+  bun --version | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=present BUNNYNET_API_URL=present SNAPSHOT_CALLER_VAR=absent
+  bun install | cwd=<SANDBOX>/work/mw | BUNNYNET_API_KEY=present BUNNYNET_API_URL=present SNAPSHOT_CALLER_VAR=absent
+files:
+  mw/.bunny/script.json 600
+      | {
+      |   "scriptType": 2
+      | }
+      | 
+  mw/.git/ (git repository, contents not recorded)
+  mw/.gitignore 644
+      | node_modules
+      | .bunny/
+      | 
+  mw/package.json 644
+      | { "name": "template", "scripts": {} }
+      | 
+  mw/src/main.ts 644
+      | export default {};
+      | 
+json document, keys sorted:
+  {
+    "directory": "mw",
+    "githubActions": false,
+    "scriptType": 2,
+    "template": "Simple Middleware"
+  }

@@ -1,0 +1,29 @@
+scenario: env-list/picker-link-accepted
+harness: in-process
+argv: scripts env list
+declared changes: (none)
+terminal: yes
+answers: [{"Id":1001,"Name":"alpha-standalone"},true]
+prompts opened, in order:
+  select: Select a script:
+  confirm: Link this directory to alpha-standalone?
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+  GET /compute/script?includeLinkedPullzones=true&type=1&type=2
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 1001,
+      |   "name": "alpha-standalone",
+      |   "scriptType": 1
+      | }
+      | 

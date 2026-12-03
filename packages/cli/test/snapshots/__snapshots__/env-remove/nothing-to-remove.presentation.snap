@@ -1,0 +1,8 @@
+scenario: env-remove/nothing-to-remove
+
+--- stdout
+
+--- stderr
+ℹ No environment variables or secrets found.
+
+--- end

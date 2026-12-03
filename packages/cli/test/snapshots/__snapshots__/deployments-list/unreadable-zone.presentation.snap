@@ -1,0 +1,16 @@
+scenario: deployments-list/unreadable-zone
+
+--- stdout
+
+ ID     Status       Author       Released             Published         
+ 3004   ○ Archived   Dana Draft   Mar 03, 2026 20:00   —                 
+ 3003   ● Live       Lee Live     Mar 03, 2026 15:30   Mar 03, 2026 15:45
+ 3001   ○ Archived                Mar 01, 2026 00:00   —                 
+
+
+--- stderr
+ℹ Deployments for alpha-standalone:
+⚠ Could not read the hostnames of pull zone 2001; they are left out. Run again with --verbose for the reason.
+ℹ Live at: alpha-zone.b-cdn.test
+
+--- end

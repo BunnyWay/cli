@@ -1,0 +1,36 @@
+scenario: help/scripts-bare
+
+--- stdout
+bunny scripts
+
+Manage Edge Scripts.
+
+Commands:
+  bunny scripts create [name]       Create a new Edge Script on bunny.net.
+  bunny scripts delete [id]         Delete an Edge Script.         [aliases: rm]
+  bunny scripts deploy <file> [id]  Deploy code to an Edge Script.
+  bunny scripts deployments         Manage Edge Script deployments.
+  bunny scripts docs                Open Edge Scripts documentation in the
+                                    browser.
+  bunny scripts env                 Manage environment variables and secrets.
+  bunny scripts domains             Manage custom domains for an Edge Script.
+  bunny scripts init                Create a new Edge Script project.
+  bunny scripts link                Link the current directory to an Edge
+                                    Script.
+  bunny scripts list                List all Edge Scripts.         [aliases: ls]
+  bunny scripts show [id]           Show details of an Edge Script.
+  bunny scripts stats [id]          Show usage statistics for an Edge Script.
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

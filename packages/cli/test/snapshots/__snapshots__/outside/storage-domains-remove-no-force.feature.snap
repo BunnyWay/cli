@@ -1,0 +1,21 @@
+scenario: outside/storage-domains-remove-no-force
+harness: spawned
+argv: storage zones domains remove stray-zone.b-cdn.test assets --output json
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /pullzone/2004
+  GET /storagezone/7001
+  GET /storagezone?search=assets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "error": "<wording>"
+  }

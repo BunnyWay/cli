@@ -1,0 +1,14 @@
+target: stats/no-traffic-json
+document: stats
+origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
+
+{
+  "averageCpuTimeMs": 0,
+  "buckets": [],
+  "from": null,
+  "hourly": false,
+  "to": null,
+  "totalCpuTimeMs": 0,
+  "totalMonthlyCost": 0,
+  "totalRequests": 0
+}

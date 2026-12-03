@@ -1,0 +1,23 @@
+scenario: show/bare-script-json
+
+--- stdout
+{
+  "id": 1003,
+  "name": "gamma-bare",
+  "type": "standalone",
+  "lastModified": "2025-12-31T23:59:59.000Z",
+  "defaultHostname": null,
+  "systemHostname": null,
+  "currentReleaseId": null,
+  "pullZones": [],
+  "integration": null,
+  "monthlyRequests": 0,
+  "monthlyCpuTimeMs": 0,
+  "monthlyCost": 0,
+  "variables": [],
+  "hostnames": []
+}
+
+--- stderr
+
+--- end

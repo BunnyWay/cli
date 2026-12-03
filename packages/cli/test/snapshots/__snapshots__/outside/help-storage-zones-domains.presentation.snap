@@ -1,0 +1,30 @@
+scenario: outside/help-storage-zones-domains
+
+--- stdout
+bunny storage zones domains
+
+Manage custom domains for a storage zone's pull zone.
+
+Commands:
+  bunny storage zones domains add <domain>  Add a custom domain to a pull zone.
+  [zone]
+  bunny storage zones domains ssl <domain>  Request a free SSL certificate for a
+  [zone]                                    custom domain.
+  bunny storage zones domains list [zone]   List the domains on a pull zone.
+                                                                   [aliases: ls]
+  bunny storage zones domains remove        Remove a custom domain from a pull
+  <domain> [zone]                           zone.                  [aliases: rm]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

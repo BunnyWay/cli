@@ -1,0 +1,14 @@
+scenario: env-set/interactive-variable
+
+--- stdout
+
+--- stderr
+- Fetching Edge Script...
+- Checking for conflicts...
+✓ Variable "ASKED_NAME" set to "asked value".
+
+--- prompts
+text: Variable name:
+confirm: Is this a secret? (initial: false)
+text: Variable value:
+--- end

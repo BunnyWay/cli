@@ -1,0 +1,9 @@
+scenario: env-push/name-in-both
+
+--- stdout
+
+--- stderr
+✖ QUOTED is in both --secrets and --plain.
+Name each variable in one of the two.
+
+--- end

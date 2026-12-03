@@ -1,0 +1,9 @@
+scenario: outside/storage-domains-list
+
+--- stdout
+ Domain                          Type     SSL   Force SSL
+ https://stray-zone.b-cdn.test   System   Yes   No       
+
+--- stderr
+
+--- end

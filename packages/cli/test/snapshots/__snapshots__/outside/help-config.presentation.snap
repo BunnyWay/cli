@@ -1,0 +1,25 @@
+scenario: outside/help-config
+
+--- stdout
+bunny config
+
+Manage CLI configuration.
+
+Commands:
+  bunny config init     Initialize configuration with an API key.
+  bunny config show     Show the loaded configuration.
+  bunny config profile  Manage configuration profiles.
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

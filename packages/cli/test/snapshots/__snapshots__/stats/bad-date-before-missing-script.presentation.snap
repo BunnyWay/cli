@@ -1,0 +1,9 @@
+scenario: stats/bad-date-before-missing-script
+
+--- stdout
+
+--- stderr
+✖ --from and --to do not accept "yesterday".
+Write YYYY-MM-DD, or YYYY-MM-DDTHH:MM with optional seconds and an optional zone (Z or +02:00). A time without a zone is UTC.
+
+--- end

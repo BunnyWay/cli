@@ -1,0 +1,32 @@
+scenario: create/name-from-directory
+harness: spawned
+argv: scripts create --type standalone --output json
+declared changes: D1
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"dir-named-script","ScriptType":1}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  dir-named-script/.bunny/script.json 600
+      | {
+      |   "id": 9001,
+      |   "name": "dir-named-script",
+      |   "scriptType": 1
+      | }
+      | 
+json document, keys sorted:
+  {
+    "customDomain": null,
+    "hostname": "dir-named-script-zone.b-cdn.test",
+    "id": 9001,
+    "linked": true,
+    "name": "dir-named-script",
+    "scriptType": 1
+  }

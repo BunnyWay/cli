@@ -1,0 +1,14 @@
+scenario: outside/storage-domains-add
+
+--- stdout
+
+Point your DNS at bunny.net to activate it:
+
+Then enable HTTPS once DNS is live:
+
+--- stderr
+✓ Added new.example.net to pull zone 2004.
+  CNAME  new.example.net  →  stray-zone.b-cdn.test
+  bunny storage zones domains ssl new.example.net assets
+
+--- end

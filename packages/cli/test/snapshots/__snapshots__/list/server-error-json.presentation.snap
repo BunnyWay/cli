@@ -1,0 +1,8 @@
+scenario: list/server-error-json
+
+--- stdout
+{"error":"Internal server error.","status":500}
+
+--- stderr
+
+--- end

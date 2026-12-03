@@ -1,0 +1,13 @@
+scenario: deployments-list/limit-twice
+harness: spawned
+argv: scripts deployments list 1001 --limit 1 --limit 2
+declared changes: D6
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files: (none)

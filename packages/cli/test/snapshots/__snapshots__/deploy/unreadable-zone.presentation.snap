@@ -1,0 +1,10 @@
+scenario: deploy/unreadable-zone
+
+--- stdout
+
+--- stderr
+✓ Code uploaded.
+✓ Deployment published.
+ℹ Live at: alpha-zone.b-cdn.test
+
+--- end

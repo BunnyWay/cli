@@ -1,0 +1,15 @@
+target: create/domain-json
+document: create
+origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
+
+{
+  "customDomain": {
+    "cnameTarget": "my-script-zone.b-cdn.test",
+    "hostname": "Shop.Example.net"
+  },
+  "hostname": "my-script-zone.b-cdn.test",
+  "id": 9001,
+  "linked": true,
+  "name": "my-script",
+  "type": "standalone"
+}

@@ -1,0 +1,20 @@
+target: show/bare-script-json
+document: show
+origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
+
+{
+  "currentReleaseId": null,
+  "defaultHostname": null,
+  "hostnames": [],
+  "id": 1003,
+  "integration": null,
+  "lastModified": "2025-12-31T23:59:59.000Z",
+  "monthlyCost": 0,
+  "monthlyCpuTimeMs": 0,
+  "monthlyRequests": 0,
+  "name": "gamma-bare",
+  "pullZones": [],
+  "systemHostname": null,
+  "type": "standalone",
+  "variables": []
+}

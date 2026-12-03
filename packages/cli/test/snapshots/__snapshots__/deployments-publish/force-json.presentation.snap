@@ -1,0 +1,13 @@
+scenario: deployments-publish/force-json
+
+--- stdout
+{
+  "id": 1001,
+  "release": 3004,
+  "uuid": "release-uuid-3004",
+  "published": true
+}
+
+--- stderr
+
+--- end

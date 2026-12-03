@@ -1,0 +1,142 @@
+scenario: show/verbose
+
+--- stdout
+ Key                Value                   
+ ID                 1001                    
+ Name               alpha-standalone        
+ Type               Standalone              
+ Default Hostname   alpha-default.b-cdn.test
+ System Hostname    alpha-system.bunny.test 
+ Current Release    3003                    
+ Last Modified      Mar 03, 2026 21:06      
+ Monthly Requests   67890                   
+ Monthly CPU Time   4321ms                  
+ Monthly Cost       $12.35                  
+
+Linked Pull Zones:
+ ID     Name         Hostname             
+ 2001   alpha-zone   alpha-zone.b-cdn.test
+
+Hostnames:
+ Hostname                        Type     SSL   Force SSL
+ https://alpha-zone.b-cdn.test   System   Yes   No       
+ http://plain.example.org        Custom   No    No       
+ https://shop.example.com        Custom   Yes   Yes      
+
+Environment Variables:
+ ID     Name         Default Value   Required
+ 4001   GREETING     hello           Yes     
+ 4002   Mixed_Case                   No      
+ 4003   REGION                       No      
+
+--- stderr
+[debug] API key loaded from BUNNYNET_API_KEY
+[debug] → GET <API>/compute/script/1001
+[debug] ← 200 OK
+[debug] ← Body: {
+  "Id": 1001,
+  "Name": "alpha-standalone",
+  "LastModified": "2026-03-04T05:06:07.891",
+  "ScriptType": 1,
+  "CurrentReleaseId": 3003,
+  "EdgeScriptVariables": [
+    {
+      "Id": 4001,
+      "Name": "GREETING",
+      "Required": true,
+      "DefaultValue": "hello"
+    },
+    {
+      "Id": 4002,
+      "Name": "Mixed_Case",
+      "Required": false,
+      "DefaultValue": ""
+    },
+    {
+      "Id": 4003,
+      "Name": "REGION",
+      "Required": false,
+      "DefaultValue": null
+    }
+  ],
+  "Deleted": false,
+  "LinkedPullZones": [
+    {
+      "Id": 2001,
+      "PullZoneName": "alpha-zone",
+      "DefaultHostname": "alpha-zone.b-cdn.test"
+    }
+  ],
+  "Integration": {
+    "IntegrationId": 5001,
+    "RepositorySettings": {
+      "Id": 5101,
+      "Name": "example-org/alpha-repo",
+      "Private": true,
+      "TemplateUrl": "https://github.example/example-org/template"
+    },
+    "DeployConfiguration": {
+      "Branch": "release",
+      "InstallCommand": "pnpm install --frozen-lockfile",
+      "BuildCommand": "pnpm run build",
+      "EntryFile": "dist/worker.js",
+      "CreateWorkflow": true
+    }
+  },
+  "DefaultHostname": "alpha-default.b-cdn.test",
+  "SystemHostname": "alpha-system.bunny.test",
+  "DeploymentKey": "[redacted]",
+  "RepositoryId": 5201,
+  "IntegrationId": 5001,
+  "MonthlyCost": 12.345,
+  "MonthlyRequestCount": 67890,
+  "MonthlyCpuTime": 4321
+}
+[debug] → GET <API>/pullzone/2001
+[debug] ← 200 OK
+[debug] ← Body: {
+  "Id": 2001,
+  "Name": "alpha-zone",
+  "OriginUrl": "https://origin.example.net",
+  "Enabled": true,
+  "Hostnames": [
+    {
+      "Id": 6003,
+      "Value": "shop.example.com",
+      "ForceSSL": true,
+      "IsSystemHostname": false,
+      "IsManagedHostname": false,
+      "HasCertificate": true,
+      "Certificate": "[redacted]",
+      "CertificateKey": "[redacted]",
+      "CertificateKeyType": 1,
+      "CertificateProvisionType": 2
+    },
+    {
+      "Id": 6002,
+      "Value": "plain.example.org",
+      "ForceSSL": false,
+      "IsSystemHostname": false,
+      "IsManagedHostname": true,
+      "HasCertificate": false,
+      "Certificate": null,
+      "CertificateKey": null,
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 0
+    },
+    {
+      "Id": 6001,
+      "Value": "alpha-zone.b-cdn.test",
+      "ForceSSL": false,
+      "IsSystemHostname": true,
+      "IsManagedHostname": false,
+      "HasCertificate": true,
+      "Certificate": null,
+      "CertificateKey": null,
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 4
+    }
+  ]
+}
+
+--- end

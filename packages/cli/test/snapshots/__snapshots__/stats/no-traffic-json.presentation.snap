@@ -1,0 +1,17 @@
+scenario: stats/no-traffic-json
+
+--- stdout
+{
+  "from": null,
+  "to": null,
+  "hourly": false,
+  "totalRequests": 0,
+  "totalCpuTimeMs": 0,
+  "averageCpuTimeMs": 0,
+  "totalMonthlyCost": 0,
+  "buckets": []
+}
+
+--- stderr
+
+--- end

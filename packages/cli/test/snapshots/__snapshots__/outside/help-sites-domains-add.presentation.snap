@@ -1,0 +1,41 @@
+scenario: outside/help-sites-domains-add
+
+--- stdout
+bunny sites domains add <domain> [site]
+
+Add a custom domain to a pull zone.
+
+Positionals:
+  domain  Custom domain to add (e.g. shop.example.com)       [string] [required]
+  site    Site name or storage zone ID (uses the linked site if omitted)[string]
+
+Options:
+      --ssl        Issue a free SSL certificate now and force HTTPS (requires
+                   DNS to already point at bunny.net)                  [boolean]
+      --force-ssl  Force HTTP→HTTPS when issuing SSL (default: true). Use
+                   --no-force-ssl to keep HTTP.        [boolean] [default: true]
+      --wait       Wait for DNS to point at bunny.net (up to 10 minutes), then
+                   issue SSL automatically                             [boolean]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+Examples:
+  bunny sites domains add shop.example.com  Add a domain (no SSL)
+  bunny sites domains add shop.example.com  Add and request SSL now
+  --ssl
+  bunny sites domains add shop.example.com  Add, wait for DNS, then enable HTTPS
+  --wait
+  bunny sites domains add shop.example.com  Target an explicit site
+  12345
+
+--- stderr
+
+--- end

@@ -1,0 +1,24 @@
+scenario: init/wizard-all-declined
+
+--- stdout
+
+
+--- stderr
+- Cloning template "Empty"...
+✓ Created project from "Empty" template.
+✓ Project created in wizard-script
+  cd wizard-script
+
+--- prompts
+text: Project directory name: (initial: "my-edge-script")
+select: Script type:
+  - Standalone — handles requests independently
+  - Middleware — processes requests before/after origin
+select: Select a template:
+  - Empty — An empty Edge Script project
+  - Simple Middleware — A simple middleware example
+confirm: Enable continuous integration with GitHub Actions? (initial: false)
+confirm: Install dependencies? (initial: false)
+confirm: Initialize git repository? (initial: false)
+confirm: Create script on bunny.net? (initial: false)
+--- end

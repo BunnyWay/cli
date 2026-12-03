@@ -1,0 +1,27 @@
+scenario: env-set/from-file-one-fails-json
+harness: spawned
+argv: scripts env set --from-file .env --id 1001 --output json
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .env 644
+      | # a comment
+      | GREETING=bonjour
+      | new_plain=one
+      | DB_PASSWORD=fake-db-password-value
+      | QUOTED="two words"
+      | 
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "hint": "<wording>"
+  }

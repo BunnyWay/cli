@@ -1,0 +1,29 @@
+scenario: stats/picker
+
+--- stdout
+ Key                   Value           
+ Script                alpha-standalone
+ Period                last 30 days    
+ Total Requests        1,234,567       
+ Total CPU             7,654ms         
+ Avg CPU / Execution   1.23ms          
+ Total Cost            $9.87           
+
+  Mar 1, 2026  ██████████░░░░░░░░░░░░░░  100
+  Mar 2, 2026  ████████████████████████  250
+  Mar 3, 2026  ░░░░░░░░░░░░░░░░░░░░░░░░    0
+
+
+--- stderr
+- Fetching Edge Scripts...
+- Fetching statistics...
+  Requests served
+✓ Linked to alpha-standalone (1001).
+
+--- prompts
+select: Select a script:
+  - alpha-standalone (1001)
+  - beta-middleware (1002)
+  - gamma-bare (1003)
+confirm: Link this directory to alpha-standalone? (initial: false)
+--- end

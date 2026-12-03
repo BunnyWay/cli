@@ -1,0 +1,9 @@
+scenario: deployments-list/limit-not-a-number
+
+--- stdout
+
+--- stderr
+✖ Invalid value for --limit: expected a number.
+Run `bunny scripts deployments list --help` for usage.
+
+--- end

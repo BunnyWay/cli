@@ -1,0 +1,81 @@
+target: list/json
+document: list
+origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
+
+[
+  {
+    "currentReleaseId": 3003,
+    "defaultHostname": "alpha-default.b-cdn.test",
+    "id": 1001,
+    "integration": {
+      "deploy": {
+        "branch": "release",
+        "buildCommand": "pnpm run build",
+        "createWorkflow": true,
+        "entryFile": "dist/worker.js",
+        "installCommand": "pnpm install --frozen-lockfile"
+      },
+      "id": 5001,
+      "repository": {
+        "id": 5101,
+        "name": "example-org/alpha-repo",
+        "private": true,
+        "templateUrl": "https://github.example/example-org/template"
+      },
+      "repositoryId": 5201
+    },
+    "lastModified": "2026-03-04T05:06:07.891Z",
+    "monthlyCost": 12.345,
+    "monthlyCpuTimeMs": 4321,
+    "monthlyRequests": 67890,
+    "name": "alpha-standalone",
+    "pullZones": [
+      {
+        "hostname": "alpha-zone.b-cdn.test",
+        "id": 2001,
+        "name": "alpha-zone"
+      }
+    ],
+    "systemHostname": "alpha-system.bunny.test",
+    "type": "standalone"
+  },
+  {
+    "currentReleaseId": null,
+    "defaultHostname": "beta-default.b-cdn.test",
+    "id": 1002,
+    "integration": null,
+    "lastModified": "2026-01-02T03:04:05.123Z",
+    "monthlyCost": 0.5,
+    "monthlyCpuTimeMs": 3,
+    "monthlyRequests": 12,
+    "name": "beta-middleware",
+    "pullZones": [
+      {
+        "hostname": "beta-zone-a.b-cdn.test",
+        "id": 2002,
+        "name": "beta-zone-a"
+      },
+      {
+        "hostname": "beta-zone-b.b-cdn.test",
+        "id": 2003,
+        "name": "beta-zone-b"
+      }
+    ],
+    "systemHostname": "beta-system.bunny.test",
+    "type": "middleware"
+  },
+  {
+    "currentReleaseId": null,
+    "defaultHostname": null,
+    "id": 1003,
+    "integration": null,
+    "lastModified": "2025-12-31T23:59:59.000Z",
+    "monthlyCost": 0,
+    "monthlyCpuTimeMs": 0,
+    "monthlyRequests": 0,
+    "name": "gamma-bare",
+    "pullZones": [],
+    "systemHostname": null,
+    "type": "standalone"
+  }
+]

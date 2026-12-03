@@ -1,0 +1,9 @@
+scenario: show/invalid-id
+
+--- stdout
+
+--- stderr
+✖ Invalid value for id: expected a number.
+Run `bunny scripts show --help` for usage.
+
+--- end

@@ -1,0 +1,37 @@
+scenario: outside/help-stream
+
+--- stdout
+bunny stream
+
+Manage Stream video libraries and videos (preview).
+
+Commands:
+  bunny stream libraries       Manage Stream video libraries.
+                                                         [aliases: library, lib]
+  bunny stream videos          Manage the videos in a Stream video library.
+                                                                [aliases: video]
+  bunny stream collections     Group a library's videos into collections.
+                                                           [aliases: collection]
+  bunny stream import          Import videos into a Stream library from Vimeo,
+                               S3, Wistia, Mux, Cloudflare Stream, JW Player, or
+                               Brightcove.
+  bunny stream link [library]  Link the current directory to a Stream video
+                               library.
+  bunny stream unlink          Remove .bunny/stream.json, unlinking this
+                               directory from its video library.
+  bunny stream regions         List the regions a video library can replicate
+                               to.
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

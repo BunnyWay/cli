@@ -1,0 +1,16 @@
+scenario: delete/confirmed-under-json
+
+--- stdout
+{
+  "id": 1003,
+  "deleted": true
+}
+
+--- stderr
+- Fetching Edge Script...
+- Deleting Edge Script...
+
+--- prompts
+confirm: Delete Edge Script "gamma-bare" (1003)? This cannot be undone. (initial: false)
+text: Type "gamma-bare" to confirm:
+--- end

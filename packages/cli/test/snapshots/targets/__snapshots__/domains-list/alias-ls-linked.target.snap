@@ -1,0 +1,36 @@
+target: domains-list/alias-ls-linked
+document: domains list
+origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
+
+[
+  {
+    "certificateKeyType": "ecdsa",
+    "certificateProvisionType": "managed",
+    "forceSSL": false,
+    "hostname": "alpha-zone.b-cdn.test",
+    "id": 6001,
+    "managed": false,
+    "ssl": true,
+    "system": true
+  },
+  {
+    "certificateKeyType": "ecdsa",
+    "certificateProvisionType": "unknown",
+    "forceSSL": false,
+    "hostname": "plain.example.org",
+    "id": 6002,
+    "managed": true,
+    "ssl": false,
+    "system": false
+  },
+  {
+    "certificateKeyType": "rsa",
+    "certificateProvisionType": "dns01",
+    "forceSSL": true,
+    "hostname": "shop.example.com",
+    "id": 6003,
+    "managed": false,
+    "ssl": true,
+    "system": false
+  }
+]

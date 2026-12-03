@@ -1,0 +1,25 @@
+scenario: init/deploy-json
+
+--- stdout
+
+{
+  "directory": "my-script",
+  "scriptType": 1,
+  "template": "Empty",
+  "githubActions": false,
+  "script": {
+    "id": 9001,
+    "name": "my-script",
+    "hostname": "my-script-zone.b-cdn.test"
+  }
+}
+
+--- stderr
+✓ Created project from "Empty" template.
+✓ Initialized git repository.
+✓ Created script "my-script" (ID: 9001).
+  URL: my-script-zone.b-cdn.test
+✓ Project created in my-script
+  cd my-script
+
+--- end

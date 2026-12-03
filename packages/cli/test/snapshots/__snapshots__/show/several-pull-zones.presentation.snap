@@ -1,0 +1,75 @@
+scenario: show/several-pull-zones
+
+--- stdout
+{
+  "id": 1002,
+  "name": "beta-middleware",
+  "type": "middleware",
+  "lastModified": "2026-01-02T03:04:05.123Z",
+  "defaultHostname": "beta-default.b-cdn.test",
+  "systemHostname": "beta-system.bunny.test",
+  "currentReleaseId": null,
+  "pullZones": [
+    {
+      "id": 2002,
+      "name": "beta-zone-a",
+      "hostname": "beta-zone-a.b-cdn.test"
+    },
+    {
+      "id": 2003,
+      "name": "beta-zone-b",
+      "hostname": "beta-zone-b.b-cdn.test"
+    }
+  ],
+  "integration": null,
+  "monthlyRequests": 12,
+  "monthlyCpuTimeMs": 3,
+  "monthlyCost": 0.5,
+  "variables": [],
+  "hostnames": [
+    {
+      "id": 7002,
+      "hostname": "beta-zone-a.b-cdn.test",
+      "system": true,
+      "managed": false,
+      "ssl": true,
+      "forceSSL": false,
+      "certificateProvisionType": "managed",
+      "certificateKeyType": "ecdsa"
+    },
+    {
+      "id": 6101,
+      "hostname": "http01.example.net",
+      "system": false,
+      "managed": false,
+      "ssl": true,
+      "forceSSL": false,
+      "certificateProvisionType": "http01",
+      "certificateKeyType": "ecdsa"
+    },
+    {
+      "id": 7003,
+      "hostname": "beta-zone-b.b-cdn.test",
+      "system": true,
+      "managed": false,
+      "ssl": true,
+      "forceSSL": false,
+      "certificateProvisionType": "managed",
+      "certificateKeyType": "ecdsa"
+    },
+    {
+      "id": 6102,
+      "hostname": "custom.example.net",
+      "system": false,
+      "managed": false,
+      "ssl": true,
+      "forceSSL": true,
+      "certificateProvisionType": "custom",
+      "certificateKeyType": "rsa"
+    }
+  ]
+}
+
+--- stderr
+
+--- end

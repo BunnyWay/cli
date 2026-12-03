@@ -1,0 +1,8 @@
+scenario: env-list/unauthorized-message-json
+
+--- stdout
+{"error":"Unauthorized. Your API key was rejected.","hint":"The key came from BUNNYNET_API_KEY. Fix it, or unset it and run `bunny login`.","status":401}
+
+--- stderr
+
+--- end

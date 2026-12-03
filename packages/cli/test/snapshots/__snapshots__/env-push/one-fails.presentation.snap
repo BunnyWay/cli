@@ -1,0 +1,10 @@
+scenario: env-push/one-fails
+
+--- stdout
+
+--- stderr
+✓ Variable "ONE" created.
+✖ Failed TWO: Internal server error.
+✓ Secret "THREE_TOKEN" created.
+
+--- end

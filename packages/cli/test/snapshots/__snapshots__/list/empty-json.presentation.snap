@@ -1,0 +1,8 @@
+scenario: list/empty-json
+
+--- stdout
+[]
+
+--- stderr
+
+--- end

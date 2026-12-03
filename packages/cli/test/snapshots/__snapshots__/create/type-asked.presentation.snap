@@ -1,0 +1,25 @@
+scenario: create/type-asked
+
+--- stdout
+
+ Key        Value                    
+ ID         9001                     
+ Name       my-script                
+ Type       Middleware               
+ Hostname   my-script-zone.b-cdn.test
+
+
+
+--- stderr
+- Creating script "my-script"...
+✓ Created script "my-script" (9001).
+✓ Linked .bunny/script.json → 9001.
+  Make changes locally, then run `bunny scripts deploy <file>` to publish.
+
+--- prompts
+select: Script type:
+  - Standalone — handles requests independently
+  - Middleware — processes requests before/after origin
+text: Custom domain (leave blank to skip):
+confirm: Open script in browser? (initial: false)
+--- end

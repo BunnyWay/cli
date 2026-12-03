@@ -1,0 +1,43 @@
+scenario: env-push/skips-conflicts-json
+harness: spawned
+argv: scripts env push --all --plain API_TOKEN --secrets GREETING --id 1001 --output json
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1001/variables
+    body: {"DefaultValue":"3","Name":"FRESH"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .env 644
+      | API_TOKEN=1
+      | GREETING=2
+      | FRESH=3
+      | 
+json document, keys sorted:
+  [
+    {
+      "action": "skipped",
+      "name": "API_TOKEN",
+      "reason": "already exists as a secret",
+      "secret": false
+    },
+    {
+      "action": "skipped",
+      "name": "GREETING",
+      "reason": "already exists as a variable",
+      "secret": true
+    },
+    {
+      "action": "created",
+      "name": "FRESH",
+      "secret": false
+    }
+  ]

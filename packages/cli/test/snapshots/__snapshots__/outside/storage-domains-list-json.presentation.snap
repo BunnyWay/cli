@@ -1,0 +1,19 @@
+scenario: outside/storage-domains-list-json
+
+--- stdout
+[
+  {
+    "Id": 7004,
+    "Value": "stray-zone.b-cdn.test",
+    "ForceSSL": false,
+    "IsSystemHostname": true,
+    "IsManagedHostname": false,
+    "HasCertificate": true,
+    "CertificateProvisionType": 4,
+    "CertificateKeyType": 0
+  }
+]
+
+--- stderr
+
+--- end

@@ -1,0 +1,8 @@
+scenario: deployments-list/limit-zero
+
+--- stdout
+
+--- stderr
+✖ --limit takes a positive whole number, not 0.
+
+--- end

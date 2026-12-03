@@ -1,0 +1,10 @@
+scenario: init/wizard-name-cancelled
+
+--- stdout
+
+--- stderr
+✖ Directory name is required.
+
+--- prompts
+text: Project directory name: (initial: "my-edge-script")
+--- end

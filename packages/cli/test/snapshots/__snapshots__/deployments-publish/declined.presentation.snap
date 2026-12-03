@@ -1,0 +1,12 @@
+scenario: deployments-publish/declined
+
+--- stdout
+Cancelled.
+
+--- stderr
+- Fetching Edge Script...
+- Fetching deployments...
+
+--- prompts
+confirm: Publish release 3004 as the live deployment? (initial: false)
+--- end

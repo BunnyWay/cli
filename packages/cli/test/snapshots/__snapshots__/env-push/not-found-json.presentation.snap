@@ -1,0 +1,8 @@
+scenario: env-push/not-found-json
+
+--- stdout
+{"error":"Not found.","status":404}
+
+--- stderr
+
+--- end

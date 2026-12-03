@@ -1,0 +1,11 @@
+scenario: list/csv-format
+
+--- stdout
+ID,Name,Type,Pull Zone
+1001,alpha-standalone,Standalone,alpha-zone.b-cdn.test (2001)
+1002,beta-middleware,Middleware,"beta-zone-a.b-cdn.test (2002), beta-zone-b.b-cdn.test (2003)"
+1003,gamma-bare,Standalone,
+
+--- stderr
+
+--- end

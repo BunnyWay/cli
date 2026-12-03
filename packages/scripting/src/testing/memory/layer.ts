@@ -1,0 +1,23 @@
+import { Context, Layer } from "effect";
+import { EnvironmentRepository } from "../../environment/ports/environment-repository.ts";
+import type { ScriptingServices } from "../../live.ts";
+import { ReleaseRepository } from "../../release/ports/release-repository.ts";
+import { ScriptRepository } from "../../script/ports/script-repository.ts";
+import { StatisticsRepository } from "../../statistics/ports/statistics-repository.ts";
+import type { MemoryAccount } from "./account.ts";
+import { memoryEnvironmentRepository } from "./environment-repository.ts";
+import { memoryReleaseRepository } from "./release-repository.ts";
+import { memoryScriptRepository } from "./script-repository.ts";
+import { memoryStatisticsRepository } from "./statistics-repository.ts";
+
+/** The package's ports over an account held in memory, for a use-case test. */
+export const memoryScripting = (
+  account: MemoryAccount,
+): Layer.Layer<ScriptingServices> =>
+  Layer.succeedContext(
+    Context.make(ScriptRepository, memoryScriptRepository(account)).pipe(
+      Context.add(EnvironmentRepository, memoryEnvironmentRepository(account)),
+      Context.add(StatisticsRepository, memoryStatisticsRepository(account)),
+      Context.add(ReleaseRepository, memoryReleaseRepository(account)),
+    ),
+  );

@@ -1,0 +1,27 @@
+target: stats/hourly-json
+document: stats
+origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
+
+{
+  "averageCpuTimeMs": 0.5,
+  "buckets": [
+    {
+      "averageCpuTimeMs": 0.75,
+      "requests": 40,
+      "time": "2026-03-03T22:00:00Z",
+      "totalCpuTimeMs": 30
+    },
+    {
+      "averageCpuTimeMs": 0.25,
+      "requests": 2,
+      "time": "2026-03-03T23:00:00Z",
+      "totalCpuTimeMs": 1
+    }
+  ],
+  "from": null,
+  "hourly": true,
+  "to": null,
+  "totalCpuTimeMs": 99,
+  "totalMonthlyCost": 0.11,
+  "totalRequests": 4242
+}

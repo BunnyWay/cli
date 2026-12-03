@@ -1,0 +1,15 @@
+scenario: create/relinks-without-terminal
+
+--- stdout
+{
+  "id": 9001,
+  "name": "my-script",
+  "scriptType": 1,
+  "hostname": "my-script-zone.b-cdn.test",
+  "linked": true,
+  "customDomain": null
+}
+
+--- stderr
+
+--- end

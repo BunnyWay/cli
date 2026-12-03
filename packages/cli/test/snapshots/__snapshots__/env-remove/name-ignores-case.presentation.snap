@@ -1,0 +1,11 @@
+scenario: env-remove/name-ignores-case
+
+--- stdout
+{
+  "name": "Mixed_Case",
+  "secret": false
+}
+
+--- stderr
+
+--- end

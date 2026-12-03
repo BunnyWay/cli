@@ -1,0 +1,9 @@
+scenario: show/unknown-profile
+
+--- stdout
+
+--- stderr
+✖ Profile "nowhere" not found.
+Run "bunny config profile list" to see your profiles.
+
+--- end

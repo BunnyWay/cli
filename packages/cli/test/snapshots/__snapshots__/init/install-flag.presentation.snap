@@ -1,0 +1,9 @@
+scenario: init/install-flag
+
+--- stdout
+
+--- stderr
+✖ Unknown argument: install
+Run `bunny scripts init --help` for usage.
+
+--- end

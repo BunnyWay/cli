@@ -1,0 +1,22 @@
+scenario: create/browser-accepted
+
+--- stdout
+
+ Key        Value                    
+ ID         9001                     
+ Name       my-script                
+ Type       Standalone               
+ Hostname   my-script-zone.b-cdn.test
+
+
+
+--- stderr
+- Creating script "my-script"...
+✓ Created script "my-script" (9001).
+✓ Linked .bunny/script.json → 9001.
+  Opening https://my-script-zone.b-cdn.test
+
+--- prompts
+text: Custom domain (leave blank to skip):
+confirm: Open script in browser? (initial: false)
+--- end

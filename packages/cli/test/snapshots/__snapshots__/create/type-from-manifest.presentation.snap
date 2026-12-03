@@ -1,0 +1,15 @@
+scenario: create/type-from-manifest
+
+--- stdout
+{
+  "id": 9001,
+  "name": "my-script",
+  "scriptType": 2,
+  "hostname": "my-script-zone.b-cdn.test",
+  "linked": true,
+  "customDomain": null
+}
+
+--- stderr
+
+--- end

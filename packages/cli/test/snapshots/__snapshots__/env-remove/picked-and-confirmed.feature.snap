@@ -1,0 +1,22 @@
+scenario: env-remove/picked-and-confirmed
+harness: in-process
+argv: scripts env remove --id 1001
+declared changes: (none)
+terminal: yes
+answers: ["API_TOKEN",true]
+prompts opened, in order:
+  select: Select a variable to remove:
+  confirm: Remove secret "API_TOKEN"?
+
+exit: 0
+
+writes, in order:
+  DELETE /compute/script/1001/secrets/4101
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

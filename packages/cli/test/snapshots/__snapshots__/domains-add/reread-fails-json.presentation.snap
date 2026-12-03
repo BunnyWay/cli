@@ -1,0 +1,8 @@
+scenario: domains-add/reread-fails-json
+
+--- stdout
+{"error":"The hostname is already registered.","status":400,"field":"Hostname"}
+
+--- stderr
+
+--- end

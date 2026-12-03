@@ -1,0 +1,24 @@
+scenario: domains-add/reread-fails-json
+harness: spawned
+argv: scripts domains add plain.example.org 1001 --output json
+declared changes: (none)
+
+exit: 1
+
+writes, in order:
+  POST /pullzone/2001/addHostname
+    body: {"Hostname":"plain.example.org"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "field": "Hostname",
+    "status": 400
+  }

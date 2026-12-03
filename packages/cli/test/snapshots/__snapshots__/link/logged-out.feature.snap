@@ -1,0 +1,13 @@
+scenario: link/logged-out
+harness: spawned
+argv: scripts link --id 1001
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files: (none)

@@ -1,0 +1,37 @@
+scenario: outside/help-root
+
+--- stdout
+bunny <command> [options]
+
+Commands:
+  bunny login                Authenticate with bunny.net via the browser.
+  bunny logout               Remove a stored authentication profile.
+  bunny whoami               Show the currently authenticated account.
+  bunny db                   Manage databases.
+  bunny dns                  Manage DNS zones and records.
+  bunny scripts              Manage Edge Scripts.
+  bunny sandbox              Manage sandboxes.
+  bunny storage              Manage Storage zones and files.
+  bunny sites                Host static sites (preview).
+  bunny stream               Manage Stream video libraries and videos (preview).
+  bunny apps                 Deploy container apps (preview).
+  bunny config               Manage CLI configuration.
+  bunny skills               Install agent skills for AI coding tools.
+  bunny docs                 Open bunny.net documentation in the browser.
+  bunny open                 Open the bunny.net dashboard in the browser.
+  bunny api <method> [path]  Make a raw API request to bunny.net.
+  bunny completion           Generate shell completion script
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

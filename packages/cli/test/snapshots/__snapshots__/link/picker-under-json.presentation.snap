@@ -1,0 +1,16 @@
+scenario: link/picker-under-json
+
+--- stdout
+
+{"id":1001,"name":"alpha-standalone"}
+
+--- stderr
+- Fetching Edge Scripts...
+ℹ Found 3 Edge Scripts.
+
+--- prompts
+select: Select script to link:
+  - alpha-standalone (1001)
+  - beta-middleware (1002)
+  - gamma-bare (1003)
+--- end

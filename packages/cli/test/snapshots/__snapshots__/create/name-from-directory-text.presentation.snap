@@ -1,0 +1,18 @@
+scenario: create/name-from-directory-text
+
+--- stdout
+
+ Key        Value                           
+ ID         9001                            
+ Name       dir-named-script                
+ Type       Middleware                      
+ Hostname   dir-named-script-zone.b-cdn.test
+
+
+
+--- stderr
+✓ Created script "dir-named-script" (9001).
+✓ Linked .bunny/script.json → 9001.
+  Deploy:  bunny scripts deploy <file>
+
+--- end

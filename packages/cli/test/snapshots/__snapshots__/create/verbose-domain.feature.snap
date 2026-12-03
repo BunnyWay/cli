@@ -1,0 +1,38 @@
+scenario: create/verbose-domain
+harness: spawned
+argv: scripts create my-script --type standalone --domain shop.example.net --verbose --output json
+declared changes: D1
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":1}
+  POST /pullzone/9002/addHostname
+    body: {"Hostname":"shop.example.net"}
+reads, as a set:
+  GET /pullzone/9002
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 9001,
+      |   "name": "my-script",
+      |   "scriptType": 1
+      | }
+      | 
+json document, keys sorted:
+  {
+    "customDomain": {
+      "cnameTarget": "my-script-zone.b-cdn.test",
+      "hostname": "shop.example.net"
+    },
+    "hostname": "my-script-zone.b-cdn.test",
+    "id": 9001,
+    "linked": true,
+    "name": "my-script",
+    "scriptType": 1
+  }

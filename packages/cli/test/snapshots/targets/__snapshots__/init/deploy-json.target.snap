@@ -1,0 +1,12 @@
+target: init/deploy-json
+document: init
+origin: written by hand from plan 4.2, before any code
+
+{
+  "directory": "my-script",
+  "type": "standalone",
+  "template": "Empty",
+  "githubActions": false,
+  "dependenciesInstalled": false,
+  "script": { "id": 9001, "name": "my-script", "hostname": "my-script-zone.b-cdn.test" }
+}

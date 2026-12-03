@@ -1,0 +1,8 @@
+scenario: link/existing-loose-mode
+
+--- stdout
+
+--- stderr
+✓ Linked to alpha-standalone (1001).
+
+--- end

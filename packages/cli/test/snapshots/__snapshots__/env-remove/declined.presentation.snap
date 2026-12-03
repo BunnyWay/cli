@@ -1,0 +1,12 @@
+scenario: env-remove/declined
+
+--- stdout
+Cancelled.
+
+--- stderr
+- Fetching Edge Script...
+- Fetching environment variables...
+
+--- prompts
+confirm: Remove variable "GREETING"? (initial: false)
+--- end

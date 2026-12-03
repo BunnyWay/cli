@@ -1,0 +1,9 @@
+scenario: show/no-id-no-scripts
+
+--- stdout
+
+--- stderr
+✖ No Edge Scripts found in your account.
+Create one with `bunny scripts init`.
+
+--- end

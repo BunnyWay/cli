@@ -1,0 +1,36 @@
+scenario: help/scripts-deployments-publish
+
+--- stdout
+bunny scripts deployments publish <release> [id]
+
+Publish (roll back to) a past Edge Script deployment.
+
+Positionals:
+  release  Release ID to publish (see `deployments list`)    [number] [required]
+  id       Edge Script ID (uses linked script if omitted)               [number]
+
+Options:
+      --link   Link the directory to the picked script (use --no-link to skip
+               the prompt)                                             [boolean]
+  -f, --force  Skip the confirmation prompt                            [boolean]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+Examples:
+  bunny scripts deployments publish 42      Roll back linked script to a release
+  bunny scripts deployments publish 42      Roll back a specific script
+  12345
+  bunny scripts deployments publish 42      Skip the confirmation prompt
+  --force
+
+--- stderr
+
+--- end

@@ -1,0 +1,39 @@
+scenario: domains-list/pull-zone-chosen
+harness: spawned
+argv: scripts domains list 1002 --pull-zone 2003 --output json
+declared changes: D1
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1002
+  GET /pullzone/2003
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  [
+    {
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 4,
+      "ForceSSL": false,
+      "HasCertificate": true,
+      "Id": 7003,
+      "IsManagedHostname": false,
+      "IsSystemHostname": true,
+      "Value": "beta-zone-b.b-cdn.test"
+    },
+    {
+      "CertificateKeyType": 1,
+      "CertificateProvisionType": 3,
+      "ForceSSL": true,
+      "HasCertificate": true,
+      "Id": 6102,
+      "IsManagedHostname": false,
+      "IsSystemHostname": false,
+      "Value": "custom.example.net"
+    }
+  ]

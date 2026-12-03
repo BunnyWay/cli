@@ -1,0 +1,17 @@
+scenario: create/json-at-terminal
+
+--- stdout
+{
+  "id": 9001,
+  "name": "my-script",
+  "scriptType": 1,
+  "hostname": "my-script-zone.b-cdn.test",
+  "linked": true,
+  "customDomain": null
+}
+
+--- stderr
+- Creating script "my-script"...
+
+--- prompts
+--- end

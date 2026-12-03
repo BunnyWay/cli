@@ -1,0 +1,706 @@
+import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { countLiteral } from "./literal-search.ts";
+import { replayOnFake } from "./replay.ts";
+import {
+  ENUM_FIELDS,
+  formatJson,
+  isKeptErrorText,
+  knownKeys,
+  sanitiseCapture,
+  sessionLiterals,
+} from "./sanitise.ts";
+import { scanText } from "./scan.ts";
+import { dateClassOf, describeDateClass, fakeDate } from "./shape.ts";
+import type { Capture, Exchange, RecordedResponse } from "./types.ts";
+
+/** Pieces of values a real account would hold, assembled so this file passes the scan. */
+const dotted = (...parts: Array<string | number>) => parts.join(".");
+const hex = (length: number) => "0123456789abcdef".repeat(8).slice(0, length);
+const REAL = {
+  name: "payments-edge-router",
+  hostname: dotted("checkout", "acme-payments", "io"),
+  email: `dev@${dotted("acme-payments", "io")}`,
+  key: [hex(8), hex(4), hex(4), hex(4), hex(12)].join("-"),
+  pem: `${"-".repeat(5)}BEGIN PRIVATE KEY${"-".repeat(5)}`,
+  address: dotted(185, 93, 1, 244),
+  code: "export default () => fetch('/internal/billing')",
+};
+
+function json(body: unknown, status = 200): RecordedResponse {
+  return {
+    status,
+    contentType: "application/json; charset=utf-8",
+    bodyKind: "json",
+    body,
+  };
+}
+
+function capture(...exchanges: Exchange[]): Capture {
+  return {
+    session: "script",
+    options: { issue: false },
+    complete: true,
+    exchanges,
+  };
+}
+
+function get(
+  label: string,
+  path: string,
+  response: RecordedResponse,
+): Exchange {
+  return {
+    label,
+    request: { method: "GET", path, query: [], body: null },
+    response,
+  };
+}
+
+describe("every value is replaced by a fake of its kind", () => {
+  const raw = capture(
+    get(
+      "script/get",
+      "/compute/script/482913",
+      json({
+        Id: 482913,
+        Name: REAL.name,
+        LastModified: "2026-10-30T09:41:17.482",
+        ScriptType: 1,
+        CurrentReleaseId: null,
+        Deleted: false,
+        MonthlyCost: 0.0421,
+        DefaultHostname: REAL.hostname,
+        DeploymentKey: REAL.key,
+        Integration: { AuthorEmail: REAL.email, Certificate: REAL.pem },
+        EdgeScriptVariables: [
+          {
+            Id: 71,
+            Name: "STRIPE_ACCOUNT",
+            DefaultValue: "acct_live",
+            Required: true,
+          },
+          { Id: 72, Name: "REGION", DefaultValue: "eu-west", Required: false },
+          { Id: 73, Name: "EMPTY", DefaultValue: null, Required: false },
+        ],
+        BlockedIps: [REAL.address, dotted(185, 93, 1, 245)],
+      }),
+    ),
+  );
+  const { fixture, findings } = sanitiseCapture(raw);
+  const [exchange] = fixture.exchanges;
+
+  test("the whole fixture, value by value", () => {
+    expect(exchange).toEqual({
+      label: "script/get",
+      source: "recording",
+      request: {
+        method: "GET",
+        path: "/compute/script/{id}",
+        query: [],
+        body: null,
+      },
+      response: {
+        status: 200,
+        contentType: "application/json; charset=utf-8",
+        bodyKind: "json",
+        body: {
+          Id: 1,
+          Name: "string",
+          LastModified: "2001-02-03T04:05:06.123",
+          ScriptType: 1,
+          CurrentReleaseId: null,
+          Deleted: false,
+          MonthlyCost: 1.5,
+          DefaultHostname: "string",
+          DeploymentKey: "string",
+          Integration: { AuthorEmail: "string", Certificate: "string" },
+          // Two shapes among three variables: a string value and a null one.
+          EdgeScriptVariables: [
+            { Id: 1, Name: "string", DefaultValue: "string", Required: true },
+            { Id: 1, Name: "string", DefaultValue: null, Required: false },
+          ],
+          BlockedIps: ["string"],
+        },
+      },
+    });
+  });
+
+  test("nothing of the account is left, in the fixture or the findings", () => {
+    const written = `${JSON.stringify(fixture)}\n${findings.join("\n")}`;
+    for (const value of [
+      ...Object.values(REAL),
+      "482913",
+      "STRIPE_ACCOUNT",
+      "acct_live",
+      "eu-west",
+      "0421",
+      "09:41",
+    ]) {
+      expect([value.length, countLiteral(written, value)]).toEqual([
+        value.length,
+        0,
+      ]);
+    }
+    expect(scanText(written)).toEqual([]);
+  });
+
+  test("the findings say what the date looked like, not what it was", () => {
+    expect(findings).toContain(
+      "  GET /compute/script/{id} LastModified: zone-less, 3 fractional digits",
+    );
+    expect(findings).toContain("  GET /compute/script/{id} CurrentReleaseId");
+    expect(findings).toContain("  GET /compute/script/{id} MonthlyCost");
+    expect(findings).toContain("  GET /compute/script/{id} ScriptType: 1");
+    expect(findings).toContain(
+      "  script/get: 200, application/json; charset=utf-8, JSON object with 12 keys",
+    );
+  });
+});
+
+describe("what is kept, and only that", () => {
+  test("enum fields keep a small integer and nothing else", () => {
+    expect(ENUM_FIELDS).toEqual([
+      "ScriptType",
+      "Status",
+      "CertificateProvisionType",
+      "CertificateKeyType",
+    ]);
+    const { fixture } = sanitiseCapture(
+      capture(
+        get(
+          "pullzone/get",
+          "/pullzone/55",
+          json({
+            Status: 7,
+            CertificateProvisionType: 9,
+            CertificateKeyType: 1,
+            ScriptType: 123456,
+            Type: 4,
+            Hostnames: [{ CertificateKeyType: 0 }, { CertificateKeyType: 1 }],
+          }),
+        ),
+      ),
+    );
+    expect(fixture.exchanges[0]?.response.body).toEqual({
+      Status: 7,
+      CertificateProvisionType: 9,
+      CertificateKeyType: 1,
+      // Out of range for an enum: treated as any other number.
+      ScriptType: 1,
+      // Not on the list.
+      Type: 1,
+      // Elements that differ by an enum value are distinct shapes.
+      Hostnames: [{ CertificateKeyType: 0 }, { CertificateKeyType: 1 }],
+    });
+  });
+
+  test("a date keeps its format class and loses its instant", () => {
+    const forms = [
+      "2026-10-30T09:41:17Z",
+      "2026-10-30T09:41:17.4Z",
+      "2026-10-30T09:41:17.482913Z",
+      "2026-10-30T09:41:17+02:00",
+      "2026-10-30T09:41:17.48-05:30",
+      "2026-10-30T09:41:17",
+      "2026-10-30T09:41:17.4829137",
+      "0001-01-01T00:00:00",
+      "0001-01-01T00:00:00Z",
+      "2026-10-30",
+    ];
+    const { fixture } = sanitiseCapture(
+      capture(get("script/get", "/compute/script/1", json({ Items: forms }))),
+    );
+    const body = fixture.exchanges[0]?.response.body as { Items: string[] };
+    expect(body.Items).toEqual([
+      "2001-02-03T04:05:06Z",
+      "2001-02-03T04:05:06.1Z",
+      "2001-02-03T04:05:06.123456Z",
+      "2001-02-03T04:05:06+01:00",
+      "2001-02-03T04:05:06.12+01:00",
+      "2001-02-03T04:05:06",
+      "2001-02-03T04:05:06.1234567",
+      "0001-01-01T00:00:00",
+      "0001-01-01T00:00:00Z",
+      "2001-02-03",
+    ]);
+    forms.forEach((form, index) => {
+      const before = dateClassOf(form);
+      const after = dateClassOf(body.Items[index] ?? "");
+      expect(before).not.toBeNull();
+      expect(after).toEqual(before);
+      expect(dateClassOf(fakeDate(before!))).toEqual(before);
+    });
+    expect(describeDateClass(dateClassOf("0001-01-01T00:00:00")!)).toBe(
+      "zero date, zone-less, 0 fractional digits",
+    );
+  });
+
+  test("a dictionary keyed by date loses its keys and keeps their format", () => {
+    const { fixture } = sanitiseCapture(
+      capture(
+        get(
+          "stats/date-only",
+          "/compute/script/1/statistics",
+          json({
+            RequestsServedChart: {
+              "2026-10-28T00:00:00Z": 1840,
+              "2026-10-29T00:00:00Z": 2210,
+              "2026-10-30T00:00:00Z": 12.5,
+            },
+            TotalCpuTimeChart: {},
+          }),
+        ),
+      ),
+    );
+    expect(fixture.exchanges[0]?.response.body).toEqual({
+      // One entry per kind of value: an integer, a number with a fraction.
+      RequestsServedChart: {
+        "2001-02-03T04:05:06Z": 1,
+        "2001-02-04T04:05:06Z": 1.5,
+      },
+      TotalCpuTimeChart: {},
+    });
+  });
+
+  test("a key that is not an identifier is replaced", () => {
+    const { fixture } = sanitiseCapture(
+      capture(
+        get(
+          "script/get",
+          "/compute/script/1",
+          json({ Hostnames: { [REAL.hostname]: 1, "eu west": 2, Name: 3 } }),
+        ),
+      ),
+    );
+    expect(fixture.exchanges[0]?.response.body).toEqual({
+      Hostnames: { "key-1": 1, "key-2": 1, Name: 1 },
+    });
+  });
+
+  test("a body that is not JSON is replaced whole", () => {
+    const { fixture } = sanitiseCapture(
+      capture(
+        get("script/get", "/compute/script/1", {
+          status: 502,
+          contentType: `text/html; boundary=${REAL.name}`,
+          bodyKind: "text",
+          body: `<html>${REAL.hostname}</html>`,
+        }),
+      ),
+    );
+    expect(fixture.exchanges[0]?.response).toEqual({
+      status: 502,
+      contentType: "text/html",
+      bodyKind: "text",
+      body: "text",
+    });
+  });
+
+  test("query values: a short list is kept, dates keep their format, the rest is replaced", () => {
+    const { fixture } = sanitiseCapture(
+      capture({
+        label: "stats/iso",
+        request: {
+          method: "GET",
+          path: "/compute/script/9/statistics",
+          query: [
+            { name: "dateFrom", value: "2026-10-24T00:00:00.000Z" },
+            { name: "dateTo", value: "2026-10-30" },
+            { name: "hourly", value: "true" },
+            { name: "type", value: "1" },
+            { name: "type", value: "2" },
+            { name: "page", value: "3" },
+            { name: "perPage", value: "1000" },
+            { name: "search", value: REAL.hostname },
+            { name: "hostname", value: REAL.hostname },
+            { name: "type", value: REAL.name },
+          ],
+          body: null,
+        },
+        response: json({}),
+      }),
+    );
+    expect(fixture.exchanges[0]?.request.query).toEqual([
+      { name: "dateFrom", value: "2001-02-03T04:05:06.123Z" },
+      { name: "dateTo", value: "2001-02-03" },
+      { name: "hourly", value: "true" },
+      { name: "type", value: "1" },
+      { name: "type", value: "2" },
+      { name: "page", value: "3" },
+      { name: "perPage", value: "1000" },
+      { name: "search", value: "string" },
+      { name: "hostname", value: "string" },
+      { name: "type", value: "string" },
+    ]);
+  });
+
+  test("a request body is sanitised like a response", () => {
+    const { fixture } = sanitiseCapture(
+      capture({
+        label: "secret/upsert/create",
+        request: {
+          method: "PUT",
+          path: "/compute/script/9/secrets",
+          query: [],
+          body: { Name: "PAYMENT_TOKEN", Secret: "a-value-nobody-should-see" },
+        },
+        response: {
+          status: 204,
+          contentType: null,
+          bodyKind: "empty",
+          body: null,
+        },
+      }),
+    );
+    expect(fixture.exchanges[0]?.request.body).toEqual({
+      Name: "string",
+      Secret: "string",
+    });
+  });
+
+  test("a path outside the route table is refused, and not quoted", () => {
+    const stray = get("script/get", `/account/${REAL.name}/billing`, json({}));
+    expect(() => sanitiseCapture(capture(stray))).toThrow(
+      'Exchange 0 ("script/get") has a path no route in routes.ts matches.',
+    );
+  });
+});
+
+describe("error text", () => {
+  const refusal = (path: string, body: unknown, request: unknown = null) =>
+    capture({
+      label: "hostname/add/duplicate",
+      request: { method: "POST", path, query: [], body: request },
+      response: json(body, 400),
+    });
+  const harmless = {
+    ErrorKey: "pullzone.hostname_already_registered",
+    Field: "Hostname",
+    Message: "The hostname is already registered.",
+  };
+
+  test("a message is replaced, however harmless it reads, until it is on the list", () => {
+    const { fixture, findings } = sanitiseCapture(
+      refusal("/pullzone/55/addHostname", harmless),
+    );
+    expect(fixture.exchanges[0]?.response.body).toEqual({
+      ErrorKey: "pullzone.hostname_already_registered",
+      // One word: nothing tells a field's name from a zone's.
+      Field: "string",
+      Message: "string",
+    });
+    expect(findings).toContain(
+      "  hostname/add/duplicate Message: replaced (not on the list of kept messages)",
+    );
+    expect(findings).toContain("  hostname/add/duplicate ErrorKey: kept");
+  });
+
+  test("a message naming another zone and a person is not kept: no digit, nothing the session sent", () => {
+    // What the review's hostile capture held: free text only the owner would recognise.
+    const zone = "acme-billing-edge";
+    const person = "Morgan Okonkwo-Reyes";
+    const { fixture } = sanitiseCapture(
+      refusal("/pullzone/55/addHostname", {
+        ErrorKey: "pullzone.hostname_already_registered",
+        Field: "Hostname",
+        Message: `Already used by pull zone ${zone}, owned by ${person}.`,
+      }),
+    );
+    const written = JSON.stringify(fixture);
+    expect(countLiteral(written, zone)).toBe(0);
+    expect(countLiteral(written, person)).toBe(0);
+  });
+
+  test("a message on the list is kept, word for word and only so", () => {
+    const keptMessages = [harmless.Message];
+    const kept = sanitiseCapture(
+      refusal("/pullzone/55/addHostname", harmless),
+      {
+        keptMessages,
+      },
+    );
+    expect(kept.fixture.exchanges[0]?.response.body).toEqual({
+      ...harmless,
+      Field: "string",
+    });
+    expect(kept.findings).toContain("  hostname/add/duplicate Message: kept");
+    const near = sanitiseCapture(
+      refusal("/pullzone/55/addHostname", {
+        ...harmless,
+        Message: `${harmless.Message} Ask ${REAL.name}.`,
+      }),
+      { keptMessages },
+    );
+    expect(near.fixture.exchanges[0]?.response.body).toEqual({
+      ...harmless,
+      Field: "string",
+      Message: "string",
+    });
+  });
+
+  test("ErrorKey and Field are kept only as a plain code", () => {
+    const kept = (field: string, text: string, literals: string[] = []) =>
+      isKeptErrorText(field, text, literals);
+    expect(kept("ErrorKey", "pullzone.hostname_already_registered")).toBe(true);
+    expect(kept("ErrorKey", "script.nothing_to_publish")).toBe(true);
+    expect(kept("Field", "pull_zone_id")).toBe(true);
+    // One word is kept for neither field: it may be a zone's name or a person's.
+    expect(kept("Field", "Hostname")).toBe(false);
+    expect(kept("ErrorKey", "AcmeBillingEdge")).toBe(false);
+    expect(kept("Field", "Morgan")).toBe(false);
+    // Joined words, one of them unknown to the spec and to the hand-written list.
+    expect(kept("ErrorKey", "pullzone.owned_by_morgan")).toBe(false);
+    expect(kept("ErrorKey", "acme.hostname_invalid")).toBe(false);
+    expect(kept("Field", "morgan_okonkwo")).toBe(false);
+    // Every code the fake API sends today is made of known words.
+    for (const code of [
+      "script.name_required",
+      "script.type_invalid",
+      "script.name_taken",
+      "script.code_required",
+      "variable.name_conflict",
+      "secret.value_required",
+      "pullzone.hostname_not_found",
+      "pullzone.certificate_failed",
+      "pullzone.hostname_not_removable",
+    ]) {
+      expect([code, kept("ErrorKey", code)]).toEqual([code, true]);
+    }
+    // Prose, a number, a name with a dash, a hostname, an over-long code.
+    expect(kept("ErrorKey", "Owned by Morgan")).toBe(false);
+    expect(kept("ErrorKey", "zone482913")).toBe(false);
+    expect(kept("Field", "acme-billing-edge")).toBe(false);
+    expect(kept("Field", REAL.hostname)).toBe(false);
+    expect(kept("ErrorKey", "a".repeat(65))).toBe(false);
+    // Something the session sent, whatever its shape.
+    expect(kept("Field", "CONFORMANCE_VAR", ["conformance_var"])).toBe(false);
+    // The list of messages does not open the other two fields, nor the reverse.
+    expect(kept("Message", "Hostname")).toBe(false);
+    expect(
+      isKeptErrorText(
+        "Message",
+        "Nothing to publish",
+        [],
+        ["Nothing to publish"],
+      ),
+    ).toBe(true);
+    expect(
+      isKeptErrorText(
+        "ErrorKey",
+        "Nothing to publish",
+        [],
+        ["Nothing to publish"],
+      ),
+    ).toBe(false);
+    expect(kept("Other", "pullzone.hostname_invalid")).toBe(false);
+  });
+
+  test("is never kept outside an error, or below its top level", () => {
+    const body = {
+      Message: "Nothing to publish",
+      ErrorKey: "script.nothing_to_publish",
+      Items: [
+        {
+          Message: "Nothing to publish",
+          ErrorKey: "script.nothing_to_publish",
+        },
+      ],
+    };
+    const options = { keptMessages: ["Nothing to publish"] };
+    const success = sanitiseCapture(
+      capture(get("script/get", "/compute/script/1", json(body, 200))),
+      options,
+    );
+    expect(success.fixture.exchanges[0]?.response.body).toEqual({
+      Message: "string",
+      ErrorKey: "string",
+      Items: [{ Message: "string", ErrorKey: "string" }],
+    });
+    const failure = sanitiseCapture(
+      capture(get("script/get", "/compute/script/1", json(body, 400))),
+      options,
+    );
+    expect(failure.fixture.exchanges[0]?.response.body).toEqual({
+      Message: "Nothing to publish",
+      ErrorKey: "script.nothing_to_publish",
+      Items: [{ Message: "string", ErrorKey: "string" }],
+    });
+  });
+});
+
+describe("object keys", () => {
+  test("a key the API's spec names is kept; any other is data and is replaced", () => {
+    const zone = "acme-billing-edge";
+    const person = "MorganOkonkwo";
+    const keyLike = "k3x9q0z7m2v8b1n6c4j5hk3x9q0z7m2v8b1n6c4";
+    const { fixture, findings } = sanitiseCapture(
+      capture(
+        get(
+          "pullzone/get",
+          "/pullzone/55",
+          json({
+            Name: "x",
+            Hostnames: [{ Value: "x", ForceSSL: true }],
+            // Dictionaries: their keys come from the account.
+            Owners: { [person]: 1, Name: 2 },
+            Routing: { [zone]: { Enabled: true }, [keyLike]: null },
+            [person]: "x",
+          }),
+        ),
+      ),
+    );
+    expect(knownKeys().has("Owners")).toBe(false);
+    expect(knownKeys().has("Routing")).toBe(false);
+    expect(fixture.exchanges[0]?.response.body).toEqual({
+      Name: "string",
+      Hostnames: [{ Value: "string", ForceSSL: true }],
+      "key-1": { "key-1": 1, Name: 1 },
+      "key-2": { "key-1": { Enabled: true }, "key-2": null },
+      "key-3": "string",
+    });
+    const written = `${JSON.stringify(fixture)}\n${findings.join("\n")}`;
+    for (const value of [zone, person, keyLike, "Owners", "Routing"]) {
+      expect([value, countLiteral(written, value)]).toEqual([value, 0]);
+    }
+    expect(findings).toContain("  pullzone/get: 6");
+  });
+
+  test("the list holds the keys the fake API serves and the sessions send", async () => {
+    // Otherwise the fake's own answers would come out as key-N and compare as noise.
+    for (const session of ["script", "pullzone"] as const) {
+      const { fixture } = await replayOnFake(session, { issue: true });
+      expect(JSON.stringify(fixture)).not.toContain('"key-');
+    }
+    expect(knownKeys().size).toBeGreaterThan(300);
+  });
+});
+
+describe("the fixture's layout", () => {
+  test("is the formatter's: objects one key per line, plain arrays on one line", () => {
+    expect(
+      formatJson({
+        a: [],
+        b: {},
+        c: [1, 1.5, "string", true, null],
+        d: [{ e: 1 }, {}],
+        f: { g: ["string"] },
+      }),
+    ).toBe(
+      [
+        "{",
+        '  "a": [],',
+        '  "b": {},',
+        '  "c": [1, 1.5, "string", true, null],',
+        '  "d": [',
+        "    {",
+        '      "e": 1',
+        "    },",
+        "    {}",
+        "  ],",
+        '  "f": {',
+        '    "g": ["string"]',
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  test("an array too long for one line is broken, one value per line", () => {
+    const long = Array.from({ length: 12 }, (_, index) => `value-${index}`);
+    const lines = formatJson({ list: long }).split("\n");
+    expect(lines.length).toBe(12 + 5);
+    expect(Math.max(...lines.map((line) => line.length))).toBeLessThan(80);
+    expect(JSON.parse(lines.join("\n"))).toEqual({ list: long });
+  });
+
+  test("the sanitiser starts no process", async () => {
+    // A child would inherit the shell's environment, the recording key included.
+    const source = await Bun.file(join(import.meta.dir, "sanitise.ts")).text();
+    expect(/spawn|child_process|Bun\.\$|execPath/.test(source)).toBe(false);
+  });
+});
+
+describe("the session's own literals", () => {
+  test("are the path ids, the query values that are not kept and the strings sent", () => {
+    const literals = sessionLiterals(
+      capture({
+        label: "variable/upsert/create",
+        request: {
+          method: "PUT",
+          path: "/compute/script/482913/variables",
+          query: [
+            { name: "search", value: REAL.hostname },
+            { name: "perPage", value: "1000" },
+          ],
+          body: { Name: "CONFORMANCE_VAR", DefaultValue: "fake-value" },
+        },
+        response: json({}),
+      }),
+    );
+    expect(literals.sort()).toEqual(
+      ["482913", "CONFORMANCE_VAR", "fake-value", REAL.hostname].sort(),
+    );
+  });
+
+  test("none survives a session recorded on the fake", async () => {
+    for (const session of ["script", "pullzone"] as const) {
+      const { result, fixture } = await replayOnFake(session, { issue: true });
+      const { findings } = sanitiseCapture(result.capture);
+      const written = `${JSON.stringify(fixture)}\n${findings.join("\n")}`;
+      const literals = sessionLiterals(result.capture);
+      expect(literals.length).toBeGreaterThan(5);
+      const found = literals.filter(
+        (literal) => countLiteral(written, literal) > 0,
+      );
+      // By length, in case one is ever real.
+      expect(found.map((literal) => literal.length)).toEqual([]);
+    }
+  });
+});
+
+describe("the findings of a session recorded on the fake", () => {
+  test("script: the facts the plan's open questions wait for", async () => {
+    const { result } = await replayOnFake("script", { issue: false });
+    const { findings } = sanitiseCapture(result.capture);
+    for (const line of [
+      "  releases, no page asked: 3 items, TotalItems 3, HasMoreItems false",
+      "  releases default page size: not reached by this session (the spec says 1000)",
+      "  releases order by Id: descending",
+      "  code uploaded and never published shows as a release: no",
+      "  releases/list/page-of-one: 1 items, CurrentPage 1, HasMoreItems true",
+      "  releases/list/past-the-end: 0 items, CurrentPage 99, HasMoreItems false",
+      "  stats/iso returns the same buckets as stats/date-only: yes (both empty: this settles nothing)",
+      "  mixed-case variable name, as stored: as sent",
+      "  same variable name in another case: updates the existing variable",
+      "  after setting a secret under the variable's name: a variable holds it yes, a secret holds it no",
+      "  after setting a variable under the secret's name: a variable holds it no, a secret holds it yes",
+      "  variable/upsert/create: 204, no content type, empty body",
+      "  publish/nothing-uploaded: 400, application/json; charset=utf-8, JSON object with 3 keys",
+      "  publish/nothing-uploaded Message: replaced (not on the list of kept messages)",
+      "  publish/nothing-uploaded ErrorKey: kept",
+      "  script/get/missing: 404, no content type, empty body",
+    ]) {
+      expect(findings).toContain(line);
+    }
+    expect(scanText(findings.join("\n"))).toEqual([]);
+  });
+
+  test("pullzone: the facts about the hostname it added", async () => {
+    const { result } = await replayOnFake("pullzone", { issue: true });
+    const { findings } = sanitiseCapture(result.capture);
+    for (const line of [
+      "Session: pullzone, 24 exchanges, certificate issued: yes.",
+      "  pullzone/get/with-custom-hostname: the added hostname has 10 keys, ForceSSL false, HasCertificate false, Certificate null, CertificateKey null",
+      "  pullzone/get/with-certificate: the added hostname has 10 keys, ForceSSL false, HasCertificate true, Certificate null, CertificateKey null",
+      "  the zone has as many hostnames after the session as before: yes",
+      "  hostname/add: 204, no content type, empty body",
+      "  certificate/issue/success: 200, no content type, empty body",
+      "  certificate/issue/failing: 400, application/json; charset=utf-8, JSON object with 3 keys",
+    ]) {
+      expect(findings).toContain(line);
+    }
+    expect(scanText(findings.join("\n"))).toEqual([]);
+  });
+});

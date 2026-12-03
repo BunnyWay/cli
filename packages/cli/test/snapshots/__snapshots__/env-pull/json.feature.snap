@@ -1,0 +1,30 @@
+scenario: env-pull/json
+harness: spawned
+argv: scripts env pull 1001 --output json
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  [
+    {
+      "name": "GREETING",
+      "value": "hello"
+    },
+    {
+      "name": "Mixed_Case",
+      "value": ""
+    },
+    {
+      "name": "REGION",
+      "value": ""
+    }
+  ]

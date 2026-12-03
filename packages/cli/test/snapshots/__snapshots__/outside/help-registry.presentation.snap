@@ -1,0 +1,26 @@
+scenario: outside/help-registry
+
+--- stdout
+bunny registry
+
+Commands:
+  bunny registry push <image>       Push a local image to the bunny.net
+                                    registry.
+  bunny registry list               List repositories in the bunny.net registry.
+                                                                   [aliases: ls]
+  bunny registry tags <repository>  List tags for a repository in the bunny.net
+                                    registry.
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

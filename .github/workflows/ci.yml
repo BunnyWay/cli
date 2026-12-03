@@ -12,6 +12,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          # The scope check compares the merge commit with its first parent.
+          fetch-depth: 2
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: .tool-versions
@@ -19,6 +22,9 @@ jobs:
       - run: bun run openapi:generate
       - run: bun run lint:ci
       - run: bun run typecheck
+      # On a pull request HEAD is the merge commit; its first parent is the base branch as merged, so the comparison holds when the base has moved since. This is right only for a merge commit: the workflow runs on pull requests alone.
+      - name: Check that scripting work stays in scope
+        run: bun scripts/check-scripting-scope.ts --base 'HEAD^1'
       # Each package builds against the previous one's dist/, so build in dependency order; dist/ is removed after so later steps resolve from source.
       - name: Build openapi-client and stream-import packages
         run: |

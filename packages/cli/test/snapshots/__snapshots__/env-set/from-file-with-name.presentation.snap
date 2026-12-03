@@ -1,0 +1,9 @@
+scenario: env-set/from-file-with-name
+
+--- stdout
+
+--- stderr
+✖ --from-file sets every variable in the file, so it takes no name.
+Drop the name, or run `bunny scripts env push .env`.
+
+--- end

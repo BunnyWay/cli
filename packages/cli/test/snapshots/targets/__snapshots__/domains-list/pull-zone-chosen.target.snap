@@ -1,0 +1,26 @@
+target: domains-list/pull-zone-chosen
+document: domains list
+origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
+
+[
+  {
+    "certificateKeyType": "ecdsa",
+    "certificateProvisionType": "managed",
+    "forceSSL": false,
+    "hostname": "beta-zone-b.b-cdn.test",
+    "id": 7003,
+    "managed": false,
+    "ssl": true,
+    "system": true
+  },
+  {
+    "certificateKeyType": "rsa",
+    "certificateProvisionType": "custom",
+    "forceSSL": true,
+    "hostname": "custom.example.net",
+    "id": 6102,
+    "managed": false,
+    "ssl": true,
+    "system": false
+  }
+]

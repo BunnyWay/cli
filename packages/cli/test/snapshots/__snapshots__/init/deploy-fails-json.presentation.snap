@@ -1,0 +1,20 @@
+scenario: init/deploy-fails-json
+
+--- stdout
+
+{
+  "directory": "my-script",
+  "scriptType": 1,
+  "template": "Empty",
+  "githubActions": false
+}
+
+--- stderr
+✓ Created project from "Empty" template.
+✓ Initialized git repository.
+⚠ Could not create script on bunny.net: Internal server error.
+  Run `bunny scripts create` from the project directory to retry.
+✓ Project created in my-script
+  cd my-script
+
+--- end

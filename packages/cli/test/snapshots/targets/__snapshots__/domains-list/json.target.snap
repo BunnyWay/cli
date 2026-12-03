@@ -1,0 +1,36 @@
+target: domains-list/json
+document: domains list
+origin: written by hand from plan 4.2, before any code
+
+[
+  {
+    "id": 6001,
+    "hostname": "alpha-zone.b-cdn.test",
+    "system": true,
+    "managed": false,
+    "ssl": true,
+    "forceSSL": false,
+    "certificateProvisionType": "managed",
+    "certificateKeyType": "ecdsa"
+  },
+  {
+    "id": 6002,
+    "hostname": "plain.example.org",
+    "system": false,
+    "managed": true,
+    "ssl": false,
+    "forceSSL": false,
+    "certificateProvisionType": "unknown",
+    "certificateKeyType": "ecdsa"
+  },
+  {
+    "id": 6003,
+    "hostname": "shop.example.com",
+    "system": false,
+    "managed": false,
+    "ssl": true,
+    "forceSSL": true,
+    "certificateProvisionType": "dns01",
+    "certificateKeyType": "rsa"
+  }
+]

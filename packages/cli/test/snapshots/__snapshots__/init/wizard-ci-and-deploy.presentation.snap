@@ -1,0 +1,32 @@
+scenario: init/wizard-ci-and-deploy
+
+--- stdout
+
+
+
+--- stderr
+- Cloning template "Empty"...
+✓ Created project from "Empty" template.
+✓ Initialized git repository.
+- Creating script "wizard-script"...
+✓ Created script "wizard-script" (ID: 9001).
+  Make changes locally, then run `bunny scripts deploy <file>` to publish.
+ℹ Before pushing to GitHub, add this secret to your repo:
+  SCRIPT_ID = 9001
+✓ Project created in wizard-script
+  cd wizard-script
+
+--- prompts
+text: Project directory name: (initial: "my-edge-script")
+select: Script type:
+  - Standalone — handles requests independently
+  - Middleware — processes requests before/after origin
+select: Select a template:
+  - Empty — An empty Edge Script project
+  - Return JSON — A script that returns JSON responses
+confirm: Enable continuous integration with GitHub Actions? (initial: false)
+confirm: Install dependencies? (initial: false)
+confirm: Create script on bunny.net? (initial: false)
+text: Custom domain (leave blank to skip):
+confirm: Open script in browser? (initial: false)
+--- end

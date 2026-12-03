@@ -1,0 +1,48 @@
+scenario: init/wizard-ci-and-deploy
+harness: in-process
+argv: scripts init
+declared changes: (none)
+terminal: yes
+answers: ["wizard-script",1,{"name":"Empty","description":"An empty Edge Script project","repo":"https://github.com/BunnyWay/es-empty-script","scriptType":1},true,false,true,"",false]
+prompts opened, in order:
+  text: Project directory name:
+  select: Script type:
+  select: Select a template:
+  confirm: Enable continuous integration with GitHub Actions?
+  confirm: Install dependencies?
+  confirm: Create script on bunny.net?
+  text: Custom domain (leave blank to skip):
+  confirm: Open script in browser?
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"wizard-script","ScriptType":1}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  wizard-script/.bunny/script.json 600
+      | {
+      |   "id": 9001,
+      |   "name": "wizard-script",
+      |   "scriptType": 1
+      | }
+      | 
+  wizard-script/.git/ (git repository, contents not recorded)
+  wizard-script/.github/workflows/deploy.yml 644
+      | name: deploy
+      | 
+  wizard-script/.gitignore 644
+      | node_modules
+      | .bunny/
+      | 
+  wizard-script/package.json 644
+      | { "name": "template", "scripts": {} }
+      | 
+  wizard-script/src/main.ts 644
+      | export default {};
+      | 

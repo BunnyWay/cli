@@ -1,0 +1,11 @@
+scenario: delete/declined
+
+--- stdout
+Cancelled.
+
+--- stderr
+- Fetching Edge Script...
+
+--- prompts
+confirm: Delete Edge Script "gamma-bare" (1003)? This cannot be undone. (initial: false)
+--- end

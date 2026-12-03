@@ -1,0 +1,18 @@
+scenario: create/standalone
+
+--- stdout
+
+ Key        Value                    
+ ID         9001                     
+ Name       my-script                
+ Type       Standalone               
+ Hostname   my-script-zone.b-cdn.test
+
+
+
+--- stderr
+✓ Created script "my-script" (9001).
+✓ Linked .bunny/script.json → 9001.
+  Deploy:  bunny scripts deploy <file>
+
+--- end

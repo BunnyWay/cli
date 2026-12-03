@@ -1,0 +1,26 @@
+scenario: outside/error-validation-json
+harness: spawned
+argv: dns zones list --output json
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /dnszone?page=1&perPage=1000
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "status": 422,
+    "validationErrors": [
+      {
+        "field": "page",
+        "message": "must be positive"
+      }
+    ]
+  }

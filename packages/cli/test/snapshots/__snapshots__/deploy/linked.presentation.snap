@@ -1,0 +1,14 @@
+scenario: deploy/linked
+
+--- stdout
+{
+  "id": 1001,
+  "file": "dist/index.js",
+  "published": true
+}
+
+--- stderr
+✓ Code uploaded.
+✓ Deployment published.
+
+--- end

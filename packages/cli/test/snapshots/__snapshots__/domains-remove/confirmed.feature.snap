@@ -1,0 +1,22 @@
+scenario: domains-remove/confirmed
+harness: in-process
+argv: scripts domains remove plain.example.org 1001
+declared changes: (none)
+terminal: yes
+answers: [true]
+prompts opened, in order:
+  confirm: Remove plain.example.org?
+
+exit: 0
+
+writes, in order:
+  DELETE /pullzone/2001/removeHostname
+    body: {"Hostname":"plain.example.org"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

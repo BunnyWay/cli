@@ -1,0 +1,24 @@
+scenario: env-list/drift-verbose-json
+
+--- stdout
+{"error":"The API answered getEdgeScriptByIdEndpointGetEdgeScriptById with HTTP 200 in a form this version of the CLI does not expect.","hint":"Check for a newer version of the CLI. --verbose names the fields that do not fit."}
+
+--- stderr
+[debug] API key loaded from BUNNYNET_API_KEY
+[debug] → GET <API>/compute/script/1001
+[debug] ← 200 OK
+[debug] ← Body: {
+  "Id": 1001,
+  "ScriptType": 1,
+  "DeploymentKey": "[redacted]",
+  "EdgeScriptVariables": [
+    {
+      "Id": 4001,
+      "Name": "GREETING",
+      "DefaultValue": "hello"
+    }
+  ]
+}
+[debug] getEdgeScriptByIdEndpointGetEdgeScriptById: the HTTP 200 answer lacks what the CLI needs: Name is missing
+
+--- end

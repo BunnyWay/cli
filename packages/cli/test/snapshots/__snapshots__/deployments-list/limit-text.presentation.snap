@@ -1,0 +1,15 @@
+scenario: deployments-list/limit-text
+
+--- stdout
+
+ ID     Status       Author       Released             Published
+ 3004   ○ Archived   Dana Draft   Mar 03, 2026 20:00   —        
+
+  http://plain.example.org
+  https://shop.example.com
+
+--- stderr
+ℹ Deployments for alpha-standalone:
+ℹ Live at: https://alpha-zone.b-cdn.test
+
+--- end

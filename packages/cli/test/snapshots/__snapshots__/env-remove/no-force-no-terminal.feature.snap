@@ -1,0 +1,16 @@
+scenario: env-remove/no-force-no-terminal
+harness: spawned
+argv: scripts env remove GREETING --id 1001
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

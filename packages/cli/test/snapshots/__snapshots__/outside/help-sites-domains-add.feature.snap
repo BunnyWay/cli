@@ -1,0 +1,13 @@
+scenario: outside/help-sites-domains-add
+harness: spawned
+argv: sites domains add --help
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files: (none)

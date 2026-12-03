@@ -1,0 +1,9 @@
+scenario: deployments-publish/unreadable-zone
+
+--- stdout
+
+--- stderr
+✓ Release 3004 published.
+ℹ Live at: alpha-zone.b-cdn.test
+
+--- end

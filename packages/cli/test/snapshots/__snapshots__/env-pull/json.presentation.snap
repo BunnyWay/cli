@@ -1,0 +1,21 @@
+scenario: env-pull/json
+
+--- stdout
+[
+  {
+    "name": "GREETING",
+    "value": "hello"
+  },
+  {
+    "name": "Mixed_Case",
+    "value": ""
+  },
+  {
+    "name": "REGION",
+    "value": ""
+  }
+]
+
+--- stderr
+
+--- end

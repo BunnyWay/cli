@@ -1,0 +1,17 @@
+scenario: outside/storage-domains-list
+harness: spawned
+argv: storage zones domains list assets
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /pullzone/2004
+  GET /storagezone/7001
+  GET /storagezone?search=assets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

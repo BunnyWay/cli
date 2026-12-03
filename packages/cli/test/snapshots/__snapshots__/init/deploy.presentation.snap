@@ -1,0 +1,14 @@
+scenario: init/deploy
+
+--- stdout
+
+
+--- stderr
+✓ Created project from "Empty" template.
+✓ Initialized git repository.
+✓ Created script "my-script" (ID: 9001).
+  URL: my-script-zone.b-cdn.test
+✓ Project created in my-script
+  cd my-script
+
+--- end

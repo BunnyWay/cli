@@ -1,0 +1,40 @@
+scenario: stats/hourly-json
+harness: spawned
+argv: scripts stats 1001 --hourly --output json
+declared changes: D1
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/statistics?hourly=true
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "averageCpuTimeMs": 0.5,
+    "buckets": [
+      {
+        "averageCpuTimeMs": 0.75,
+        "requests": 40,
+        "time": "2026-03-03T22:00:00Z",
+        "totalCpuTimeMs": 30
+      },
+      {
+        "averageCpuTimeMs": 0.25,
+        "requests": 2,
+        "time": "2026-03-03T23:00:00Z",
+        "totalCpuTimeMs": 1
+      }
+    ],
+    "from": null,
+    "hourly": true,
+    "to": null,
+    "totalCpuTimeMs": 99,
+    "totalMonthlyCost": 0.11,
+    "totalRequests": 4242
+  }

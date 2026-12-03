@@ -1,0 +1,38 @@
+scenario: outside/help-apps
+
+--- stdout
+bunny apps
+
+Deploy container apps (preview).
+
+Commands:
+  bunny apps delete          Delete an app.
+  bunny apps deploy [image]  Deploy an app.
+  bunny apps endpoints       Manage app endpoints.
+  bunny apps env             Manage environment variables.
+  bunny apps init [image]    Initialize a new app config (no deploy).
+  bunny apps link [app-id]   Link this directory to an existing MC app (writes
+                             .bunny/app.json).
+  bunny apps list            List all apps.                        [aliases: ls]
+  bunny apps pull            Write the live app's settings to bunny.jsonc.
+  bunny apps regions         Manage app regions.
+  bunny apps restart         Restart an app.
+  bunny apps scale           Set the minimum and maximum instances for an app.
+  bunny apps show            Show app details.
+  bunny apps undeploy        Undeploy an app.
+  bunny apps unlink          Remove .bunny/app.json, unlinking this directory.
+  bunny apps volumes         Manage app volumes.
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

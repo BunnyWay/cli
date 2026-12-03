@@ -1,0 +1,8 @@
+scenario: show/not-found
+
+--- stdout
+
+--- stderr
+✖ Edge Script 1999 not found.
+
+--- end

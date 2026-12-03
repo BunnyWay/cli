@@ -1,0 +1,13 @@
+scenario: deploy/skip-publish-json
+
+--- stdout
+{
+  "id": 1001,
+  "file": "dist/index.js",
+  "published": false
+}
+
+--- stderr
+✓ Code uploaded.
+
+--- end

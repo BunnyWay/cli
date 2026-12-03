@@ -1,0 +1,29 @@
+scenario: env-set/asked-under-json
+harness: in-process
+argv: scripts env set --id 1001 --output json
+declared changes: D4
+terminal: yes
+answers: ["asked_name",false,"asked value"]
+prompts opened, in order:
+  text: Variable name:
+  confirm: Is this a secret?
+  text: Variable value:
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1001/variables
+    body: {"DefaultValue":"asked value","Name":"ASKED_NAME"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "name": "ASKED_NAME",
+    "secret": false
+  }

@@ -1,0 +1,99 @@
+# Snapshots for `bunny scripts`
+
+These tests pin what `bunny scripts` does today, so that its rewrite onto Effect can be checked against it. They also pin a few commands outside `bunny scripts` that share code with it, to show the rewrite leaves them alone.
+
+Nothing here reaches the network or the machine: commands run against a fake API on a loopback socket, in a throwaway directory, with an environment built from nothing.
+
+## Layout
+
+| Path             | Holds                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `scenarios/`     | The scenario table: every invocation that is pinned, and what it pins                           |
+| `__snapshots__/` | Two snapshots per scenario, written by a run and reviewed by a person                           |
+| `harness/`       | The two harnesses, the sandbox, the network guard and the snapshot format                       |
+| `targets/`       | The JSON documents the rewrite must print, their schemas and the mapping from today's documents |
+| `conformance/`   | The tools that tie the fake API to recordings of the real one; see its own `README.md`          |
+
+The fake API itself is in the scripting package, `packages/scripting/src/testing/fake-api/`: that package's contracts run against the same handler.
+
+## Two snapshots per scenario
+
+- `<id>.feature.snap` is what must hold across the rewrite: the writes sent, in order, with their bodies; the set of reads; the processes started; the files left on disk and their modes; the exit code; the parsed JSON document. It changes only under a declared change, named by its D-number in the scenario and in the snapshot's header.
+- `<id>.presentation.snap` is the text on stdout and stderr. It may change. Every changed line is read in the pull request.
+
+`scripts/check-scripting-scope.ts` fails a pull request that changes a feature snapshot whose scenario declares no change.
+
+## Two harnesses
+
+A scenario runs in one of them.
+
+- **`spawned`** starts the CLI from source as a process. A process started this way has no terminal, so every prompt is refused: this harness pins exit codes, stdout against stderr, help text, configuration and the behaviour without a terminal. A preloaded guard refuses any connection that is not to the loopback address and logs the attempt.
+- **`in-process`** runs the CLI's parser inside the test process, with a stubbed terminal and injected prompt answers. It is the only place a picker, a wizard or a confirmation can be pinned.
+
+The in-process harness has rules, each from a failure that was measured:
+
+- The harness stands in for the `prompts` library during a run. Each prompt that opens is recorded: which ones in the feature snapshot, their choices and defaults in the presentation snapshot. Every answer must be consumed, a prompt with no answer fails the scenario, and an answer to a pick must be one of the choices offered.
+- No scenario relies on a refused prompt: `core/ui.ts` warns once per process and destroys stdin. That path belongs in the spawned harness.
+- Setting `process.env` does not change three things, so the harness handles each. The time zone follows only the first change of `TZ`, so it is pinned once per process. `os.homedir()` ignores `HOME`, so `node:os` is replaced and the CLI never reads your own profile. `Bun.spawn` gives a child the environment the test process started with, so it is replaced: a child is a stub from the sandbox, or it does not start.
+- `process.exit` is stubbed, and nothing the command does after calling it is recorded.
+- A fresh parser is built for every run, because yargs keeps state on its instance.
+- A run that times out may still be running, so no in-process scenario runs after it.
+
+In a JSON error document the keys, `status`, `field` and `validationErrors` are features. The wording of `error` and `hint` is presentation: the feature snapshot shows `<wording>` in their place. Two consequences. A hint that names the wrong flag passes the scope check, so a pull request that adds a hint states the flag it names. And `customDomainError`, `sslError` and the `reason` of a push are not masked: rewording one of them moves a feature snapshot and needs a declared change.
+
+A prompt's message is in the feature snapshot all the same. It is how the snapshot says which prompt opened, and "this command asks nothing here" is a feature. Rewording a prompt therefore needs a declared change.
+
+The harness replaces `prompts` and `node:os` for the whole test process, and pins its time zone, from the moment `harness/run.ts` is loaded. Outside a run the replacements pass through to the real ones, and the full suite is the check that no other test file notices.
+
+## What is not covered
+
+- **Waiting for DNS and the Bunny DNS offer.** `domains add` at a terminal or with `--wait`, and a custom domain typed into `create` or `init`, query real resolvers. No scenario enters them. They are tested under a scripted resolver when they are rewritten.
+- **A failed `git clone`.** Git's wording differs by version.
+- **The message of an unexpected error under `--output json`.** It is the JavaScript engine's and differs by Bun version. The text form, which is fixed, is pinned.
+- **The `./tpl` template shorthand**, which becomes a GitHub URL today.
+- **`sites domains` beyond its help.** A site's state lives in a storage zone on another host, which the fake does not serve.
+
+Each scenario file repeats what it leaves out, and why.
+
+## What is still open
+
+This is the harness half of Phase 0 of the rewrite. The other half needs recordings of the real API, described in `conformance/README.md`, and is not done:
+
+- The fake API is written from the OpenAPI spec. No reply of the fake is tied to the real API yet, and the conformance test prints the list of routes still written from the spec on every run (no route is tied yet). The script session was recorded on staging on 2026-11-18; its capture is outside the repository, no fixture has been made from it, and production has not been recorded.
+- The table saying which command may migrate is not filled in. It depends on what the recordings show: date formats, the status of each write, error bodies, paging, name rules.
+- No command migrates before that table has a row for it, with two exceptions the owner made. On 2026-11-16 `env list` moved to Effect in the tree, and on 2026-11-18 `list`, `show`, `stats` and `deployments list` followed, all five checked against the fake API only. **None of the five may be released before the recordings show that the routes it calls decode**:
+
+  | Command            | Routes                                                                                                       |
+  | ------------------ | ------------------------------------------------------------------------------------------------------------ |
+  | `env list`         | `GET /compute/script`, `GET /compute/script/{id}`, `GET /compute/script/{id}/secrets`                        |
+  | `list`             | `GET /compute/script`                                                                                        |
+  | `show`             | `GET /compute/script`, `GET /compute/script/{id}`, `GET /pullzone/{id}`                                      |
+  | `stats`            | `GET /compute/script`, `GET /compute/script/{id}`, `GET /compute/script/{id}/statistics`                     |
+  | `deployments list` | `GET /compute/script`, `GET /compute/script/{id}`, `GET /compute/script/{id}/releases`, `GET /pullzone/{id}` |
+
+  `GET /compute/script` is the picker's listing, for the commands that have one. Each of the two changesets carries a HOLD sentence saying the same.
+
+- Two things about these commands are known from the recording (on staging, 2026-11-18; production not recorded): a script that was never released carries `CurrentReleaseId: -1`, which the fake now sends, and a date arrives without a zone and means UTC. That a date may arrive as `null` or as the zero date is still how the fake answers, not something recorded: neither was seen.
+- An API that cannot be reached at all has no scenario.
+
+## Running
+
+```sh
+bun test packages/cli/test/snapshots
+```
+
+To record a new scenario, or a change you have declared:
+
+```sh
+UPDATE_SNAPSHOTS=1 bun test packages/cli/test/snapshots/snapshots.test.ts
+```
+
+Read the diff of `__snapshots__/` before committing it. A snapshot regenerated to make the suite green, with no declared change behind it, has stopped being evidence.
+
+The files under `targets/__snapshots__/` are different: they are the documents the rewrite must reach, written before the code. They are never regenerated, and the scope check fails on any change to one.
+
+`targets/targets.test.ts` keeps two lists for them. `REACHED` names the scenarios whose command has moved and whose snapshot document now equals its target; the test fails if one stops equalling it, and an entry never leaves the list. `NO_TARGET` names the scenarios that print a redefined document and have no target, each with its reason: they were added with their command, after the targets were frozen. Every document a moved command prints is held to its schema, target or not. `targets/fixtures/show-before.json` is the document `show` printed before it moved; the tests of the reference mapping run on it, now that no snapshot holds an old `show` document.
+
+## Adding a scenario
+
+Add it to the file of its command under `scenarios/`, say in `pins` what it holds, and list in `declared` the changes that will alter its feature snapshot. Use `spawned(...)` unless the scenario needs a terminal. Keys are named by label (`{KEY:flag}`), never written out, so no snapshot holds one.

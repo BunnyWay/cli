@@ -1,0 +1,22 @@
+scenario: create/name-taken-json
+harness: spawned
+argv: scripts create alpha-standalone --type standalone --output json
+declared changes: (none)
+
+exit: 1
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"alpha-standalone","ScriptType":1}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "field": "Name",
+    "status": 400
+  }

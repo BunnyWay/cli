@@ -1,0 +1,18 @@
+scenario: env-set/variable
+harness: spawned
+argv: scripts env set new_name hello --id 1001
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1001/variables
+    body: {"DefaultValue":"hello","Name":"NEW_NAME"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

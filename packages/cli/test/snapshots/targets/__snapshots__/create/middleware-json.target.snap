@@ -1,0 +1,12 @@
+target: create/middleware-json
+document: create
+origin: written by hand from plan 4.2, before any code
+
+{
+  "id": 9001,
+  "name": "my-middleware",
+  "type": "middleware",
+  "hostname": "my-middleware-zone.b-cdn.test",
+  "linked": true,
+  "customDomain": null
+}

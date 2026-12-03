@@ -1,0 +1,8 @@
+scenario: domains-ssl/refused-json
+
+--- stdout
+{"error":"The domain is not pointing to bunny.net.","status":400,"field":"Hostname"}
+
+--- stderr
+
+--- end

@@ -1,0 +1,9 @@
+scenario: create/no-type-logged-out
+
+--- stdout
+
+--- stderr
+✖ Script type is required.
+Pass --type standalone or --type middleware.
+
+--- end

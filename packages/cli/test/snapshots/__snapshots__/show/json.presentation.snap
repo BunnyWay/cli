@@ -1,0 +1,95 @@
+scenario: show/json
+
+--- stdout
+{
+  "id": 1001,
+  "name": "alpha-standalone",
+  "type": "standalone",
+  "lastModified": "2026-03-04T05:06:07.891Z",
+  "defaultHostname": "alpha-default.b-cdn.test",
+  "systemHostname": "alpha-system.bunny.test",
+  "currentReleaseId": 3003,
+  "pullZones": [
+    {
+      "id": 2001,
+      "name": "alpha-zone",
+      "hostname": "alpha-zone.b-cdn.test"
+    }
+  ],
+  "integration": {
+    "id": 5001,
+    "repositoryId": 5201,
+    "repository": {
+      "id": 5101,
+      "name": "example-org/alpha-repo",
+      "private": true,
+      "templateUrl": "https://github.example/example-org/template"
+    },
+    "deploy": {
+      "branch": "release",
+      "installCommand": "pnpm install --frozen-lockfile",
+      "buildCommand": "pnpm run build",
+      "entryFile": "dist/worker.js",
+      "createWorkflow": true
+    }
+  },
+  "monthlyRequests": 67890,
+  "monthlyCpuTimeMs": 4321,
+  "monthlyCost": 12.345,
+  "variables": [
+    {
+      "id": 4001,
+      "name": "GREETING",
+      "defaultValue": "hello",
+      "required": true
+    },
+    {
+      "id": 4002,
+      "name": "Mixed_Case",
+      "defaultValue": "",
+      "required": false
+    },
+    {
+      "id": 4003,
+      "name": "REGION",
+      "defaultValue": null,
+      "required": false
+    }
+  ],
+  "hostnames": [
+    {
+      "id": 6001,
+      "hostname": "alpha-zone.b-cdn.test",
+      "system": true,
+      "managed": false,
+      "ssl": true,
+      "forceSSL": false,
+      "certificateProvisionType": "managed",
+      "certificateKeyType": "ecdsa"
+    },
+    {
+      "id": 6002,
+      "hostname": "plain.example.org",
+      "system": false,
+      "managed": true,
+      "ssl": false,
+      "forceSSL": false,
+      "certificateProvisionType": "unknown",
+      "certificateKeyType": "ecdsa"
+    },
+    {
+      "id": 6003,
+      "hostname": "shop.example.com",
+      "system": false,
+      "managed": false,
+      "ssl": true,
+      "forceSSL": true,
+      "certificateProvisionType": "dns01",
+      "certificateKeyType": "rsa"
+    }
+  ]
+}
+
+--- stderr
+
+--- end

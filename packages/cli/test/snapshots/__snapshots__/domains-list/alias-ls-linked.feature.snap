@@ -1,0 +1,56 @@
+scenario: domains-list/alias-ls-linked
+harness: spawned
+argv: scripts domains ls --output json
+declared changes: D1
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 1001,
+      |   "name": "alpha-standalone",
+      |   "scriptType": 1
+      | }
+      | 
+json document, keys sorted:
+  [
+    {
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 4,
+      "ForceSSL": false,
+      "HasCertificate": true,
+      "Id": 6001,
+      "IsManagedHostname": false,
+      "IsSystemHostname": true,
+      "Value": "alpha-zone.b-cdn.test"
+    },
+    {
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 0,
+      "ForceSSL": false,
+      "HasCertificate": false,
+      "Id": 6002,
+      "IsManagedHostname": true,
+      "IsSystemHostname": false,
+      "Value": "plain.example.org"
+    },
+    {
+      "CertificateKeyType": 1,
+      "CertificateProvisionType": 2,
+      "ForceSSL": true,
+      "HasCertificate": true,
+      "Id": 6003,
+      "IsManagedHostname": false,
+      "IsSystemHostname": false,
+      "Value": "shop.example.com"
+    }
+  ]

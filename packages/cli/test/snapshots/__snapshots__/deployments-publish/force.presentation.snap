@@ -1,0 +1,11 @@
+scenario: deployments-publish/force
+
+--- stdout
+  http://plain.example.org
+  https://shop.example.com
+
+--- stderr
+✓ Release 3004 published.
+ℹ Live at: https://alpha-zone.b-cdn.test
+
+--- end

@@ -1,0 +1,19 @@
+scenario: deploy/skip-publish
+harness: spawned
+argv: scripts deploy dist/index.js 1001 --skip-publish
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  POST /compute/script/1001/code
+    body: {"Code":"export default { fetch() {} };\n"}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 

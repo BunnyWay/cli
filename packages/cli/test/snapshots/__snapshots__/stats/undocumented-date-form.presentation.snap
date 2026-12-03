@@ -1,0 +1,9 @@
+scenario: stats/undocumented-date-form
+
+--- stdout
+
+--- stderr
+✖ --from and --to do not accept "May 1 2026".
+Write YYYY-MM-DD, or YYYY-MM-DDTHH:MM with optional seconds and an optional zone (Z or +02:00). A time without a zone is UTC.
+
+--- end

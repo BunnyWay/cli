@@ -1,0 +1,8 @@
+scenario: outside/error-403-json
+
+--- stdout
+{"error":"Forbidden. You don't have permission for this action.","hint":"The key came from BUNNYNET_API_KEY. Fix it, or unset it and run `bunny login`.","status":403}
+
+--- stderr
+
+--- end

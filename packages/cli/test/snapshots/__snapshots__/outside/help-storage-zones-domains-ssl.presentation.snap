@@ -1,0 +1,37 @@
+scenario: outside/help-storage-zones-domains-ssl
+
+--- stdout
+bunny storage zones domains ssl <domain> [zone]
+
+Request a free SSL certificate for a custom domain.
+
+Positionals:
+  domain  Custom domain to secure (e.g. shop.example.com)    [string] [required]
+  zone    Storage zone name or ID                                       [string]
+
+Options:
+      --force-ssl  Force HTTP→HTTPS after issuing the certificate (default:
+                   true). Use --no-force-ssl to keep HTTP.
+                                                       [boolean] [default: true]
+      --pull-zone  Pull zone ID (required if the storage zone has multiple)
+                                                                        [number]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+Examples:
+  bunny storage zones domains ssl           Issue a free certificate and force
+  shop.example.com                          HTTPS
+  bunny storage zones domains ssl           Issue without forcing HTTPS
+  shop.example.com --no-force-ssl
+
+--- stderr
+
+--- end

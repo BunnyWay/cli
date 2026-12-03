@@ -1,0 +1,9 @@
+scenario: env-push/missing-file
+
+--- stdout
+
+--- stderr
+✖ No such file: nowhere.env.
+Pass the path to an existing .env file, or omit it to use the nearest one.
+
+--- end

@@ -1,0 +1,9 @@
+scenario: list/problem-details-text
+
+--- stdout
+
+--- stderr
+✖ The request is invalid.
+  type: must be 1 or 2
+
+--- end

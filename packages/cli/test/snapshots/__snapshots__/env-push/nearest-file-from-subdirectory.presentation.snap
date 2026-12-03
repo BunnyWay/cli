@@ -1,0 +1,29 @@
+scenario: env-push/nearest-file-from-subdirectory
+
+--- stdout
+[
+  {
+    "name": "GREETING",
+    "secret": false,
+    "action": "updated"
+  },
+  {
+    "name": "NEW_PLAIN",
+    "secret": false,
+    "action": "created"
+  },
+  {
+    "name": "DB_PASSWORD",
+    "secret": true,
+    "action": "created"
+  },
+  {
+    "name": "QUOTED",
+    "secret": false,
+    "action": "created"
+  }
+]
+
+--- stderr
+
+--- end

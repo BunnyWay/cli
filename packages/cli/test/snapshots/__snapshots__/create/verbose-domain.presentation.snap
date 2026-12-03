@@ -1,0 +1,92 @@
+scenario: create/verbose-domain
+
+--- stdout
+{
+  "id": 9001,
+  "name": "my-script",
+  "scriptType": 1,
+  "hostname": "my-script-zone.b-cdn.test",
+  "linked": true,
+  "customDomain": {
+    "hostname": "shop.example.net",
+    "cnameTarget": "my-script-zone.b-cdn.test"
+  }
+}
+
+--- stderr
+[debug] API key loaded from BUNNYNET_API_KEY
+[debug] → POST <API>/compute/script
+[debug] → Body: {
+  "Name": "my-script",
+  "ScriptType": 1,
+  "CreateLinkedPullZone": true
+}
+[debug] ← 201 Created
+[debug] ← Body: {
+  "Id": 9001,
+  "Name": "my-script",
+  "LastModified": "2026-03-05T12:00:00Z",
+  "ScriptType": 1,
+  "CurrentReleaseId": -1,
+  "EdgeScriptVariables": [],
+  "Deleted": false,
+  "LinkedPullZones": [
+    {
+      "Id": 9002,
+      "PullZoneName": "my-script-zone",
+      "DefaultHostname": "my-script-zone.b-cdn.test"
+    }
+  ],
+  "Integration": null,
+  "DefaultHostname": "my-script-zone.b-cdn.test",
+  "SystemHostname": null,
+  "DeploymentKey": "[redacted]",
+  "RepositoryId": null,
+  "IntegrationId": null,
+  "MonthlyCost": 0,
+  "MonthlyRequestCount": 0,
+  "MonthlyCpuTime": 0
+}
+[debug] API key loaded from BUNNYNET_API_KEY
+[debug] → POST <API>/pullzone/9002/addHostname
+[debug] → Body: {
+  "Hostname": "shop.example.net"
+}
+[debug] ← 204 No Content
+[debug] ← Body (no content-type): 
+[debug] → GET <API>/pullzone/9002
+[debug] ← 200 OK
+[debug] ← Body: {
+  "Id": 9002,
+  "Name": "my-script-zone",
+  "OriginUrl": "https://my-script.origin.example.net",
+  "Enabled": true,
+  "Hostnames": [
+    {
+      "Id": 9003,
+      "Value": "my-script-zone.b-cdn.test",
+      "ForceSSL": false,
+      "IsSystemHostname": true,
+      "IsManagedHostname": false,
+      "HasCertificate": true,
+      "Certificate": null,
+      "CertificateKey": null,
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 4
+    },
+    {
+      "Id": 9004,
+      "Value": "shop.example.net",
+      "ForceSSL": false,
+      "IsSystemHostname": false,
+      "IsManagedHostname": false,
+      "HasCertificate": false,
+      "Certificate": null,
+      "CertificateKey": null,
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 0
+    }
+  ]
+}
+
+--- end

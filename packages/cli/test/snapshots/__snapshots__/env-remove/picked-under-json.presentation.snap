@@ -1,0 +1,21 @@
+scenario: env-remove/picked-under-json
+
+--- stdout
+{
+  "name": "GREETING",
+  "secret": false
+}
+
+--- stderr
+- Fetching Edge Script...
+- Fetching environment variables...
+- Removing "GREETING"...
+
+--- prompts
+select: Select a variable to remove:
+  - API_TOKEN (secret)
+  - GREETING
+  - Mixed_Case
+  - REGION
+confirm: Remove variable "GREETING"? (initial: false)
+--- end

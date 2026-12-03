@@ -1,0 +1,17 @@
+scenario: env-set/asked-under-json
+
+--- stdout
+{
+  "name": "ASKED_NAME",
+  "secret": false
+}
+
+--- stderr
+- Fetching Edge Script...
+- Checking for conflicts...
+
+--- prompts
+text: Variable name:
+confirm: Is this a secret? (initial: false)
+text: Variable value:
+--- end

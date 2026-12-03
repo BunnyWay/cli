@@ -1,0 +1,31 @@
+scenario: env-push/all
+harness: spawned
+argv: scripts env push --all --id 1001
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1001/variables
+    body: {"DefaultValue":"bonjour","Name":"GREETING"}
+  PUT /compute/script/1001/variables
+    body: {"DefaultValue":"one","Name":"NEW_PLAIN"}
+  PUT /compute/script/1001/secrets
+    body: {"Name":"DB_PASSWORD","Secret":"fake-db-password-value"}
+  PUT /compute/script/1001/variables
+    body: {"DefaultValue":"two words","Name":"QUOTED"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .env 644
+      | # a comment
+      | GREETING=bonjour
+      | new_plain=one
+      | DB_PASSWORD=fake-db-password-value
+      | QUOTED="two words"
+      | 

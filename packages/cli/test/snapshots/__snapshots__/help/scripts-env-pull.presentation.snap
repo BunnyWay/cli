@@ -1,0 +1,34 @@
+scenario: help/scripts-env-pull
+
+--- stdout
+bunny scripts env pull [id]
+
+Pull environment variables to a local .env file.
+
+Positionals:
+  id  Edge Script ID (uses linked script if omitted)                    [number]
+
+Options:
+      --link   Link the directory to the picked script (use --no-link to skip
+               the prompt)                                             [boolean]
+  -f, --force  Overwrite existing .env file without prompting
+                                                      [boolean] [default: false]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+Examples:
+  bunny scripts env pull          Pull for linked script
+  bunny scripts env pull 12345    Pull by script ID
+  bunny scripts env pull --force  Overwrite without prompting
+
+--- stderr
+
+--- end

@@ -1,0 +1,11 @@
+target: init/defaults-json
+document: init
+origin: written by hand from plan 4.2, before any code
+
+{
+  "directory": "my-script",
+  "type": "standalone",
+  "template": "Empty",
+  "githubActions": false,
+  "dependenciesInstalled": true
+}

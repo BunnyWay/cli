@@ -1,0 +1,14 @@
+scenario: domains-add/ssl-refused
+
+--- stdout
+
+Point your DNS at bunny.net to activate it:
+
+
+--- stderr
+ℹ plain.example.org is already on pull zone 2001; finishing setup.
+  CNAME  plain.example.org  →  alpha-zone.b-cdn.test
+✖ Couldn't issue a certificate for plain.example.org yet: The domain is not pointing to bunny.net.
+This is normal until DNS propagates. Once it's live, run: bunny scripts domains ssl plain.example.org 1001
+
+--- end

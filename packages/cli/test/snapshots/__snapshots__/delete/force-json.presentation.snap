@@ -1,0 +1,11 @@
+scenario: delete/force-json
+
+--- stdout
+{
+  "id": 1003,
+  "deleted": true
+}
+
+--- stderr
+
+--- end

@@ -1,0 +1,9 @@
+scenario: deploy/nothing-to-publish-json
+
+--- stdout
+{"error":"Nothing to publish","status":400,"field":"Code"}
+
+--- stderr
+✓ Code uploaded.
+
+--- end

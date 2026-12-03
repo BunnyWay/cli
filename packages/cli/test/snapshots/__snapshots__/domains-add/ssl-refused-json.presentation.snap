@@ -1,0 +1,15 @@
+scenario: domains-add/ssl-refused-json
+
+--- stdout
+{
+  "hostname": "plain.example.org",
+  "pullZoneId": 2001,
+  "cnameTarget": "alpha-zone.b-cdn.test",
+  "ssl": false,
+  "forceSSL": false,
+  "sslError": "The domain is not pointing to bunny.net."
+}
+
+--- stderr
+
+--- end

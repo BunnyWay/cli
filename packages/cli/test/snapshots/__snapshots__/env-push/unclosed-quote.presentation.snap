@@ -1,0 +1,9 @@
+scenario: env-push/unclosed-quote
+
+--- stdout
+
+--- stderr
+✖ Unclosed quote in <SANDBOX>/work/.env: BAD.
+Close the quote, or the value would be pushed truncated.
+
+--- end

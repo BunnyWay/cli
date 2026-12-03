@@ -1,0 +1,8 @@
+scenario: docs/json
+
+--- stdout
+
+--- stderr
+ℹ Opening https://bunny.net/docs/scripting
+
+--- end

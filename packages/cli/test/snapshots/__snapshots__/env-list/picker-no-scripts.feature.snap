@@ -1,0 +1,18 @@
+scenario: env-list/picker-no-scripts
+harness: in-process
+argv: scripts env list
+declared changes: (none)
+terminal: yes
+answers: []
+prompts opened, in order: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script?includeLinkedPullzones=true&type=1&type=2
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

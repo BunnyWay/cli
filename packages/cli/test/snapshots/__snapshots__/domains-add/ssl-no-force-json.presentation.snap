@@ -1,0 +1,15 @@
+scenario: domains-add/ssl-no-force-json
+
+--- stdout
+{
+  "hostname": "new.example.net",
+  "pullZoneId": 2001,
+  "cnameTarget": "alpha-zone.b-cdn.test",
+  "ssl": true,
+  "forceSSL": false,
+  "sslError": null
+}
+
+--- stderr
+
+--- end

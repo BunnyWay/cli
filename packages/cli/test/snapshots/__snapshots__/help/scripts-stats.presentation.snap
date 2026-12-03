@@ -1,0 +1,39 @@
+scenario: help/scripts-stats
+
+--- stdout
+bunny scripts stats [id]
+
+Show usage statistics for an Edge Script.
+
+Positionals:
+  id  Edge Script ID (uses linked script if omitted)                    [number]
+
+Options:
+      --link    Link the directory to the picked script (use --no-link to skip
+                the prompt)                                            [boolean]
+      --from    Start: YYYY-MM-DD, or an ISO 8601 date and time (UTC unless it
+                has a zone); defaults to 30 days ago                    [string]
+      --to      End: YYYY-MM-DD, or an ISO 8601 date and time (UTC unless it has
+                a zone); defaults to today                              [string]
+      --hourly  Group statistics by hour instead of by day             [boolean]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+Examples:
+  bunny scripts stats                       Stats for the linked script (last 30
+                                            days)
+  bunny scripts stats 12345 --from          Stats over a date range
+  2026-05-01 --to 2026-05-31
+  bunny scripts stats 12345 --hourly        Hourly grouping
+
+--- stderr
+
+--- end

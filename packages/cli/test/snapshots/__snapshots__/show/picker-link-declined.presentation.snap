@@ -1,0 +1,43 @@
+scenario: show/picker-link-declined
+
+--- stdout
+ Key                Value                   
+ ID                 1001                    
+ Name               alpha-standalone        
+ Type               Standalone              
+ Default Hostname   alpha-default.b-cdn.test
+ System Hostname    alpha-system.bunny.test 
+ Current Release    3003                    
+ Last Modified      Mar 03, 2026 21:06      
+ Monthly Requests   67890                   
+ Monthly CPU Time   4321ms                  
+ Monthly Cost       $12.35                  
+
+Linked Pull Zones:
+ ID     Name         Hostname             
+ 2001   alpha-zone   alpha-zone.b-cdn.test
+
+Hostnames:
+ Hostname                        Type     SSL   Force SSL
+ https://alpha-zone.b-cdn.test   System   Yes   No       
+ http://plain.example.org        Custom   No    No       
+ https://shop.example.com        Custom   Yes   Yes      
+
+Environment Variables:
+ ID     Name         Default Value   Required
+ 4001   GREETING     hello           Yes     
+ 4002   Mixed_Case                   No      
+ 4003   REGION                       No      
+
+
+--- stderr
+- Fetching Edge Scripts...
+- Fetching hostnames...
+
+--- prompts
+select: Select a script:
+  - alpha-standalone (1001)
+  - beta-middleware (1002)
+  - gamma-bare (1003)
+confirm: Link this directory to alpha-standalone? (initial: false)
+--- end

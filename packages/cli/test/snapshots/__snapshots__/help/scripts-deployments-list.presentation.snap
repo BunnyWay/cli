@@ -1,0 +1,36 @@
+scenario: help/scripts-deployments-list
+
+--- stdout
+bunny scripts deployments list [id]
+
+List deployments for an Edge Script.
+
+Positionals:
+  id  Edge Script ID (uses linked script if omitted)                    [number]
+
+Options:
+      --link   Link the directory to the picked script (use --no-link to skip
+               the prompt)                                             [boolean]
+      --limit  Show at most this many deployments, newest first         [number]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+Examples:
+  bunny scripts deployments list            List deployments for linked script
+  bunny scripts deployments list 12345      List by script ID
+  bunny scripts deployments list --limit    The ten most recent
+  10
+  bunny scripts deployments list --output   JSON output
+  json
+
+--- stderr
+
+--- end

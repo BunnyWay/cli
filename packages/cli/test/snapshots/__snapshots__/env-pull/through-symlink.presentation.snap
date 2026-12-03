@@ -1,0 +1,9 @@
+scenario: env-pull/through-symlink
+
+--- stdout
+
+--- stderr
+✓ Wrote 3 variable(s) to <SANDBOX>/work/.bunny/.env
+⚠ Secrets are not included — their values cannot be read from the API.
+
+--- end

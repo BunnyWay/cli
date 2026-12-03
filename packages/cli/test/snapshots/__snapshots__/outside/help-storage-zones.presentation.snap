@@ -1,0 +1,33 @@
+scenario: outside/help-storage-zones
+
+--- stdout
+bunny storage zones
+
+Manage storage zones: create, list, inspect, delete.
+
+Commands:
+  bunny storage zones list                List all storage zones.  [aliases: ls]
+  bunny storage zones create [name]       Create a new storage zone.
+                                                                  [aliases: add]
+  bunny storage zones show [zone]         Show details for a storage zone.
+  bunny storage zones update [zone]       Update a storage zone's settings.
+  bunny storage zones delete [zone]       Delete a storage zone and all of its
+                                          files.           [aliases: remove, rm]
+  bunny storage zones credentials [zone]  Show connection credentials for a
+                                          storage zone.         [aliases: creds]
+  bunny storage zones domains             Manage custom domains for a storage
+                                          zone's pull zone.
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

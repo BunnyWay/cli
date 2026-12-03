@@ -1,0 +1,15 @@
+scenario: env-list/linked-at-terminal
+
+--- stdout
+ ID     Name         Value   Secret
+ 4101   API_TOKEN            Yes   
+ 4001   GREETING     hello   No    
+ 4002   Mixed_Case           No    
+ 4003   REGION               No    
+
+--- stderr
+- Fetching Edge Script...
+- Fetching environment variables...
+
+--- prompts
+--- end

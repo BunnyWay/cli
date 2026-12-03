@@ -1,0 +1,19 @@
+scenario: stats/date-range
+
+--- stdout
+ Key                   Value                  
+ Script                alpha-standalone       
+ Period                2026-05-01 → 2026-05-31
+ Total Requests        1,234,567              
+ Total CPU             7,654ms                
+ Avg CPU / Execution   1.23ms                 
+ Total Cost            $9.87                  
+
+  Mar 1, 2026  ██████████░░░░░░░░░░░░░░  100
+  Mar 2, 2026  ████████████████████████  250
+  Mar 3, 2026  ░░░░░░░░░░░░░░░░░░░░░░░░    0
+
+--- stderr
+  Requests served
+
+--- end

@@ -1,0 +1,15 @@
+scenario: outside/error-validation
+harness: spawned
+argv: dns zones list
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /dnszone?page=1&perPage=1000
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

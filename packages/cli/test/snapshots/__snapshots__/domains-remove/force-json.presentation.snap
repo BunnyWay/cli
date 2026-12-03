@@ -1,0 +1,12 @@
+scenario: domains-remove/force-json
+
+--- stdout
+{
+  "hostname": "PLAIN.example.org",
+  "pullZoneId": 2001,
+  "removed": true
+}
+
+--- stderr
+
+--- end

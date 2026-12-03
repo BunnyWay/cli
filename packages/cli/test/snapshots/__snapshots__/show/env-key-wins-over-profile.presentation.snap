@@ -1,0 +1,18 @@
+scenario: show/env-key-wins-over-profile
+
+--- stdout
+ Key                Value             
+ ID                 1003              
+ Name               gamma-bare        
+ Type               Standalone        
+ Default Hostname                     
+ System Hostname                      
+ Current Release    —                 
+ Last Modified      Dec 31, 2025 15:59
+ Monthly Requests   0                 
+ Monthly CPU Time   0ms               
+ Monthly Cost       $0.00             
+
+--- stderr
+
+--- end

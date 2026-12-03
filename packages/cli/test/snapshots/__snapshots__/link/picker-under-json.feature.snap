@@ -1,0 +1,31 @@
+scenario: link/picker-under-json
+harness: in-process
+argv: scripts link --output json
+declared changes: D4
+terminal: yes
+answers: [{"Id":1001,"Name":"alpha-standalone"}]
+prompts opened, in order:
+  select: Select script to link:
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script?includeLinkedPullzones=true&type=1&type=2
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 1001,
+      |   "name": "alpha-standalone",
+      |   "scriptType": 1
+      | }
+      | 
+json document, keys sorted:
+  {
+    "id": 1001,
+    "name": "alpha-standalone"
+  }

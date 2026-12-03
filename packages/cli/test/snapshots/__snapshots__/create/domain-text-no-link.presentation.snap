@@ -1,0 +1,24 @@
+scenario: create/domain-text-no-link
+
+--- stdout
+
+ Key        Value                    
+ ID         9001                     
+ Name       my-script                
+ Type       Standalone               
+ Hostname   my-script-zone.b-cdn.test
+
+
+Point your DNS at bunny.net to activate it:
+
+Then enable HTTPS once DNS is live:
+
+
+--- stderr
+✓ Created script "my-script" (9001).
+✓ Added shop.example.net to pull zone 9002.
+  CNAME  shop.example.net  ->  my-script-zone.b-cdn.test
+  bunny scripts domains ssl shop.example.net --id 9001
+  Deploy:  bunny scripts deploy <file>
+
+--- end
