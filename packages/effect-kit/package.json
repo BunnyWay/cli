@@ -10,7 +10,7 @@
     "./testing": "./src/testing/index.ts"
   },
   "dependencies": {
-    "@bunny.net/api-client-effect-runtime": "^1.2.1",
+    "@bunny.net/api-client-effect-runtime": "^1.2.2",
     "@effect/platform": "^0.97.1",
     "effect": "^3"
   }

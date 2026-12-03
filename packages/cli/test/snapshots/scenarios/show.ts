@@ -18,7 +18,7 @@ import {
 const zoneOutsideTheSpec = (fake: FakeApi) => {
   const zone = fake.state.pullZones.get(IDS.alphaZone);
   if (!zone) return;
-  Object.assign(zone, { EdgeScriptExecutionPhase: 3 });
+  Object.assign(zone, { EdgeScriptExecutionPhase: 9 });
   Object.assign(zone.Hostnames[1] ?? {}, {
     HasCertificate: null,
     CertificateKeyType: null,
@@ -182,7 +182,7 @@ export const showScenarios = [
   spawned(
     "show/zone-outside-the-spec",
     `scripts show ${ALPHA}`,
-    "A pull zone with a property outside its list in the spec, as staging sends some (`EdgeScriptExecutionPhase: 3`), and a hostname whose flags are null: the hostnames are listed, as before the move.",
+    "A pull zone with a property outside its list in the spec, (`EdgeScriptExecutionPhase: 9`; staging sent 3, which the client accepts since core 1.4), and a hostname whose flags are null: the hostnames are listed, as before the move.",
     { api: zoneOutsideTheSpec },
   ),
   spawned(

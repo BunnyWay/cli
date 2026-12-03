@@ -174,7 +174,7 @@ The test prints a report by route: how many of the fake's routes are tied to at 
 
 The replay starts on the seeded account without its scripts (`replayState()`), so every script it compares was written by the handler. The seeded scripts are test data and are not compared. They hold forms the recorded API did not send, so that whoever reads an answer is tried on them:
 
-- dates with a zone, with a fraction, as the zero date and as `null`, where the API sent every date it read back with no zone and no fraction;
+- dates with a zone, with a fraction, and as the zero date, where the API sent every date it read back with no zone and no fraction;
 - a script whose answer carries the nested `Integration` object (the recorded listing ties a script to a repository by `IntegrationId` and `RepositoryId` alone, with `Integration: null`), and a variable with no default value;
 - a statistics answer with no bucket at all (`gamma`), where the API sent a zero for each step of the window. A script seeded without statistics (`beta`) gets the API's answer.
 

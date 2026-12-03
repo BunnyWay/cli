@@ -101,7 +101,7 @@ This is the harness half of what must exist before any command is rewritten. The
 
   On 2026-11-23 the production recording showed that the five Compute routes decode: the adapters read every read answer of the session, the listing of a real account among them: scripts of both kinds, with and without a linked pull zone, released and never released, some tied to a repository by id. No answer carried the nested `Integration` object, so that part is still read from the fake alone. `GET /pullzone/{id}` is not recorded on production; the owner ran `show` and `deployments list` from source against production instead, and both read their pull zones. The hold was lifted that day. `GET /compute/script` is the picker's listing, for the commands that have one.
 
-- Two things about these commands are known from the recordings (staging, 2026-11-18, and production, 2026-11-23): a script that was never released carries `CurrentReleaseId: -1`, which the fake now sends, and a date arrives without a zone and means UTC. That a date may arrive as `null` or as the zero date is what the fake's seeded scripts hold, not something recorded: neither was seen. `conformance/README.md` lists what the seeded account holds beyond the recording.
+- Two things about these commands are known from the recordings (staging, 2026-11-18, and production, 2026-11-23): a script that was never released carries `CurrentReleaseId: -1`, which the fake now sends, and a date arrives without a zone and means UTC. That a date may arrive as the zero date is what the fake's seeded scripts hold, not something recorded: it was not seen. `conformance/README.md` lists what the seeded account holds beyond the recording.
 - An API that cannot be reached at all has no scenario.
 
 ## Running

@@ -1,57 +1,14 @@
-import { Option, ParseResult, Schema } from "effect";
+import { Option } from "effect";
 
-const FORM =
-  /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$/;
-
-/** The API's date for "never": year 1. */
-const NEVER = /^0001-/;
+/** The API's date for "never" is the first instant of year 1; written with an offset east of Greenwich it falls in year 0. */
+const NEVER_YEAR = 1;
 
 /**
- * An instant from a date as the API writes it. A date without a zone is
- * UTC (decided by the owner on 2026-11-14), whatever the machine's zone;
- * digits past the millisecond are cut. None for the API's zero date.
+ * The instant of a date field of an answer, as the generated client read
+ * it (a date without a zone is UTC there). The API's zero date and a field
+ * left out are both "no date".
  */
-export const instantFromWire = (
-  text: string,
-): Option.Option<Option.Option<Date>> => {
-  const match = FORM.exec(text);
-  if (match === null) return Option.none();
-  if (NEVER.test(text)) return Option.some(Option.none());
-  const [, date, time, fraction = "", zone = "Z"] = match;
-  const instant = new Date(
-    `${date}T${time}.${fraction.slice(0, 3).padEnd(3, "0")}${zone}`,
-  );
-  return Number.isNaN(instant.getTime())
+export const instantOf = (date: Date | undefined): Option.Option<Date> =>
+  date === undefined || date.getUTCFullYear() <= NEVER_YEAR
     ? Option.none()
-    : Option.some(Option.some(instant));
-};
-
-/**
- * A date field of an answer, read as text and not by the generated
- * schema, which parses a date without a zone in the machine's zone.
- * `null` and the zero date are both "no date".
- */
-export const WireInstant = Schema.transformOrFail(
-  Schema.NullOr(Schema.String),
-  Schema.OptionFromSelf(Schema.ValidDateFromSelf),
-  {
-    strict: true,
-    decode: (text, _options, ast) =>
-      text === null
-        ? ParseResult.succeed(Option.none())
-        : Option.match(instantFromWire(text), {
-            onNone: () =>
-              ParseResult.fail(
-                new ParseResult.Type(ast, text, "not a date the API writes"),
-              ),
-            onSome: ParseResult.succeed,
-          }),
-    encode: (instant) =>
-      ParseResult.succeed(
-        Option.match(instant, {
-          onNone: () => null,
-          onSome: (date) => date.toISOString(),
-        }),
-      ),
-  },
-);
+    : Option.some(date);

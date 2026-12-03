@@ -1,12 +1,7 @@
 import { describe, expect } from "bun:test";
-import { BunnyCompute } from "@bunny.net/api-client-effect-compute";
-import {
-  apiClient,
-  describeKnownCause,
-  NotLoggedIn,
-} from "@bunny.net/effect-kit/api";
+import { describeKnownCause, NotLoggedIn } from "@bunny.net/effect-kit/api";
 import { effectTest, fakeApi } from "@bunny.net/effect-kit/testing";
-import { Context, Effect, Layer, Option, Redacted } from "effect";
+import { Context, Effect, Either, Layer, Option } from "effect";
 import { SecretId } from "../../environment/domain/env-entry.ts";
 import { EnvironmentRepository } from "../../environment/ports/environment-repository.ts";
 import { scriptingLayer } from "../../live.ts";
@@ -655,41 +650,98 @@ describe("a script that was never released", () => {
   );
 });
 
-describe("the date workaround", () => {
-  // When this fails, the generated client has learnt to read a date without a zone as UTC: delete the copies in `compute-api.ts`, their test file and this block.
+describe("a script's date", () => {
   effectTest(
-    "the generated client still reads a date without a zone in the machine's zone, which is why the workaround exists",
+    "sent as the zero date or left out is no date, read alone and in the listing",
     () =>
       Effect.gen(function* () {
-        const zone = process.env.TZ;
-        process.env.TZ = "America/New_York";
-        try {
-          const fake = createFakeApi({ validKeys: [TEST_KEY] });
-          const mounted = yield* fakeApi(fake.handle).inMemory;
-          const generated = yield* Effect.provide(
-            Effect.flatten(
-              apiClient(
-                BunnyCompute,
-                Effect.succeed({
-                  credential: Redacted.make(TEST_KEY),
-                  baseUrl: mounted.baseUrl,
-                }),
-              ),
-            ),
-            mounted.http,
+        for (const fields of [{ LastModified: "0001-01-01T00:00:00" }, {}]) {
+          const { fake, services } = yield* scriptingOverFake("in memory");
+          const body = { Id: SEEDED.alpha, Name: "alpha", ScriptType: 1 };
+          fake.faults.push(
+            {
+              method: "GET",
+              path: scriptPath(SEEDED.alpha),
+              status: 200,
+              body: { ...body, ...fields },
+            },
+            {
+              method: "GET",
+              path: "/compute/script",
+              status: 200,
+              body: { Items: [{ ...body, ...fields }] },
+            },
           );
-          // Alpha's `LastModified` is seeded without a zone: 2026-03-04T05:06:07.891.
-          const answer =
-            yield* generated.getEdgeScriptByIdEndpointGetEdgeScriptById({
-              path: { id: SEEDED.alpha },
-            });
-          expect(answer.value.LastModified?.toISOString()).not.toBe(
-            "2026-03-04T05:06:07.891Z",
-          );
-        } finally {
-          if (zone === undefined) delete process.env.TZ;
-          else process.env.TZ = zone;
+          const scripts = Context.get(services, ScriptRepository);
+          const read = yield* scripts.get(SEEDED.alpha);
+          const listed = yield* scripts.list;
+          expect(Option.isNone(read.lastModified)).toBe(true);
+          expect(listed.map((one) => Option.isNone(one.lastModified))).toEqual([
+            true,
+          ]);
         }
       }),
   );
+
+  // The generated client hands any text but the zone-less ISO form to `new Date`, so forms the API does not
+  // write are read where the adapter's own parser refused them until compute 1.3. Words are still refused.
+  effectTest(
+    "in a form the API does not write is read when `new Date` reads it, and is drift when it does not",
+    () =>
+      Effect.gen(function* () {
+        const read = (LastModified: string) =>
+          Effect.gen(function* () {
+            const { fake, services } = yield* scriptingOverFake("in memory");
+            fake.faults.push({
+              method: "GET",
+              path: scriptPath(SEEDED.alpha),
+              status: 200,
+              body: {
+                Id: SEEDED.alpha,
+                Name: "alpha",
+                ScriptType: 1,
+                LastModified,
+              },
+            });
+            return yield* Effect.either(
+              Context.get(services, ScriptRepository).get(SEEDED.alpha),
+            );
+          });
+        const dateOnly = yield* read("2026-03-04");
+        expect(
+          Either.isRight(dateOnly) &&
+            Option.getOrUndefined(dateOnly.right.lastModified)?.toISOString(),
+        ).toBe("2026-03-04T00:00:00.000Z");
+        const words = yield* read("last week");
+        expect(Either.isLeft(words) && words.left._tag).toBe("ApiDrift");
+      }),
+  );
+});
+
+describe("a date without a zone", () => {
+  // The API writes most dates that way and means UTC. The generated client reads them so since compute 1.3.
+  effectTest("is read as UTC, whatever the machine's zone", () => {
+    const zone = process.env.TZ;
+    return Effect.gen(function* () {
+      const seen: (string | undefined)[] = [];
+      for (const tz of ["UTC", "America/New_York", "Asia/Kolkata"]) {
+        process.env.TZ = tz;
+        const { services } = yield* scriptingOverFake("in memory");
+        // Alpha's `LastModified` is seeded without a zone: 2026-03-04T05:06:07.891.
+        const script = yield* Context.get(services, ScriptRepository).get(
+          SEEDED.alpha,
+        );
+        seen.push(Option.getOrUndefined(script.lastModified)?.toISOString());
+      }
+      expect(seen).toEqual(Array(3).fill("2026-03-04T05:06:07.891Z"));
+    }).pipe(
+      // A `finally` around a `yield*` does not run when the effect fails.
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (zone === undefined) delete process.env.TZ;
+          else process.env.TZ = zone;
+        }),
+      ),
+    );
+  });
 });

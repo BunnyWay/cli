@@ -141,21 +141,6 @@ function answer<S extends Schema.Schema.AnyNoContext>(
   return response;
 }
 
-/**
- * An answer that holds what the spec does not allow, on purpose (see
- * `Beyond` in `wire.ts`). Its body is not typed. It is still tied to its
- * schema, and `spec.test.ts` names each value that does not decode.
- */
-function answerBeyondSpec(
-  schema: Schema.Schema.AnyNoContext,
-  status: number,
-  body: unknown,
-): Response {
-  const response = json(status, body);
-  SPEC.set(response, schema);
-  return response;
-}
-
 function empty(status: number): Response {
   return new Response(null, { status });
 }
@@ -500,8 +485,7 @@ const routes: Array<[string, RegExp, Route]> = [
     /^\/compute\/script\/(\d+)\/releases$/,
     ({ state, params, url }) =>
       withScript(state, params[0], (entry) =>
-        // A release never published holds `DatePublished: null`.
-        answerBeyondSpec(
+        answer(
           GetEdgeScriptReleaseEndpointGetReleasesResponseStatus200,
           200,
           releaseListing(entry, url, state.pagedReleases),

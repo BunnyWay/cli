@@ -14,7 +14,7 @@ import {
   type ScriptVariable,
   VariableId,
 } from "../domain/script.ts";
-import { WireInstant } from "./wire-instant.ts";
+import { instantOf } from "./wire-instant.ts";
 
 /**
  * What this package needs an answer to hold, beyond what the spec asks:
@@ -55,7 +55,7 @@ const WireOverview = Schema.Struct({
   Id: ScriptId,
   Name: Schema.String,
   ScriptType: Schema.Literal(0, 1, 2),
-  LastModified: Schema.optional(WireInstant),
+  LastModified: Schema.optional(Schema.ValidDateFromSelf),
   DefaultHostname: absent(Schema.String),
   SystemHostname: absent(Schema.String),
   // The API sends -1 for "none": a number that is not a release id is read as no release.
@@ -115,7 +115,7 @@ const overviewOf = (wire: typeof WireOverview.Type): ScriptOverview => ({
   id: wire.Id,
   name: wire.Name,
   kind: kindWithCode(wire.ScriptType),
-  lastModified: wire.LastModified ?? Option.none(),
+  lastModified: instantOf(wire.LastModified),
   defaultHostname: Option.fromNullable(wire.DefaultHostname),
   systemHostname: Option.fromNullable(wire.SystemHostname),
   currentRelease: Schema.decodeUnknownOption(ReleaseId)(wire.CurrentReleaseId),

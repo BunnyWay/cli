@@ -40,7 +40,7 @@ const longHistory = (fake: FakeApi, count: number, paged = true) => {
     CommitSha: null,
     Status: 0 as const,
     DateReleased: "2026-03-01T00:00:00Z",
-    DatePublished: null,
+    DatePublished: "0001-01-01T00:00:00",
   }));
 };
 
@@ -239,7 +239,7 @@ for (const mount of MOUNTS) {
               CommitSha: null,
               Status: 0 as const,
               DateReleased: "2026-03-01T00:00:00Z",
-              DatePublished: null,
+              DatePublished: "0001-01-01T00:00:00",
             }),
           );
           expect(
@@ -274,6 +274,12 @@ for (const mount of MOUNTS) {
         "[0].DateReleased",
       ],
       [
+        // The spec has no `null` there and no recording shows one: the API writes its zero date.
+        "a release whose date is null",
+        { Id: 1, DatePublished: null },
+        "[0].DatePublished",
+      ],
+      [
         "a release whose status the spec does not list",
         { Id: 1, Status: 7 },
         "[0].Status",
@@ -305,7 +311,7 @@ for (const mount of MOUNTS) {
     }
 
     effectTest(
-      "dates sent as null, left out, or as the zero date are all no date, and a release with no status is archived",
+      "dates left out or sent as the zero date are no date, and a release with no status is archived",
       () =>
         Effect.gen(function* () {
           const { fake, services } = yield* scriptingOverFake(mount);
@@ -315,7 +321,6 @@ for (const mount of MOUNTS) {
             status: 200,
             body: {
               Items: [
-                { Id: 1, DateReleased: null, DatePublished: null },
                 { Id: 2 },
                 {
                   Id: 3,
@@ -335,7 +340,7 @@ for (const mount of MOUNTS) {
               Option.isNone(release.releasedAt),
               Option.isNone(release.publishedAt),
             ]),
-          ).toEqual(Array(3).fill(["archived", true, true]));
+          ).toEqual(Array(2).fill(["archived", true, true]));
         }),
     );
 

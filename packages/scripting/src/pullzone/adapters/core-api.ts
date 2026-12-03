@@ -21,15 +21,17 @@ import { Effect, Schema } from "effect";
  * The core client as this context uses it: one operation, reading a pull
  * zone, declared again with a narrower answer.
  *
- * WORKAROUND, to remove when the spec in `bunnynet-typescript` describes
- * what the API sends. The generated operation decodes the whole pull
+ * WORKAROUND, to remove when a recorded pull-zone session shows that real
+ * zones decode whole. The generated operation decodes the whole pull
  * zone, some two hundred properties with twenty closed lists of numbers
- * among them, and refuses all of it when one is out of its list. Real
- * zones are (seen on staging by a read-only probe, 2026-11-18: `EdgeScriptExecutionPhase:
- * 3`, where the spec lists 0 to 2), and with them went the hostnames,
- * which is all this context reads. So the answer is declared here as its
- * hostnames and nothing else; whatever else a zone carries is not looked
- * at. The rest of the descriptor is the generated one, copied because the
+ * among them, and refuses all of it when one is out of its list. A real
+ * zone was (seen on staging by a read-only probe, 2026-11-18:
+ * `EdgeScriptExecutionPhase: 3`, which the client accepts since core 1.4),
+ * and with it went the hostnames, which is all this context reads. No
+ * pull-zone session is recorded, so nothing says that was the only one. So
+ * the answer is declared here as its hostnames and nothing else; whatever
+ * else a zone carries is not looked at. The rest of the descriptor is the
+ * generated one, copied because the
  * client does not export it. `core-api.test.ts` holds the copy to the
  * generated operation: its input and failures by type, and the request it
  * sends by sending the same input through both.

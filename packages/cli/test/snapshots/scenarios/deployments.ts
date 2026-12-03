@@ -28,7 +28,7 @@ const longHistory = (count: number) => (fake: FakeApi) => {
     CommitSha: null,
     Status: 0 as const,
     DateReleased: "2026-03-01T00:00:00Z",
-    DatePublished: null,
+    DatePublished: "0001-01-01T00:00:00",
   }));
 };
 
@@ -36,7 +36,7 @@ export const deploymentsScenarios = [
   spawned(
     "deployments-list/text",
     `scripts deployments list ${ALPHA}`,
-    "The table without the deleted release; dates rendered in the pinned non-UTC zone, including one without a zone, the zero date and a null.",
+    "The table without the deleted release; dates rendered in the pinned non-UTC zone, including one without a zone and the zero date.",
   ),
   spawned(
     "deployments-list/json",
@@ -112,7 +112,7 @@ export const deploymentsScenarios = [
           CommitSha: null,
           Status: 0 as const,
           DateReleased: "2026-03-01T00:00:00Z",
-          DatePublished: null,
+          DatePublished: "0001-01-01T00:00:00",
         }));
       },
     },
@@ -239,7 +239,7 @@ export const deploymentsScenarios = [
           CommitSha: null,
           Status: 0 as const,
           DateReleased: "2026-03-01T00:00:00Z",
-          DatePublished: null,
+          DatePublished: "0001-01-01T00:00:00",
         }));
         entry.releases = [...filler, ...entry.releases];
       },

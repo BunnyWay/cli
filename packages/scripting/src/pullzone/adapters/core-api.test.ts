@@ -85,11 +85,16 @@ describe("the pull-zone read declared again for the core client", () => {
   );
 });
 
-/** A zone as staging sends some: sound hostnames, and a property outside its list in the spec. */
+/**
+ * A zone with sound hostnames and a property outside its list in the spec.
+ * Staging sent one with phase 3, which the client accepts since core 1.4;
+ * 9 stands for the next value the spec does not list. The `null`s of the
+ * hostname are not recorded anywhere: they are what the adapter lets pass.
+ */
 const outOfSpec = {
   Id: SEEDED_ZONES.alpha,
   Name: "alpha-zone",
-  EdgeScriptExecutionPhase: 3,
+  EdgeScriptExecutionPhase: 9,
   Hostnames: [
     {
       Id: 1,
@@ -140,8 +145,8 @@ for (const mount of MOUNTS) {
 }
 
 describe("the workaround's reason", () => {
-  // When this fails, the generated client reads such a zone itself: delete `core-api.ts`, this file, and build the adapter on `BunnyCore` again.
-  effectTest("the generated client still refuses that zone whole", () =>
+  // What the narrowing is for. It goes when a recorded pull-zone session shows real zones decode whole: then delete `core-api.ts`, this file, and build the adapter on `BunnyCore` again.
+  effectTest("the generated client refuses that zone whole", () =>
     Effect.gen(function* () {
       const http = bunnyHttpClient({
         userAgent: "scripting-test/0.0.0",

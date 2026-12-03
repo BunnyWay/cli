@@ -9,7 +9,7 @@
  *   that each still fits the spec.
  * - `Beyond`: the fake sends what the spec does not allow. These are the
  *   deliberate disagreements, and `spec.test.ts` lists the answers they
- *   reach.
+ *   reach. There is none today.
  *
  * The types say only what the spec says. Where the recording corrected the
  * fake, the spec allowed both answers (a date with no zone is still a
@@ -80,14 +80,7 @@ export type WireSecret = Sent<
   { Name: string }
 >;
 
-export type WireRelease = Sent<
-  Wire<typeof EdgeScriptReleaseModel>,
-  Unchanged,
-  {
-    /** `null` for a release that was never published. The spec has no `null` there and no recording shows one; the adapter reads it as "no date". */
-    DatePublished: string | null;
-  }
->;
+export type WireRelease = Sent<Wire<typeof EdgeScriptReleaseModel>, Unchanged>;
 
 export type WireLinkedPullZone = Sent<
   Wire<typeof LinkedPullZone>,

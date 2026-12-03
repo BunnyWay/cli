@@ -6,7 +6,7 @@ import {
 import { Effect, Option, Schema } from "effect";
 import { type Compute, OPERATIONS } from "../../script/adapters/compute-api.ts";
 import { missingScript } from "../../script/adapters/wire.ts";
-import { WireInstant } from "../../script/adapters/wire-instant.ts";
+import { instantOf } from "../../script/adapters/wire-instant.ts";
 import { ReleaseId } from "../../script/domain/script.ts";
 import type { Release } from "../domain/release.ts";
 import type { ReleaseRepositoryService } from "../ports/release-repository.ts";
@@ -24,8 +24,8 @@ const WireRelease = Schema.Struct({
   AuthorEmail: absent(Schema.String),
   CommitSha: absent(Schema.String),
   Status: Schema.optional(Schema.Literal(0, 1)),
-  DateReleased: Schema.optional(WireInstant),
-  DatePublished: Schema.optional(WireInstant),
+  DateReleased: Schema.optional(Schema.ValidDateFromSelf),
+  DatePublished: Schema.optional(Schema.ValidDateFromSelf),
 });
 
 const WirePage = Schema.Struct({
@@ -42,8 +42,8 @@ const releaseOf = (wire: typeof WireRelease.Type): Release => ({
   authorEmail: Option.fromNullable(wire.AuthorEmail),
   note: Option.fromNullable(wire.Note),
   commitSha: Option.fromNullable(wire.CommitSha),
-  releasedAt: wire.DateReleased ?? Option.none(),
-  publishedAt: wire.DatePublished ?? Option.none(),
+  releasedAt: instantOf(wire.DateReleased),
+  publishedAt: instantOf(wire.DatePublished),
 });
 
 /** How many pages a limit may read at most. A history longer than this is cut there. */

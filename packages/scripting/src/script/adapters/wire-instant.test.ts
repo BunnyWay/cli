@@ -1,57 +1,46 @@
 import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
-import { instantFromWire } from "./wire-instant.ts";
+import { instantOf } from "./wire-instant.ts";
 
-const read = (text: string): string =>
-  Option.match(instantFromWire(text), {
-    onNone: () => "not a date",
-    onSome: Option.match({
-      onNone: () => "never",
-      onSome: (instant) => instant.toISOString(),
-    }),
+describe("instantOf", () => {
+  test("a date is kept as it is", () => {
+    const date = new Date("2026-03-04T05:06:07.891Z");
+    expect(instantOf(date)).toEqual(Option.some(date));
   });
 
-describe("instantFromWire", () => {
-  test.each([
-    ["no zone is UTC", "2026-03-04T05:06:07.891", "2026-03-04T05:06:07.891Z"],
-    ["no zone, no fraction", "2026-03-04T05:06:07", "2026-03-04T05:06:07.000Z"],
-    ["Z", "2026-03-04T05:06:07Z", "2026-03-04T05:06:07.000Z"],
-    [
-      "an offset is converted",
-      "2026-03-04T05:06:07+02:00",
-      "2026-03-04T03:06:07.000Z",
-    ],
-    [
-      "seven digits are cut to milliseconds",
-      "2026-01-02T03:04:05.1234567Z",
-      "2026-01-02T03:04:05.123Z",
-    ],
-    [
-      "one digit is tenths",
-      "2026-03-03T23:45:10.5",
-      "2026-03-03T23:45:10.500Z",
-    ],
-    ["the zero date is never", "0001-01-01T00:00:00", "never"],
-    ["the zero date with a zone is never", "0001-01-01T00:00:00Z", "never"],
-    ["a date alone is not what the API writes", "2026-03-04", "not a date"],
-    ["words", "yesterday", "not a date"],
-    ["month 13", "2026-13-04T05:06:07", "not a date"],
-    ["nothing", "", "not a date"],
-  ])("%s", (_name, text, expected) => {
-    expect(read(text)).toBe(expected);
+  test("the API's zero date is no date, whatever its time of day", () => {
+    expect(instantOf(new Date("0001-01-01T00:00:00Z"))).toEqual(Option.none());
+    expect(instantOf(new Date("0001-01-01T05:30:00Z"))).toEqual(Option.none());
   });
 
-  test("the machine's zone does not matter", () => {
+  test("the zero date is no date in any zone of the machine", () => {
     const zone = process.env.TZ;
     try {
       const seen = ["UTC", "America/New_York", "Asia/Kolkata"].map((tz) => {
         process.env.TZ = tz;
-        return read("2026-03-04T05:06:07.891");
+        return [
+          Option.isNone(instantOf(new Date("0001-01-01T00:00:00Z"))),
+          Option.isNone(instantOf(new Date("0001-12-31T23:59:59Z"))),
+          // The zero date written with an offset east of Greenwich falls in year 0.
+          Option.isNone(instantOf(new Date("0001-01-01T00:00:00+02:00"))),
+          // The first instant of year 2 is year 1 on a clock west of Greenwich.
+          Option.isNone(instantOf(new Date("0002-01-01T00:00:00Z"))),
+        ];
       });
-      expect(seen).toEqual(Array(3).fill("2026-03-04T05:06:07.891Z"));
+      expect(seen).toEqual(Array(3).fill([true, true, true, false]));
     } finally {
       if (zone === undefined) delete process.env.TZ;
       else process.env.TZ = zone;
     }
+  });
+
+  test("a field left out is no date", () => {
+    expect(instantOf(undefined)).toEqual(Option.none());
+  });
+
+  test("year 2 is a date", () => {
+    expect(Option.isSome(instantOf(new Date("0002-01-01T00:00:00Z")))).toBe(
+      true,
+    );
   });
 });

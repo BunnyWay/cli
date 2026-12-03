@@ -6,7 +6,7 @@
  *
  * The seeded scripts hold more than the API was seen to send: a Git
  * integration, a variable with no default value, and dates in several forms
- * (with a zone, with a fraction, the zero date, none at all), where the
+ * (with a zone, with a fraction, the zero date), where the
  * recorded API sends dates with no zone and no fraction on every read. They
  * are there so that whoever reads an answer is tried on each form. The
  * conformance replay therefore runs on an account with no seeded script: what
@@ -233,7 +233,7 @@ export function seedState(): FakeState {
         CommitSha: null,
         Status: 0,
         DateReleased: "2026-03-01T08:00:00Z",
-        DatePublished: null,
+        DatePublished: "0001-01-01T00:00:00",
       },
     ],
     code: CANARY.releaseCode,

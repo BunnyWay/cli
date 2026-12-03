@@ -1,8 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type {
-  EdgeScriptReleaseModel,
-  EdgeScriptVariableModel,
-} from "@bunny.net/api-client-effect-compute";
+import type { EdgeScriptVariableModel } from "@bunny.net/api-client-effect-compute";
 import type { PullZoneModel } from "@bunny.net/api-client-effect-core";
 import { Either, ParseResult, Schema } from "effect";
 import { createFakeApi, ROUTE_PATTERNS, specOf } from "./handler.ts";
@@ -12,7 +9,6 @@ import type {
   Wire,
   WireHostname,
   WireIntegration,
-  WireRelease,
   WireScript,
   WireStorageZone,
 } from "./wire.ts";
@@ -20,8 +16,9 @@ import type {
 /**
  * The fake's success answers against the generated clients, Compute and Core: each one
  * is decoded with the schema of its operation and status, and a key the spec
- * does not have is an error. An answer that does not decode is a deliberate
- * disagreement and is named in `BEYOND_SPEC`, with its reason in `wire.ts`.
+ * does not have is an error. An answer that does not decode would be a
+ * deliberate disagreement, named in `BEYOND_SPEC` with its reason in
+ * `wire.ts`; there is none today.
  *
  * This holds the fake to the spec: when a client upgrade changes a schema,
  * the answer that no longer fits fails here. It does not hold the fake to the
@@ -32,10 +29,7 @@ import type {
 const KEY = "spec-test-key";
 
 /** Values that do not decode, as `route: path of the value, and what it is`. */
-const BEYOND_SPEC = [
-  // A release never published. The spec has no `null` there; the adapter reads it as "no date".
-  "GET /compute/script/{id}/releases: Items.[n].DatePublished is null",
-];
+const BEYOND_SPEC: string[] = [];
 
 /** One request and what its answer did against the schema. */
 interface Exchange {
@@ -257,11 +251,11 @@ describe("the fake's wire types", () => {
       Private: "yes",
       TemplateUrl: null,
     };
-    // The one disagreement is real: a release as the fake holds it is not a release of the spec.
-    const fits = (_: Wire<typeof EdgeScriptReleaseModel>): void => {};
-    const release = {} as WireRelease;
-    // @ts-expect-error `DatePublished` may be null in the fake
-    fits(release);
+    // A disagreement is real: a variable whose name may be a number is not a variable of the spec.
+    const fits = (_: Variable): void => {};
+    const beyond = {} as Sent<Variable, Unchanged, { Name: number }>;
+    // @ts-expect-error `Name` is a number here
+    fits(beyond);
     // A script's integration is the whole one, not the spec's with optional keys.
     // @ts-expect-error an integration needs its three keys
     const integration: WireScript["Integration"] = {};
