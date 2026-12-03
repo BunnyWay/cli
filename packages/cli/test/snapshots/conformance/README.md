@@ -88,9 +88,22 @@ The plan the tool prints lists the pull zone on its own line. Read it in a dry r
 
 ### The `pullzone` session
 
+**`fixtures/pullzone.json` is staging's**, recorded on 2026-11-25 without `--issue`, on a pull zone holding its system hostname alone and a domain nothing points at; production's is to replace it once the owner has run the session there. Its error sentences are kept where they are on the sanitiser's list (six joined it that day, read by the owner); the sentence of a refused certificate names the domain and is replaced, so the fake's copy of it is held by nothing; nor are the `Field` values (one word is never kept) and the code `pullZone.not_found` (its capital), which the fake also carries by hand. `sanitise.test.ts` compares its findings (status and kind of every answer, the error text kept, what the session settles) with the fake's own run.
+
 It adds `--domain` to the pull zone, reads the zone, tries a duplicate and an invalid hostname, sets Force SSL on and off, requests a certificate, removes the hostname, and reads the zone again. It lists DNS zones and searches them for the domain. It stops before changing anything if the domain is already on the zone: it only removes what it added.
 
 Force SSL is only set on the hostname the session added, and ends on the value that hostname started with.
+
+What it may leave on your zone is decided by reading the zone, never by what a request answered:
+
+- The first read must be a readable pull zone of the id you gave, with its list of hostnames. If it is not, the session stops before writing anything. Every hostname in that list is yours, and the session never removes one of them.
+- At the end the zone is read again. A hostname that is there now and was not at the start is new. If the session added it, or may have (an add that was not answered, or was answered with an error), it is removed, and the zone is read once more to see that it is gone. If the session's add was refused, or the name is one the session never sent, it is **left and named** under `NOT REMOVED`: someone else may have put it there.
+- If the zone cannot be read at the end, the run says so and lists the names to look for. It does not conclude that nothing is left. A read that no longer lists a hostname the zone had at the start counts as unreadable, and so does an empty list on a zone that had hostnames.
+- If a hostname is not listed at the end but every answer to removing it was a refusal or an error, the run says so: the list may be behind.
+- If an add was not answered, or was answered with anything that is neither a success nor a refusal (a 5xx, say), the session cannot know whether it was applied or is still on its way. It waits two seconds, reads the zone, and removes the name if it is there. Either way it tells you under "The session cannot vouch for everything", and the run fails: an add that lands later than the pause is not seen, and a name removed this way could have been added by someone else at that moment. Read the zone yourself afterwards.
+- One answer is the exception: a **500 to the add of the invalid hostname**, which is what staging was recorded to answer. It is taken for the API's way of refusing that name, so there is no pause and no notice, and the run is clean when the name is not on the zone. If the name is on the zone all the same it is removed, and the run says so and fails. Any other status for that name, and a 500 for any other name, is treated as the bullet above says. Only the status is read: a 500 from something in front of the API is taken the same way, and if that add were applied later than the session's last read the run would end on the all-clear with the name on the zone. This is why you read the zone yourself after the run, and look for the invalid name too.
+- The first read must list at least one hostname: a pull zone always has its system hostname.
+- If either certificate request that should be refused is **granted**, the session stops and says so. The capture may then hold what a zone answers once it has a certificate: delete it, do not sanitise it.
 
 The certificate step depends on `--issue`:
 
@@ -123,7 +136,7 @@ The fixture is built by allowlist. Nothing is kept because it looked harmless; e
 - for a date-like string, its format class only: zoned with `Z`, zoned with an offset, zone-less, date only, the zero date `0001-01-01T00:00:00`, and the count of fractional digits (the fixture keeps the count; the comparison below only asks whether there is a fraction);
 - the value of `ScriptType`, `Status`, `CertificateProvisionType` and `CertificateKeyType`, when it is an integer from 0 to 255;
 - `ErrorKey` and `Field` at the top level of an error body, when they are a code: at least two words joined by `.` or `_`, 64 characters at most, every word either a word of the spec's property names or on the short list `ERROR_CODE_WORDS` in `sanitise.ts`, nothing the session sent and nothing the scan stops on. A single word is always replaced (so `Field: "Hostname"` becomes `"string"`): one word could be a zone's name or a person's;
-- `Message` at the top level of an error body, only when it is word for word on the list `KEPT_ERROR_MESSAGES` in `sanitise.ts`. Every other message is replaced. The list holds the four fixed sentences Compute sends for something that is not there and for a refused key. A message is free text and can name a zone, a script or a person: read it in the raw capture, and add it to the list only if it names nothing;
+- `Message` at the top level of an error body, only when it is word for word on the list `KEPT_ERROR_MESSAGES` in `sanitise.ts`. Every other message is replaced. The list holds ten fixed sentences: four Compute sends for something that is not there and for a refused key, and six Core sent in the pull-zone session (a refused key, a pull zone or a hostname that is not there, a hostname already registered, one that does not support SSL, and the sentence of its 500). A message is free text and can name a zone, a script or a person: read it in the raw capture, and add it to the list only if it names nothing;
 - query values of `type`, `page`, `perPage`, `hourly` and `includeLinkedPullzones`;
 - the status, and the content type when it is a plain media type with an optional charset.
 
@@ -169,7 +182,7 @@ A hostname the CLI prints itself goes in `ALLOWED_HOSTNAMES` in `scan.ts`; a fil
 
 It searches the fixtures, every snapshot, the fake API's `seed.ts` and `handler.ts`, and `../scenarios/` (the places a recorded value gets written back by hand). Each literal is searched plain, JSON-escaped, URL-encoded once and twice, hex-encoded, and base64-encoded at every alignment. It prints one count per literal, named by its line number and length, and exits 1 unless every count is 0. Those counts go in the review brief.
 
-Then commit `fixtures/`. Remove from `FROM_SPEC` in `packages/scripting/src/testing/fake-api/handler.ts` the routes the conformance report lists as tied: the conformance test fails while one is left. Add the new fixture and its findings to the list in `scan.test.ts` that holds which files the scan reads.
+Then commit `fixtures/`. Remove from `FROM_SPEC` in `packages/scripting/src/testing/fake-api/handler.ts` the routes the conformance report lists as tied: the conformance test fails while one is left. Add the new fixture and its findings to the list in `scan.test.ts` that holds which files the scan reads, and the fixture to the two lists in `sanitise.test.ts` (the rule on every text of a committed fixture, and the kept messages each fixture must carry); give its findings a test there that compares them with the fake's own run.
 
 ## What the conformance test does with a fixture
 
@@ -195,6 +208,7 @@ The test prints a report by route: how many of the fake's routes are tied to at 
 
 The replay starts on the seeded account without its scripts (`replayState()`), so every script it compares was written by the handler. The seeded scripts are test data and are not compared. They hold forms the recorded API did not send, so that whoever reads an answer is tried on them:
 
+- for pull zones, answers no session asked for: a write to a zone that is not there (answered like the recorded read of one), the removal of a system hostname (an invented code), a hostname another zone holds (answered like a duplicate on the same zone), a malformed name other than the one recorded (answered 500 like it), a rejected key on `/dnszone` and `/storagezone` (answered like the recorded one on a pull-zone read), a DNS zone search that matches any part of a zone's domain, and everything a certificate changes: the six steps of a run with `--issue` have no exchange in the fixture;
 - dates with a zone, with a fraction, and as the zero date, where the API sent every date it read back with no zone and no fraction;
 - a script whose answer carries the nested `Integration` object (the recorded listing ties a script to a repository by `IntegrationId` and `RepositoryId` alone, with `Integration: null`), and a variable with no default value;
 - a statistics answer with no bucket at all (`gamma`), where the API sent a zero for each step of the window. A script seeded without statistics (`beta`) gets the API's answer;
@@ -219,7 +233,7 @@ Written from the spec, by hand, as an exchange with `"source": "spec"` in the fi
 - **A script whose answer carries the `Integration` object.** The session creates a plain script, and the listing of the recorded account sends `Integration: null` even for a script tied to a repository.
 - **A release that was never published.** The API has no call the commands use that makes one: every publish makes a release, with or without an upload before it, and an upload alone makes none. The findings say whether a release is listed between the first upload and the publish that follows it (on staging it was: the publish sent before the upload had made it), and which forms of `DatePublished` were seen.
 - **"Issued, but the zone shows no certificate"**: the API answers 200 and the hostname has no certificate afterwards. It needs an overlapping wildcard hostname on another pull zone.
-- **The Bunny DNS branch**, if no DNS zone on the account matches the domain. The findings say whether `dnszone/search` returned a zone.
+- **The Bunny DNS branch.** The commands find a domain's zone by listing every zone and taking the longest parent (`core/hostnames/bunny-dns.ts`), and the listing is recorded. They send `GET /dnszone?search=` once, for the id of a zone they have just created; no session creates a zone, and both recorded searches returned none, so a search that returns a zone is in no fixture. The findings say whether `dnszone/search` returned a zone.
 - **The default page size of releases.** The spec says 1000; the session makes a handful of releases, so it shows the order and that they fit in one answer, and no more.
 - **Statistics values.** The throwaway script serves no traffic, so the charts hold zeros or nothing, and `stats` needs a recording on a script with traffic to show a non-zero bucket.
-- **A server error** (5xx), and a 401 for a missing key as opposed to a wrong one.
+- **A server error** (5xx) other than the one the API gave by itself: the pull-zone fixture holds the 500 staging answered to an invalid hostname. And a 401 for a missing key as opposed to a wrong one.

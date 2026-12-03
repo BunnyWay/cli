@@ -149,7 +149,7 @@ export const domainsScenarios = [
   spawned(
     "domains-add/invalid-name",
     `scripts domains add not_a_domain ${ALPHA}`,
-    "A name the API refuses.",
+    "A name the fake takes for malformed. The API was recorded answering 500 to one such name (a space and a `!`), not to this one: the fake answers alike for every name its pattern rejects.",
   ),
   spawned(
     "domains-add/reread-fails-json",
@@ -187,6 +187,7 @@ export const domainsScenarios = [
     "domains-add/ssl-refused-json",
     `scripts domains add plain.example.org ${ALPHA} --ssl --output json`,
     "A result with exit 1: the document with `sslError`, exit 1.",
+    { declared: ["D20"] },
   ),
   spawned(
     "domains-add/ssl-no-certificate-json",
@@ -260,6 +261,7 @@ export const domainsScenarios = [
     "domains-ssl/refused-json",
     `scripts domains ssl plain.example.org ${ALPHA} --output json`,
     "The same under JSON: a user error, so no `status` key.",
+    { declared: ["D20"] },
   ),
   spawned(
     "domains-ssl/no-certificate",

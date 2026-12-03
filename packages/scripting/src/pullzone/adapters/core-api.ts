@@ -27,8 +27,10 @@ import { Effect, Schema } from "effect";
  * among them, and refuses all of it when one is out of its list. A real
  * zone was (seen on staging by a read-only probe, 2026-11-18:
  * `EdgeScriptExecutionPhase: 3`, which the client accepts since core 1.4),
- * and with it went the hostnames, which is all this context reads. No
- * pull-zone session is recorded, so nothing says that was the only one. So
+ * and with it went the hostnames, which is all this context reads. The
+ * pull-zone session recorded since (staging, 2026-11-25) reads one zone,
+ * and its fixture keeps shapes, not values: it does not say that every
+ * zone's values are in the generated lists. So
  * the answer is declared here as its hostnames and nothing else; whatever
  * else a zone carries is not looked at. The rest of the descriptor is the
  * generated one, copied because the

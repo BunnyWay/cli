@@ -145,7 +145,8 @@ export async function replayOnFake(
     fake.state.dnsZones.push({ Id: 7001, Domain: REPLAY_DOMAIN });
   }
   if (seed.otherDnsZone) {
-    fake.state.dnsZones.push({ Id: 7002, Domain: "unrelated.example.org" });
+    // A zone for a parent of the session's domain, as on the recorded account: the search for the domain itself found none.
+    fake.state.dnsZones.push({ Id: 7002, Domain: "example.com" });
   }
   if (session === "pullzone") {
     // The hostname whose DNS does not point: the domain itself, or, when a
@@ -162,6 +163,7 @@ export async function replayOnFake(
     baseUrl: REPLAY_URL,
     key: REPLAY_KEY,
     dryRun: false,
+    settleMs: 0,
   });
   return { fake, result, fixture: sanitiseCapture(result.capture).fixture };
 }

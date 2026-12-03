@@ -391,6 +391,12 @@ describe("error text", () => {
   test("a message is replaced, however harmless it reads, until it is on the list", () => {
     const { fixture, findings } = sanitiseCapture(
       refusal("/pullzone/55/addHostname", harmless),
+      // The list as it was before this sentence joined it.
+      {
+        keptMessages: KEPT_ERROR_MESSAGES.filter(
+          (one) => one !== harmless.Message,
+        ),
+      },
     );
     expect(fixture.exchanges[0]?.response.body).toEqual({
       ErrorKey: "pullzone.hostname_already_registered",
@@ -404,19 +410,24 @@ describe("error text", () => {
     expect(findings).toContain("  hostname/add/duplicate ErrorKey: kept");
   });
 
-  test("the list of kept messages is these four sentences, and each names nothing", () => {
+  test("the list of kept messages is these ten sentences, and each names nothing", () => {
     // An addition is a decision: the owner has seen the sentence in full, and this list changes with it.
     expect(KEPT_ERROR_MESSAGES).toEqual([
       "The requested Edge Script was not found",
       "The requested environment variable was not found",
       "The requested secret was not found",
       "Authentication is required.",
+      "Authorization has been denied for this request.",
+      "The requested Pull Zone was not found",
+      "The requested hostname was not found",
+      "An error has occurred.",
+      "The hostname is already registered.",
+      "The requested hostname does not support SSL",
     ]);
-    // The committed recording holds each one: a list entry no fixture carries compares nothing.
-    const fixture = readFileSync(
-      join(FIXTURES_DIRECTORY, "script.json"),
-      "utf8",
-    );
+    // The committed recordings hold each one: a list entry no fixture carries compares nothing.
+    const fixture = ["script.json", "pullzone.json"]
+      .map((file) => readFileSync(join(FIXTURES_DIRECTORY, file), "utf8"))
+      .join("\n");
     for (const message of KEPT_ERROR_MESSAGES) {
       expect(fixture).toContain(`"Message": ${JSON.stringify(message)}`);
       expect(scanText(message)).toEqual([]);
@@ -426,7 +437,7 @@ describe("error text", () => {
 
   test("every text in a committed fixture's requests and answers is a placeholder, a placeholder date, a kept message or a kept code", () => {
     // A name typed into a fixture by hand passes the scan when it looks like a word: this is what refuses it.
-    const exchanges = ["script.json", "creation.json"].flatMap(
+    const exchanges = ["script.json", "creation.json", "pullzone.json"].flatMap(
       (file) =>
         (
           JSON.parse(readFileSync(join(FIXTURES_DIRECTORY, file), "utf8")) as {
@@ -437,8 +448,8 @@ describe("error text", () => {
           }
         ).exchanges,
     );
-    // Both fixtures are read: 52 exchanges of the script session and 6 of the creation session.
-    expect(exchanges.length).toBe(58);
+    // All three fixtures are read: 52 exchanges of the script session, 6 of the creation session, 18 of the pull-zone session.
+    expect(exchanges.length).toBe(76);
     // A date is a placeholder when it is the fake date of its own form, in one of its variants.
     const isPlaceholderDate = (text: string): boolean => {
       const dateClass = dateClassOf(text);
@@ -536,7 +547,8 @@ describe("error text", () => {
     expect(kept("ErrorKey", "pullzone.owned_by_morgan")).toBe(false);
     expect(kept("ErrorKey", "acme.hostname_invalid")).toBe(false);
     expect(kept("Field", "morgan_okonkwo")).toBe(false);
-    // Every code the fake API sends today is made of known words.
+    // Every code the fake API sends today is made of known words, but one: `pullZone.not_found` is spelt with a capital, which the rule for a plain code does not take, so the fixture holds a placeholder there.
+    expect(kept("ErrorKey", "pullZone.not_found")).toBe(false);
     for (const code of [
       "script.name_required",
       "script.type_invalid",
@@ -545,7 +557,9 @@ describe("error text", () => {
       "variable.name_conflict",
       "secret.value_required",
       "pullzone.hostname_not_found",
-      "pullzone.certificate_failed",
+      "pullzone.hostname_already_registered",
+      "pullzone.hostname_ssl_not_enabled",
+      "pullzone.certificate_request_failed",
       "pullzone.hostname_not_removable",
     ]) {
       expect([code, kept("ErrorKey", code)]).toEqual([code, true]);
@@ -774,6 +788,47 @@ describe("the findings of a session recorded on the fake", () => {
       "  releases order by Id: descending",
       "  stats/no-dates: RequestsServedChart 29 buckets, AverageCpuTimeChart 0 buckets, TotalCpuTimeChart 29 buckets",
     ]);
+    expect(scanText(findings.join("\n"))).toEqual([]);
+  });
+
+  test("pullzone: every answer's status and kind, the error text kept, and what the session settles are those of the committed recording", async () => {
+    // The account recorded holds a DNS zone for a parent of the domain, and none for the domain.
+    const { result } = await replayOnFake(
+      "pullzone",
+      { issue: false },
+      undefined,
+      { matchingDnsZone: false, otherDnsZone: true },
+    );
+    const { findings } = sanitiseCapture(result.capture);
+    const recorded = readFileSync(
+      join(FIXTURES_DIRECTORY, "pullzone.findings.txt"),
+      "utf8",
+    )
+      .trimEnd()
+      .split("\n");
+    // A pull zone and a DNS zone of the fake hold the keys the commands read, not the API's hundred and seventy: the count is left out.
+    const section = (lines: string[], title: string, strip: boolean) => {
+      const start = lines.indexOf(title);
+      const end = lines.indexOf("", start);
+      return lines
+        .slice(start + 1, end === -1 ? undefined : end)
+        .map((line) => (strip ? line.replace(/ with \d+ keys$/, "") : line));
+    };
+    for (const [title, strip] of [
+      ["What each request got:", true],
+      ["Error text:", false],
+      ["What the session set out to settle:", false],
+    ] as const) {
+      expect([title, section(findings, title, strip)]).toEqual([
+        title,
+        section(recorded, title, strip),
+      ]);
+    }
+    expect(
+      section(recorded, "What the session set out to settle:", false),
+    ).toContain(
+      "  dnszone/search: a zone was returned no (the commands find a domain's zone by listing every zone; they send this search only for the id of a zone they have just created, which no session records)",
+    );
     expect(scanText(findings.join("\n"))).toEqual([]);
   });
 

@@ -34,6 +34,8 @@ import {
   linkedZone,
   runSession,
   SESSION_FAKES,
+  SETTLE_MS,
+  zoneHostnames,
   zoneIsTheSessions,
 } from "./sessions.ts";
 import type { Capture } from "./types.ts";
@@ -54,6 +56,7 @@ function surroundings(env: Record<string, string | undefined> = {}) {
     transport: fake.handle,
     log: (line) => printed.push(line),
     error: (line) => printed.push(line),
+    settleMs: 0,
   };
   return { fake, printed, io };
 }
@@ -2435,6 +2438,1222 @@ describe("the creation session and the pull zone it removes", () => {
         what,
         false,
       ]);
+    }
+  });
+});
+
+describe("the pull-zone session and what it may leave on the zone", () => {
+  // A zone with hostnames of its own: a custom one, a managed one and the system one. None is the session's.
+  const ZONE = IDS.alphaZone;
+  const DOMAIN = "recorded.example.com";
+  const run = (io: Surroundings, out: string, extra: string[] = []) =>
+    main(
+      [
+        "pullzone",
+        "--pull-zone",
+        String(ZONE),
+        "--domain",
+        DOMAIN,
+        ...extra,
+        "--out",
+        join(scratch, out),
+        "--yes",
+      ],
+      io,
+    );
+  const world = () => {
+    const made = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    made.fake.state.certificateRefused.add(DOMAIN);
+    return made;
+  };
+  type Fake = ReturnType<typeof createFakeApi>;
+  const names = (fake: Fake) =>
+    (fake.state.pullZones.get(ZONE)?.Hostnames ?? []).map(
+      (hostname) => hostname.Value,
+    );
+  const pathOf = (request: Request) => new URL(request.url).pathname;
+  const isZoneRead = (request: Request) =>
+    request.method === "GET" && pathOf(request) === `/pullzone/${ZONE}`;
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "content-type": "application/json" },
+    });
+  /** A second copy of a request, so one can be sent and the other read afterwards. */
+  const again = (request: Request): Request =>
+    new Request(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.method === "GET" ? undefined : request.clone().body,
+      duplex: "half",
+    } as RequestInit);
+  /** The `Hostname` of every write the fake was sent, in order. */
+  const written = async (requests: Request[]) =>
+    Promise.all(
+      requests
+        .filter((request) => request.method !== "GET")
+        .map(async (request) => [
+          request.method,
+          pathOf(request).replace(`/pullzone/${ZONE}/`, ""),
+          ((await request.clone().json()) as { Hostname?: string }).Hostname,
+        ]),
+    );
+  /** Keeps every request, with its body readable afterwards. */
+  const recording = (fake: Fake, requests: Request[]) => (request: Request) => {
+    requests.push(again(request));
+    return fake.handle(request);
+  };
+
+  test("a clean run on a zone with hostnames of its own: every write names a hostname the session sent, and the zone ends as it began", async () => {
+    const { fake, printed, io } = world();
+    const before = names(fake);
+    expect(before.length).toBe(3);
+    const requests: Request[] = [];
+    io.transport = recording(fake, requests);
+    expect(await run(io, "pz-clean")).toBe(0);
+    expect(printed).toContain("Everything the session created was removed.");
+    expect(names(fake)).toEqual(before);
+    const unregistered = expect.stringMatching(
+      /^cli-conformance-unregistered-\d{8}-[0-9a-f]{8}\.recorded\.example\.com$/,
+    );
+    expect(await written(requests)).toEqual([
+      ["POST", "addHostname", SESSION_FAKES.invalidHostname],
+      ["POST", "addHostname", DOMAIN],
+      ["POST", "addHostname", DOMAIN],
+      ["POST", "setForceSSL", DOMAIN],
+      ["POST", "setForceSSL", DOMAIN],
+      ["POST", "setForceSSL", unregistered],
+      ["DELETE", "removeHostname", DOMAIN],
+      ["DELETE", "removeHostname", DOMAIN],
+    ]);
+    // No write went anywhere but the named zone.
+    expect(
+      requests.filter(
+        (request) =>
+          request.method !== "GET" &&
+          !pathOf(request).startsWith(`/pullzone/${ZONE}/`),
+      ),
+    ).toEqual([]);
+  });
+
+  for (const [what, answer] of [
+    ["an empty object", () => json({})],
+    ["no list of hostnames", () => json({ Id: ZONE, Hostnames: null })],
+    ["another zone's id", () => json({ Id: ZONE + 1, Hostnames: [] })],
+    ["an empty list", () => json({ Id: ZONE, Hostnames: [] })],
+    ["an entry without a name", () => json({ Id: ZONE, Hostnames: [{}] })],
+    [
+      "a page that is not JSON",
+      () =>
+        new Response("<html></html>", {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+    ],
+  ] as const) {
+    test(`a first read answered 200 with ${what} stops the session before any write`, async () => {
+      const { fake, printed, io } = world();
+      const before = names(fake);
+      const requests: Request[] = [];
+      io.transport = (request) => {
+        requests.push(again(request));
+        return requests.length === 1
+          ? Promise.resolve(answer())
+          : fake.handle(request);
+      };
+      expect(await run(io, `pz-first-read-${what.replace(/\W+/g, "-")}`)).toBe(
+        1,
+      );
+      expect(requests.length).toBe(1);
+      expect(names(fake)).toEqual(before);
+      expect(
+        printed.filter((line) => line.startsWith("The session stopped early")),
+      ).toEqual([
+        `The session stopped early: Pull zone ${ZONE} was answered, but not as a pull zone of that id with a list of hostnames. Nothing was written.`,
+      ]);
+    });
+  }
+
+  test("an add the API refuses, for a name someone else put on the zone meanwhile: that hostname is not removed, and is said", async () => {
+    const { fake, printed, io } = world();
+    let adds = 0;
+    io.transport = async (request) => {
+      if (
+        request.method === "POST" &&
+        pathOf(request).endsWith("/addHostname")
+      ) {
+        adds += 1;
+        if (adds === 2) {
+          // Someone else adds the domain between the session's first read and its add; the session's own is refused.
+          await fake.handle(again(request));
+          return json({ Message: "The hostname is already registered." }, 400);
+        }
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-refused-add")).toBe(1);
+    expect(names(fake)).toContain(DOMAIN);
+    expect(fake.log.filter((entry) => entry.method === "DELETE")).toEqual([]);
+    expect(
+      printed.filter((line) => line.includes("though the API refused")),
+    ).toEqual([
+      expect.stringContaining(
+        `"${DOMAIN}" is on the zone though the API refused the session's add; someone else may have added it, and it was not removed`,
+      ),
+    ]);
+    expect(printed).not.toContain(
+      "Everything the session created was removed.",
+    );
+  });
+
+  test("the invalid hostname accepted and stored under another spelling is not the session's to remove, and is said", async () => {
+    const { fake, printed, io } = world();
+    const stored = "cli-conformance-invalid.example.net";
+    io.transport = async (request) => {
+      if (
+        request.method === "POST" &&
+        pathOf(request).endsWith("/addHostname")
+      ) {
+        const body = (await request.clone().json()) as { Hostname: string };
+        if (body.Hostname === SESSION_FAKES.invalidHostname) {
+          return fake.handle(
+            new Request(request.url, {
+              method: "POST",
+              headers: request.headers,
+              body: JSON.stringify({ Hostname: stored }),
+            }),
+          );
+        }
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-invalid-accepted")).toBe(1);
+    expect(names(fake)).toContain(stored);
+    expect(names(fake)).not.toContain(DOMAIN);
+    expect(
+      printed.filter((line) => line.includes("did not send that name")),
+    ).toEqual([
+      expect.stringContaining(
+        `"${stored}" is on the zone and was not there before; the session did not send that name, and did not remove it`,
+      ),
+    ]);
+    expect(printed).not.toContain(
+      "Everything the session created was removed.",
+    );
+  });
+
+  for (const status of [204, 404, 400]) {
+    test(`a remove that answers ${status} and removes nothing: the hostname is left, and the run says so`, async () => {
+      const { fake, printed, io } = world();
+      io.transport = (request) =>
+        request.method === "DELETE"
+          ? Promise.resolve(new Response(null, { status }))
+          : fake.handle(request);
+      expect(await run(io, `pz-remove-${status}`)).toBe(1);
+      expect(names(fake)).toContain(DOMAIN);
+      // Something was left without the session stopping early: the capture is not one to sanitise.
+      const capture = JSON.parse(
+        readFileSync(
+          join(scratch, `pz-remove-${status}`, "pullzone.json"),
+          "utf8",
+        ),
+      ) as Capture;
+      expect(capture.complete).toBe(false);
+      expect(printed).toContain("NOT REMOVED. Remove by hand:");
+      expect(
+        printed.filter((line) =>
+          line.includes(`"${DOMAIN}" could not be removed`),
+        ).length,
+      ).toBe(1);
+      expect(printed).not.toContain(
+        "Everything the session created was removed.",
+      );
+    });
+  }
+
+  for (const [what, answer] of [
+    ["404", () => new Response(null, { status: 404 })],
+    ["500", () => new Response(null, { status: 500 })],
+    ["200 with an empty object", () => json({})],
+    [
+      "200 with no list of hostnames",
+      () => json({ Id: ZONE, Hostnames: null }),
+    ],
+    ["200 with an empty body", () => new Response(null, { status: 200 })],
+    ["a failed request", () => Promise.reject(new Error("socket closed"))],
+  ] as const) {
+    test(`a cleanup read answered ${what} is not "nothing left": the run says the zone could not be read, and what to look for`, async () => {
+      const { fake, printed, io } = world();
+      let removed = false;
+      io.transport = async (request) => {
+        // The session's own removes do nothing, and every read of the zone after them is unusable.
+        if (request.method === "DELETE") {
+          removed = true;
+          return new Response(null, { status: 500 });
+        }
+        if (removed && isZoneRead(request)) return answer();
+        return fake.handle(request);
+      };
+      expect(
+        await run(io, `pz-cleanup-read-${what.replace(/\W+/g, "-")}`),
+      ).toBe(1);
+      expect(names(fake)).toContain(DOMAIN);
+      expect(
+        printed.filter(
+          (line) =>
+            line.includes(`pull zone ${ZONE} could not be read`) &&
+            line.includes("Check it for:") &&
+            line.includes(DOMAIN),
+        ).length,
+      ).toBe(1);
+      expect(printed).not.toContain(
+        "Everything the session created was removed.",
+      );
+    });
+  }
+
+  test("a write that should add nothing and adds the name it carries: the session removes it", async () => {
+    const { fake, printed, io } = world();
+    const before = names(fake);
+    io.transport = async (request) => {
+      const response = await fake.handle(again(request));
+      if (
+        request.method === "POST" &&
+        pathOf(request).endsWith("/setForceSSL")
+      ) {
+        const body = (await request.clone().json()) as { Hostname: string };
+        if (body.Hostname.startsWith("cli-conformance-unregistered-")) {
+          // The API creates the hostname it was asked to force SSL on.
+          fake.state.pullZones.get(ZONE)?.Hostnames.push({
+            Id: 990003,
+            Value: body.Hostname,
+            ForceSSL: true,
+            IsSystemHostname: false,
+            IsManagedHostname: false,
+            HasCertificate: false,
+            Certificate: null,
+            CertificateKey: null,
+            CertificateKeyType: 0,
+            CertificateProvisionType: 0,
+          });
+        }
+      }
+      return response;
+    };
+    expect(await run(io, "pz-force-ssl-creates")).toBe(0);
+    expect(names(fake)).toEqual(before);
+    expect(printed).toContain("Everything the session created was removed.");
+  });
+
+  for (const [which, label] of [
+    ["the name it never adds to a zone", "cli-conformance-unregistered-"],
+    ["the domain", DOMAIN],
+  ] as const) {
+    test(`a certificate granted for ${which}, where a refusal was expected, stops the run and is said; the zone ends as it began`, async () => {
+      const { fake, printed, io } = world();
+      const before = names(fake);
+      io.transport = (request) => {
+        const url = new URL(request.url);
+        return url.pathname === "/pullzone/loadFreeCertificate" &&
+          (url.searchParams.get("hostname") ?? "").startsWith(label)
+          ? Promise.resolve(new Response(null, { status: 200 }))
+          : fake.handle(request);
+      };
+      expect(await run(io, `pz-certificate-granted-${label.length}`)).toBe(1);
+      expect(
+        printed.filter(
+          (line) =>
+            line.startsWith(
+              "The session stopped early: A certificate was granted for ",
+            ) &&
+            line.includes("where a refusal was expected") &&
+            line.includes("delete it, do not sanitise it"),
+        ).length,
+      ).toBe(1);
+      expect(names(fake)).toEqual(before);
+      expect(printed).not.toContain(
+        "Everything the session created was removed.",
+      );
+    });
+  }
+
+  for (const starts of [false, true]) {
+    test(`Force SSL is set both ways and ends ${starts ? "on, as the hostname started" : "off, as the hostname started"}`, async () => {
+      const { fake, io } = world();
+      const requests: Request[] = [];
+      io.transport = async (request) => {
+        requests.push(again(request));
+        const response = await fake.handle(request);
+        if (
+          starts &&
+          request.method === "POST" &&
+          pathOf(request).endsWith("/addHostname")
+        ) {
+          // The API adds a hostname with Force SSL already on.
+          for (const hostname of fake.state.pullZones.get(ZONE)?.Hostnames ??
+            []) {
+            if (hostname.Value === DOMAIN) hostname.ForceSSL = true;
+          }
+        }
+        return response;
+      };
+      expect(await run(io, `pz-force-ssl-${starts}`)).toBe(0);
+      const forced = await Promise.all(
+        requests
+          .filter(
+            (request) =>
+              request.method === "POST" &&
+              pathOf(request).endsWith("/setForceSSL"),
+          )
+          .map(
+            async (request) =>
+              (await request.json()) as { Hostname: string; ForceSSL: boolean },
+          ),
+      );
+      expect(
+        forced
+          .filter((body) => body.Hostname === DOMAIN)
+          .map((body) => body.ForceSSL),
+      ).toEqual(starts ? [false, true] : [true, false]);
+    });
+  }
+
+  test("a capture that cannot be written does not keep what is left from being said", async () => {
+    const { fake, printed, io } = world();
+    const out = join(scratch, "pz-unwritable");
+    io.transport = (request) => {
+      if (request.method === "DELETE") {
+        // By the time the session ends, the output directory is a file's parent that refuses writes.
+        rmSync(out, { recursive: true, force: true });
+        writeFileSync(out, "in the way");
+        return Promise.resolve(new Response(null, { status: 500 }));
+      }
+      return fake.handle(request);
+    };
+    expect(
+      await main(
+        [
+          "pullzone",
+          "--pull-zone",
+          String(ZONE),
+          "--domain",
+          DOMAIN,
+          "--out",
+          out,
+          "--yes",
+        ],
+        io,
+      ),
+    ).toBe(1);
+    expect(printed).toContain("The capture could not be written.");
+    // What is left is said before the capture is attempted.
+    expect(printed.indexOf("NOT REMOVED. Remove by hand:")).toBeGreaterThan(-1);
+    expect(printed.indexOf("NOT REMOVED. Remove by hand:")).toBeLessThan(
+      printed.indexOf("The capture could not be written."),
+    );
+    expect(
+      printed.filter((line) =>
+        line.includes(`"${DOMAIN}" could not be removed`),
+      ).length,
+    ).toBe(1);
+    rmSync(out, { force: true });
+  });
+
+  /** Puts a hostname on the fake's zone, as an accepted add would. */
+  const put = (fake: Fake, name: string) => {
+    fake.state.pullZones.get(ZONE)?.Hostnames.push({
+      Id: 990100 + names(fake).length,
+      Value: name,
+      ForceSSL: false,
+      IsSystemHostname: false,
+      IsManagedHostname: false,
+      HasCertificate: false,
+      Certificate: null,
+      CertificateKey: null,
+      CertificateKeyType: 0,
+      CertificateProvisionType: 0,
+    });
+  };
+  /** A request as it was sent: enough to say what a write named. */
+  interface Seen {
+    method: string;
+    path: string;
+    body: { Hostname?: string; ForceSSL?: boolean } | undefined;
+  }
+  /** Reads a request's body from a clone, so the request itself can still be sent. */
+  const seen = async (request: Request): Promise<Seen> => {
+    const text = await request.clone().text();
+    return {
+      method: request.method,
+      path: pathOf(request),
+      body: text === "" ? undefined : (JSON.parse(text) as Seen["body"]),
+    };
+  };
+  const isAddOf = async (request: Request, name: string) =>
+    request.method === "POST" &&
+    pathOf(request).endsWith("/addHostname") &&
+    (await seen(request)).body?.Hostname === name;
+  const ALL_CLEAR = "Everything the session created was removed.";
+
+  for (const [what, answer, said] of [
+    ["404", () => new Response(null, { status: 404 }), "the API answered 404"],
+    ["an empty object", () => json({}), "not a readable pull zone"],
+    [
+      "an empty list",
+      () => json({ Id: ZONE, Hostnames: [] }),
+      "its answer no longer lists",
+    ],
+  ] as const) {
+    test(`the read after the cleanup's remove answered ${what} is not "gone"`, async () => {
+      const { fake, printed, io } = world();
+      let reads = 0;
+      let removing = false;
+      io.transport = async (request) => {
+        // No remove does anything. After the first, the zone is read by the session, by the cleanup, and by the cleanup again.
+        if (request.method === "DELETE") {
+          removing = true;
+          return new Response(null, { status: 500 });
+        }
+        if (removing && isZoneRead(request) && ++reads === 3) return answer();
+        return fake.handle(request);
+      };
+      expect(await run(io, `pz-verify-${what.replace(/\W+/g, "-")}`)).toBe(1);
+      expect(reads).toBe(3);
+      expect(names(fake)).toContain(DOMAIN);
+      expect(
+        printed.filter(
+          (line) =>
+            line.includes(`pull zone ${ZONE} could not be read`) &&
+            line.includes(said) &&
+            line.includes(DOMAIN),
+        ).length,
+      ).toBe(1);
+      expect(printed).not.toContain(ALL_CLEAR);
+    });
+  }
+
+  test("a cleanup read that lists nothing, on a zone that had hostnames, is not a clean zone", async () => {
+    const { fake, printed, io } = world();
+    let removing = false;
+    io.transport = async (request) => {
+      if (request.method === "DELETE") {
+        removing = true;
+        return new Response(null, { status: 500 });
+      }
+      if (removing && isZoneRead(request)) {
+        return json({ Id: ZONE, Hostnames: [] });
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-empty-list")).toBe(1);
+    expect(names(fake)).toContain(DOMAIN);
+    expect(
+      printed.filter(
+        (line) =>
+          line.includes("its answer no longer lists") &&
+          line.includes("shop.example.com") &&
+          line.includes("which the zone had at the start"),
+      ).length,
+    ).toBe(1);
+    expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  test("a list that is behind: the hostname is not listed, but every remove was answered with an error", async () => {
+    const { fake, printed, io } = world();
+    const start = structuredClone(fake.state.pullZones.get(ZONE));
+    let removing = false;
+    io.transport = async (request) => {
+      if (request.method === "DELETE") {
+        removing = true;
+        return new Response(null, { status: 500 });
+      }
+      // The zone as it was before the session wrote: readable, complete, and out of date.
+      if (removing && isZoneRead(request)) return json(start);
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-stale-list")).toBe(1);
+    expect(names(fake)).toContain(DOMAIN);
+    expect(
+      printed.filter((line) =>
+        line.includes(
+          `"${DOMAIN}" is not listed on the zone, but the only answer to removing it was 500: read the zone again`,
+        ),
+      ).length,
+    ).toBe(1);
+    expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  /** The fake's zone as it answers now, without the names given: a list that is behind, or partial. */
+  const without = (fake: Fake, ...gone: string[]) => {
+    const zone = structuredClone(fake.state.pullZones.get(ZONE));
+    if (zone) {
+      zone.Hostnames = zone.Hostnames.filter(
+        (hostname) => !gone.includes(hostname.Value),
+      );
+    }
+    return json(zone);
+  };
+  const stale = (line: string, name: string, status: number) =>
+    line.includes(
+      `"${name.toLowerCase()}" is not listed on the zone, but the only answer to removing it was ${status}: read the zone again`,
+    );
+
+  test("a list that is behind after the cleanup's own remove was answered with an error", async () => {
+    const { fake, printed, io } = world();
+    let cleanupRemoves = 0;
+    io.transport = async (request) => {
+      if (await isAddOf(request, SESSION_FAKES.invalidHostname)) {
+        put(fake, SESSION_FAKES.invalidHostname);
+        return new Response(null, { status: 204 });
+      }
+      const sent = await seen(request);
+      if (
+        sent.method === "DELETE" &&
+        sent.body?.Hostname === SESSION_FAKES.invalidHostname
+      ) {
+        // Only the cleanup removes this name. Its remove fails, and the list read after it is behind.
+        cleanupRemoves += 1;
+        return new Response(null, { status: 500 });
+      }
+      if (cleanupRemoves > 0 && isZoneRead(request)) {
+        return without(fake, SESSION_FAKES.invalidHostname);
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-stale-after-cleanup-remove")).toBe(1);
+    expect(cleanupRemoves).toBe(1);
+    expect(names(fake)).toContain(SESSION_FAKES.invalidHostname);
+    expect(
+      printed.filter((line) => stale(line, SESSION_FAKES.invalidHostname, 500))
+        .length,
+    ).toBe(1);
+    expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  test("a remove answered 404 is not an accepted remove: a list that is behind after it is said", async () => {
+    const { fake, printed, io } = world();
+    let removing = false;
+    io.transport = async (request) => {
+      if (request.method === "DELETE") {
+        removing = true;
+        return new Response(null, { status: 404 });
+      }
+      if (removing && isZoneRead(request)) return without(fake, DOMAIN);
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-stale-404")).toBe(1);
+    expect(names(fake)).toContain(DOMAIN);
+    expect(printed.filter((line) => stale(line, DOMAIN, 404)).length).toBe(1);
+    expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  test("a remove whose reply is lost is not an accepted remove either, when another was answered with an error", async () => {
+    const { fake, printed, io } = world();
+    let removes = 0;
+    io.transport = async (request) => {
+      if (request.method === "DELETE") {
+        // The session's two removes fail; the cleanup's reply is lost; none removes anything.
+        removes += 1;
+        if (removes === 3) throw new Error("socket closed");
+        return new Response(null, { status: 500 });
+      }
+      if (removes === 3 && isZoneRead(request)) return without(fake, DOMAIN);
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-stale-lost-reply")).toBe(1);
+    expect(removes).toBe(3);
+    expect(names(fake)).toContain(DOMAIN);
+    expect(printed.filter((line) => stale(line, DOMAIN, 500)).length).toBe(1);
+    expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  test("with --issue, the remove of the hostname nothing points at counts too", async () => {
+    const { fake, printed, io } = world();
+    let unpointed = "";
+    let removes = 0;
+    io.transport = async (request) => {
+      const sent = await seen(request);
+      const name = sent.body?.Hostname ?? "";
+      if (name.startsWith("cli-conformance-unpointed-")) {
+        // Its certificate is refused, as for a name nothing points at, so the session reaches its own remove.
+        fake.state.certificateRefused.add(name.toLowerCase());
+        if (sent.method === "DELETE") {
+          removes += 1;
+          unpointed = name;
+          return new Response(null, { status: 500 });
+        }
+      }
+      if (unpointed !== "" && isZoneRead(request)) {
+        return without(fake, unpointed);
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-stale-unpointed", ["--issue"])).toBe(1);
+    // The session's own remove, and no other: the cleanup does not see the name, so it sends none.
+    expect(removes).toBe(1);
+    expect(
+      printed.filter((line) => line.startsWith("The session stopped early")),
+    ).toEqual([]);
+    expect(names(fake)).toContain(unpointed);
+    expect(printed.filter((line) => stale(line, unpointed, 500)).length).toBe(
+      1,
+    );
+    expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  test("a cleanup read that lists all but one of the zone's own hostnames is not a readable zone", async () => {
+    const { fake, printed, io } = world();
+    let removing = false;
+    io.transport = async (request) => {
+      if (request.method === "DELETE") {
+        removing = true;
+        return new Response(null, { status: 204 });
+      }
+      // Every remove is answered as done and does nothing; the list then lacks the domain and one hostname of the owner's.
+      if (removing && isZoneRead(request)) {
+        return without(fake, DOMAIN, "shop.example.com");
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-partial-list")).toBe(1);
+    expect(names(fake)).toContain(DOMAIN);
+    expect(
+      printed.filter(
+        (line) =>
+          line.includes("its answer no longer lists shop.example.com,") &&
+          line.includes("which the zone had at the start"),
+      ).length,
+    ).toBe(1);
+    expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  test("a name another write created, which will not go, is said", async () => {
+    const { fake, printed, io } = world();
+    let created = "";
+    io.transport = async (request) => {
+      const sent = await seen(request);
+      const name = sent.body?.Hostname ?? "";
+      if (name.startsWith("cli-conformance-unregistered-")) {
+        if (sent.method === "POST") {
+          // The Force SSL write creates the hostname it names.
+          created = name;
+          put(fake, name);
+          return new Response(null, { status: 204 });
+        }
+        // Its remove is answered as done and does nothing.
+        return new Response(null, { status: 204 });
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-named-stays")).toBe(1);
+    expect(names(fake)).toContain(created);
+    expect(
+      printed.filter((line) =>
+        line.includes(`"${created}" could not be removed`),
+      ).length,
+    ).toBe(1);
+    expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  test("the early stop and what the session cannot vouch for are said before the capture is attempted", async () => {
+    const { fake, printed, io } = world();
+    const out = join(scratch, "pz-order");
+    io.transport = async (request) => {
+      if (await isAddOf(request, DOMAIN)) {
+        // Applied, its reply lost; and by the end the output directory is a file.
+        await fake.handle(request);
+        rmSync(out, { recursive: true, force: true });
+        writeFileSync(out, "in the way");
+        throw new Error("socket closed");
+      }
+      return fake.handle(request);
+    };
+    expect(
+      await main(
+        [
+          "pullzone",
+          "--pull-zone",
+          String(ZONE),
+          "--domain",
+          DOMAIN,
+          "--out",
+          out,
+          "--yes",
+        ],
+        io,
+      ),
+    ).toBe(1);
+    const at = (start: string) =>
+      printed.findIndex((line) => line.startsWith(start));
+    const write = at("The capture could not be written.");
+    expect(write).toBeGreaterThan(-1);
+    for (const start of [
+      "The session stopped early",
+      "The session cannot vouch for everything:",
+    ]) {
+      expect([start, at(start) > -1 && at(start) < write]).toEqual([
+        start,
+        true,
+      ]);
+    }
+    rmSync(out, { force: true });
+  });
+
+  test("with no pause given, the cleanup waits its two seconds: an add landing after one is still removed", async () => {
+    const { fake, io } = world();
+    const before = names(fake);
+    delete io.settleMs;
+    io.transport = async (request) => {
+      if (await isAddOf(request, DOMAIN)) {
+        const late = again(request);
+        setTimeout(() => void fake.handle(late), 1000);
+        throw new Error("socket closed");
+      }
+      return fake.handle(request);
+    };
+    const began = Date.now();
+    expect(await run(io, "pz-default-pause")).toBe(1);
+    expect(Date.now() - began).toBeGreaterThanOrEqual(1900);
+    expect(names(fake)).toEqual(before);
+  });
+
+  test("an add answered 500 that was applied all the same: the hostname is removed, and the run says a remove was sent on a guess", async () => {
+    const { fake, printed, io } = world();
+    const before = names(fake);
+    io.transport = async (request) => {
+      if (await isAddOf(request, DOMAIN)) {
+        await fake.handle(request);
+        return new Response(null, { status: 500 });
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-add-500-applied")).toBe(1);
+    expect(names(fake)).toEqual(before);
+    expect(
+      printed.filter(
+        (line) =>
+          line.includes(`The add of "${DOMAIN}" was not answered`) &&
+          line.includes("a remove was sent for it") &&
+          line.includes("it was theirs"),
+      ).length,
+    ).toBe(1);
+    expect(printed).toContain("The session cannot vouch for everything:");
+    expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  test("an add answered 500 that was not applied, as staging answers the invalid hostname: nothing is removed, nothing is said, and the run is clean", async () => {
+    const { fake, printed, io } = world();
+    const before = names(fake);
+    const statuses: number[] = [];
+    io.transport = async (request) => {
+      const invalid = await isAddOf(request, SESSION_FAKES.invalidHostname);
+      const response = await fake.handle(request);
+      if (invalid) statuses.push(response.status);
+      return response;
+    };
+    expect(await run(io, "pz-invalid-500-clean")).toBe(0);
+    expect(statuses).toEqual([500]);
+    expect(names(fake)).toEqual(before);
+    expect(printed).not.toContain("The session cannot vouch for everything:");
+    expect(printed).toContain(ALL_CLEAR);
+  });
+
+  test("a clean run does not pause: the invalid hostname's 500 is not an add on its way", async () => {
+    const { printed, io } = world();
+    io.settleMs = 1500;
+    const began = Date.now();
+    expect(await run(io, "pz-no-pause")).toBe(0);
+    expect(Date.now() - began).toBeLessThan(1000);
+    expect(printed).toContain(ALL_CLEAR);
+  });
+
+  for (const [what, name, status] of [
+    ["the invalid hostname answered 501", SESSION_FAKES.invalidHostname, 501],
+    ["the invalid hostname answered 502", SESSION_FAKES.invalidHostname, 502],
+    ["the invalid hostname answered 503", SESSION_FAKES.invalidHostname, 503],
+    ["the invalid hostname answered 504", SESSION_FAKES.invalidHostname, 504],
+    ["the invalid hostname answered 599", SESSION_FAKES.invalidHostname, 599],
+    ["the invalid hostname answered 304", SESSION_FAKES.invalidHostname, 304],
+    ["the domain answered 500", DOMAIN, 500],
+    ["the domain answered 502", DOMAIN, 502],
+    ["the domain answered 503", DOMAIN, 503],
+    ["the domain answered 504", DOMAIN, 504],
+  ] as const) {
+    test(`only the invalid hostname's 500 is taken for a refusal: ${what} and applied a moment later is waited for, removed, and said`, async () => {
+      const { fake, printed, io } = world();
+      const before = names(fake);
+      io.settleMs = 250;
+      let landed = false;
+      let removes = 0;
+      io.transport = async (request) => {
+        if (await isAddOf(request, name)) {
+          setTimeout(() => {
+            put(fake, name);
+            landed = true;
+          }, 60);
+          return new Response(null, { status });
+        }
+        const sent = await seen(request);
+        if (sent.method === "DELETE" && sent.body?.Hostname === name) {
+          // Counted only once the add has landed: the session's own remove of the domain never runs here, the add having failed.
+          if (landed) removes += 1;
+        }
+        return fake.handle(request);
+      };
+      expect(await run(io, `pz-late-${status}-${name.length}`)).toBe(1);
+      // The add landed before the run ended, so the cleanup waited for it; and it was removed by one request.
+      expect(landed).toBe(true);
+      expect(removes).toBe(1);
+      expect(names(fake)).toEqual(before);
+      expect(
+        printed.filter(
+          (line) =>
+            line.includes(`The add of "${name}"`) &&
+            line.includes("a remove was sent for it"),
+        ).length,
+      ).toBe(1);
+      expect(printed).not.toContain(ALL_CLEAR);
+    });
+  }
+
+  test("the invalid hostname applied with its 500, whose remove does nothing: left, and said", async () => {
+    const { fake, printed, io } = world();
+    io.transport = async (request) => {
+      if (await isAddOf(request, SESSION_FAKES.invalidHostname)) {
+        put(fake, SESSION_FAKES.invalidHostname);
+        return new Response(null, { status: 500 });
+      }
+      const sent = await seen(request);
+      if (
+        sent.method === "DELETE" &&
+        sent.body?.Hostname === SESSION_FAKES.invalidHostname
+      ) {
+        return new Response(null, { status: 204 });
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-errored-stays")).toBe(1);
+    expect(names(fake)).toContain(SESSION_FAKES.invalidHostname);
+    expect(printed).toContain("NOT REMOVED. Remove by hand:");
+    expect(
+      printed.filter((line) =>
+        line.includes(
+          `"${SESSION_FAKES.invalidHostname}" could not be removed`,
+        ),
+      ).length,
+    ).toBe(1);
+    const capture = JSON.parse(
+      readFileSync(join(scratch, "pz-errored-stays", "pullzone.json"), "utf8"),
+    ) as Capture;
+    expect(capture.complete).toBe(false);
+  });
+
+  test("the invalid hostname applied with its 500, its remove refused, and a list that is behind: said", async () => {
+    const { fake, printed, io } = world();
+    let refused = false;
+    io.transport = async (request) => {
+      if (await isAddOf(request, SESSION_FAKES.invalidHostname)) {
+        put(fake, SESSION_FAKES.invalidHostname);
+        return new Response(null, { status: 500 });
+      }
+      const sent = await seen(request);
+      if (
+        sent.method === "DELETE" &&
+        sent.body?.Hostname === SESSION_FAKES.invalidHostname
+      ) {
+        refused = true;
+        return new Response(null, { status: 500 });
+      }
+      if (refused && isZoneRead(request)) {
+        return without(fake, SESSION_FAKES.invalidHostname);
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-errored-stale")).toBe(1);
+    expect(names(fake)).toContain(SESSION_FAKES.invalidHostname);
+    expect(printed).toContain("NOT REMOVED. Remove by hand:");
+    expect(
+      printed.filter((line) => stale(line, SESSION_FAKES.invalidHostname, 500))
+        .length,
+    ).toBe(1);
+  });
+
+  test("an add that was never answered and was not applied: nothing is removed, and the run says a later add would not be seen", async () => {
+    const { fake, printed, io } = world();
+    const before = names(fake);
+    io.transport = async (request) => {
+      if (await isAddOf(request, DOMAIN)) throw new Error("socket closed");
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-add-lost-not-applied")).toBe(1);
+    expect(names(fake)).toEqual(before);
+    expect(fake.log.filter((entry) => entry.method === "DELETE")).toEqual([]);
+    expect(
+      printed.filter(
+        (line) =>
+          line.includes(`The add of "${DOMAIN}" was not answered`) &&
+          line.includes("was not on the zone when it was read afterwards") &&
+          line.includes(`read pull zone ${ZONE} again`),
+      ).length,
+    ).toBe(1);
+    expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  test("an add whose reply is lost and that lands a moment later is waited for, and removed", async () => {
+    const { fake, printed, io } = world();
+    const before = names(fake);
+    io.settleMs = 250;
+    io.transport = async (request) => {
+      if (await isAddOf(request, DOMAIN)) {
+        const late = again(request);
+        setTimeout(() => void fake.handle(late), 60);
+        throw new Error("socket closed");
+      }
+      return fake.handle(request);
+    };
+    const began = Date.now();
+    expect(await run(io, "pz-late-add")).toBe(1);
+    // The pause is the one the surroundings give, not the two seconds of a real run.
+    expect(Date.now() - began).toBeLessThan(1500);
+    expect(names(fake)).toEqual(before);
+    expect(fake.log.filter((entry) => entry.method === "DELETE").length).toBe(
+      1,
+    );
+    expect(
+      printed.filter((line) => line.includes("a remove was sent for it"))
+        .length,
+    ).toBe(1);
+  });
+
+  test("a remove sent on a guess in a run that is otherwise clean: no all-clear, and the run fails", async () => {
+    const { fake, printed, io } = world();
+    const before = names(fake);
+    io.transport = async (request) => {
+      if (await isAddOf(request, SESSION_FAKES.invalidHostname)) {
+        // Answered with an error, and applied all the same.
+        put(fake, SESSION_FAKES.invalidHostname);
+        return new Response(null, { status: 500 });
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-invalid-500-applied")).toBe(1);
+    expect(names(fake)).toEqual(before);
+    expect(
+      printed.filter((line) => line.startsWith("The session stopped early")),
+    ).toEqual([]);
+    expect(printed).not.toContain("NOT REMOVED. Remove by hand:");
+    expect(printed).toContain("The session cannot vouch for everything:");
+    expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  test("the pause is two seconds unless a test says otherwise", () => {
+    expect(SETTLE_MS).toBe(2000);
+  });
+
+  test("the invalid hostname accepted as it was sent is the session's, and is removed", async () => {
+    const { fake, printed, io } = world();
+    const before = names(fake);
+    const requests: Seen[] = [];
+    io.transport = async (request) => {
+      requests.push(await seen(request));
+      if (await isAddOf(request, SESSION_FAKES.invalidHostname)) {
+        put(fake, SESSION_FAKES.invalidHostname);
+        return new Response(null, { status: 204 });
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-invalid-as-sent")).toBe(0);
+    expect(names(fake)).toEqual(before);
+    expect(
+      requests.filter(
+        (request) =>
+          request.method === "DELETE" &&
+          request.body?.Hostname === SESSION_FAKES.invalidHostname,
+      ).length,
+    ).toBe(1);
+    expect(printed).toContain(ALL_CLEAR);
+  });
+
+  test("the invalid hostname accepted with its reply lost is removed all the same", async () => {
+    const { fake, printed, io } = world();
+    const before = names(fake);
+    io.transport = async (request) => {
+      if (await isAddOf(request, SESSION_FAKES.invalidHostname)) {
+        put(fake, SESSION_FAKES.invalidHostname);
+        throw new Error("socket closed");
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-invalid-lost-reply")).toBe(1);
+    expect(names(fake)).toEqual(before);
+    expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  test("a name the cleanup decided to leave is still said when its last read fails", async () => {
+    const { fake, printed, io } = world();
+    const stored = "cli-conformance-invalid.example.net";
+    let reads = 0;
+    let removing = false;
+    io.transport = async (request) => {
+      if (await isAddOf(request, SESSION_FAKES.invalidHostname)) {
+        put(fake, stored);
+        return new Response(null, { status: 204 });
+      }
+      if (request.method === "DELETE") {
+        removing = true;
+        return new Response(null, { status: 500 });
+      }
+      if (removing && isZoneRead(request) && ++reads === 3) {
+        return new Response(null, { status: 500 });
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "pz-left-and-unreadable")).toBe(1);
+    expect(
+      printed.filter(
+        (line) =>
+          line.includes(
+            `"${stored}" is on the zone and was not there before`,
+          ) && line.includes(`pull zone ${ZONE} could not be read`),
+      ).length,
+    ).toBe(1);
+  });
+
+  test("a certificate granted with 204 is a grant too", async () => {
+    const { fake, printed, io } = world();
+    const before = names(fake);
+    io.transport = (request) =>
+      pathOf(request) === "/pullzone/loadFreeCertificate"
+        ? Promise.resolve(new Response(null, { status: 204 }))
+        : fake.handle(request);
+    expect(await run(io, "pz-certificate-204")).toBe(1);
+    expect(
+      printed.filter((line) =>
+        line.startsWith(
+          "The session stopped early: A certificate was granted for ",
+        ),
+      ).length,
+    ).toBe(1);
+    expect(names(fake)).toEqual(before);
+  });
+
+  test("with --issue, a certificate granted for the hostname nothing points at stops the run, and the zone ends as it began", async () => {
+    const { fake, printed, io } = world();
+    const before = names(fake);
+    io.transport = (request) => {
+      const url = new URL(request.url);
+      return url.pathname === "/pullzone/loadFreeCertificate" &&
+        (url.searchParams.get("hostname") ?? "").startsWith(
+          "cli-conformance-unpointed-",
+        )
+        ? Promise.resolve(new Response(null, { status: 200 }))
+        : fake.handle(request);
+    };
+    expect(await run(io, "pz-issue-unpointed-granted", ["--issue"])).toBe(1);
+    expect(
+      printed.filter(
+        (line) =>
+          line.startsWith(
+            "The session stopped early: A certificate was granted for cli-conformance-unpointed-",
+          ) && line.includes("where a refusal was expected"),
+      ).length,
+    ).toBe(1);
+    expect(names(fake)).toEqual(before);
+    expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  test("a clean run whose capture cannot be written fails, and does not claim the capture", async () => {
+    const { fake, printed, io } = world();
+    const before = names(fake);
+    const out = join(scratch, "pz-clean-unwritable");
+    io.transport = (request) => {
+      if (pathOf(request) === "/dnszone") {
+        // The directory was writable when the run began; by its end a file is in its place.
+        rmSync(out, { recursive: true, force: true });
+        writeFileSync(out, "in the way");
+      }
+      return fake.handle(request);
+    };
+    expect(
+      await main(
+        [
+          "pullzone",
+          "--pull-zone",
+          String(ZONE),
+          "--domain",
+          DOMAIN,
+          "--out",
+          out,
+          "--yes",
+        ],
+        io,
+      ),
+    ).toBe(1);
+    expect(names(fake)).toEqual(before);
+    expect(printed).toContain("The capture could not be written.");
+    expect(
+      printed.filter((line) => line.includes("exchanges written")),
+    ).toEqual([]);
+    rmSync(out, { force: true });
+  });
+
+  test("a pull zone id past the numbers that are exact is refused", () => {
+    expect(() =>
+      parseArguments([
+        "pullzone",
+        "--pull-zone",
+        "9007199254740993",
+        "--domain",
+        DOMAIN,
+        "--out",
+        join(scratch, "pz-big"),
+      ]),
+    ).toThrow("--pull-zone needs a pull zone id.");
+  });
+
+  test("what counts as a readable zone", () => {
+    const response = (body: unknown, status = 200) => ({
+      status,
+      contentType: "application/json",
+      bodyKind: "json" as const,
+      body,
+    });
+    expect(
+      zoneHostnames(
+        response({
+          Id: 7,
+          Hostnames: [{ Value: "a.test", ForceSSL: true }, { Value: "B.test" }],
+        }),
+        7,
+      ),
+    ).toEqual([
+      { name: "a.test", forceSsl: true },
+      { name: "B.test", forceSsl: false },
+    ]);
+    expect(zoneHostnames(response({ Id: 7, Hostnames: [] }), "7")).toEqual([]);
+    const unreadable: unknown[] = [
+      {},
+      null,
+      "text",
+      { Id: 7 },
+      { Id: 7, Hostnames: null },
+      { Id: 8, Hostnames: [] },
+      { Hostnames: [] },
+      { Id: 7, Hostnames: ["a.test"] },
+      { Id: 7, Hostnames: [{ Value: "" }] },
+      { Id: 7, Hostnames: [{ Value: 3 }] },
+      { Id: 7, Hostnames: [{ Value: "a.test" }, {}] },
+    ];
+    for (const body of unreadable) {
+      expect([body, zoneHostnames(response(body), 7)]).toEqual([
+        body,
+        undefined,
+      ]);
+    }
+    for (const status of [404, 500, 301, 199]) {
+      expect(
+        zoneHostnames(response({ Id: 7, Hostnames: [] }, status), 7),
+      ).toBeUndefined();
     }
   });
 });

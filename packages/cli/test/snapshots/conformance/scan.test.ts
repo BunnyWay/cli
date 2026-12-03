@@ -251,6 +251,8 @@ describe("the committed files", () => {
     expect(scanned).toEqual([
       "creation.findings.txt",
       "creation.json",
+      "pullzone.findings.txt",
+      "pullzone.json",
       "script.findings.txt",
       "script.json",
     ]);

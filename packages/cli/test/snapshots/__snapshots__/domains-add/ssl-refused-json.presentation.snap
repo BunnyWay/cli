@@ -7,7 +7,7 @@ scenario: domains-add/ssl-refused-json
   "cnameTarget": "alpha-zone.b-cdn.test",
   "ssl": false,
   "forceSSL": false,
-  "sslError": "The domain is not pointing to bunny.net."
+  "sslError": "The domain plain.example.org is not pointing to our servers."
 }
 
 --- stderr

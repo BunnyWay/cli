@@ -8,9 +8,14 @@
  *
  * It answers as the API was recorded to answer (the script session, on
  * staging on 2026-11-18 and on production on 2026-11-23; the creation of a
- * script with a pull zone, on staging on 2026-11-24). Where no answer is
- * recorded yet, the reply is written from the OpenAPI spec and its route is
- * listed in `FROM_SPEC`. One route is in no list: `DELETE /pullzone/{id}`,
+ * script with a pull zone, on staging and production on 2026-11-24; the
+ * pull-zone session, on staging on 2026-11-25, without a certificate). A
+ * route with no recorded answer is listed in `FROM_SPEC`, which is empty
+ * since that day. A tied route still holds answers no session asked for,
+ * written by inference: a write to a pull zone that is not there, the
+ * removal of a system hostname, a hostname held by another zone, any
+ * malformed name but the one recorded, a rejected key on the DNS and storage
+ * routes, and everything a certificate changes. One route is in no list: `DELETE /pullzone/{id}`,
  * which no command sends and no session records; the recorder's cleanup of
  * its creation session is its only caller.
  */
@@ -84,13 +89,7 @@ export interface FakeApi {
  * while a route a fixture ties is still here; it does not notice a route
  * taken off without a recording, so that is checked by reading.
  */
-export const FROM_SPEC: ReadonlyArray<string> = [
-  "POST /pullzone/{id}/addHostname",
-  "DELETE /pullzone/{id}/removeHostname",
-  "POST /pullzone/{id}/setForceSSL",
-  "GET /pullzone/loadFreeCertificate",
-  "GET /dnszone",
-];
+export const FROM_SPEC: ReadonlyArray<string> = [];
 
 /** Served only for the snapshots of commands outside `bunny scripts`; no recording is planned for them. */
 export const OUTSIDE_ROUTES: ReadonlyArray<string> = [
@@ -159,6 +158,31 @@ function notFound(what: string): Response {
     ErrorKey: "edgeScript.not_found",
     Field: "EdgeScript",
     Message: `The requested ${what} was not found`,
+  });
+}
+
+/** What Core answers to a key it does not know, as recorded on a pull-zone read: one sentence, no code. */
+function coreUnauthenticated(): Response {
+  return json(401, {
+    Message: "Authorization has been denied for this request.",
+  });
+}
+
+/** What Core answers for a pull zone that is not there, as recorded on a read. The writes to a missing zone are not recorded and answer the same here. */
+function zoneNotFound(): Response {
+  return json(404, {
+    ErrorKey: "pullZone.not_found",
+    Field: "PullZone",
+    Message: "The requested Pull Zone was not found",
+  });
+}
+
+/** Recorded for a second remove, for Force SSL on a name the zone does not hold, and (with 404) for a certificate request on a name on no zone. */
+function hostnameNotFound(status: 400 | 404, field: string): Response {
+  return json(status, {
+    ErrorKey: "pullzone.hostname_not_found",
+    Field: field,
+    Message: "The requested hostname was not found",
   });
 }
 
@@ -271,7 +295,7 @@ function withZone(
   then: (zone: FakePullZone) => Response,
 ): Response {
   const zone = state.pullZones.get(Number(id));
-  return zone ? then(zone) : empty(404);
+  return zone ? then(zone) : zoneNotFound();
 }
 
 function bodyField(body: unknown, key: string): unknown {
@@ -642,18 +666,12 @@ const routes: Array<[string, RegExp, Route]> = [
       const hostname = url.searchParams.get("hostname") ?? "";
       const match = findHostname(state, hostname);
       // The endpoint is keyed by hostname alone, across the whole account.
-      if (!match) {
-        return refusal(
-          "pullzone.hostname_not_found",
-          "Hostname",
-          "The hostname is not registered on this account.",
-        );
-      }
+      if (!match) return hostnameNotFound(404, "hostname");
       if (state.certificateRefused.has(hostname.toLowerCase())) {
         return refusal(
-          "pullzone.certificate_failed",
-          "Hostname",
-          "The domain is not pointing to bunny.net.",
+          "pullzone.certificate_request_failed",
+          "hostname",
+          `The domain ${hostname} is not pointing to our servers.`,
         );
       }
       if (!state.certificateSilent.has(hostname.toLowerCase())) {
@@ -688,11 +706,8 @@ const routes: Array<[string, RegExp, Route]> = [
       withZone(state, params[0], (zone) => {
         const hostname = bodyField(body, "Hostname");
         if (typeof hostname !== "string" || !HOSTNAME_PATTERN.test(hostname)) {
-          return refusal(
-            "pullzone.hostname_invalid",
-            "Hostname",
-            "The hostname is invalid.",
-          );
+          // Recorded on staging (2026-11-25) for a name with a space and a "!": not a refusal, a failure of the API's own.
+          return json(500, { Message: "An error has occurred." });
         }
         if (findHostname(state, hostname)) {
           return refusal(
@@ -726,7 +741,9 @@ const routes: Array<[string, RegExp, Route]> = [
           (entry) =>
             typeof hostname === "string" && sameName(entry.Value, hostname),
         );
-        if (index === -1 || zone.Hostnames[index]?.IsSystemHostname) {
+        if (index === -1) return hostnameNotFound(400, "Hostname");
+        // Not recorded: no session tries to remove a system hostname.
+        if (zone.Hostnames[index]?.IsSystemHostname) {
           return refusal(
             "pullzone.hostname_not_removable",
             "Hostname",
@@ -749,10 +766,14 @@ const routes: Array<[string, RegExp, Route]> = [
             typeof hostname === "string" && sameName(candidate.Value, hostname),
         );
         if (!entry || typeof force !== "boolean") {
+          return hostnameNotFound(400, "Hostname");
+        }
+        // Recorded: Force SSL cannot be turned on for a hostname without a certificate. Turning it off is accepted.
+        if (force && !entry.HasCertificate) {
           return refusal(
-            "pullzone.hostname_not_found",
+            "pullzone.hostname_ssl_not_enabled",
             "Hostname",
-            "The hostname was not found on this pull zone.",
+            "The requested hostname does not support SSL",
           );
         }
         entry.ForceSSL = force;
@@ -874,7 +895,11 @@ export function createFakeApi(options?: {
     };
 
     if (!entry.accessKey || !validKeys.has(entry.accessKey)) {
-      return respond(unauthenticated());
+      return respond(
+        /^\/(pullzone|dnszone|storagezone)(\/|$)/.test(url.pathname)
+          ? coreUnauthenticated()
+          : unauthenticated(),
+      );
     }
 
     for (const fault of faults) {

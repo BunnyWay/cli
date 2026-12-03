@@ -172,6 +172,25 @@ for (const [name, mount] of mounts) {
       }
     });
 
+    test("a DNS zone search for a hostname does not find the zone of its parent domain, as recorded", async () => {
+      const { send, stop, fake } = start();
+      try {
+        fake.state.dnsZones.push({ Id: 7100, Domain: "example.com" });
+        const items = async (search: string) =>
+          (
+            (await send("GET", `/dnszone?search=${search}`)).body as {
+              Items: unknown[];
+            }
+          ).Items.length;
+        // Staging, 2026-11-25: the account held a zone for a parent of the name searched, and the search returned none.
+        expect(await items("shop.example.com")).toBe(0);
+        // Not recorded: that a zone's own domain finds it. The commands rely on it after creating a zone.
+        expect(await items("example.com")).toBe(1);
+      } finally {
+        stop();
+      }
+    });
+
     test("it refuses what the API refuses", async () => {
       const { send, stop } = start();
       try {
@@ -213,7 +232,7 @@ for (const [name, mount] of mounts) {
           ["DELETE", `/compute/script/${IDS.alpha}/secrets/1`, undefined, 404],
           // Creating a script with no name. A name already taken is not refused: see the test of creation below.
           ["POST", "/compute/script", { ScriptType: 1 }, 400],
-          // Hostnames: an unknown zone, a duplicate, one held by another zone, an invalid name.
+          // Hostnames: an unknown zone and a duplicate, as recorded. One held by another zone is answered like a duplicate, by inference. An invalid name is not refused: the API was recorded failing on one (500), and the fake answers alike for every name its pattern rejects.
           ["GET", "/pullzone/2999", undefined, 404],
           [
             "POST",
@@ -231,11 +250,11 @@ for (const [name, mount] of mounts) {
             "POST",
             `/pullzone/${IDS.alphaZone}/addHostname`,
             { Hostname: "not_a_domain" },
-            400,
+            500,
           ],
           // Deleting a pull zone that does not exist. Only the recorder's cleanup deletes one.
           ["DELETE", `/pullzone/${IDS.missing}`, undefined, 404],
-          // Removing a system hostname, or one that is not on the zone.
+          // Removing a system hostname (the fake's invention: no session tries it), or one that is not on the zone (recorded).
           [
             "DELETE",
             `/pullzone/${IDS.alphaZone}/removeHostname`,
@@ -246,6 +265,13 @@ for (const [name, mount] of mounts) {
             "DELETE",
             `/pullzone/${IDS.alphaZone}/removeHostname`,
             { Hostname: "nowhere.example.net" },
+            400,
+          ],
+          // Force SSL turned on for a hostname without a certificate, as recorded.
+          [
+            "POST",
+            `/pullzone/${IDS.alphaZone}/setForceSSL`,
+            { Hostname: "plain.example.org", ForceSSL: true },
             400,
           ],
           // Force SSL on a hostname the zone does not have.
@@ -260,7 +286,7 @@ for (const [name, mount] of mounts) {
             "GET",
             "/pullzone/loadFreeCertificate?hostname=nowhere.example.net",
             undefined,
-            400,
+            404,
           ],
           [
             "GET",

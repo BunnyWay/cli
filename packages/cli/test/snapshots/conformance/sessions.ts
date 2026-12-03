@@ -97,6 +97,10 @@ export interface SessionContext {
   need<T>(value: T | undefined, what: string, placeholder: T): T;
   /** A line for the printed plan. */
   note(text: string): void;
+  /** Waits a moment in cleanup, for a request that was on its way when the session stopped. */
+  settle(): Promise<void>;
+  /** Something the person running the session must know, which is neither a leftover nor a failure. With one said, the run does not end on the all-clear. */
+  say(line: string): void;
 }
 
 export interface RunOptions {
@@ -110,6 +114,8 @@ export interface RunOptions {
   signal?: AbortSignal;
   /** Called once the session body has ended and cleanup starts. */
   onCleanup?: () => void;
+  /** How long a cleanup waits for a request that was on its way. Two seconds unless a test says otherwise. */
+  settleMs?: number;
 }
 
 export interface RunResult {
@@ -120,6 +126,8 @@ export interface RunResult {
   creates: string[];
   /** What could not be undone. Empty after a clean run. */
   leftBehind: string[];
+  /** What a cleanup could not be sure of, or did on a guess. Empty after a clean run. */
+  notices: string[];
   /** Why the session stopped early, if it did. */
   error: Error | undefined;
 }
@@ -211,12 +219,16 @@ async function readResponse(response: Response): Promise<RecordedResponse> {
   return { status: response.status, contentType, bodyKind, body };
 }
 
+/** How long a cleanup waits for an add whose answer never came, before it reads the zone. */
+export const SETTLE_MS = 2000;
+
 /** Run a session. It does not throw: a failure is in the result, after cleanup. */
 export async function runSession(options: RunOptions): Promise<RunResult> {
   const exchanges: Exchange[] = [];
   const plan: string[] = [];
   const creates: string[] = [];
   const leftBehind: string[] = [];
+  const notices: string[] = [];
   const labels = new Set<string>();
   const tracked: Array<{
     what: string;
@@ -338,6 +350,13 @@ export async function runSession(options: RunOptions): Promise<RunResult> {
     note(text) {
       plan.push(`  note: ${text}`);
     },
+    settle: () =>
+      new Promise((resolve) =>
+        setTimeout(resolve, options.settleMs ?? SETTLE_MS),
+      ),
+    say(line) {
+      notices.push(line);
+    },
   };
 
   let error: Error | undefined;
@@ -399,6 +418,7 @@ export async function runSession(options: RunOptions): Promise<RunResult> {
     plan,
     creates,
     leftBehind,
+    notices,
     error,
   };
 }
@@ -1075,6 +1095,54 @@ export function derivedHostnames(params: SessionParams): {
   };
 }
 
+/** A hostname of a pull zone, as the zone spells it. */
+interface ZoneEntry {
+  name: string;
+  forceSsl: boolean;
+}
+
+/**
+ * The hostnames of a pull zone as read, or nothing when the answer is not a
+ * readable zone of that id: an error status, a body that is not an object,
+ * another zone's id, no list of hostnames, or an entry without a name. A
+ * cleanup decides on a list it could read and on nothing else: "not seen" is
+ * not "gone".
+ */
+export function zoneHostnames(
+  response: RecordedResponse,
+  zoneId: number | string,
+): ZoneEntry[] | undefined {
+  if (!ok(response) || !isRecord(response.body)) return undefined;
+  if (numberField(response.body, "Id") !== Number(zoneId)) return undefined;
+  const list = response.body.Hostnames;
+  if (!Array.isArray(list)) return undefined;
+  const entries: ZoneEntry[] = [];
+  for (const entry of list as unknown[]) {
+    if (!isRecord(entry) || typeof entry.Value !== "string") return undefined;
+    if (entry.Value === "") return undefined;
+    entries.push({ name: entry.Value, forceSsl: entry.ForceSSL === true });
+  }
+  return entries;
+}
+
+/** What the session knows of a name it sent to the zone. */
+type Sent =
+  /** An add the API accepted. */
+  | "added"
+  /** An add the API answered with a refusal: if the name is on the zone, someone else put it there. */
+  | "refused"
+  /** An add whose outcome is not known: it failed on the way, the session was stopped, or the API answered an error of its own. It may still land. */
+  | "unknown"
+  /**
+   * The invalid hostname's add answered 500: what staging was recorded to
+   * answer, on 2026-11-25. Taken as the API's way of refusing that name, so no
+   * pause and no notice when the name is not on the zone. Nothing else is
+   * taken that way: another status, or a 500 for another name, is "unknown".
+   */
+  | "errored"
+  /** A name sent in another write, which should add nothing. */
+  | "named";
+
 async function pullZoneSession(
   ctx: SessionContext,
   params: SessionParams,
@@ -1088,36 +1156,32 @@ async function pullZoneSession(
   const { unregistered, unpointed, noZone } = derivedHostnames(params);
   const zone = `/pullzone/${zoneId}`;
   const certificate = "/pullzone/loadFreeCertificate";
-
-  const hostnamesOf = (body: unknown) => items(body, "Hostnames");
-  // Reads the zone first: a hostname that is not there needs no request, and
-  // the answer to removing one that is not there is not known yet.
-  const removeHostname = (hostname: string) => async (raw: RawSend) => {
-    const current = await raw("GET", zone);
-    if (!ok(current)) return current.status;
-    const present = hostnamesOf(current.body).some((entry) =>
-      sameName(entry.Value, hostname),
-    );
-    if (!present) return 404;
-    const removed = await raw("DELETE", `${zone}/removeHostname`, {
-      body: { Hostname: hostname },
-    });
-    return removed.status;
-  };
+  const lower = (name: string) => name.toLowerCase();
 
   const before = await ctx.send("pullzone/get", "GET", zone);
+  /** What the zone answered to before the session wrote anything: none of it is the session's to remove. */
+  const had = new Set<string>();
   if (!ctx.dryRun) {
     if (!ok(before)) {
       throw new SessionError(
         `Pull zone ${zoneId} could not be read (the API answered ${before.status}).`,
       );
     }
-    const present = hostnamesOf(before.body).some(
-      (hostname) =>
-        sameName(hostname.Value, domain) ||
-        sameName(hostname.Value, unpointed) ||
-        sameName(hostname.Value, unregistered),
-    );
+    const initial = zoneHostnames(before, zoneId);
+    // A pull zone always holds its system hostname: an empty list is not this zone's.
+    if (initial === undefined || initial.length === 0) {
+      // Without the list there is no telling what the session adds from what was there.
+      throw new SessionError(
+        `Pull zone ${zoneId} was answered, but not as a pull zone of that id with a list of hostnames. Nothing was written.`,
+      );
+    }
+    for (const entry of initial) had.add(lower(entry.name));
+    const present = [
+      domain,
+      unpointed,
+      unregistered,
+      SESSION_FAKES.invalidHostname,
+    ].some((name) => had.has(lower(name)));
     if (present) {
       // The session removes the hostname it adds. One that was there before
       // is not its to remove.
@@ -1126,6 +1190,126 @@ async function pullZoneSession(
       );
     }
   }
+
+  /** Every name the session sent to the zone, by its lower-case spelling. */
+  const sent = new Map<string, Sent>();
+  let wrote = false;
+
+  /** Names a remove was answered for: with a 2xx at least once, or only ever with something else. */
+  const removeAccepted = new Set<string>();
+  const removeRefused = new Map<string, number>();
+  const removed = (name: string, response: RecordedResponse | undefined) => {
+    if (response === undefined) return;
+    if (ok(response)) removeAccepted.add(lower(name));
+    else removeRefused.set(lower(name), response.status);
+  };
+
+  // One entry for everything the session may leave on the zone. It decides by
+  // reading the zone: whatever is there now and was not there at the start is
+  // new. A new name the session added, or may have added, is removed, in the
+  // zone's own spelling; any other new name is left and said. Then the zone
+  // is read again, and anything new still there is said. A read counts only
+  // if it still lists what the zone had at the start: an empty or partial
+  // list says nothing about what is left.
+  ctx.track(
+    `hostname ${domain} on pull zone ${zoneId}, and an invalid hostname only if the API accepts it`,
+    async (raw) => {
+      if (!wrote) return 404;
+      const names = [...sent.keys()].join(", ");
+      const read = async (): Promise<ZoneEntry[]> => {
+        const response = await raw("GET", zone).catch(() => undefined);
+        const entries =
+          response === undefined ? undefined : zoneHostnames(response, zoneId);
+        const listed = new Set(
+          (entries ?? []).map((entry) => lower(entry.name)),
+        );
+        const missing = [...had].filter((name) => !listed.has(name));
+        if (entries === undefined || missing.length > 0) {
+          throw new SessionError(
+            `pull zone ${zoneId} could not be read ${response === undefined ? "(the request failed)" : entries !== undefined ? `(its answer no longer lists ${missing.join(", ")}, which the zone had at the start)` : ok(response) ? "(its answer was not a readable pull zone)" : `(the API answered ${response.status})`}, so nothing says what is left on it. Check it for: ${names}`,
+          );
+        }
+        return entries;
+      };
+      /** A name that is not listed, though the only answers to removing it were refusals: the list may be behind. */
+      const unexplained = (entries: ZoneEntry[]) =>
+        [...removeRefused]
+          .filter(
+            ([name]) =>
+              !removeAccepted.has(name) &&
+              sent.get(name) !== "refused" &&
+              !entries.some((entry) => lower(entry.name) === name),
+          )
+          .map(
+            ([name, status]) =>
+              `"${name}" is not listed on the zone, but the only answer to removing it was ${status}: read the zone again`,
+          );
+      // An add that was on its way may land after the session stopped.
+      const unknown = [...sent]
+        .filter(([, how]) => how === "unknown")
+        .map(([name]) => name);
+      if (unknown.length > 0) await ctx.settle();
+      const guessed = (how: Sent) => how === "unknown" || how === "errored";
+      const left: string[] = [];
+      let removes = 0;
+      const first = await read();
+      for (const name of unknown) {
+        if (!first.some((entry) => lower(entry.name) === name)) {
+          ctx.say(
+            `The add of "${name}" was not answered, or was answered with an error, and the name was not on the zone when it was read afterwards. An add that lands later than that is not seen: read pull zone ${zoneId} again.`,
+          );
+        }
+      }
+      for (const entry of first) {
+        if (had.has(lower(entry.name))) continue;
+        const how = sent.get(lower(entry.name));
+        if (how === undefined) {
+          left.push(
+            `"${entry.name}" is on the zone and was not there before; the session did not send that name, and did not remove it`,
+          );
+        } else if (how === "refused") {
+          left.push(
+            `"${entry.name}" is on the zone though the API refused the session's add; someone else may have added it, and it was not removed`,
+          );
+        } else {
+          if (guessed(how)) {
+            ctx.say(
+              `The add of "${entry.name}" was not answered, or was answered with an error; the name was on the zone afterwards, and a remove was sent for it. If someone else added that name at that moment, it was theirs.`,
+            );
+          }
+          removes += 1;
+          removed(
+            entry.name,
+            await raw("DELETE", `${zone}/removeHostname`, {
+              body: { Hostname: entry.name },
+            }).catch(() => undefined),
+          );
+        }
+      }
+      // Whatever the removes answered, the zone says what is left. With none sent, the read above already said it.
+      let last = first;
+      if (removes > 0) {
+        try {
+          last = await read();
+        } catch (cause) {
+          // What the first read found must not be lost with the second.
+          if (!(cause instanceof SessionError)) throw cause;
+          throw new SessionError([...left, cause.message].join("; "));
+        }
+        for (const entry of last) {
+          if (had.has(lower(entry.name))) continue;
+          const how = sent.get(lower(entry.name));
+          if (how !== undefined && how !== "refused") {
+            left.push(`"${entry.name}" could not be removed`);
+          }
+        }
+      }
+      left.push(...unexplained(last));
+      if (left.length > 0) throw new SessionError(left.join("; "));
+      return 204;
+    },
+  );
+
   await ctx.send("pullzone/get/rejected-key", "GET", zone, { auth: "invalid" });
   await ctx.send("pullzone/get/missing", "GET", `/pullzone/${MISSING_ID}`);
 
@@ -1140,30 +1324,46 @@ async function pullZoneSession(
     query: query(["search", noZone], ["perPage", "1000"]),
   });
 
-  await ctx.send("certificate/issue/not-on-a-zone", "GET", certificate, {
-    query: query(["hostname", unregistered]),
-  });
+  /** A certificate request the session makes to record a refusal. Granted, the run is not what it set out to be, and says so. */
+  const refusalExpected = async (label: string, hostname: string) => {
+    const response = await ctx.send(label, "GET", certificate, {
+      query: query(["hostname", hostname]),
+    });
+    if (!ctx.dryRun && ok(response)) {
+      throw new SessionError(
+        `A certificate was granted for ${hostname}, where a refusal was expected: something points that name at a pull zone, or a wildcard hostname covers it. The capture may hold what a zone answers once certified: delete it, do not sanitise it.`,
+      );
+    }
+  };
 
-  // Each hostname is tracked before the request that adds it.
-  const invalidGone = ctx.track(
-    "an invalid hostname, only if the API accepts it",
-    removeHostname(SESSION_FAKES.invalidHostname),
-  );
-  const invalid = await ctx.send(
-    "hostname/add/invalid",
-    "POST",
-    `${zone}/addHostname`,
-    { body: { Hostname: SESSION_FAKES.invalidHostname } },
-  );
-  if (!ctx.dryRun && !ok(invalid)) invalidGone();
+  /** Sends an add, and keeps what is known of it whatever happens to the request. */
+  const add = async (label: string, hostname: string) => {
+    wrote = true;
+    sent.set(lower(hostname), "unknown");
+    const response = await ctx.send(label, "POST", `${zone}/addHostname`, {
+      body: { Hostname: hostname },
+    });
+    if (!ctx.dryRun) {
+      sent.set(
+        lower(hostname),
+        ok(response)
+          ? "added"
+          : response.status >= 400 && response.status < 500
+            ? "refused"
+            : response.status === 500 &&
+                hostname === SESSION_FAKES.invalidHostname
+              ? "errored"
+              : "unknown",
+      );
+    }
+    return response;
+  };
 
-  const domainGone = ctx.track(
-    `hostname ${domain} on pull zone ${zoneId}`,
-    removeHostname(domain),
-  );
-  const added = await ctx.send("hostname/add", "POST", `${zone}/addHostname`, {
-    body: { Hostname: domain },
-  });
+  await refusalExpected("certificate/issue/not-on-a-zone", unregistered);
+
+  await add("hostname/add/invalid", SESSION_FAKES.invalidHostname);
+
+  const added = await add("hostname/add", domain);
   if (!ctx.dryRun && !ok(added)) {
     throw new SessionError(
       `The hostname could not be added (the API answered ${added.status}).`,
@@ -1175,11 +1375,13 @@ async function pullZoneSession(
     "GET",
     zone,
   );
+  // The value the hostname has as added: Force SSL is set both ways and ends on it.
   const previous =
-    hostnamesOf(withHostname.body).find((hostname) =>
-      sameName(hostname.Value, domain),
-    )?.ForceSSL === true;
+    (ctx.dryRun ? undefined : zoneHostnames(withHostname, zoneId))?.find(
+      (entry) => sameName(entry.name, domain),
+    )?.forceSsl === true;
 
+  // A second add of a name the session added: its refusal does not make the name someone else's.
   await ctx.send("hostname/add/duplicate", "POST", `${zone}/addHostname`, {
     body: { Hostname: domain },
   });
@@ -1196,6 +1398,8 @@ async function pullZoneSession(
     }
   };
   await forceSsl("");
+  // Should add nothing; if it does, the name is the session's to remove.
+  if (!sent.has(lower(unregistered))) sent.set(lower(unregistered), "named");
   await ctx.send(
     "force-ssl/hostname-not-on-the-zone",
     "POST",
@@ -1206,23 +1410,17 @@ async function pullZoneSession(
   if (params.issue) {
     // The domain points at the zone, so the refusal is recorded on a
     // hostname that does not.
-    const unpointedGone = ctx.track(
-      `hostname ${unpointed} on pull zone ${zoneId}`,
-      removeHostname(unpointed),
+    await add("hostname/add/unpointed", unpointed);
+    await refusalExpected("certificate/issue/failing", unpointed);
+    removed(
+      unpointed,
+      await ctx.send(
+        "hostname/remove/unpointed",
+        "DELETE",
+        `${zone}/removeHostname`,
+        { body: { Hostname: unpointed } },
+      ),
     );
-    await ctx.send("hostname/add/unpointed", "POST", `${zone}/addHostname`, {
-      body: { Hostname: unpointed },
-    });
-    await ctx.send("certificate/issue/failing", "GET", certificate, {
-      query: query(["hostname", unpointed]),
-    });
-    const removedUnpointed = await ctx.send(
-      "hostname/remove/unpointed",
-      "DELETE",
-      `${zone}/removeHostname`,
-      { body: { Hostname: unpointed } },
-    );
-    if (ok(removedUnpointed)) unpointedGone();
 
     await ctx.send("certificate/issue/success", "GET", certificate, {
       query: query(["hostname", domain]),
@@ -1230,20 +1428,25 @@ async function pullZoneSession(
     await ctx.send("pullzone/get/with-certificate", "GET", zone);
     await forceSsl("/with-certificate");
   } else {
-    await ctx.send("certificate/issue/failing", "GET", certificate, {
-      query: query(["hostname", domain]),
-    });
+    await refusalExpected("certificate/issue/failing", domain);
   }
 
-  const removed = await ctx.send(
-    "hostname/remove",
-    "DELETE",
-    `${zone}/removeHostname`,
-    { body: { Hostname: domain } },
+  removed(
+    domain,
+    await ctx.send("hostname/remove", "DELETE", `${zone}/removeHostname`, {
+      body: { Hostname: domain },
+    }),
   );
-  if (ok(removed)) domainGone();
-  await ctx.send("hostname/remove/again", "DELETE", `${zone}/removeHostname`, {
-    body: { Hostname: domain },
-  });
+  removed(
+    domain,
+    await ctx.send(
+      "hostname/remove/again",
+      "DELETE",
+      `${zone}/removeHostname`,
+      {
+        body: { Hostname: domain },
+      },
+    ),
+  );
   await ctx.send("pullzone/get/after-remove", "GET", zone);
 }

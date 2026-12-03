@@ -90,6 +90,13 @@ export const KEPT_ERROR_MESSAGES: ReadonlyArray<string> = [
   "The requested environment variable was not found",
   "The requested secret was not found",
   "Authentication is required.",
+  // Core, from the staging recording of the pull-zone session (2026-11-25); the owner read the six that day.
+  "Authorization has been denied for this request.",
+  "The requested Pull Zone was not found",
+  "The requested hostname was not found",
+  "An error has occurred.",
+  "The hostname is already registered.",
+  "The requested hostname does not support SSL",
 ];
 
 /** `ErrorKey` and `Field` are kept when they are a code, not prose: letters, joined by `.` or `_`. */
@@ -904,7 +911,7 @@ function pullZoneFindings(byLabel: Map<string, Exchange>): string[] {
   if (typeof domain === "string" && byLabel.has("dnszone/search")) {
     const zones = listOf(body("dnszone/search"), "Items");
     out.push(
-      `dnszone/search: a zone was returned ${yesNo(zones.length > 0)} (with none, the Bunny DNS branch is written from the spec)`,
+      `dnszone/search: a zone was returned ${yesNo(zones.length > 0)} (the commands find a domain's zone by listing every zone; they send this search only for the id of a zone they have just created, which no session records)`,
     );
   }
   return out;

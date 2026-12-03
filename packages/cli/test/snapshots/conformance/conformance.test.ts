@@ -196,12 +196,13 @@ describe("the sessions, run against the fake API", () => {
         const before = snapshot(replayState());
         const clean = await replayOnFake(session, { issue });
         // A clean run sends nothing but its recorded steps: no cleanup is left to do.
-        // The creation session is the exception, with five unrecorded requests in cleanup: the scripts of its
+        // The creation session is one exception, with five unrecorded requests in cleanup: the scripts of its
         // name are listed once more, the second script, which the API accepts, is read and deleted, and the
         // pull zone is read and deleted.
         const total = clean.result.capture.exchanges.length;
+        // The pull-zone session reads its zone once more in cleanup, to see that nothing it added is left.
         expect(clean.fake.log.length).toBe(
-          total + (session === "creation" ? 5 : 0),
+          total + (session === "creation" ? 5 : session === "pullzone" ? 1 : 0),
         );
         expect(total).toBeGreaterThanOrEqual(
           FLOOR[name] ?? Number.POSITIVE_INFINITY,

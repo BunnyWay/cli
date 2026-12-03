@@ -3,6 +3,6 @@ scenario: domains-add/invalid-name
 --- stdout
 
 --- stderr
-✖ The hostname is invalid.
+✖ An error has occurred.
 
 --- end

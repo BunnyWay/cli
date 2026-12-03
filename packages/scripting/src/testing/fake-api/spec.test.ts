@@ -182,11 +182,12 @@ describe("the fake's answers against the generated clients", () => {
     const hostname = "spec-test.example.com";
     for (const id of zones) await go("GET", `/pullzone/${id}`);
     await go("POST", `/pullzone/${zone}/addHostname`, { Hostname: hostname });
+    // The certificate first: Force SSL is refused for a hostname without one.
+    await go("GET", `/pullzone/loadFreeCertificate?hostname=${hostname}`);
     await go("POST", `/pullzone/${zone}/setForceSSL`, {
       Hostname: hostname,
       ForceSSL: true,
     });
-    await go("GET", `/pullzone/loadFreeCertificate?hostname=${hostname}`);
     await go("GET", `/pullzone/${zone}`);
     await go("DELETE", `/pullzone/${zone}/removeHostname`, {
       Hostname: hostname,

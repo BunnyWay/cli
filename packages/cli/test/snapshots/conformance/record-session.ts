@@ -132,7 +132,12 @@ export function parseArguments(argv: string[]): Arguments {
   const zone = values.get("--pull-zone");
   const domain = values.get("--domain")?.toLowerCase();
   if (session === "pullzone") {
-    if (!zone || !/^[1-9]\d*$/.test(zone)) {
+    // A whole number that is itself: past 2^53 the number read is not the one typed.
+    if (
+      !zone ||
+      !/^[1-9]\d*$/.test(zone) ||
+      !Number.isSafeInteger(Number(zone))
+    ) {
       throw new UsageError("--pull-zone needs a pull zone id.");
     }
     if (!domain || !HOSTNAME.test(domain)) {
@@ -161,6 +166,8 @@ export interface Surroundings {
   transport: Transport;
   log: (line: string) => void;
   error: (line: string) => void;
+  /** How long a cleanup waits for a request that was on its way; a test passes 0. */
+  settleMs?: number;
 }
 
 const REAL: Surroundings = {
@@ -435,18 +442,11 @@ export async function main(
     onCleanup: () => {
       cleaning = true;
     },
+    settleMs: io.settleMs,
   });
   for (const signal of SIGNALS) process.off(signal, onSignal);
 
-  const path = writeCapture(
-    out,
-    `${args.session}.json`,
-    scrub(`${JSON.stringify(result.capture, null, 2)}\n`),
-  );
-  io.log(
-    `${result.capture.exchanges.length} exchanges written to ${path} (mode 600).`,
-  );
-
+  // What is left on the account is said first, before the capture is written: a write that fails or hangs must not keep it from being read.
   if (result.leftBehind.length > 0) {
     io.error("");
     io.error("NOT REMOVED. Remove by hand:");
@@ -464,9 +464,35 @@ export async function main(
           : `Check that pull zone ${args.pullZoneId} holds no hostname this session added: the domain, or a name starting with "cli-conformance-".`,
     );
   }
-  if (result.error || result.leftBehind.length > 0) return 1;
+  if (result.notices.length > 0) {
+    io.error("");
+    io.error("The session cannot vouch for everything:");
+    for (const line of result.notices) io.error(`  ${line}`);
+  }
+
+  let written = true;
+  try {
+    const path = writeCapture(
+      out,
+      `${args.session}.json`,
+      scrub(`${JSON.stringify(result.capture, null, 2)}\n`),
+    );
+    io.log(
+      `${result.capture.exchanges.length} exchanges written to ${path} (mode 600).`,
+    );
+  } catch {
+    written = false;
+    io.error("The capture could not be written.");
+  }
+  if (
+    result.error ||
+    result.leftBehind.length > 0 ||
+    result.notices.length > 0
+  ) {
+    return 1;
+  }
   io.log("Everything the session created was removed.");
-  return 0;
+  return written ? 0 : 1;
 }
 
 if (import.meta.main) {

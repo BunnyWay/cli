@@ -1,0 +1,97 @@
+Session: pullzone, 18 exchanges, certificate issued: no.
+Derived facts only. No value from the account is in this file.
+
+What each request got:
+  pullzone/get: 200, application/json; charset=utf-8, JSON object with 171 keys
+  pullzone/get/rejected-key: 401, application/json; charset=utf-8, JSON object with 1 keys
+  pullzone/get/missing: 404, application/json; charset=utf-8, JSON object with 3 keys
+  dnszone/list: 200, application/json; charset=utf-8, JSON object with 4 keys
+  dnszone/search: 200, application/json; charset=utf-8, JSON object with 4 keys
+  dnszone/search/no-match: 200, application/json; charset=utf-8, JSON object with 4 keys
+  certificate/issue/not-on-a-zone: 404, application/json; charset=utf-8, JSON object with 3 keys
+  hostname/add/invalid: 500, application/json; charset=utf-8, JSON object with 1 keys
+  hostname/add: 204, no content type, empty body
+  pullzone/get/with-custom-hostname: 200, application/json; charset=utf-8, JSON object with 171 keys
+  hostname/add/duplicate: 400, application/json; charset=utf-8, JSON object with 3 keys
+  force-ssl/on: 400, application/json; charset=utf-8, JSON object with 3 keys
+  force-ssl/off: 204, no content type, empty body
+  force-ssl/hostname-not-on-the-zone: 400, application/json; charset=utf-8, JSON object with 3 keys
+  certificate/issue/failing: 400, application/json; charset=utf-8, JSON object with 3 keys
+  hostname/remove: 204, no content type, empty body
+  hostname/remove/again: 400, application/json; charset=utf-8, JSON object with 3 keys
+  pullzone/get/after-remove: 200, application/json; charset=utf-8, JSON object with 171 keys
+
+Date formats, by route and field:
+  GET /dnszone Items[].DateCreated: zone-less, 0 fractional digits
+  GET /dnszone Items[].DateModified: zone-less, 0 fractional digits
+  GET /dnszone Items[].NameserversNextCheck: zone-less, 0 fractional digits
+
+Enum values seen, by route and field:
+  GET /dnszone Items[].CertificateKeyType: 0
+  GET /pullzone/{id} Hostnames[].CertificateKeyType: 0
+  GET /pullzone/{id} Hostnames[].CertificateProvisionType: 0 | 3
+
+Fields seen null:
+  GET /dnszone Items[].Records[].Comment
+  GET /dnszone Items[].Records[].GeolocationInfo
+  GET /dnszone Items[].Records[].IPGeoLocationInfo
+  GET /dnszone Items[].Records[].LatencyZone
+  GET /pullzone/{id} (key)
+  GET /pullzone/{id} AWSSigningKey
+  GET /pullzone/{id} AWSSigningRegionName
+  GET /pullzone/{id} AWSSigningSecret
+  GET /pullzone/{id} CacheKeyHeaders
+  GET /pullzone/{id} DnsRecordValue
+  GET /pullzone/{id} EdgeRules[].Triggers[].Parameter1
+  GET /pullzone/{id} ErrorPageCustomCode
+  GET /pullzone/{id} ErrorPageStatuspageCode
+  GET /pullzone/{id} Hostnames[].Certificate
+  GET /pullzone/{id} Hostnames[].CertificateKey
+  GET /pullzone/{id} LogForwardingHostname
+  GET /pullzone/{id} LogForwardingToken
+  GET /pullzone/{id} MagicContainersAppId
+  GET /pullzone/{id} MagicContainersEndpointId
+  GET /pullzone/{id} MiddlewareScriptId
+  GET /pullzone/{id} OptimizerStaticHtmlWordPressBypassCookie
+  GET /pullzone/{id} OptimizerStaticHtmlWordPressPath
+  GET /pullzone/{id} PreloadingScreenLogoUrl
+  GET /pullzone/{id} StickySessionClientHeaders
+  GET /pullzone/{id} StickySessionCookieName
+
+Numbers seen with a fraction:
+  GET /pullzone/{id} OptimizerPricing
+
+Error text:
+  certificate/issue/failing ErrorKey: kept
+  certificate/issue/failing Field: replaced (not a plain code, or something the session sent)
+  certificate/issue/failing Message: replaced (not on the list of kept messages)
+  certificate/issue/not-on-a-zone ErrorKey: kept
+  certificate/issue/not-on-a-zone Field: replaced (not a plain code, or something the session sent)
+  certificate/issue/not-on-a-zone Message: kept
+  force-ssl/hostname-not-on-the-zone ErrorKey: kept
+  force-ssl/hostname-not-on-the-zone Field: replaced (not a plain code, or something the session sent)
+  force-ssl/hostname-not-on-the-zone Message: kept
+  force-ssl/on ErrorKey: kept
+  force-ssl/on Field: replaced (not a plain code, or something the session sent)
+  force-ssl/on Message: kept
+  hostname/add/duplicate ErrorKey: kept
+  hostname/add/duplicate Field: replaced (not a plain code, or something the session sent)
+  hostname/add/duplicate Message: kept
+  hostname/add/invalid Message: kept
+  hostname/remove/again ErrorKey: kept
+  hostname/remove/again Field: replaced (not a plain code, or something the session sent)
+  hostname/remove/again Message: kept
+  pullzone/get/missing ErrorKey: replaced (not a plain code, or something the session sent)
+  pullzone/get/missing Field: replaced (not a plain code, or something the session sent)
+  pullzone/get/missing Message: kept
+  pullzone/get/rejected-key Message: kept
+
+Keys the spec does not name, replaced by key-N (read them in the raw capture):
+  pullzone/get/after-remove: 9
+  pullzone/get/with-custom-hostname: 9
+  pullzone/get: 9
+
+What the session set out to settle:
+  pullzone/get/with-custom-hostname: the added hostname has 10 keys, ForceSSL false, HasCertificate false, Certificate null, CertificateKey null
+  the zone has as many hostnames after the session as before: yes
+  dnszone/search: a zone was returned no (the commands find a domain's zone by listing every zone; they send this search only for the id of a zone they have just created, which no session records)
