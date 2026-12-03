@@ -1,5 +1,5 @@
 /**
- * The two recording sessions, and the runner that sends their requests.
+ * The three recording sessions, and the runner that sends their requests.
  *
  * A session is written once and run three ways: as a dry run that prints the
  * plan, against the real API by `record-session.ts`, and against the fake API
@@ -348,6 +348,8 @@ export async function runSession(options: RunOptions): Promise<RunResult> {
     }
     if (options.session === "script") {
       await scriptSession(context, options.params);
+    } else if (options.session === "creation") {
+      await creationSession(context, options.params);
     } else {
       await pullZoneSession(context, options.params);
     }
@@ -376,8 +378,13 @@ export async function runSession(options: RunOptions): Promise<RunResult> {
         if (!((status >= 200 && status < 300) || status === 404)) {
           leftBehind.push(`${entry.what} (the API answered ${status})`);
         }
-      } catch {
-        leftBehind.push(`${entry.what} (the request failed)`);
+      } catch (cause) {
+        // A message this file wrote says what was left and why; any other error is named by nothing.
+        leftBehind.push(
+          cause instanceof SessionError
+            ? `${entry.what}: ${cause.message}`
+            : `${entry.what} (the request failed)`,
+        );
       }
     }
   }
@@ -646,6 +653,406 @@ async function scriptSession(
   if (ok(deleted)) scriptGone();
   await ctx.send("script/get/after-delete", "GET", base);
   await ctx.send("script/delete/again", "DELETE", base);
+}
+
+// ---------------------------------------------------------------------------
+// The creation session
+// ---------------------------------------------------------------------------
+
+export function creationScriptName(params: SessionParams): string {
+  return `cli-conformance-${params.suffix}-pz`;
+}
+
+/**
+ * What a script says of the pull zone linked to it, and of itself. Nothing
+ * else names a zone this session may remove.
+ */
+interface LinkedZone {
+  id: number;
+  name: string;
+  /** The script that links it: a zone names its script too, and the two must agree. */
+  scriptId: number;
+  /** Every hostname the script reports, without scheme or case: its zone's, its own default one, its system one. */
+  hostnames: ReadonlyArray<string>;
+}
+
+/** A hostname as it compares: the API gives a script's with a scheme and a zone's without. */
+function bareHostname(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const bare = value
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/+$/, "");
+  return bare === "" ? undefined : bare;
+}
+
+function positiveId(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+    ? value
+    : undefined;
+}
+
+/**
+ * The pull zone a script answer links: exactly one, whole, or the answer is
+ * not one this session acts on. "none" is an empty list; "unreadable" is
+ * everything else, two zones included: the session made one script and
+ * expects one zone, and removes nothing it did not expect. `asked` is the id
+ * the answer was asked for, or the id the session holds for its script, and
+ * `scriptName` the name the session gave its scripts: an answer about any other
+ * script is unreadable too, so an id that is wrong at its source leads to no
+ * delete.
+ */
+export function linkedZone(
+  script: unknown,
+  asked: number,
+  scriptName: string,
+): LinkedZone | "none" | "unreadable" {
+  // An answer that is not the script that was asked for, or not a script of the session's name, says nothing about it.
+  if (field(script, "Id") !== asked) return "unreadable";
+  if (field(script, "Name") !== scriptName) return "unreadable";
+  const list = field(script, "LinkedPullZones");
+  if (!Array.isArray(list)) return "unreadable";
+  if (list.length === 0) return "none";
+  const zone: unknown = list[0];
+  if (list.length !== 1 || !isRecord(zone)) return "unreadable";
+  const id = positiveId(zone.Id);
+  const scriptId = positiveId(field(script, "Id"));
+  const name = zone.PullZoneName;
+  const hostname = bareHostname(zone.DefaultHostname);
+  if (
+    id === undefined ||
+    scriptId === undefined ||
+    typeof name !== "string" ||
+    name === "" ||
+    hostname === undefined
+  ) {
+    return "unreadable";
+  }
+  const hostnames = new Set([hostname]);
+  for (const key of ["DefaultHostname", "SystemHostname"]) {
+    const own = bareHostname(field(script, key));
+    if (own !== undefined) hostnames.add(own);
+  }
+  return { id, name, scriptId, hostnames: [...hostnames] };
+}
+
+/** What a pull zone's `EdgeScriptId` holds once its script is deleted. */
+const NO_SCRIPT = -1;
+
+/**
+ * Whether a pull zone, as read, is the one the script reported and nothing
+ * more. The zone must name the script as its own (`EdgeScriptId`), carry the
+ * name the script gave, and answer only to hostnames the script itself
+ * reports: one system hostname, and beside it nothing but hostnames the API
+ * manages. A zone that anyone has added a hostname to, or that another
+ * script links, is not removed. The hostnames are counted as the API sent
+ * them: an entry of any kind counts.
+ *
+ * The forms are staging's, recorded on 2026-11-24: a standalone script's zone
+ * carries the script's Id, its system hostname is the script's
+ * `SystemHostname`, and its one other hostname, managed, is the
+ * `DefaultHostname` the script gives for the zone. Deleting the script leaves
+ * the zone, with its `EdgeScriptId` set to -1 and nothing else changed. So
+ * the tie is checked while the script exists, and `seenLinked` says that it
+ * was: only then may a zone that names no script any more be the session's.
+ */
+export function zoneIsTheSessions(
+  zone: unknown,
+  linked: LinkedZone,
+  seenLinked = false,
+): boolean {
+  if (numberField(zone, "Id") !== linked.id) return false;
+  if (field(zone, "Name") !== linked.name) return false;
+  const script = field(zone, "EdgeScriptId");
+  if (script !== linked.scriptId && !(seenLinked && script === NO_SCRIPT)) {
+    return false;
+  }
+  const hostnames = field(zone, "Hostnames");
+  if (!Array.isArray(hostnames) || hostnames.length === 0) return false;
+  const seen = new Set<string>();
+  let system = 0;
+  for (const entry of hostnames as unknown[]) {
+    if (!isRecord(entry)) return false;
+    const value = bareHostname(entry.Value);
+    if (value === undefined || !linked.hostnames.includes(value)) return false;
+    if (seen.has(value)) return false;
+    seen.add(value);
+    if (entry.IsSystemHostname === true) system += 1;
+    else if (entry.IsManagedHostname !== true) return false;
+  }
+  return system === 1;
+}
+
+/**
+ * Creates a script with a linked pull zone, which is what `create` asks for
+ * by default, reads both, tries the name again, and removes both.
+ *
+ * The pull zone is the one thing a session removes that the account's owner
+ * could miss, so its removal is fenced: the zone's id comes only from this
+ * session's own script (its creation's answer, or a read of it), never from
+ * a listing or a search of pull zones; and before the delete the zone is
+ * read and must be exactly what the script reported (`zoneIsTheSessions`).
+ * Anything else is left, and named under NOT REMOVED.
+ */
+async function creationSession(
+  ctx: SessionContext,
+  params: SessionParams,
+): Promise<void> {
+  const name = creationScriptName(params);
+
+  let createdId: number | undefined;
+  let secondId: number | undefined;
+  /** The one zone the session's script links, once a script answer said so. */
+  let zone: LinkedZone | undefined;
+  /** The API answered the creation: accepted, it made a script and should have made a zone; refused, it may have made a zone that no script links. */
+  let creationAnswered = false;
+  /** The API answered the creation with a refusal: no script was made, and none is looked for. */
+  let creationRefused = false;
+  /** The undo of the script looked through every page and found no script of the name. */
+  let noScriptOfTheName = false;
+  /** A script of the session may still exist, as far as its cleanup could tell: its zone is then left with it. */
+  let scriptLeft = false;
+  /** The zone was read while its script existed and found to be the session's, its script named. */
+  let zoneSeenLinked = false;
+  /** Creations the API accepted with an answer that is not a script of the session's name: what it made is unknown to the cleanup, and is said. */
+  const strays: string[] = [];
+
+  // Registered first, so undone last: after the script is gone, and after
+  // the script's own undo has read what it linked.
+  ctx.track(`the pull zone the API links to "${name}"`, async (raw) => {
+    if (zone === undefined) {
+      // Nothing was answered and no script exists: there is no zone to speak of.
+      if (noScriptOfTheName && !creationAnswered) return 404;
+      throw new SessionError(
+        `it could not be identified, and nothing was deleted. Look for a pull zone made for the script "${name}"`,
+      );
+    }
+    // Whatever stops the removal, the line names the zone by its id: it is the one thing left that a person has to find.
+    const { id } = zone;
+    if (scriptLeft) {
+      throw new SessionError(
+        `pull zone ${id} was not deleted, because a script of the session could not be removed`,
+      );
+    }
+    const read = await raw("GET", `/pullzone/${id}`).catch(() => {
+      throw new SessionError(
+        `pull zone ${id} could not be read (the request failed), and was not deleted`,
+      );
+    });
+    if (read.status === 404) return 404;
+    if (!ok(read)) {
+      throw new SessionError(
+        `pull zone ${id} could not be read (the API answered ${read.status}), and was not deleted`,
+      );
+    }
+    if (!zoneIsTheSessions(read.body, zone, zoneSeenLinked)) {
+      throw new SessionError(
+        `pull zone ${zone.id} is not what the script reported (its name, its script, or its hostnames), and was not deleted`,
+      );
+    }
+    const removed = await raw("DELETE", `/pullzone/${id}`).catch(() => {
+      throw new SessionError(
+        `pull zone ${id} could not be deleted (the request failed)`,
+      );
+    });
+    const { status } = removed;
+    if (!((status >= 200 && status < 300) || status === 404)) {
+      throw new SessionError(
+        `pull zone ${zone.id} could not be deleted (the API answered ${status})`,
+      );
+    }
+    return status;
+  });
+
+  // Tracked before it exists. Without an Id the scripts are found by their
+  // exact name, which carries the date and eight random digits: every script
+  // of that name is this session's, the second creation's included.
+  const removeScripts = async (raw: RawSend): Promise<number> => {
+    // A creation the API refused made no script: nothing is looked for under the name, and nothing deleted.
+    if (creationRefused) return 404;
+    const targets = new Set<number>();
+    if (createdId !== undefined) targets.add(createdId);
+    if (secondId !== undefined) targets.add(secondId);
+    // A listing that fails, by its status or as a request, does not stop the scripts known by their id from being removed.
+    let listing: number | "unsent" | "unfinished" = "unfinished";
+    for (let page = 1; page <= 50; page++) {
+      const found = await raw("GET", "/compute/script", {
+        query: query(["page", String(page)], ["perPage", "1000"]),
+      }).catch(() => undefined);
+      if (found === undefined || !ok(found)) {
+        listing = found?.status ?? "unsent";
+        break;
+      }
+      for (const script of items(found.body, "Items")) {
+        const id = numberField(script, "Id");
+        if (script.Name === name && id !== undefined) targets.add(id);
+      }
+      if (field(found.body, "HasMoreItems") !== true) {
+        // Only a listing read to its end says that no script has the name, or that every one was found.
+        listing = 200;
+        noScriptOfTheName = targets.size === 0;
+        break;
+      }
+    }
+    /** Zones a script of the session links beside the one it expects: named, never deleted. */
+    const unexpected: number[] = [];
+    let status = 404;
+    // Until every script is seen gone, one may be left.
+    scriptLeft = targets.size > 0;
+    for (const target of targets) {
+      // Every script is read before it is deleted: afterwards nothing says what it linked.
+      const read = await raw("GET", `/compute/script/${target}`);
+      if (ok(read)) {
+        const linked = linkedZone(read.body, target, name);
+        if (linked === "unreadable") {
+          throw new SessionError(
+            `script ${target} is not a script of the session's name that says which one pull zone it links, and was not deleted`,
+          );
+        }
+        if (linked !== "none") {
+          if (zone === undefined) zone = linked;
+          else if (linked.id !== zone?.id) unexpected.push(linked.id);
+          // The zone names its script only while the script exists: it is looked at now, or it cannot be told later.
+          if (linked.id === zone.id && !zoneSeenLinked) {
+            const seen = await raw("GET", `/pullzone/${zone.id}`).catch(
+              () => undefined,
+            );
+            zoneSeenLinked =
+              seen !== undefined &&
+              ok(seen) &&
+              zoneIsTheSessions(seen.body, zone);
+          }
+        }
+      } else if (read.status !== 404) {
+        return read.status;
+      }
+      status = (await raw("DELETE", `/compute/script/${target}`)).status;
+      if (!((status >= 200 && status < 300) || status === 404)) return status;
+    }
+    // With the listing unread, a script of the name the session does not know by its id may still be there.
+    scriptLeft = listing !== 200;
+    if (unexpected.length > 0) {
+      throw new SessionError(
+        `it was removed, but it also linked pull zone ${unexpected.join(", ")}, which the session did not expect and did not delete`,
+      );
+    }
+    if (listing === "unsent" || listing === "unfinished") {
+      throw new SessionError(
+        `the scripts of that name could not be listed ${listing === "unsent" ? "(the request failed)" : "to the end (the listing went on past fifty pages)"}, so one may be left`,
+      );
+    }
+    return listing === 200 ? status : listing;
+  };
+
+  // Two scripts are made under the name when the API accepts the second, as staging does.
+  ctx.track(`Edge Scripts named "${name}", one or two`, async (raw) => {
+    // However the removal ends, a creation whose answer was not a script of the session's name is said.
+    const stray =
+      strays.length === 0
+        ? undefined
+        : `${strays.join("; ")}. Nothing was deleted for it: look for a script the session did not name`;
+    let status: number;
+    try {
+      status = await removeScripts(raw);
+    } catch (cause) {
+      if (stray === undefined) throw cause;
+      throw new SessionError(
+        `${cause instanceof SessionError ? cause.message : "the request failed"}. Also: ${stray}`,
+      );
+    }
+    if (stray === undefined) return status;
+    throw new SessionError(
+      (status >= 200 && status < 300) || status === 404
+        ? stray
+        : `the API answered ${status}. Also: ${stray}`,
+    );
+  });
+
+  // The body the CLI sends for `scripts create <name> --type standalone`.
+  const created = await ctx.send(
+    "creation/with-pull-zone",
+    "POST",
+    "/compute/script",
+    { body: { Name: name, ScriptType: 1, CreateLinkedPullZone: true } },
+  );
+  // An answer that is not a script of the session's name gives no id: the cleanup then goes by the name.
+  const ownId = (response: RecordedResponse, which: string) => {
+    if (!ok(response)) return undefined;
+    if (field(response.body, "Name") === name) {
+      return numberField(response.body, "Id");
+    }
+    const id = positiveId(field(response.body, "Id"));
+    strays.push(
+      `the ${which} creation was accepted with an answer that is not a script of the session's name${id === undefined ? "" : ` (it carries the id ${id}, which the tool has not verified: read that script before deleting it)`}`,
+    );
+    return undefined;
+  };
+  createdId = ownId(created, "first");
+  creationAnswered = !ctx.dryRun;
+  creationRefused = creationAnswered && !ok(created);
+  const id = ctx.need<number | string>(
+    createdId,
+    "the Id of the script it created",
+    "{id}",
+  );
+  const base = `/compute/script/${id}`;
+
+  const read = await ctx.send("creation/get", "GET", base);
+  if (!ctx.dryRun) {
+    // The read is what the undo trusts; the creation's answer only when the read failed.
+    const linked =
+      createdId === undefined
+        ? "unreadable"
+        : linkedZone(ok(read) ? read.body : created.body, createdId, name);
+    if (linked === "none" || linked === "unreadable") {
+      throw new SessionError(
+        "The script's answer does not name the one pull zone it links.",
+      );
+    }
+    zone = linked;
+  }
+  const zoneId = ctx.need<number | string>(
+    zone?.id,
+    "the Id of the pull zone the script links",
+    "{zone}",
+  );
+  const fresh = await ctx.send(
+    "creation/pullzone/get",
+    "GET",
+    `/pullzone/${zoneId}`,
+  );
+  // Looked at while its script exists, which is the only time it names its script.
+  zoneSeenLinked =
+    zone !== undefined && ok(fresh) && zoneIsTheSessions(fresh.body, zone);
+  if (!ctx.dryRun && !zoneSeenLinked) {
+    // Stopping here leaves the script in place, so the cleanup can look once more before it deletes it.
+    throw new SessionError(
+      ok(fresh)
+        ? "The pull zone the script links is not the session's own, as read while the script exists."
+        : "The pull zone the script links could not be read while the script exists.",
+    );
+  }
+
+  // The same name again, while the first script holds it. If the API accepts
+  // it, the script it made is removed with the first, by its own Id.
+  const second = await ctx.send(
+    "creation/name-taken",
+    "POST",
+    "/compute/script",
+    { body: { Name: name, ScriptType: 1, CreateLinkedPullZone: false } },
+  );
+  secondId = ownId(second, "second");
+
+  const deleted = await ctx.send("creation/delete", "DELETE", base);
+  // Seen gone: the cleanup no longer needs its id. It still lists the name,
+  // for a script the second creation may have made whatever it answered.
+  if (ok(deleted)) createdId = undefined;
+  // Whether deleting a script takes its pull zone with it.
+  await ctx.send(
+    "creation/pullzone/get/after-script-delete",
+    "GET",
+    `/pullzone/${zoneId}`,
+  );
 }
 
 // ---------------------------------------------------------------------------

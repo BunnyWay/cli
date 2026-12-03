@@ -191,6 +191,8 @@ describe("the fake's answers against the generated clients", () => {
     await go("DELETE", `/pullzone/${zone}/removeHostname`, {
       Hostname: hostname,
     });
+    // Last on the zone: nothing after this reads it.
+    await go("DELETE", `/pullzone/${zone}`);
     await go("GET", "/storagezone");
     for (const storage of fake.state.storageZones) {
       await go("GET", `/storagezone/${storage.Id}`);

@@ -4,7 +4,7 @@ origin: derived once by the reference mapping from the record of today's output;
 
 {
   "customDomain": null,
-  "hostname": "my-script-zone.b-cdn.test",
+  "hostname": "https://my-script-zone.bunny-run.test",
   "id": 9001,
   "linked": true,
   "name": "my-script",

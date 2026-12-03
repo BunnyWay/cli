@@ -1,6 +1,7 @@
 /**
  * What conformance compares: status, media type, key set and the kind of each
- * value, plus the format class of a date-like string.
+ * value, plus the format class of a date-like string (its zone, whether it is
+ * the zero date, and whether it has a fraction: see `sameFraction`).
  *
  * Nothing here goes through a generated schema: a schema would share the
  * spec's mistakes, and the point is to catch them.
@@ -41,6 +42,17 @@ export function dateClassOf(text: string): DateClass | null {
     zone: zone === undefined ? "none" : zone === "Z" ? "Z" : "offset",
     fraction: fraction?.length ?? 0,
   };
+}
+
+/**
+ * Whether two counts of fractional digits are one format. A date with no
+ * fraction and one with a fraction are two formats. Two fractions of
+ * different lengths are one: the API prints a fraction without its trailing
+ * zeros, so the same route answered six digits and seven within one recording
+ * (production, 2026-11-24, on the creation of a script).
+ */
+export function sameFraction(recorded: number, actual: number): boolean {
+  return recorded === actual || (recorded > 0 && actual > 0);
 }
 
 export function describeDateClass(dateClass: DateClass): string {
@@ -211,7 +223,9 @@ export function compareValues(
     const same =
       a === null || b === null
         ? a === b
-        : a.zero === b.zero && a.zone === b.zone && a.fraction === b.fraction;
+        : a.zero === b.zero &&
+          a.zone === b.zone &&
+          sameFraction(a.fraction, b.fraction);
     return same
       ? []
       : [

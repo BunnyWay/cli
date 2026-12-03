@@ -2,11 +2,11 @@ scenario: create/type-from-manifest-text
 
 --- stdout
 
- Key        Value                    
- ID         9001                     
- Name       my-script                
- Type       Middleware               
- Hostname   my-script-zone.b-cdn.test
+ Key        Value                                
+ ID         9001                                 
+ Name       my-script                            
+ Type       Middleware                           
+ Hostname   https://my-script-zone.bunny-run.test
 
 
 

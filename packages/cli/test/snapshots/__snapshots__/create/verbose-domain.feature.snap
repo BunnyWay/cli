@@ -1,7 +1,7 @@
 scenario: create/verbose-domain
 harness: spawned
 argv: scripts create my-script --type standalone --domain shop.example.net --verbose --output json
-declared changes: D1
+declared changes: D1, D20
 
 exit: 0
 
@@ -30,7 +30,7 @@ json document, keys sorted:
       "cnameTarget": "my-script-zone.b-cdn.test",
       "hostname": "shop.example.net"
     },
-    "hostname": "my-script-zone.b-cdn.test",
+    "hostname": "https://my-script-zone.bunny-run.test",
     "id": 9001,
     "linked": true,
     "name": "my-script",

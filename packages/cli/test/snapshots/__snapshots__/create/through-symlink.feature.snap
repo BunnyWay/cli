@@ -1,7 +1,7 @@
 scenario: create/through-symlink
 harness: spawned
 argv: scripts create my-script --type standalone --output json
-declared changes: D1, D13
+declared changes: D1, D13, D20
 
 exit: 0
 
@@ -26,7 +26,7 @@ files outside the project:
 json document, keys sorted:
   {
     "customDomain": null,
-    "hostname": "my-script-zone.b-cdn.test",
+    "hostname": "https://my-script-zone.bunny-run.test",
     "id": 9001,
     "linked": true,
     "name": "my-script",

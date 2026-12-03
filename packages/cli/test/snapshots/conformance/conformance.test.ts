@@ -24,8 +24,17 @@ import {
   type SessionName,
 } from "./types.ts";
 
+/** The fewest exchanges each run records on the fake: a session that lost steps fails here. */
+const FLOOR: Record<string, number> = {
+  script: 50,
+  creation: 6,
+  pullzone: 18,
+  "pullzone with --issue": 24,
+};
+
 const RUNS: Array<[SessionName, boolean]> = [
   ["script", false],
+  ["creation", false],
   ["pullzone", false],
   ["pullzone", true],
 ];
@@ -126,7 +135,9 @@ describe("the sessions, run against the fake API", () => {
     test(`${name}: the fake conforms to its own recording`, async () => {
       const first = await replayOnFake(session, { issue });
       const second = await replayOnFake(session, { issue });
-      expect(first.fixture.exchanges.length).toBeGreaterThan(10);
+      expect(first.fixture.exchanges.length).toBeGreaterThanOrEqual(
+        FLOOR[name] ?? Number.POSITIVE_INFINITY,
+      );
       expect(compareFixture(first.fixture, second.fixture).mismatches).toEqual(
         [],
       );
@@ -185,9 +196,16 @@ describe("the sessions, run against the fake API", () => {
         const before = snapshot(replayState());
         const clean = await replayOnFake(session, { issue });
         // A clean run sends nothing but its recorded steps: no cleanup is left to do.
+        // The creation session is the exception, with five unrecorded requests in cleanup: the scripts of its
+        // name are listed once more, the second script, which the API accepts, is read and deleted, and the
+        // pull zone is read and deleted.
         const total = clean.result.capture.exchanges.length;
-        expect(clean.fake.log.length).toBe(total);
-        expect(total).toBeGreaterThan(10);
+        expect(clean.fake.log.length).toBe(
+          total + (session === "creation" ? 5 : 0),
+        );
+        expect(total).toBeGreaterThanOrEqual(
+          FLOOR[name] ?? Number.POSITIVE_INFINITY,
+        );
         const dirty: number[] = [];
         for (let failing = 0; failing < total; failing++) {
           let count = 0;
@@ -450,7 +468,7 @@ describe("the comparison fails on each planted mismatch", () => {
       ],
     ],
     [
-      "a date with another count of fractional digits",
+      "a date with a fraction where none was recorded",
       { ...conforming, LastModified: "2026-03-05T12:00:00.123Z" },
       [
         "body.LastModified: recorded date (zoned with Z, 0 fractional digits), the fake sends date (zoned with Z, 3 fractional digits)",

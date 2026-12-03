@@ -2,11 +2,11 @@ scenario: create/name-from-directory-text
 
 --- stdout
 
- Key        Value                           
- ID         9001                            
- Name       dir-named-script                
- Type       Middleware                      
- Hostname   dir-named-script-zone.b-cdn.test
+ Key        Value                                       
+ ID         9001                                        
+ Name       dir-named-script                            
+ Type       Middleware                                  
+ Hostname   https://dir-named-script-zone.bunny-run.test
 
 
 

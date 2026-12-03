@@ -5,7 +5,7 @@ scenario: create/verbose-domain
   "id": 9001,
   "name": "my-script",
   "scriptType": 1,
-  "hostname": "my-script-zone.b-cdn.test",
+  "hostname": "https://my-script-zone.bunny-run.test",
   "linked": true,
   "customDomain": {
     "hostname": "shop.example.net",
@@ -34,12 +34,12 @@ scenario: create/verbose-domain
     {
       "Id": 9002,
       "PullZoneName": "my-script-zone",
-      "DefaultHostname": "my-script-zone.b-cdn.test"
+      "DefaultHostname": "https://my-script-zone.bunny-run.test"
     }
   ],
   "Integration": null,
-  "DefaultHostname": "my-script-zone.b-cdn.test",
-  "SystemHostname": null,
+  "DefaultHostname": "https://my-script-zone.bunny-run.test",
+  "SystemHostname": "https://my-script-zone.b-cdn.test",
   "DeploymentKey": "[redacted]",
   "RepositoryId": null,
   "IntegrationId": null,
@@ -61,21 +61,34 @@ scenario: create/verbose-domain
   "Name": "my-script-zone",
   "OriginUrl": "https://my-script.origin.example.net",
   "Enabled": true,
+  "EdgeScriptId": 9001,
   "Hostnames": [
     {
-      "Id": 9003,
-      "Value": "my-script-zone.b-cdn.test",
       "ForceSSL": false,
-      "IsSystemHostname": true,
-      "IsManagedHostname": false,
+      "IsManagedHostname": true,
       "HasCertificate": true,
       "Certificate": null,
       "CertificateKey": null,
       "CertificateKeyType": 0,
-      "CertificateProvisionType": 4
+      "CertificateProvisionType": 3,
+      "Id": 9003,
+      "Value": "my-script-zone.b-cdn.test",
+      "IsSystemHostname": true
     },
     {
+      "ForceSSL": false,
+      "IsManagedHostname": true,
+      "HasCertificate": true,
+      "Certificate": null,
+      "CertificateKey": null,
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 3,
       "Id": 9004,
+      "Value": "my-script-zone.bunny-run.test",
+      "IsSystemHostname": false
+    },
+    {
+      "Id": 9005,
       "Value": "shop.example.net",
       "ForceSSL": false,
       "IsSystemHostname": false,

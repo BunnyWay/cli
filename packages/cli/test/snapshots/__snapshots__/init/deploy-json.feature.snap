@@ -1,7 +1,7 @@
 scenario: init/deploy-json
 harness: spawned
 argv: scripts init --name my-script --type standalone --deploy --skip-install --output json
-declared changes: D1, D4
+declared changes: D1, D4, D20
 
 exit: 0
 
@@ -37,7 +37,7 @@ json document, keys sorted:
     "directory": "my-script",
     "githubActions": false,
     "script": {
-      "hostname": "my-script-zone.b-cdn.test",
+      "hostname": "https://my-script-zone.bunny-run.test",
       "id": 9001,
       "name": "my-script"
     },

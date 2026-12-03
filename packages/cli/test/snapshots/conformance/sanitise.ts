@@ -752,6 +752,116 @@ function scriptFindings(byLabel: Map<string, Exchange>): string[] {
   return out;
 }
 
+function creationFindings(byLabel: Map<string, Exchange>): string[] {
+  const out: string[] = [];
+  const response = (label: string) => byLabel.get(label)?.response;
+  const zonesOf = (label: string) =>
+    listOf(response(label)?.body, "LinkedPullZones");
+  const kind = (value: unknown) =>
+    value === null
+      ? "null"
+      : value === undefined
+        ? "absent"
+        : value === ""
+          ? "an empty string"
+          : typeof value;
+
+  for (const label of ["creation/with-pull-zone", "creation/get"]) {
+    if (!byLabel.has(label)) continue;
+    const zones = zonesOf(label);
+    const first = zones[0];
+    out.push(
+      `${label}: ${zones.length} linked pull zones${first ? `, the first with Id ${kind(first.Id)}, PullZoneName ${kind(first.PullZoneName)}, DefaultHostname ${kind(first.DefaultHostname)}` : ""}`,
+    );
+  }
+  if (byLabel.has("creation/pullzone/get")) {
+    const hostnames = listOf(
+      response("creation/pullzone/get")?.body,
+      "Hostnames",
+    );
+    const system = hostnames.filter(
+      (hostname) => hostname.IsSystemHostname === true,
+    );
+    const first = hostnames[0];
+    out.push(
+      `the new pull zone: ${hostnames.length} hostnames, ${system.length} of them system${first ? `; the first has ${Object.keys(first).length} keys, HasCertificate ${kind(first.HasCertificate) === "boolean" ? first.HasCertificate : kind(first.HasCertificate)}, ForceSSL ${kind(first.ForceSSL) === "boolean" ? first.ForceSSL : kind(first.ForceSSL)}` : ""}`,
+    );
+  }
+  const scriptRead = response("creation/get")?.body;
+  const zoneRead = response("creation/pullzone/get")?.body;
+  if (isRecord(scriptRead) && isRecord(zoneRead)) {
+    // Forms and equalities the fixture cannot hold, since it keeps no value: what the fake's creation is aligned to.
+    const schemed = (value: unknown) =>
+      typeof value !== "string"
+        ? kind(value)
+        : /^https:\/\//.test(value)
+          ? "https://<host>"
+          : /^http:\/\//.test(value)
+            ? "http://<host>"
+            : "a bare host";
+    const bare = (value: unknown) =>
+      typeof value === "string"
+        ? value
+            .toLowerCase()
+            .replace(/^https?:\/\//, "")
+            .replace(/\/+$/, "")
+        : undefined;
+    const entry = listOf(scriptRead, "LinkedPullZones")[0];
+    const hostnames = listOf(zoneRead, "Hostnames");
+    const system = hostnames.filter(
+      (hostname) => hostname.IsSystemHostname === true,
+    );
+    const others = hostnames.filter(
+      (hostname) => hostname.IsSystemHostname !== true,
+    );
+    out.push(
+      `the script's hostnames: DefaultHostname ${schemed(scriptRead.DefaultHostname)}, SystemHostname ${schemed(scriptRead.SystemHostname)}; the zone entry's DefaultHostname ${schemed(entry?.DefaultHostname)}, equal to the script's: ${yesNo(entry?.DefaultHostname === scriptRead.DefaultHostname)}`,
+      `the zone's hostnames: ${hostnames.every((hostname) => schemed(hostname.Value) === "a bare host") ? "all bare hosts" : "not all bare hosts"}, all managed: ${yesNo(hostnames.every((hostname) => hostname.IsManagedHostname === true))}`,
+      `the zone's system hostname is the script's SystemHostname without its scheme: ${yesNo(system.length === 1 && bare(system[0]?.Value) === bare(scriptRead.SystemHostname))}`,
+      `every other hostname of the zone is the script's DefaultHostname without its scheme: ${yesNo(others.length > 0 && others.every((hostname) => bare(hostname.Value) === bare(scriptRead.DefaultHostname)))} (${others.length} other)`,
+      `the zone's name starts with the script's name: ${yesNo(typeof zoneRead.Name === "string" && typeof scriptRead.Name === "string" && zoneRead.Name.startsWith(scriptRead.Name))}`,
+    );
+  }
+  const secondScript = response("creation/name-taken")?.body;
+  const firstScript = response("creation/with-pull-zone")?.body;
+  if (isRecord(secondScript) && isRecord(firstScript)) {
+    out.push(
+      `the second creation's answer: the name of the first: ${yesNo(secondScript.Name === firstScript.Name)}, an Id of its own: ${yesNo(typeof secondScript.Id === "number" && secondScript.Id !== firstScript.Id)}, ${listOf(secondScript, "LinkedPullZones").length} linked pull zones, DefaultHostname ${kind(secondScript.DefaultHostname)}`,
+    );
+  }
+  if (byLabel.has("creation/pullzone/get")) {
+    // What could tie a zone to its script from the zone's side: the spec names it.
+    const zone = response("creation/pullzone/get")?.body;
+    const script = response("creation/with-pull-zone")?.body;
+    const linked = isRecord(zone) ? zone.EdgeScriptId : undefined;
+    const id = isRecord(script) ? script.Id : undefined;
+    out.push(
+      `the new pull zone's EdgeScriptId: ${typeof linked === "number" ? (linked === id ? "the Id of the script" : "a number that is not the Id of the script") : kind(linked)}`,
+    );
+  }
+  const taken = response("creation/name-taken");
+  if (taken) {
+    out.push(
+      `a second script of the same name: ${taken.status}, ${taken.bodyKind === "empty" ? "no body" : `a ${taken.bodyKind} body`}`,
+    );
+  }
+  const after = response("creation/pullzone/get/after-script-delete");
+  if (after && isRecord(after.body)) {
+    const linked = after.body.EdgeScriptId;
+    const script = response("creation/with-pull-zone")?.body;
+    // A number that is not positive is no account's id, and is printed; any other is only described.
+    out.push(
+      `the pull zone's EdgeScriptId after its script was deleted: ${typeof linked === "number" ? (linked <= 0 ? String(linked) : linked === (isRecord(script) ? script.Id : undefined) ? "still the Id of the script" : "another positive number") : kind(linked)}`,
+    );
+  }
+  if (after) {
+    out.push(
+      `the pull zone after its script was deleted: ${after.status} (${after.status === 404 ? "the API removed it with the script" : after.status === 200 ? "it outlives the script" : "neither there nor gone"})`,
+    );
+  }
+  return out;
+}
+
 function pullZoneFindings(byLabel: Map<string, Exchange>): string[] {
   const out: string[] = [];
   const body = (label: string) => byLabel.get(label)?.response.body;
@@ -884,7 +994,9 @@ function deriveFindings(capture: Capture, fixture: Fixture): string[] {
   const specific =
     capture.session === "script"
       ? scriptFindings(byLabel)
-      : pullZoneFindings(byLabel);
+      : capture.session === "creation"
+        ? creationFindings(byLabel)
+        : pullZoneFindings(byLabel);
   out.push(...specific.map((line) => `  ${line}`));
   return out;
 }

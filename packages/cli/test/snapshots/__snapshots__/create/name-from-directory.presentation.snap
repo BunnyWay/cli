@@ -5,7 +5,7 @@ scenario: create/name-from-directory
   "id": 9001,
   "name": "dir-named-script",
   "scriptType": 1,
-  "hostname": "dir-named-script-zone.b-cdn.test",
+  "hostname": "https://dir-named-script-zone.bunny-run.test",
   "linked": true,
   "customDomain": null
 }

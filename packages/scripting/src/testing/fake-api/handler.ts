@@ -7,8 +7,12 @@
  * stores what is written: a write is visible to the next read.
  *
  * It answers as the API was recorded to answer (the script session, on
- * staging on 2026-11-18 and on production on 2026-11-23). Where no answer is recorded yet, the reply is written
- * from the OpenAPI spec and its route is listed in `FROM_SPEC`.
+ * staging on 2026-11-18 and on production on 2026-11-23; the creation of a
+ * script with a pull zone, on staging on 2026-11-24). Where no answer is
+ * recorded yet, the reply is written from the OpenAPI spec and its route is
+ * listed in `FROM_SPEC`. One route is in no list: `DELETE /pullzone/{id}`,
+ * which no command sends and no session records; the recorder's cleanup of
+ * its creation session is its only caller.
  */
 import {
   CreateEdgeScriptEndpointAddScriptResponseStatus201,
@@ -81,7 +85,6 @@ export interface FakeApi {
  * taken off without a recording, so that is checked by reading.
  */
 export const FROM_SPEC: ReadonlyArray<string> = [
-  "GET /pullzone/{id}",
   "POST /pullzone/{id}/addHostname",
   "DELETE /pullzone/{id}/removeHostname",
   "POST /pullzone/{id}/setForceSSL",
@@ -356,16 +359,7 @@ const routes: Array<[string, RegExp, Route]> = [
           "Invalid script type.",
         );
       }
-      const taken = [...state.scripts.values()].some((entry) =>
-        sameName(entry.script.Name, name),
-      );
-      if (taken) {
-        return refusal(
-          "script.name_taken",
-          "Name",
-          "A script with this name already exists.",
-        );
-      }
+      // A name already taken is accepted: a second script of that name is made (recorded on staging, 2026-11-24).
       const id = state.nextId++;
       const script: WireScript = {
         Id: id,
@@ -393,31 +387,51 @@ const routes: Array<[string, RegExp, Route]> = [
           typeof zoneNameField === "string" && zoneNameField
             ? zoneNameField
             : `${name}-zone`;
-        const hostname = `${zoneName}.b-cdn.test`;
+        // As recorded on staging, 2026-11-24: the zone answers to two hostnames, both managed and
+        // certified, its system one and the one the script gives as its own; the script reports both
+        // with a scheme, where the zone lists them bare.
+        const systemHostname = `${zoneName}.b-cdn.test`;
+        const hostname = `${zoneName}.bunny-run.test`;
+        const managed = {
+          ForceSSL: false,
+          IsManagedHostname: true,
+          HasCertificate: true,
+          Certificate: null,
+          CertificateKey: null,
+          CertificateKeyType: 0,
+          CertificateProvisionType: 3,
+        } as const;
         state.pullZones.set(zoneId, {
           Id: zoneId,
           Name: zoneName,
           OriginUrl: `https://${name}.origin.example.net`,
           Enabled: true,
+          // A zone names the script it was made for (seen on staging, 2026-11-24).
+          EdgeScriptId: id,
           Hostnames: [
             {
+              ...managed,
+              Id: state.nextId++,
+              Value: systemHostname,
+              IsSystemHostname: true,
+            },
+            {
+              ...managed,
               Id: state.nextId++,
               Value: hostname,
-              ForceSSL: false,
-              IsSystemHostname: true,
-              IsManagedHostname: false,
-              HasCertificate: true,
-              Certificate: null,
-              CertificateKey: null,
-              CertificateKeyType: 0,
-              CertificateProvisionType: 4,
+              IsSystemHostname: false,
             },
           ],
         });
         script.LinkedPullZones = [
-          { Id: zoneId, PullZoneName: zoneName, DefaultHostname: hostname },
+          {
+            Id: zoneId,
+            PullZoneName: zoneName,
+            DefaultHostname: `https://${hostname}`,
+          },
         ];
-        script.DefaultHostname = hostname;
+        script.DefaultHostname = `https://${hostname}`;
+        script.SystemHostname = `https://${systemHostname}`;
       }
       state.scripts.set(id, {
         script,
@@ -450,6 +464,10 @@ const routes: Array<[string, RegExp, Route]> = [
     ({ state, params }) =>
       withScript(state, params[0], (entry) => {
         state.scripts.delete(entry.script.Id);
+        // A zone made for the script outlives it, and names no script any more (recorded on staging, 2026-11-24).
+        for (const zone of state.pullZones.values()) {
+          if (zone.EdgeScriptId === entry.script.Id) zone.EdgeScriptId = -1;
+        }
         return empty(204);
       }),
   ],
@@ -652,6 +670,16 @@ const routes: Array<[string, RegExp, Route]> = [
       withZone(state, params[0], (zone) =>
         answer(PullZonePublicIndexResponseStatus200, 200, zone),
       ),
+  ],
+  [
+    // Sent by nothing in `bunny scripts`: the recorder removes the pull zone its creation session made.
+    "DELETE",
+    /^\/pullzone\/(\d+)$/,
+    ({ state, params }) =>
+      withZone(state, params[0], (zone) => {
+        state.pullZones.delete(zone.Id);
+        return empty(204);
+      }),
   ],
   [
     "POST",

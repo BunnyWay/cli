@@ -7,7 +7,7 @@ Three things are committed here: the tools, the sanitised fixtures in `fixtures/
 | File                  | What it does                                                                                | Runs in `bun test` |
 | --------------------- | ------------------------------------------------------------------------------------------- | ------------------ |
 | `record-session.ts`   | Records one session against the real API. Run by the repository owner, by hand.             | no                 |
-| `sessions.ts`         | The two sessions: which requests, in which order, and what is removed afterwards.           | against the fake   |
+| `sessions.ts`         | The three sessions: which requests, in which order, and what is removed afterwards.         | against the fake   |
 | `sanitise.ts`         | Builds the committed fixture and its findings from a raw capture.                           | its functions      |
 | `scan.ts`             | Fails on anything in a fixture or a snapshot that looks like a credential or a host.        | yes                |
 | `literal-search.ts`   | Counts the session's known literals in the fixtures and the snapshots.                      | its functions      |
@@ -25,7 +25,7 @@ Request headers are not recorded at all, so a capture holds no key. The capture 
 
 ## Recording
 
-You need a key for an account you can create and delete an Edge Script on, and, for the second session, a pull zone and a hostname you control.
+You need a key for an account you can create and delete an Edge Script on. The `creation` session also creates and deletes one pull zone, its own. The `pullzone` session needs a pull zone and a hostname you control.
 
 Print the plan first. A dry run sends nothing and needs no key:
 
@@ -41,6 +41,8 @@ Without `--yes` the tool prints the same plan and stops. With it, it records:
 export BUNNY_RECORD_API_KEY=...
 
 bun packages/cli/test/snapshots/conformance/record-session.ts script --out ~/bunny-captures --yes
+
+bun packages/cli/test/snapshots/conformance/record-session.ts creation --out ~/bunny-captures --yes
 
 bun packages/cli/test/snapshots/conformance/record-session.ts pullzone \
   --pull-zone <id> --domain <hostname> --out ~/bunny-captures --yes
@@ -66,6 +68,24 @@ It creates one standalone Edge Script named `cli-conformance-<date>-<random>`, w
 
 Secret and variable values are the fixed strings in `SESSION_FAKES` (`sessions.ts`). None is a credential.
 
+### The `creation` session
+
+It creates one standalone Edge Script named `cli-conformance-<date>-<random>-pz` **with a linked pull zone**, which is what `scripts create` asks for by default. It reads the script and its pull zone, tries to create a second script under the same name, deletes the script, and reads the pull zone again to see whether the API removed it with the script. It needs no pull zone or domain of yours.
+
+The pull zone is the one thing a session removes that you could miss, so its removal is fenced:
+
+- The zone's id comes only from the session's own script: the answer to its creation, or a read of that script. An answer counts only when it carries the id that was asked for and the session's own script name. The tool never lists or searches pull zones.
+- Before the delete, the tool reads the zone and deletes it only if it is the session's own: the zone names the session's script as its script (`EdgeScriptId`), it carries the id and name the script reported, and it answers to no hostname the script does not report (one system hostname, and beside it only hostnames the API manages). A zone that has gained a hostname, changed its name or belongs to another script is left, and named under `NOT REMOVED`.
+- That check is made twice. Deleting a script leaves its pull zone, with its `EdgeScriptId` set to `-1` (recorded on staging and on production, 2026-11-24), so the zone is first read **while its script exists**, when it names the script; if it is not the session's own then, the session stops. After the script is gone the zone is read again, and a zone that names no script is deleted only if it was seen to name the session's script before, and nothing else about it has changed.
+- The read and the delete of the zone happen in the cleanup and are not recorded: no command of the CLI deletes a pull zone.
+- If the API refuses the creation, the tool cannot know whether a pull zone was made before the refusal. It says so, names the script the zone would have been made for, and deletes nothing: it does not look for a script under the name either.
+- While a script of the session may still exist, its pull zone is left: when a script cannot be removed, and when the scripts of the session's name cannot be listed. Both are named.
+- The API accepts the second script (201 on staging, both runs of 2026-11-24, and on production the same day). It is created without a pull zone and deleted with the first, by its own id. If the answer to either creation is not a script of the session's name, the tool does not know what was made: it says so, with the id the answer carries, and deletes nothing for it.
+
+The plan the tool prints lists the pull zone on its own line. Read it in a dry run first.
+
+**`fixtures/creation.json` is production's**, recorded by the owner on 2026-11-24, after two runs on staging the same day (the first left its pull zone; the second was clean, and its fixture was in the tree for a few hours). The fake's creation of a script was aligned to staging's and needed no change for production: a name already taken is accepted, the script reports its hostnames with a scheme, its zone has two managed hostnames and names the script. The findings of the two deployments differ in one line: on production one of the two creations answered its date with six fractional digits and the other with seven, so the comparison counts two fractions of different lengths as one format (`sameFraction` in `shape.ts`).
+
 ### The `pullzone` session
 
 It adds `--domain` to the pull zone, reads the zone, tries a duplicate and an invalid hostname, sets Force SSL on and off, requests a certificate, removes the hostname, and reads the zone again. It lists DNS zones and searches them for the domain. It stops before changing anything if the domain is already on the zone: it only removes what it added.
@@ -89,6 +109,7 @@ A session that stopped early writes a capture marked incomplete. The sanitiser r
 
 ```sh
 bun packages/cli/test/snapshots/conformance/sanitise.ts ~/bunny-captures/script.json --literals ~/bunny-captures/literals.txt
+bun packages/cli/test/snapshots/conformance/sanitise.ts ~/bunny-captures/creation.json --literals ~/bunny-captures/literals.txt
 bun packages/cli/test/snapshots/conformance/sanitise.ts ~/bunny-captures/pullzone.json --literals ~/bunny-captures/literals.txt
 ```
 
@@ -99,7 +120,7 @@ The fixture is built by allowlist. Nothing is kept because it looked harmless; e
 - object keys that are property names in the Compute or Core OpenAPI document (any other key is replaced by `key-1`, `key-2`: a key the spec does not name may be a dictionary's key, which is a zone's name or a person's);
 - booleans and `null`;
 - for a number, whether it is an integer (`1`) or has a fraction (`1.5`);
-- for a date-like string, its format class only: zoned with `Z`, zoned with an offset, zone-less, date only, the zero date `0001-01-01T00:00:00`, and the count of fractional digits;
+- for a date-like string, its format class only: zoned with `Z`, zoned with an offset, zone-less, date only, the zero date `0001-01-01T00:00:00`, and the count of fractional digits (the fixture keeps the count; the comparison below only asks whether there is a fraction);
 - the value of `ScriptType`, `Status`, `CertificateProvisionType` and `CertificateKeyType`, when it is an integer from 0 to 255;
 - `ErrorKey` and `Field` at the top level of an error body, when they are a code: at least two words joined by `.` or `_`, 64 characters at most, every word either a word of the spec's property names or on the short list `ERROR_CODE_WORDS` in `sanitise.ts`, nothing the session sent and nothing the scan stops on. A single word is always replaced (so `Field: "Hostname"` becomes `"string"`): one word could be a zone's name or a person's;
 - `Message` at the top level of an error body, only when it is word for word on the list `KEPT_ERROR_MESSAGES` in `sanitise.ts`. Every other message is replaced. The list holds the four fixed sentences Compute sends for something that is not there and for a refused key. A message is free text and can name a zone, a script or a person: read it in the raw capture, and add it to the list only if it names nothing;
@@ -142,7 +163,7 @@ A hostname the CLI prints itself goes in `ALLOWED_HOSTNAMES` in `scan.ts`; a fil
 - the API key;
 - the account's e-mail address;
 - the domain given to `--domain`;
-- the throwaway script's deployment key (`DeploymentKey` in the `script/create` exchange of the raw capture);
+- the throwaway scripts' deployment keys (`DeploymentKey` in the `script/create` exchange of the `script` capture, and in `creation/with-pull-zone`, `creation/get` and `creation/name-taken` of the `creation` capture);
 - the three secret values from `SESSION_FAKES`;
 - any name on the account you would not want published: other pull zones, scripts, team members.
 
@@ -159,7 +180,7 @@ For each fixture it runs the same session, with the same code, against a fresh f
 - the content type, by media type;
 - whether the body is empty, JSON or text;
 - the key set, recursively, and the kind of every value;
-- the format class of every date;
+- the format class of every date: its zone, whether it is the zero date, and whether it has a fraction. Two fractions of different lengths are one class, since the API prints a fraction without its trailing zeros (six digits and seven on one route, in production's `creation` recording);
 - the text of an error's `ErrorKey`, `Field` and `Message`, when the fixture kept it.
 
 It does not go through the generated schemas: they would share the spec's mistakes.
@@ -176,7 +197,10 @@ The replay starts on the seeded account without its scripts (`replayState()`), s
 
 - dates with a zone, with a fraction, and as the zero date, where the API sent every date it read back with no zone and no fraction;
 - a script whose answer carries the nested `Integration` object (the recorded listing ties a script to a repository by `IntegrationId` and `RepositoryId` alone, with `Integration: null`), and a variable with no default value;
-- a statistics answer with no bucket at all (`gamma`), where the API sent a zero for each step of the window. A script seeded without statistics (`beta`) gets the API's answer.
+- a statistics answer with no bucket at all (`gamma`), where the API sent a zero for each step of the window. A script seeded without statistics (`beta`) gets the API's answer;
+- script hostnames without a scheme, and pull zones whose system hostname is not managed and that name no script. A script the fake creates has the recorded forms (`https://<host>` on the script's side, two managed hostnames on its zone, `EdgeScriptId`); the seeded ones were left as they were, and the snapshots of the read commands rest on them.
+
+One route of the fake is in no list: `DELETE /pullzone/{id}`. No command sends it and no session records it; it exists for the cleanup of the `creation` session, so the route report does not name it.
 
 One switch of the fake is outside the recording as well. `state.pagedReleases` cuts the release listing into pages as the OpenAPI spec describes. The recorded API returns the whole history from the asked page on, whatever `perPage` says, and never says there is more; that is the fake's default. The release adapter and the old `deployments publish` still ask for further pages, so the tests and scenarios that hold that turn the switch on, and say so. Production (2026-11-23) answered as staging did on a history of five releases: the whole history from the asked page on, never a word of more. Whether the API pages a long history is not known, so the switch stays until the owner decides the adapter's paging.
 

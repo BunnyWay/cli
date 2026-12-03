@@ -5,7 +5,7 @@ scenario: create/json-at-terminal
   "id": 9001,
   "name": "my-script",
   "scriptType": 1,
-  "hostname": "my-script-zone.b-cdn.test",
+  "hostname": "https://my-script-zone.bunny-run.test",
   "linked": true,
   "customDomain": null
 }

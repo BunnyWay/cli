@@ -211,13 +211,7 @@ for (const [name, mount] of mounts) {
             404,
           ],
           ["DELETE", `/compute/script/${IDS.alpha}/secrets/1`, undefined, 404],
-          // Creating a script with a taken name, or none.
-          [
-            "POST",
-            "/compute/script",
-            { Name: "alpha-standalone", ScriptType: 1 },
-            400,
-          ],
+          // Creating a script with no name. A name already taken is not refused: see the test of creation below.
           ["POST", "/compute/script", { ScriptType: 1 }, 400],
           // Hostnames: an unknown zone, a duplicate, one held by another zone, an invalid name.
           ["GET", "/pullzone/2999", undefined, 404],
@@ -239,6 +233,8 @@ for (const [name, mount] of mounts) {
             { Hostname: "not_a_domain" },
             400,
           ],
+          // Deleting a pull zone that does not exist. Only the recorder's cleanup deletes one.
+          ["DELETE", `/pullzone/${IDS.missing}`, undefined, 404],
           // Removing a system hostname, or one that is not on the zone.
           [
             "DELETE",
@@ -394,6 +390,82 @@ for (const [name, mount] of mounts) {
           "2026-03-05T12:00:00",
           -1,
         ]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a script made with a pull zone: two managed hostnames, schemes on the script's side, a zone that names its script and outlives it", async () => {
+      const { send, stop } = start();
+      try {
+        const created = (
+          await send("POST", "/compute/script", {
+            Name: "zoned",
+            ScriptType: 1,
+            CreateLinkedPullZone: true,
+          })
+        ).body as {
+          Id: number;
+          DefaultHostname: string;
+          SystemHostname: string;
+          LinkedPullZones: Array<{ Id: number; DefaultHostname: string }>;
+        };
+        const linked = created.LinkedPullZones[0];
+        expect(created.LinkedPullZones.length).toBe(1);
+        expect([created.SystemHostname, created.DefaultHostname]).toEqual([
+          "https://zoned-zone.b-cdn.test",
+          "https://zoned-zone.bunny-run.test",
+        ]);
+        expect(linked?.DefaultHostname).toBe(created.DefaultHostname);
+        const zone = (await send("GET", `/pullzone/${linked?.Id}`)).body as {
+          EdgeScriptId: number;
+          Hostnames: Array<Record<string, unknown>>;
+        };
+        expect(zone.EdgeScriptId).toBe(created.Id);
+        expect(
+          zone.Hostnames.map((hostname) => [
+            hostname.Value,
+            hostname.IsSystemHostname,
+            hostname.IsManagedHostname,
+            hostname.HasCertificate,
+            hostname.CertificateProvisionType,
+          ]),
+        ).toEqual([
+          ["zoned-zone.b-cdn.test", true, true, true, 3],
+          ["zoned-zone.bunny-run.test", false, true, true, 3],
+        ]);
+        expect(
+          (await send("DELETE", `/compute/script/${created.Id}`)).status,
+        ).toBe(204);
+        const after = await send("GET", `/pullzone/${linked?.Id}`);
+        expect([
+          after.status,
+          (after.body as { EdgeScriptId: number }).EdgeScriptId,
+        ]).toEqual([200, -1]);
+      } finally {
+        stop();
+      }
+    });
+
+    test("a name already taken is accepted: a second script of that name, with its own id and no pull zone of its own", async () => {
+      const { send, stop } = start();
+      try {
+        const taken = await send("POST", "/compute/script", {
+          Name: "alpha-standalone",
+          ScriptType: 1,
+          CreateLinkedPullZone: false,
+        });
+        const body = taken.body as {
+          Id: number;
+          Name: string;
+          LinkedPullZones: unknown[];
+        };
+        expect([taken.status, body.Name, body.LinkedPullZones]).toEqual([
+          201,
+          "alpha-standalone",
+          [],
+        ]);
+        expect(body.Id).not.toBe(IDS.alpha);
       } finally {
         stop();
       }

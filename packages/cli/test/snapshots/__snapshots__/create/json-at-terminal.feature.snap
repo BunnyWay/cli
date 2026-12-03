@@ -1,7 +1,7 @@
 scenario: create/json-at-terminal
 harness: in-process
 argv: scripts create my-script --type standalone --output json
-declared changes: D1
+declared changes: D1, D20
 terminal: yes
 answers: []
 prompts opened, in order: (none)
@@ -27,7 +27,7 @@ files:
 json document, keys sorted:
   {
     "customDomain": null,
-    "hostname": "my-script-zone.b-cdn.test",
+    "hostname": "https://my-script-zone.bunny-run.test",
     "id": 9001,
     "linked": true,
     "name": "my-script",

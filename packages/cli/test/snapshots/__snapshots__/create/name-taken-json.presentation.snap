@@ -1,7 +1,14 @@
 scenario: create/name-taken-json
 
 --- stdout
-{"error":"A script with this name already exists.","status":400,"field":"Name"}
+{
+  "id": 9001,
+  "name": "alpha-standalone",
+  "scriptType": 1,
+  "hostname": null,
+  "linked": true,
+  "customDomain": null
+}
 
 --- stderr
 

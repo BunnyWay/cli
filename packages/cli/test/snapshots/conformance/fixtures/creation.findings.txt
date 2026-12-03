@@ -1,0 +1,75 @@
+Session: creation, 6 exchanges.
+Derived facts only. No value from the account is in this file.
+
+What each request got:
+  creation/with-pull-zone: 201, application/json; charset=utf-8, JSON object with 17 keys
+  creation/get: 200, application/json; charset=utf-8, JSON object with 17 keys
+  creation/pullzone/get: 200, application/json; charset=utf-8, JSON object with 171 keys
+  creation/name-taken: 201, application/json; charset=utf-8, JSON object with 17 keys
+  creation/delete: 204, no content type, empty body
+  creation/pullzone/get/after-script-delete: 200, application/json; charset=utf-8, JSON object with 171 keys
+
+Date formats, by route and field:
+  GET /compute/script/{id} LastModified: zone-less, 0 fractional digits
+  POST /compute/script LastModified: zoned with Z, 6 fractional digits | zoned with Z, 7 fractional digits
+
+Enum values seen, by route and field:
+  GET /compute/script/{id} ScriptType: 1
+  GET /pullzone/{id} Hostnames[].CertificateKeyType: 0
+  GET /pullzone/{id} Hostnames[].CertificateProvisionType: 3
+  POST /compute/script ScriptType: 1
+
+Fields seen null:
+  GET /compute/script/{id} Integration
+  GET /compute/script/{id} IntegrationId
+  GET /compute/script/{id} RepositoryId
+  GET /pullzone/{id} (key)
+  GET /pullzone/{id} AWSSigningKey
+  GET /pullzone/{id} AWSSigningRegionName
+  GET /pullzone/{id} AWSSigningSecret
+  GET /pullzone/{id} CacheKeyHeaders
+  GET /pullzone/{id} DnsRecordValue
+  GET /pullzone/{id} ErrorPageCustomCode
+  GET /pullzone/{id} ErrorPageStatuspageCode
+  GET /pullzone/{id} Hostnames[].Certificate
+  GET /pullzone/{id} Hostnames[].CertificateKey
+  GET /pullzone/{id} LogForwardingHostname
+  GET /pullzone/{id} LogForwardingToken
+  GET /pullzone/{id} MagicContainersAppId
+  GET /pullzone/{id} MagicContainersEndpointId
+  GET /pullzone/{id} MiddlewareScriptId
+  GET /pullzone/{id} OptimizerStaticHtmlWordPressBypassCookie
+  GET /pullzone/{id} OptimizerStaticHtmlWordPressPath
+  GET /pullzone/{id} PreloadingScreenLogoUrl
+  GET /pullzone/{id} StickySessionClientHeaders
+  GET /pullzone/{id} StickySessionCookieName
+  POST /compute/script DefaultHostname
+  POST /compute/script Integration
+  POST /compute/script IntegrationId
+  POST /compute/script RepositoryId
+  POST /compute/script SystemHostname
+
+Numbers seen with a fraction:
+  GET /pullzone/{id} OptimizerPricing
+
+Error text:
+  (none)
+
+Keys the spec does not name, replaced by key-N (read them in the raw capture):
+  creation/pullzone/get/after-script-delete: 9
+  creation/pullzone/get: 9
+
+What the session set out to settle:
+  creation/with-pull-zone: 1 linked pull zones, the first with Id number, PullZoneName string, DefaultHostname string
+  creation/get: 1 linked pull zones, the first with Id number, PullZoneName string, DefaultHostname string
+  the new pull zone: 2 hostnames, 1 of them system; the first has 10 keys, HasCertificate true, ForceSSL false
+  the script's hostnames: DefaultHostname https://<host>, SystemHostname https://<host>; the zone entry's DefaultHostname https://<host>, equal to the script's: yes
+  the zone's hostnames: all bare hosts, all managed: yes
+  the zone's system hostname is the script's SystemHostname without its scheme: yes
+  every other hostname of the zone is the script's DefaultHostname without its scheme: yes (1 other)
+  the zone's name starts with the script's name: yes
+  the second creation's answer: the name of the first: yes, an Id of its own: yes, 0 linked pull zones, DefaultHostname null
+  the new pull zone's EdgeScriptId: the Id of the script
+  a second script of the same name: 201, a json body
+  the pull zone's EdgeScriptId after its script was deleted: -1
+  the pull zone after its script was deleted: 200 (it outlives the script)

@@ -147,7 +147,10 @@ export type WirePullZone = Part<
     Enabled: boolean;
     Hostnames: WireHostname[];
   }
->;
+> & {
+  /** The script a zone was made for, on the zones a creation makes. */
+  EdgeScriptId?: number;
+};
 
 export type WireDnsZone = Part<
   Wire<typeof DnsZoneModel>,

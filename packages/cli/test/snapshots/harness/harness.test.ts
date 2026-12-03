@@ -349,7 +349,7 @@ describe("in-process harness", () => {
       pins: "control",
     });
     expect(run.result.processLog).toContain(
-      "<browser opener> https://my-script-zone.b-cdn.test",
+      "<browser opener> https://my-script-zone.bunny-run.test",
     );
   });
 

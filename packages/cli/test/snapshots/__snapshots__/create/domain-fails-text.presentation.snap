@@ -2,11 +2,11 @@ scenario: create/domain-fails-text
 
 --- stdout
 
- Key        Value                    
- ID         9001                     
- Name       my-script                
- Type       Standalone               
- Hostname   my-script-zone.b-cdn.test
+ Key        Value                                
+ ID         9001                                 
+ Name       my-script                            
+ Type       Standalone                           
+ Hostname   https://my-script-zone.bunny-run.test
 
 
 

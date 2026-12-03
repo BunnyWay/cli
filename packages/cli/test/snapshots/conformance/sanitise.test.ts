@@ -13,7 +13,13 @@ import {
   sessionLiterals,
 } from "./sanitise.ts";
 import { scanText } from "./scan.ts";
-import { dateClassOf, describeDateClass, fakeDate } from "./shape.ts";
+import {
+  compareValues,
+  dateClassOf,
+  describeDateClass,
+  fakeDate,
+  sameFraction,
+} from "./shape.ts";
 import type { Capture, Exchange, RecordedResponse } from "./types.ts";
 
 /** Pieces of values a real account would hold, assembled so this file passes the scan. */
@@ -420,14 +426,19 @@ describe("error text", () => {
 
   test("every text in a committed fixture's requests and answers is a placeholder, a placeholder date, a kept message or a kept code", () => {
     // A name typed into a fixture by hand passes the scan when it looks like a word: this is what refuses it.
-    const fixture = JSON.parse(
-      readFileSync(join(FIXTURES_DIRECTORY, "script.json"), "utf8"),
-    ) as {
-      exchanges: Array<{
-        request: { body: unknown };
-        response: { body: unknown };
-      }>;
-    };
+    const exchanges = ["script.json", "creation.json"].flatMap(
+      (file) =>
+        (
+          JSON.parse(readFileSync(join(FIXTURES_DIRECTORY, file), "utf8")) as {
+            exchanges: Array<{
+              request: { body: unknown };
+              response: { body: unknown };
+            }>;
+          }
+        ).exchanges,
+    );
+    // Both fixtures are read: 52 exchanges of the script session and 6 of the creation session.
+    expect(exchanges.length).toBe(58);
     // A date is a placeholder when it is the fake date of its own form, in one of its variants.
     const isPlaceholderDate = (text: string): boolean => {
       const dateClass = dateClassOf(text);
@@ -457,7 +468,7 @@ describe("error text", () => {
         }
       }
     };
-    for (const { request, response } of fixture.exchanges) {
+    for (const { request, response } of exchanges) {
       walk(request.body, null, false);
       const body = response.body;
       if (typeof body === "object" && body !== null && !Array.isArray(body)) {
@@ -640,7 +651,7 @@ describe("object keys", () => {
 
   test("the list holds the keys the fake API serves and the sessions send", async () => {
     // Otherwise the fake's own answers would come out as key-N and compare as noise.
-    for (const session of ["script", "pullzone"] as const) {
+    for (const session of ["script", "creation", "pullzone"] as const) {
       const { fixture } = await replayOnFake(session, { issue: true });
       expect(JSON.stringify(fixture)).not.toContain('"key-');
     }
@@ -717,12 +728,15 @@ describe("the session's own literals", () => {
   });
 
   test("none survives a session recorded on the fake", async () => {
-    for (const session of ["script", "pullzone"] as const) {
+    for (const session of ["script", "creation", "pullzone"] as const) {
       const { result, fixture } = await replayOnFake(session, { issue: true });
       const { findings } = sanitiseCapture(result.capture);
       const written = `${JSON.stringify(fixture)}\n${findings.join("\n")}`;
       const literals = sessionLiterals(result.capture);
-      expect(literals.length).toBeGreaterThan(5);
+      // The creation session sends three: its script's name, and the ids of the script and of its zone in the paths.
+      expect(literals.length).toBeGreaterThanOrEqual(
+        session === "creation" ? 3 : 6,
+      );
       const found = literals.filter(
         (literal) => countLiteral(written, literal) > 0,
       );
@@ -761,6 +775,104 @@ describe("the findings of a session recorded on the fake", () => {
       "  stats/no-dates: RequestsServedChart 29 buckets, AverageCpuTimeChart 0 buckets, TotalCpuTimeChart 29 buckets",
     ]);
     expect(scanText(findings.join("\n"))).toEqual([]);
+  });
+
+  test("creation: what the script links, the new zone, the taken name, and the zone after the script", async () => {
+    const { result } = await replayOnFake("creation", { issue: false });
+    const { findings } = sanitiseCapture(result.capture);
+    expect(findings).toContain("Session: creation, 6 exchanges.");
+    const start = findings.indexOf("What the session set out to settle:");
+    expect(findings.slice(start + 1)).toEqual([
+      "  creation/with-pull-zone: 1 linked pull zones, the first with Id number, PullZoneName string, DefaultHostname string",
+      "  creation/get: 1 linked pull zones, the first with Id number, PullZoneName string, DefaultHostname string",
+      "  the new pull zone: 2 hostnames, 1 of them system; the first has 10 keys, HasCertificate true, ForceSSL false",
+      "  the script's hostnames: DefaultHostname https://<host>, SystemHostname https://<host>; the zone entry's DefaultHostname https://<host>, equal to the script's: yes",
+      "  the zone's hostnames: all bare hosts, all managed: yes",
+      "  the zone's system hostname is the script's SystemHostname without its scheme: yes",
+      "  every other hostname of the zone is the script's DefaultHostname without its scheme: yes (1 other)",
+      "  the zone's name starts with the script's name: yes",
+      "  the second creation's answer: the name of the first: yes, an Id of its own: yes, 0 linked pull zones, DefaultHostname null",
+      "  the new pull zone's EdgeScriptId: the Id of the script",
+      "  a second script of the same name: 201, a json body",
+      "  the pull zone's EdgeScriptId after its script was deleted: -1",
+      "  the pull zone after its script was deleted: 200 (it outlives the script)",
+    ]);
+    expect(scanText(findings.join("\n"))).toEqual([]);
+  });
+
+  test("creation: the findings are those of the committed recording, the pull zone's other keys aside", async () => {
+    const { result } = await replayOnFake("creation", { issue: false });
+    const { findings } = sanitiseCapture(result.capture);
+    const recorded = readFileSync(
+      join(FIXTURES_DIRECTORY, "creation.findings.txt"),
+      "utf-8",
+    )
+      .trimEnd()
+      .split("\n");
+    // The fixture keeps no value, so the counts, flags, schemes and equalities of the recording are in the findings
+    // and nowhere else: this is what ties the fake's creation to them. A pull zone has some 170 keys and the fake
+    // serves the six the commands read; what the recording says of the others (seen null, with a fraction) is the
+    // only kind of line allowed to differ, with the four that count the keys.
+    const otherKeys = (line: string) =>
+      line.startsWith("  GET /pullzone/{id} ");
+    expect(
+      recorded.filter((line) => !findings.includes(line) && !otherKeys(line)),
+    ).toEqual([
+      "  creation/pullzone/get: 200, application/json; charset=utf-8, JSON object with 171 keys",
+      "  creation/pullzone/get/after-script-delete: 200, application/json; charset=utf-8, JSON object with 171 keys",
+      // The two creations answered a fraction of six digits and of seven: the API drops a trailing zero. The fake's clock always prints seven.
+      "  POST /compute/script LastModified: zoned with Z, 6 fractional digits | zoned with Z, 7 fractional digits",
+      "  creation/pullzone/get/after-script-delete: 9",
+      "  creation/pullzone/get: 9",
+    ]);
+    expect(findings.filter((line) => !recorded.includes(line))).toEqual([
+      "  creation/pullzone/get: 200, application/json; charset=utf-8, JSON object with 6 keys",
+      "  creation/pullzone/get/after-script-delete: 200, application/json; charset=utf-8, JSON object with 6 keys",
+      "  POST /compute/script LastModified: zoned with Z, 7 fractional digits",
+    ]);
+
+    // What the recording says of the zone's hostnames, which the fake does serve, is not among the lines let through.
+    expect(
+      recorded.filter(
+        (line) =>
+          otherKeys(line) &&
+          line.includes("Hostnames") &&
+          !findings.includes(line),
+      ),
+    ).toEqual([]);
+    expect(scanText(findings.join("\n"))).toEqual([]);
+  });
+
+  test("two fractions of different lengths are one date format; a fraction against none is not", () => {
+    // The API drops trailing zeros: one recording holds six digits and seven on the same route.
+    expect(sameFraction(7, 7)).toBe(true);
+    expect(sameFraction(6, 7)).toBe(true);
+    expect(sameFraction(7, 6)).toBe(true);
+    expect(sameFraction(1, 7)).toBe(true);
+    expect(sameFraction(0, 0)).toBe(true);
+    expect(sameFraction(0, 3)).toBe(false);
+    expect(sameFraction(3, 0)).toBe(false);
+    expect(
+      compareValues(
+        "2026-03-05T12:00:00.123456Z",
+        "2026-03-05T12:00:00.1234567Z",
+        "body.LastModified",
+      ),
+    ).toEqual([]);
+    expect(
+      compareValues(
+        "2026-03-05T12:00:00Z",
+        "2026-03-05T12:00:00.1234567Z",
+        "body.LastModified",
+      ).length,
+    ).toBe(1);
+    expect(
+      compareValues(
+        "2026-03-05T12:00:00.123456",
+        "2026-03-05T12:00:00.1234567Z",
+        "body.LastModified",
+      ).length,
+    ).toBe(1);
   });
 
   test("pullzone: the facts about the hostname it added", async () => {

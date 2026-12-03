@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { base64Forms } from "./literal-search.ts";
 import { resolveOutsideRepo } from "./outside-repo.ts";
 import {
+  creationScriptName,
   keyProblem,
   type RunOptions,
   runSession,
@@ -85,6 +86,7 @@ interface Arguments {
 const USAGE = [
   "Usage:",
   "  record-session.ts script --out <dir> [--dry-run] [--yes] [--api-host <host>]",
+  "  record-session.ts creation --out <dir> [--dry-run] [--yes] [--api-host <host>]",
   "  record-session.ts pullzone --pull-zone <id> --domain <name> [--issue] --out <dir> [--dry-run] [--yes] [--api-host <host>]",
   "",
   `The API key is read from ${KEY_VARIABLE}. --out must be outside any git repository.`,
@@ -122,7 +124,7 @@ export function parseArguments(argv: string[]): Arguments {
   }
   const [session, ...rest] = positional;
   if (rest.length > 0 || !SESSION_NAMES.includes(session as SessionName)) {
-    throw new UsageError("Name one session: script or pullzone.");
+    throw new UsageError("Name one session: script, creation or pullzone.");
   }
   const out = values.get("--out");
   if (!out) throw new UsageError("--out is required.");
@@ -185,6 +187,12 @@ function printPlan(
   io.log("");
   io.log("It will create, and remove again:");
   for (const line of creates) io.log(`  ${line}`);
+  if (args.session === "creation") {
+    io.log("");
+    io.log(
+      "The pull zone is deleted only after it is read and found to be the session's own: it names the session's script as its script, carries the name that script reported, and answers to no hostname the script does not report. It is read twice: while its script exists, when it must name that script, and again once the script is deleted, when it must be otherwise unchanged and name that script or none. Otherwise it is left and named under NOT REMOVED. It is also left while a script of the session may still exist.",
+    );
+  }
   if (args.session === "pullzone") {
     io.log("");
     io.log(
@@ -451,7 +459,9 @@ export async function main(
     io.error(
       args.session === "script"
         ? `Check that no Edge Script named "${scriptName(params)}" is left on the account.`
-        : `Check that pull zone ${args.pullZoneId} holds no hostname this session added: the domain, or a name starting with "cli-conformance-".`,
+        : args.session === "creation"
+          ? `Check that no Edge Script named "${creationScriptName(params)}" is left on the account, and no pull zone made for it.`
+          : `Check that pull zone ${args.pullZoneId} holds no hostname this session added: the domain, or a name starting with "cli-conformance-".`,
     );
   }
   if (result.error || result.leftBehind.length > 0) return 1;

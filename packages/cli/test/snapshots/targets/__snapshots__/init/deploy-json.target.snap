@@ -8,5 +8,5 @@ origin: written by hand from plan 4.2, before any code
   "template": "Empty",
   "githubActions": false,
   "dependenciesInstalled": false,
-  "script": { "id": 9001, "name": "my-script", "hostname": "my-script-zone.b-cdn.test" }
+  "script": { "id": 9001, "name": "my-script", "hostname": "https://my-script-zone.bunny-run.test" }
 }

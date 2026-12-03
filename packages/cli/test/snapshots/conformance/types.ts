@@ -7,9 +7,13 @@
  * compare like with like.
  */
 
-export type SessionName = "script" | "pullzone";
+export type SessionName = "script" | "creation" | "pullzone";
 
-export const SESSION_NAMES: ReadonlyArray<SessionName> = ["script", "pullzone"];
+export const SESSION_NAMES: ReadonlyArray<SessionName> = [
+  "script",
+  "creation",
+  "pullzone",
+];
 
 export interface QueryPair {
   name: string;

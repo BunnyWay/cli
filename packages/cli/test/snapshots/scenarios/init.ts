@@ -229,7 +229,7 @@ export const initScenarios = [
     "init/deploy-json",
     "scripts init --name my-script --type standalone --deploy --skip-install --output json",
     "The document carries the created script.",
-    { ...base, declared: ["D1", "D4"] },
+    { ...base, declared: ["D1", "D4", "D20"] },
   ),
   spawned(
     "init/deploy-github-actions",

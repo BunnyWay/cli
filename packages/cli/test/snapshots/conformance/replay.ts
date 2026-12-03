@@ -55,6 +55,8 @@ export const SUBSET_LABELS: Readonly<Record<string, string>> = {
   "pullzone/get/with-custom-hostname": "as pullzone/get",
   "pullzone/get/with-certificate": "as pullzone/get",
   "pullzone/get/after-remove": "as pullzone/get",
+  "creation/pullzone/get": "as pullzone/get",
+  "creation/pullzone/get/after-script-delete": "as pullzone/get",
   "dnszone/list": "the fake's DNS zone holds Id and Domain only",
   "dnszone/search": "as dnszone/list",
 };

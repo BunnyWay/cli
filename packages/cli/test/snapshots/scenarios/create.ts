@@ -16,19 +16,19 @@ export const createScenarios = [
     "create/standalone-json",
     "scripts create my-script --type standalone --output json",
     "Today's document prints `scriptType` as a number (D1 prints `type` as a word).",
-    { declared: ["D1"] },
+    { declared: ["D1", "D20"] },
   ),
   spawned(
     "create/middleware-json",
     "scripts create my-middleware --type middleware --output json",
     "A middleware script.",
-    { declared: ["D1"] },
+    { declared: ["D1", "D20"] },
   ),
   spawned(
     "create/name-from-directory",
     "scripts create --type standalone --output json",
     "Without a name the directory's name is used.",
-    { cwd: "dir-named-script", declared: ["D1"] },
+    { cwd: "dir-named-script", declared: ["D1", "D20"] },
   ),
   spawned(
     "create/type-from-manifest",
@@ -41,7 +41,7 @@ export const createScenarios = [
           mode: 0o600,
         },
       },
-      declared: ["D1"],
+      declared: ["D1", "D20"],
     },
   ),
   spawned(
@@ -59,13 +59,13 @@ export const createScenarios = [
     "create/pull-zone-name",
     "scripts create my-script --type standalone --pull-zone-name custom-zone --output json",
     "--pull-zone-name is sent.",
-    { declared: ["D1"] },
+    { declared: ["D1", "D20"] },
   ),
   spawned(
     "create/relinks-without-terminal",
     "scripts create my-script --type standalone --output json",
     "Without a terminal an existing link is replaced without a question.",
-    { files: LINKED_GAMMA, declared: ["D1"] },
+    { files: LINKED_GAMMA, declared: ["D1", "D20"] },
   ),
   spawned(
     "create/no-type-logged-out",
@@ -97,20 +97,38 @@ export const createScenarios = [
   ),
   spawned(
     "create/name-taken-json",
-    "scripts create alpha-standalone --type standalone --output json",
-    "A 400 from the API: its message, `status` and `field`; no manifest.",
+    "scripts create alpha-standalone --type standalone --no-pull-zone --output json",
+    "A name already in use is not refused: a second script of that name is created, and the directory linked to it. Run with --no-pull-zone because that is what was recorded: a second creation without a pull zone answers 201; with one it has not been recorded. Until 2026-11-24 the fake answered 400 here, a refusal the API does not give (D20).",
+    { declared: ["D1", "D20"] },
+  ),
+  spawned(
+    "create/refused-json",
+    "scripts create my-script --type standalone --output json",
+    "A creation the API refuses with a 400 and its error body: the message, `status` and `field`; exit 1, no manifest. The refusal is a fault: no refusal of a creation has been recorded.",
+    {
+      api: fault({
+        method: "POST",
+        path: "/compute/script",
+        status: 400,
+        body: {
+          ErrorKey: "script.name_invalid",
+          Field: "Name",
+          Message: "The script name is invalid.",
+        },
+      }),
+    },
   ),
   spawned(
     "create/domain-json",
     "scripts create my-script --type standalone --domain https://Shop.Example.net/ --output json",
     "--domain under JSON: the hostname is normalised and added, and the CNAME target reported.",
-    { declared: ["D1"] },
+    { declared: ["D1", "D20"] },
   ),
   spawned(
     "create/domain-fails-json",
     "scripts create my-script --type standalone --domain shop.example.com --output json",
     "A result with exit 1: the script is created and linked, the document carries `customDomainError`.",
-    { declared: ["D1"] },
+    { declared: ["D1", "D20"] },
   ),
   spawned(
     "create/domain-text",
@@ -137,7 +155,7 @@ export const createScenarios = [
     "create/verbose-domain",
     "scripts create my-script --type standalone --domain shop.example.net --verbose --output json",
     "Both clients under --verbose: today the credential line prints once per client built.",
-    { declared: ["D1"] },
+    { declared: ["D1", "D20"] },
   ),
   spawned(
     "create/through-symlink",
@@ -146,7 +164,7 @@ export const createScenarios = [
     {
       links: { ".bunny": "{SANDBOX}/outside" },
       outside: true,
-      declared: ["D1", "D13"],
+      declared: ["D1", "D13", "D20"],
     },
   ),
   atTerminal(
@@ -174,6 +192,7 @@ export const createScenarios = [
     "scripts create my-script --type standalone",
     ["", true],
     "The browser offer accepted: the opener is started with the https URL.",
+    { declared: ["D20"] },
   ),
   atTerminal(
     "create/no-pull-zone-at-terminal",
@@ -186,7 +205,7 @@ export const createScenarios = [
     "scripts create my-script --type standalone --output json",
     [],
     "Under JSON nothing is asked even at a terminal.",
-    { declared: ["D1"] },
+    { declared: ["D1", "D20"] },
   ),
   spawned(
     "create/pull-zone-name-text",

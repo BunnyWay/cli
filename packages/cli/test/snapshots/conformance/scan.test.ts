@@ -248,6 +248,11 @@ describe("the committed files", () => {
       .filter((file) => file.includes("/conformance/fixtures/"))
       .map((file) => file.slice(file.lastIndexOf("/") + 1))
       .sort();
-    expect(scanned).toEqual(["script.findings.txt", "script.json"]);
+    expect(scanned).toEqual([
+      "creation.findings.txt",
+      "creation.json",
+      "script.findings.txt",
+      "script.json",
+    ]);
   });
 });

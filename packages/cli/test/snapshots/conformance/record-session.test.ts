@@ -29,7 +29,13 @@ import {
   unsafeEnvironment,
 } from "./record-session.ts";
 import { snapshot } from "./replay.ts";
-import { keyProblem, runSession, SESSION_FAKES } from "./sessions.ts";
+import {
+  keyProblem,
+  linkedZone,
+  runSession,
+  SESSION_FAKES,
+  zoneIsTheSessions,
+} from "./sessions.ts";
 import type { Capture } from "./types.ts";
 
 const KEY = "fake-recorder-key-not-a-real-key";
@@ -132,11 +138,15 @@ describe("arguments", () => {
   });
 
   const refused: Array<[string, string[], string]> = [
-    ["no session", ["--out", "/x"], "Name one session: script or pullzone."],
+    [
+      "no session",
+      ["--out", "/x"],
+      "Name one session: script, creation or pullzone.",
+    ],
     [
       "an unknown session",
       ["dns", "--out", "/x"],
-      "Name one session: script or pullzone.",
+      "Name one session: script, creation or pullzone.",
     ],
     ["no --out", ["script"], "--out is required."],
     [
@@ -524,6 +534,1908 @@ describe("the recorder", () => {
       "The session stopped early: publish/nothing-changed: the request could not be sent or its reply could not be read (Error)",
     ]);
     expect(snapshot(fake.state)).toEqual(snapshot(seedState()));
+  });
+});
+
+describe("the creation session and the pull zone it removes", () => {
+  const NAME = /^cli-conformance-\d{8}-[0-9a-f]{8}-pz$/;
+  const run = (io: Surroundings, out: string) =>
+    main(["creation", "--out", join(scratch, out), "--yes"], io);
+  /** The zone the session's script linked, found the way a test may and the tool may not: by looking. */
+  const sessionZones = (fake: ReturnType<typeof createFakeApi>) =>
+    [...fake.state.pullZones.values()].filter((zone) =>
+      zone.Name.startsWith("cli-conformance-"),
+    );
+
+  /** Requests that look for a pull zone, as opposed to reading one by its id: there must never be any. */
+  const zoneSearches = (fake: ReturnType<typeof createFakeApi>) =>
+    fake.log.filter(
+      (entry) =>
+        entry.path.startsWith("/pullzone") &&
+        !/^\/pullzone\/\d+$/.test(entry.path),
+    );
+
+  /**
+   * Gives a script the fake made under another name the session's name, in the fake's state and in the answer: for
+   * a test that needs the second creation to differ from what was asked (a pull zone, a second stray script).
+   */
+  const acceptedUnder = async (
+    fake: ReturnType<typeof createFakeApi>,
+    name: string,
+    response: Response,
+  ): Promise<Response> => {
+    const body = (await response.json()) as { Id: number; Name: string };
+    const entry = fake.state.scripts.get(body.Id);
+    if (entry) entry.script.Name = name;
+    return new Response(JSON.stringify({ ...body, Name: name }), {
+      status: response.status,
+      headers: { "content-type": "application/json" },
+    });
+  };
+
+  test("the plan names the pull zone on a line of its own, and says when it is deleted", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    expect(
+      await main(
+        ["creation", "--out", join(scratch, "creation-dry"), "--dry-run"],
+        io,
+      ),
+    ).toBe(0);
+    expect(fake.log).toEqual([]);
+    const start = printed.indexOf("It will create, and remove again:");
+    const created = printed
+      .slice(start + 1, start + 3)
+      .map((line) => line.trim());
+    expect(created[0]).toMatch(
+      /^the pull zone the API links to "cli-conformance-.*-pz"$/,
+    );
+    expect(created[1]).toMatch(
+      /^Edge Scripts named "cli-conformance-.*-pz", one or two$/,
+    );
+    expect(printed.join("\n")).toContain(
+      "The pull zone is deleted only after it is read and found to be the session's own: it names the session's script as its script",
+    );
+  });
+
+  test("a clean run leaves no script and no zone of its own, and a zone of a neighbouring name is still there", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    // Same prefix, and the shape of a zone a script made: only its id tells it from the session's.
+    fake.state.pullZones.set(880001, {
+      Id: 880001,
+      Name: "cli-conformance-neighbour-pz-zone",
+      OriginUrl: "https://neighbour.origin.example.net",
+      Enabled: true,
+      Hostnames: [
+        {
+          Id: 880002,
+          Value: "cli-conformance-neighbour-pz-zone.b-cdn.test",
+          ForceSSL: false,
+          IsSystemHostname: true,
+          IsManagedHostname: false,
+          HasCertificate: true,
+          Certificate: null,
+          CertificateKey: null,
+          CertificateKeyType: 0,
+          CertificateProvisionType: 4,
+        },
+      ],
+    });
+    const before = snapshot(fake.state);
+    expect(await run(io, "creation-clean")).toBe(0);
+    expect(printed).toContain("Everything the session created was removed.");
+    expect(snapshot(fake.state)).toEqual(before);
+    expect(fake.state.pullZones.has(880001)).toBe(true);
+    // One pull zone was deleted, the one the session's script linked, and none was listed or searched.
+    const deleted = fake.log.filter(
+      (entry) =>
+        entry.method === "DELETE" && /^\/pullzone\/\d+$/.test(entry.path),
+    );
+    expect(deleted.length).toBe(1);
+    expect(deleted[0]?.path).not.toBe("/pullzone/880001");
+    expect(fake.log.filter((entry) => entry.path === "/pullzone")).toEqual([]);
+    // Three reads of that zone: the session's two, recorded, and the cleanup's, just before the delete.
+    expect(
+      fake.log.filter(
+        (entry) => entry.method === "GET" && entry.path === deleted[0]?.path,
+      ).length,
+    ).toBe(3);
+    const index = fake.log.indexOf(deleted[0]!);
+    expect(fake.log[index - 1]).toMatchObject({
+      method: "GET",
+      path: deleted[0]?.path,
+    });
+  });
+
+  const tampered: Array<
+    [
+      string,
+      (zone: {
+        Name: string;
+        Hostnames: Array<Record<string, unknown>>;
+      }) => void,
+    ]
+  > = [
+    [
+      "has another name",
+      (zone) => {
+        zone.Name = `${zone.Name}-renamed`;
+      },
+    ],
+    [
+      "holds a second hostname",
+      (zone) => {
+        zone.Hostnames.push({
+          Id: 990001,
+          Value: "shop.example.org",
+          ForceSSL: false,
+          IsSystemHostname: false,
+          IsManagedHostname: false,
+          HasCertificate: false,
+          Certificate: null,
+          CertificateKey: null,
+          CertificateKeyType: 0,
+          CertificateProvisionType: 0,
+        });
+      },
+    ],
+    [
+      "has another system hostname",
+      (zone) => {
+        zone.Hostnames[0]!.Value = "elsewhere.b-cdn.test";
+      },
+    ],
+    [
+      "has a hostname that is not the system one",
+      (zone) => {
+        zone.Hostnames[0]!.IsSystemHostname = false;
+      },
+    ],
+  ];
+  for (const [what, change] of tampered) {
+    test(`a zone that ${what} by the time of the cleanup is left alone and named`, async () => {
+      const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+      io.transport = async (request) => {
+        const response = await fake.handle(request);
+        // Once the script is deleted, the zone changes under the session.
+        if (
+          request.method === "DELETE" &&
+          /\/compute\/script\/\d+$/.test(new URL(request.url).pathname)
+        ) {
+          for (const zone of sessionZones(fake)) change(zone as never);
+        }
+        return response;
+      };
+      expect(
+        await run(
+          io,
+          `creation-tampered-${tampered.findIndex(([name]) => name === what)}`,
+        ),
+      ).toBe(1);
+      const zones = sessionZones(fake);
+      expect(zones.length).toBe(1);
+      expect(printed).toContain("NOT REMOVED. Remove by hand:");
+      expect(
+        printed.filter((line) => line.includes("was not deleted")),
+      ).toEqual([
+        expect.stringMatching(
+          new RegExp(
+            `: pull zone ${zones[0]?.Id} is not what the script reported \\(its name, its script, or its hostnames\\), and was not deleted$`,
+          ),
+        ),
+      ]);
+      expect(
+        fake.log.filter(
+          (entry) =>
+            entry.method === "DELETE" && /^\/pullzone\/\d+$/.test(entry.path),
+        ),
+      ).toEqual([]);
+      // The script itself is gone.
+      expect(
+        [...fake.state.scripts.values()].filter((entry) =>
+          NAME.test(entry.script.Name),
+        ),
+      ).toEqual([]);
+    });
+  }
+
+  test("a removal the API refuses names the zone by its id", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    io.transport = (request) =>
+      request.method === "DELETE" &&
+      /\/pullzone\/\d+$/.test(new URL(request.url).pathname)
+        ? Promise.resolve(new Response(null, { status: 500 }))
+        : fake.handle(request);
+    expect(await run(io, "creation-refused-undo")).toBe(1);
+    const zones = sessionZones(fake);
+    expect(zones.length).toBe(1);
+    expect(
+      printed.filter((line) => line.includes("could not be deleted")),
+    ).toEqual([
+      expect.stringContaining(
+        `pull zone ${zones[0]?.Id} could not be deleted (the API answered 500)`,
+      ),
+    ]);
+  });
+
+  test("a creation the API refuses says a zone may exist that nothing names, and deletes nothing", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    const before = snapshot(fake.state);
+    io.transport = (request) =>
+      request.method === "POST" &&
+      new URL(request.url).pathname === "/compute/script"
+        ? Promise.resolve(new Response(null, { status: 500 }))
+        : fake.handle(request);
+    expect(await run(io, "creation-refused")).toBe(1);
+    expect(
+      printed.filter((line) => line.includes("could not be identified")),
+    ).toEqual([
+      expect.stringMatching(
+        /it could not be identified, and nothing was deleted\. Look for a pull zone made for the script "cli-conformance-.*-pz"$/,
+      ),
+    ]);
+    expect(fake.log.filter((entry) => entry.method === "DELETE")).toEqual([]);
+    // Nothing is looked for either: the refusal came from the transport, and the fake saw no request at all.
+    expect(fake.log).toEqual([]);
+    expect(snapshot(fake.state)).toEqual(before);
+  });
+
+  test("a creation whose reply is lost still ends with the script and its zone gone", async () => {
+    const { fake, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    const before = snapshot(fake.state);
+    let first = true;
+    io.transport = async (request) => {
+      if (first && request.method === "POST") {
+        first = false;
+        await fake.handle(request);
+        throw new Error("the reply was lost");
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "creation-lost-reply")).toBe(1);
+    expect(snapshot(fake.state)).toEqual(before);
+  });
+
+  test("a second script the API accepts under the same name is removed too, by its own id", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    const before = snapshot(fake.state);
+    let creations = 0;
+    io.transport = async (request) => {
+      if (
+        request.method === "POST" &&
+        new URL(request.url).pathname === "/compute/script"
+      ) {
+        creations += 1;
+        if (creations === 2) {
+          const body = (await request.json()) as Record<string, unknown>;
+          return acceptedUnder(
+            fake,
+            String(body.Name),
+            await fake.handle(
+              new Request(request.url, {
+                method: "POST",
+                headers: request.headers,
+                body: JSON.stringify({
+                  ...body,
+                  Name: `${String(body.Name)}-accepted`,
+                }),
+              }),
+            ),
+          );
+        }
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "creation-second-accepted")).toBe(0);
+    expect(printed).toContain("Everything the session created was removed.");
+    expect(snapshot(fake.state)).toEqual(before);
+  });
+
+  test("an interrupted session still removes the script and its zone", async () => {
+    const fake = createFakeApi({ validKeys: [KEY] });
+    const before = snapshot(fake.state);
+    const abort = new AbortController();
+    let count = 0;
+    const result = await runSession({
+      session: "creation",
+      params: {
+        suffix: "20260305-0a1b2c3d",
+        today: "2026-03-05",
+        unknownUuid: "none",
+        issue: false,
+      },
+      transport: (request) => {
+        count += 1;
+        // As the zone is about to be read.
+        if (count === 3) abort.abort();
+        // The fake does not look at the signal; a real transport refuses an aborted request.
+        if (request.signal.aborted) {
+          return Promise.reject(new Error("aborted"));
+        }
+        return fake.handle(request);
+      },
+      baseUrl: "http://fake-api.test",
+      key: KEY,
+      dryRun: false,
+      signal: abort.signal,
+    });
+    expect(result.error).toBeDefined();
+    expect(result.leftBehind).toEqual([]);
+    expect(snapshot(fake.state)).toEqual(before);
+  });
+
+  /** Rewrites the JSON body of the answers a test picks, as an API that answers otherwise would. */
+  const rewriting =
+    (
+      fake: ReturnType<typeof createFakeApi>,
+      pick: (request: Request) => boolean,
+      change: (body: Record<string, unknown>) => void,
+    ) =>
+    async (request: Request): Promise<Response> => {
+      const picked = pick(request);
+      const response = await fake.handle(request);
+      if (!picked || !response.ok) return response;
+      const body = (await response.json()) as Record<string, unknown>;
+      change(body);
+      return new Response(JSON.stringify(body), {
+        status: response.status,
+        headers: { "content-type": "application/json" },
+      });
+    };
+  const isScript = (request: Request) =>
+    /^\/compute\/script(\/\d+)?$/.test(new URL(request.url).pathname) &&
+    (request.method === "GET" || request.method === "POST");
+  const zoneDeletes = (fake: ReturnType<typeof createFakeApi>) =>
+    fake.log.filter(
+      (entry) =>
+        entry.method === "DELETE" && /^\/pullzone\/\d+$/.test(entry.path),
+    );
+  const bystander = () => ({
+    Id: 880001,
+    Name: "someone-elses-zone",
+    OriginUrl: "https://bystander.origin.example.net",
+    Enabled: true,
+    Hostnames: [
+      {
+        Id: 880002,
+        Value: "someone-elses-zone.b-cdn.test",
+        ForceSSL: false,
+        IsSystemHostname: true,
+        IsManagedHostname: false,
+        HasCertificate: true,
+        Certificate: null,
+        CertificateKey: null,
+        CertificateKeyType: 0 as const,
+        CertificateProvisionType: 4 as const,
+      },
+    ],
+  });
+
+  test("a script whose answers list a second pull zone: no zone is deleted, the bystander included", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    fake.state.pullZones.set(880001, bystander());
+    io.transport = rewriting(fake, isScript, (body) => {
+      if (Array.isArray(body.LinkedPullZones)) {
+        body.LinkedPullZones.push({
+          Id: 880001,
+          PullZoneName: "someone-elses-zone",
+          DefaultHostname: "someone-elses-zone.b-cdn.test",
+        });
+      }
+    });
+    expect(await run(io, "creation-two-zones")).toBe(1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(fake.state.pullZones.has(880001)).toBe(true);
+    expect(printed).toContain("NOT REMOVED. Remove by hand:");
+    expect(printed).not.toContain(
+      "Everything the session created was removed.",
+    );
+  });
+
+  test("a zone whose hostnames hold a second entry of any kind is not deleted", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    io.transport = rewriting(
+      fake,
+      (request) =>
+        request.method === "GET" &&
+        /^\/pullzone\/\d+$/.test(new URL(request.url).pathname),
+      (body) => {
+        if (Array.isArray(body.Hostnames))
+          body.Hostnames.push("shop.example.org");
+      },
+    );
+    expect(await run(io, "creation-string-hostname")).toBe(1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(
+      printed.filter((line) => line.includes("was not deleted")).length,
+    ).toBe(1);
+  });
+
+  test("a creation the API accepts whose script lists no pull zone: one may exist, and the run says so", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    io.transport = rewriting(fake, isScript, (body) => {
+      if (Array.isArray(body.LinkedPullZones)) body.LinkedPullZones = [];
+    });
+    expect(await run(io, "creation-no-zone-listed")).toBe(1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(zoneSearches(fake)).toEqual([]);
+    expect(
+      printed.filter((line) => line.includes("could not be identified")).length,
+    ).toBe(1);
+    expect(printed).not.toContain(
+      "Everything the session created was removed.",
+    );
+    // The script is gone all the same.
+    expect(
+      [...fake.state.scripts.values()].filter((entry) =>
+        NAME.test(entry.script.Name),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a second creation that makes a pull zone though none was asked for: the zone is named, not deleted, and the run is not clean", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let creations = 0;
+    io.transport = async (request) => {
+      if (
+        request.method === "POST" &&
+        new URL(request.url).pathname === "/compute/script"
+      ) {
+        creations += 1;
+        if (creations === 2) {
+          const body = (await request.json()) as Record<string, unknown>;
+          return acceptedUnder(
+            fake,
+            String(body.Name),
+            await fake.handle(
+              new Request(request.url, {
+                method: "POST",
+                headers: request.headers,
+                body: JSON.stringify({
+                  ...body,
+                  Name: `${String(body.Name)}-accepted`,
+                  CreateLinkedPullZone: true,
+                }),
+              }),
+            ),
+          );
+        }
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "creation-second-with-zone")).toBe(1);
+    const left = sessionZones(fake);
+    expect(left.length).toBe(1);
+    expect(zoneDeletes(fake).length).toBe(1);
+    expect(zoneDeletes(fake)[0]?.path).not.toBe(`/pullzone/${left[0]?.Id}`);
+    expect(
+      printed.filter((line) =>
+        line.includes("did not expect and did not delete"),
+      ),
+    ).toEqual([expect.stringContaining(`pull zone ${left[0]?.Id},`)]);
+    expect(printed).not.toContain(
+      "Everything the session created was removed.",
+    );
+  });
+
+  for (const [how, respond, line] of [
+    [
+      "answers 500",
+      () => Promise.resolve(new Response(null, { status: 500 })),
+      "(the API answered 500)",
+    ],
+    [
+      "cannot be sent",
+      () => Promise.reject(new Error("socket closed")),
+      "could not be listed (the request failed), so one may be left",
+    ],
+  ] as const) {
+    test(`a listing that ${how} in cleanup: the script known by its id is removed, and the zone is kept because another may be left`, async () => {
+      const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+      let count = 0;
+      io.transport = (request) => {
+        count += 1;
+        const url = new URL(request.url);
+        // The session stops after the zone was read; from then on the listing fails.
+        if (count === 4) return Promise.reject(new Error("socket closed"));
+        if (
+          count > 4 &&
+          request.method === "GET" &&
+          url.pathname === "/compute/script"
+        ) {
+          return respond();
+        }
+        return fake.handle(request);
+      };
+      expect(await run(io, `creation-listing-${how.replace(/ /g, "-")}`)).toBe(
+        1,
+      );
+      expect(
+        [...fake.state.scripts.values()].filter((entry) =>
+          NAME.test(entry.script.Name),
+        ),
+      ).toEqual([]);
+      const zones = sessionZones(fake);
+      expect(zones.length).toBe(1);
+      expect(zoneDeletes(fake)).toEqual([]);
+      expect(printed.filter((entry) => entry.includes(line)).length).toBe(1);
+      expect(
+        printed.filter((entry) =>
+          entry.includes(`pull zone ${zones[0]?.Id} was not deleted, because`),
+        ).length,
+      ).toBe(1);
+    });
+  }
+
+  /** The session stops after its zone was read, so the cleanup has the whole removal to do. */
+  const stoppingEarly =
+    (
+      fake: ReturnType<typeof createFakeApi>,
+      inCleanup: (request: Request) => Promise<Response> | undefined,
+    ) =>
+    (request: Request): Promise<Response> => {
+      stoppingEarly.count += 1;
+      if (stoppingEarly.count === 4) {
+        return Promise.reject(new Error("socket closed"));
+      }
+      return (
+        (stoppingEarly.count > 4 ? inCleanup(request) : undefined) ??
+        fake.handle(request)
+      );
+    };
+  stoppingEarly.count = 0;
+  const scriptPath = (request: Request) =>
+    /^\/compute\/script\/\d+$/.test(new URL(request.url).pathname);
+
+  for (const [what, method] of [
+    ["delete", "DELETE"],
+    ["read", "GET"],
+  ] as const) {
+    test(`a script whose ${what} the cleanup is refused keeps its zone, and both are named`, async () => {
+      const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+      stoppingEarly.count = 0;
+      io.transport = stoppingEarly(fake, (request) =>
+        request.method === method && scriptPath(request)
+          ? Promise.resolve(new Response(null, { status: 500 }))
+          : undefined,
+      );
+      expect(await run(io, `creation-cleanup-script-${what}-refused`)).toBe(1);
+      const zones = sessionZones(fake);
+      expect(zones.length).toBe(1);
+      expect(zoneDeletes(fake)).toEqual([]);
+      expect(
+        [...fake.state.scripts.values()].filter((entry) =>
+          NAME.test(entry.script.Name),
+        ).length,
+      ).toBe(1);
+      expect(
+        printed.filter((line) =>
+          /Edge Scripts named "cli-conformance-.*-pz", one or two \(the API answered 500\)/.test(
+            line,
+          ),
+        ).length,
+      ).toBe(1);
+      expect(
+        printed.filter((line) =>
+          line.includes(`pull zone ${zones[0]?.Id} was not deleted, because`),
+        ).length,
+      ).toBe(1);
+    });
+  }
+
+  for (const [what, method] of [
+    ["delete", "DELETE"],
+    ["read", "GET"],
+  ] as const) {
+    test(`a script whose ${what} the cleanup cannot send keeps its zone, and the run is not clean`, async () => {
+      const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+      stoppingEarly.count = 0;
+      io.transport = stoppingEarly(fake, (request) =>
+        request.method === method && scriptPath(request)
+          ? Promise.reject(new Error("socket closed"))
+          : undefined,
+      );
+      expect(await run(io, `creation-cleanup-script-${what}-unsent`)).toBe(1);
+      const zones = sessionZones(fake);
+      expect(zones.length).toBe(1);
+      expect(zoneDeletes(fake)).toEqual([]);
+      expect(
+        [...fake.state.scripts.values()].filter((entry) =>
+          NAME.test(entry.script.Name),
+        ).length,
+      ).toBe(1);
+      expect(printed).not.toContain(
+        "Everything the session created was removed.",
+      );
+      expect(
+        printed.filter((line) =>
+          /Edge Scripts named "cli-conformance-.*-pz", one or two: the request could not be sent or its reply could not be read \(Error\)/.test(
+            line,
+          ),
+        ).length,
+      ).toBe(1);
+      expect(
+        printed.filter((line) =>
+          line.includes(`pull zone ${zones[0]?.Id} was not deleted, because`),
+        ).length,
+      ).toBe(1);
+    });
+  }
+
+  test("a creation refused with a 400 while a script of that very name exists: that script and its zone are not touched", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let first = true;
+    let existing: number | undefined;
+    io.transport = async (request) => {
+      if (first && request.method === "POST") {
+        first = false;
+        // Someone else's script, under the exact name, with a zone of its own: made on the fake, then the session is refused.
+        const made = await fake.handle(request);
+        existing = ((await made.json()) as { Id: number }).Id;
+        return new Response(JSON.stringify({ Message: "refused" }), {
+          status: 400,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "creation-refused-name-exists")).toBe(1);
+    expect(existing).toBeDefined();
+    expect(fake.state.scripts.has(existing ?? 0)).toBe(true);
+    expect(sessionZones(fake).length).toBe(1);
+    expect(fake.log.filter((entry) => entry.method === "DELETE")).toEqual([]);
+    // Only the creation reached the fake: nothing was looked for afterwards.
+    expect(fake.log.length).toBe(1);
+    expect(
+      printed.filter((line) => line.includes("could not be identified")).length,
+    ).toBe(1);
+  });
+
+  test("after a whole session, a listing that fails in cleanup keeps the zone: a script of the name may be left", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let deleted = false;
+    io.transport = async (request) => {
+      const url = new URL(request.url);
+      if (
+        deleted &&
+        request.method === "GET" &&
+        url.pathname === "/compute/script"
+      ) {
+        return new Response(null, { status: 500 });
+      }
+      const response = await fake.handle(request);
+      if (request.method === "DELETE" && scriptPath(request)) deleted = true;
+      return response;
+    };
+    expect(await run(io, "creation-whole-then-listing-fails")).toBe(1);
+    const zones = sessionZones(fake);
+    expect(zones.length).toBe(1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(printed).not.toContain(
+      "Everything the session created was removed.",
+    );
+    expect(
+      printed.filter((line) =>
+        line.includes(`pull zone ${zones[0]?.Id} was not deleted, because`),
+      ).length,
+    ).toBe(1);
+  });
+
+  test("a listing cut at its fiftieth page is not a listing read: the zone is kept and the run says a script may be left", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    io.transport = async (request) => {
+      const response = await fake.handle(request);
+      if (
+        request.method !== "GET" ||
+        new URL(request.url).pathname !== "/compute/script"
+      ) {
+        return response;
+      }
+      const body = (await response.json()) as Record<string, unknown>;
+      return new Response(JSON.stringify({ ...body, HasMoreItems: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    expect(await run(io, "creation-listing-capped")).toBe(1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(sessionZones(fake).length).toBe(1);
+    expect(printed).not.toContain(
+      "Everything the session created was removed.",
+    );
+    expect(
+      printed.filter((line) =>
+        line.includes(
+          "could not be listed to the end (the listing went on past fifty pages), so one may be left",
+        ),
+      ).length,
+    ).toBe(1);
+  });
+
+  test("a read of the session's script that answers another script's document: that script's zone is not deleted", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    // A bystander's script and zone, whole and consistent with each other.
+    fake.state.pullZones.set(880001, { ...bystander(), EdgeScriptId: 880010 });
+    io.transport = rewriting(
+      fake,
+      (request) => request.method === "GET" && scriptPath(request),
+      (body) => {
+        body.Id = 880010;
+        body.Name = "someone-elses-script";
+        body.SystemHostname = "https://someone-elses-zone.b-cdn.test";
+        body.LinkedPullZones = [
+          {
+            Id: 880001,
+            PullZoneName: "someone-elses-zone",
+            DefaultHostname: "https://someone-elses-zone.b-cdn.test",
+          },
+        ];
+      },
+    );
+    expect(await run(io, "creation-wrong-script-answered")).toBe(1);
+    expect(fake.state.pullZones.has(880001)).toBe(true);
+    // The session's own script and zone are kept, and named.
+    expect(
+      [...fake.state.scripts.values()].filter((entry) =>
+        NAME.test(entry.script.Name),
+      ).length,
+    ).toBe(1);
+    expect(sessionZones(fake).length).toBe(1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(printed).toContain("NOT REMOVED. Remove by hand:");
+    expect(
+      fake.log.filter((entry) => entry.path === "/pullzone/880001"),
+    ).toEqual([]);
+    expect(printed).not.toContain(
+      "Everything the session created was removed.",
+    );
+  });
+
+  test("a second script the API accepts and will not delete keeps the zone, though the first script is gone", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let creations = 0;
+    let secondId: number | undefined;
+    io.transport = async (request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === "POST" && path === "/compute/script") {
+        creations += 1;
+        if (creations === 2) {
+          const body = (await request.json()) as Record<string, unknown>;
+          const response = await acceptedUnder(
+            fake,
+            String(body.Name),
+            await fake.handle(
+              new Request(request.url, {
+                method: "POST",
+                headers: request.headers,
+                body: JSON.stringify({
+                  ...body,
+                  Name: `${String(body.Name)}-accepted`,
+                }),
+              }),
+            ),
+          );
+          secondId = ((await response.clone().json()) as { Id: number }).Id;
+          return response;
+        }
+      }
+      if (
+        request.method === "DELETE" &&
+        path === `/compute/script/${secondId}`
+      ) {
+        return new Response(null, { status: 500 });
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "creation-second-kept")).toBe(1);
+    expect(secondId).toBeDefined();
+    expect(fake.state.scripts.has(secondId ?? 0)).toBe(true);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(sessionZones(fake).length).toBe(1);
+    expect(printed).not.toContain(
+      "Everything the session created was removed.",
+    );
+  });
+
+  test("a creation the API accepts with no Id in its answer is not a refusal: the script is found by its name and removed with its zone", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    const before = snapshot(fake.state);
+    let first = true;
+    io.transport = async (request) => {
+      const response = await fake.handle(request);
+      if (first && request.method === "POST") {
+        first = false;
+        const body = (await response.json()) as Record<string, unknown>;
+        delete body.Id;
+        return new Response(JSON.stringify(body), {
+          status: response.status,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return response;
+    };
+    expect(await run(io, "creation-accepted-without-id")).toBe(1);
+    expect(snapshot(fake.state)).toEqual(before);
+    expect(printed).not.toContain("NOT REMOVED. Remove by hand:");
+  });
+
+  test("a second creation that answers an error after making a script: the script is found by its name and removed", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    const before = snapshot(fake.state);
+    let creations = 0;
+    io.transport = async (request) => {
+      if (
+        request.method === "POST" &&
+        new URL(request.url).pathname === "/compute/script" &&
+        ++creations === 2
+      ) {
+        // The fake refuses a taken name, so the script the API made all the same is put there by hand, under the name.
+        const body = (await request.json()) as { Name: string };
+        const made = await fake.handle(
+          new Request(request.url, {
+            method: "POST",
+            headers: request.headers,
+            body: JSON.stringify({ ...body, Name: `${body.Name}-tmp` }),
+          }),
+        );
+        const { Id } = (await made.json()) as { Id: number };
+        const entry = fake.state.scripts.get(Id);
+        if (entry) entry.script.Name = body.Name;
+        return new Response(null, { status: 500 });
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "creation-second-errors-after-making")).toBe(0);
+    expect(printed).toContain("Everything the session created was removed.");
+    expect(snapshot(fake.state)).toEqual(before);
+  });
+
+  test("a cleanup that looks for the scripts by name removes that name only, and never looks for a pull zone", async () => {
+    const { fake, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    // The reply to the creation is lost, so the cleanup has no id and goes by the name.
+    let first = true;
+    const neighbours: number[] = [];
+    io.transport = async (request) => {
+      if (first && request.method === "POST") {
+        first = false;
+        const response = await fake.handle(request);
+        // Scripts of neighbouring names, on the account by the time of the cleanup.
+        const made = (await response.json()) as { Id: number; Name: string };
+        for (const name of [
+          `${made.Name}-2`,
+          made.Name.replace(/-pz$/, ""),
+          "cli-conformance-other-pz",
+        ]) {
+          const other = await fake.handle(
+            new Request(request.url, {
+              method: "POST",
+              headers: request.headers,
+              body: JSON.stringify({
+                Name: name,
+                ScriptType: 1,
+                CreateLinkedPullZone: true,
+              }),
+            }),
+          );
+          neighbours.push(((await other.json()) as { Id: number }).Id);
+        }
+        throw new Error("the reply was lost");
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "creation-neighbour-scripts")).toBe(1);
+    expect(neighbours.length).toBe(3);
+    for (const id of neighbours) expect(fake.state.scripts.has(id)).toBe(true);
+    // Their three zones are there; the session's is gone.
+    expect(sessionZones(fake).length).toBe(3);
+    expect(zoneDeletes(fake).length).toBe(1);
+    expect(
+      fake.log.filter(
+        (entry) =>
+          entry.path.startsWith("/pullzone") &&
+          !/^\/pullzone\/\d+$/.test(entry.path),
+      ),
+    ).toEqual([]);
+  });
+
+  for (const [what, respond] of [
+    ["answers 500", () => Promise.resolve(new Response(null, { status: 500 }))],
+    ["cannot be reached", () => Promise.reject(new Error("socket closed"))],
+  ] as const) {
+    test(`a zone whose read in cleanup ${what} is left, and named by its id`, async () => {
+      const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+      let zoneReads = 0;
+      io.transport = (request) => {
+        const zoneRead =
+          request.method === "GET" &&
+          /^\/pullzone\/\d+$/.test(new URL(request.url).pathname);
+        // The session's own two reads pass; the third is the cleanup's.
+        if (zoneRead && ++zoneReads === 3) return respond();
+        return fake.handle(request);
+      };
+      expect(
+        await run(io, `creation-zone-read-${what.replace(/ /g, "-")}`),
+      ).toBe(1);
+      const zones = sessionZones(fake);
+      expect(zones.length).toBe(1);
+      expect(zoneDeletes(fake)).toEqual([]);
+      expect(
+        printed.filter((line) => line.includes("could not be read")),
+      ).toEqual([
+        expect.stringContaining(
+          `pull zone ${zones[0]?.Id} could not be read (`,
+        ),
+      ]);
+    });
+  }
+
+  test('a listing that never ends does not count as "no script of the name": a zone may exist, and the run says so', async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let first = true;
+    io.transport = async (request) => {
+      if (first && request.method === "POST") {
+        first = false;
+        throw new Error("the request was lost");
+      }
+      const response = await fake.handle(request);
+      if (
+        request.method !== "GET" ||
+        new URL(request.url).pathname !== "/compute/script"
+      ) {
+        return response;
+      }
+      const body = (await response.json()) as Record<string, unknown>;
+      return new Response(JSON.stringify({ ...body, HasMoreItems: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    expect(await run(io, "creation-endless-listing")).toBe(1);
+    expect(
+      fake.log.filter((entry) => entry.path.startsWith("/pullzone")),
+    ).toEqual([]);
+    expect(
+      fake.log.filter(
+        (entry) => entry.path === "/compute/script" && entry.method === "GET",
+      ).length,
+    ).toBe(50);
+    expect(
+      printed.filter((line) => line.includes("could not be identified")).length,
+    ).toBe(1);
+  });
+
+  test("a session that stops early says to look for the script and for a pull zone", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let count = 0;
+    io.transport = (request) =>
+      ++count === 2
+        ? Promise.reject(new Error("socket closed"))
+        : fake.handle(request);
+    expect(await run(io, "creation-stopped")).toBe(1);
+    expect(printed.filter((line) => line.startsWith("Check that"))).toEqual([
+      expect.stringMatching(
+        /^Check that no Edge Script named "cli-conformance-.*-pz" is left on the account, and no pull zone made for it\.$/,
+      ),
+    ]);
+  });
+
+  test("a script answer whose list of zones is not a list keeps the script, and names both", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    io.transport = rewriting(fake, isScript, (body) => {
+      if ("LinkedPullZones" in body) body.LinkedPullZones = null;
+    });
+    expect(await run(io, "creation-zones-null")).toBe(1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(zoneSearches(fake)).toEqual([]);
+    expect(
+      printed.filter((line) =>
+        line.includes(
+          "is not a script of the session's name that says which one pull zone it links, and was not deleted",
+        ),
+      ).length,
+    ).toBe(1);
+    expect(
+      printed.filter((line) => line.includes("could not be identified")).length,
+    ).toBe(1);
+    expect(
+      [...fake.state.scripts.values()].filter((entry) =>
+        NAME.test(entry.script.Name),
+      ).length,
+    ).toBe(1);
+  });
+
+  test("a script the API will not delete keeps its zone: both are named, and the run is not clean", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    io.transport = (request) =>
+      request.method === "DELETE" &&
+      /^\/compute\/script\/\d+$/.test(new URL(request.url).pathname)
+        ? Promise.resolve(new Response(null, { status: 500 }))
+        : fake.handle(request);
+    expect(await run(io, "creation-script-kept")).toBe(1);
+    const zones = sessionZones(fake);
+    expect(zones.length).toBe(1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(
+      [...fake.state.scripts.values()].filter((entry) =>
+        NAME.test(entry.script.Name),
+      ).length,
+      // Both scripts of the name: the first, and the second the API accepted.
+    ).toBe(2);
+    expect(printed).not.toContain(
+      "Everything the session created was removed.",
+    );
+    expect(
+      printed.filter((line) =>
+        line.includes("because a script of the session could not be removed"),
+      ),
+    ).toEqual([
+      expect.stringContaining(`pull zone ${zones[0]?.Id} was not deleted`),
+    ]);
+    expect(
+      printed.filter((line) =>
+        /Edge Scripts named "cli-conformance-.*-pz", one or two \(the API answered 500\)/.test(
+          line,
+        ),
+      ).length,
+    ).toBe(1);
+  });
+
+  test("a zone whose delete cannot be sent is left, and named by its id", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    io.transport = (request) =>
+      request.method === "DELETE" &&
+      /^\/pullzone\/\d+$/.test(new URL(request.url).pathname)
+        ? Promise.reject(new Error("socket closed"))
+        : fake.handle(request);
+    expect(await run(io, "creation-zone-delete-unsent")).toBe(1);
+    const zones = sessionZones(fake);
+    expect(zones.length).toBe(1);
+    expect(printed).not.toContain(
+      "Everything the session created was removed.",
+    );
+    expect(
+      printed.filter((line) => line.includes("could not be deleted")),
+    ).toEqual([
+      expect.stringContaining(
+        `pull zone ${zones[0]?.Id} could not be deleted (the request failed)`,
+      ),
+    ]);
+  });
+
+  test("a reply lost on the creation, then a script that lists no zone: one may exist, and the run says so", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let first = true;
+    const emptied = rewriting(fake, isScript, (body) => {
+      if (Array.isArray(body.LinkedPullZones)) body.LinkedPullZones = [];
+    });
+    io.transport = async (request) => {
+      if (first && request.method === "POST") {
+        first = false;
+        await fake.handle(request);
+        throw new Error("the reply was lost");
+      }
+      return emptied(request);
+    };
+    expect(await run(io, "creation-lost-then-no-zone")).toBe(1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(zoneSearches(fake)).toEqual([]);
+    expect(
+      printed.filter((line) => line.includes("could not be identified")).length,
+    ).toBe(1);
+  });
+
+  test("an API that removes the zone with its script: nothing is left to delete, and the run is clean", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    const before = snapshot(fake.state);
+    io.transport = async (request) => {
+      const response = await fake.handle(request);
+      if (
+        request.method === "DELETE" &&
+        /^\/compute\/script\/\d+$/.test(new URL(request.url).pathname)
+      ) {
+        for (const zone of sessionZones(fake))
+          fake.state.pullZones.delete(zone.Id);
+      }
+      return response;
+    };
+    expect(await run(io, "creation-zone-goes-with-script")).toBe(0);
+    expect(printed).toContain("Everything the session created was removed.");
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(snapshot(fake.state)).toEqual(before);
+  });
+
+  test("a zone another script links is not the session's, whatever else agrees", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    io.transport = rewriting(
+      fake,
+      (request) =>
+        request.method === "GET" &&
+        /^\/pullzone\/\d+$/.test(new URL(request.url).pathname),
+      (body) => {
+        if (typeof body.EdgeScriptId === "number") body.EdgeScriptId += 1;
+      },
+    );
+    expect(await run(io, "creation-other-scripts-zone")).toBe(1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(
+      printed.filter((line) => line.includes("was not deleted")).length,
+    ).toBe(1);
+  });
+
+  test("a zone that names no script and was never seen to name the session's is not deleted", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    // The reply to the creation is lost, and the cleanup's one look at the zone, while its script exists, fails.
+    let first = true;
+    let zoneReads = 0;
+    io.transport = async (request) => {
+      if (first && request.method === "POST") {
+        first = false;
+        await fake.handle(request);
+        throw new Error("the reply was lost");
+      }
+      if (
+        request.method === "GET" &&
+        /^\/pullzone\/\d+$/.test(new URL(request.url).pathname) &&
+        ++zoneReads === 1
+      ) {
+        return new Response(null, { status: 500 });
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "creation-zone-never-seen-linked")).toBe(1);
+    const zones = sessionZones(fake);
+    expect(zones.length).toBe(1);
+    expect(zones[0]?.EdgeScriptId).toBe(-1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(
+      printed.filter((line) =>
+        line.includes(
+          `pull zone ${zones[0]?.Id} is not what the script reported`,
+        ),
+      ).length,
+    ).toBe(1);
+  });
+
+  test("a zone that does not name the session's script when first read stops the session, and is not deleted on the word of a later read", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    // Every read of the zone while its script exists shows another script's id; once the script is gone the reads are true.
+    let scriptGone = false;
+    io.transport = async (request) => {
+      const response = await fake.handle(request);
+      const path = new URL(request.url).pathname;
+      if (request.method === "DELETE" && scriptPath(request)) scriptGone = true;
+      if (
+        scriptGone ||
+        request.method !== "GET" ||
+        !/^\/pullzone\/\d+$/.test(path) ||
+        !response.ok
+      ) {
+        return response;
+      }
+      const body = (await response.json()) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          ...body,
+          EdgeScriptId: Number(body.EdgeScriptId) + 1,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    expect(await run(io, "creation-zone-not-linked-at-first")).toBe(1);
+    expect(
+      printed.filter((line) => line.startsWith("The session stopped early")),
+    ).toEqual([
+      "The session stopped early: The pull zone the script links is not the session's own, as read while the script exists.",
+    ]);
+    const zones = sessionZones(fake);
+    expect(zones.length).toBe(1);
+    expect(zones[0]?.EdgeScriptId).toBe(-1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(
+      printed.filter((line) =>
+        line.includes(
+          `pull zone ${zones[0]?.Id} is not what the script reported`,
+        ),
+      ).length,
+    ).toBe(1);
+  });
+
+  test("a second script the API accepts under another name is not deleted, and the run says a script was made that it did not name", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let creations = 0;
+    let strayId: number | undefined;
+    io.transport = async (request) => {
+      if (
+        request.method === "POST" &&
+        new URL(request.url).pathname === "/compute/script" &&
+        ++creations === 2
+      ) {
+        const body = (await request.json()) as Record<string, unknown>;
+        const response = await fake.handle(
+          new Request(request.url, {
+            method: "POST",
+            headers: request.headers,
+            body: JSON.stringify({ ...body, Name: `${String(body.Name)}-1` }),
+          }),
+        );
+        strayId = ((await response.clone().json()) as { Id: number }).Id;
+        return response;
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "creation-second-under-another-name")).toBe(1);
+    expect(strayId).toBeDefined();
+    expect(fake.state.scripts.has(strayId ?? 0)).toBe(true);
+    expect(printed).not.toContain(
+      "Everything the session created was removed.",
+    );
+    expect(
+      printed.filter((line) =>
+        line.includes(
+          `the second creation was accepted with an answer that is not a script of the session's name (it carries the id ${strayId}, which the tool has not verified: read that script before deleting it). Nothing was deleted for it`,
+        ),
+      ).length,
+    ).toBe(1);
+    // The session's own script and zone are removed all the same.
+    expect(sessionZones(fake)).toEqual([]);
+  });
+
+  for (const lostReply of [false, true]) {
+    test(`a zone that names no script while its script exists is not the session's${lostReply ? ", for the cleanup's look either" : ": the session stops"}`, async () => {
+      const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+      let first = true;
+      io.transport = async (request) => {
+        if (lostReply && first && request.method === "POST") {
+          first = false;
+          await fake.handle(request);
+          throw new Error("the reply was lost");
+        }
+        const response = await fake.handle(request);
+        if (
+          request.method !== "GET" ||
+          !/^\/pullzone\/\d+$/.test(new URL(request.url).pathname) ||
+          !response.ok
+        ) {
+          return response;
+        }
+        // Every read of the zone, from the first, says it names no script.
+        const body = (await response.json()) as Record<string, unknown>;
+        return new Response(JSON.stringify({ ...body, EdgeScriptId: -1 }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      };
+      expect(
+        await run(io, `creation-unlinked-from-the-first-${lostReply}`),
+      ).toBe(1);
+      const zones = sessionZones(fake);
+      expect(zones.length).toBe(1);
+      expect(zoneDeletes(fake)).toEqual([]);
+      expect(printed).not.toContain(
+        "Everything the session created was removed.",
+      );
+      expect(
+        printed.filter((line) =>
+          line.includes(
+            `pull zone ${zones[0]?.Id} is not what the script reported`,
+          ),
+        ).length,
+      ).toBe(1);
+      if (!lostReply) {
+        expect(printed).toContain(
+          "The session stopped early: The pull zone the script links is not the session's own, as read while the script exists.",
+        );
+      }
+    });
+  }
+
+  test("a first read of the zone that fails stops the session, and says the read failed", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let zoneReads = 0;
+    io.transport = (request) =>
+      request.method === "GET" &&
+      /^\/pullzone\/\d+$/.test(new URL(request.url).pathname) &&
+      ++zoneReads === 1
+        ? Promise.resolve(new Response(null, { status: 500 }))
+        : fake.handle(request);
+    const before = snapshot(fake.state);
+    expect(await run(io, "creation-first-zone-read-fails")).toBe(1);
+    expect(printed).toContain(
+      "The session stopped early: The pull zone the script links could not be read while the script exists.",
+    );
+    // The cleanup looks again while the script is still there, and then removes both.
+    expect(snapshot(fake.state)).toEqual(before);
+  });
+
+  test("a second creation accepted with an answer that names nothing, not even an id, is still said", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let creations = 0;
+    io.transport = async (request) => {
+      if (
+        request.method === "POST" &&
+        new URL(request.url).pathname === "/compute/script" &&
+        ++creations === 2
+      ) {
+        return new Response("{}", {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "creation-second-answers-nothing")).toBe(1);
+    expect(printed).not.toContain(
+      "Everything the session created was removed.",
+    );
+    expect(
+      printed.filter((line) =>
+        line.includes(
+          "the second creation was accepted with an answer that is not a script of the session's name. Nothing was deleted for it",
+        ),
+      ).length,
+    ).toBe(1);
+  });
+
+  test("a stray second script is said also when the cleanup of the scripts ends another way: here every delete is refused", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let creations = 0;
+    let strayId: number | undefined;
+    io.transport = async (request) => {
+      const path = new URL(request.url).pathname;
+      if (
+        request.method === "POST" &&
+        path === "/compute/script" &&
+        ++creations === 2
+      ) {
+        const body = (await request.json()) as Record<string, unknown>;
+        const response = await fake.handle(
+          new Request(request.url, {
+            method: "POST",
+            headers: request.headers,
+            body: JSON.stringify({ ...body, Name: `${String(body.Name)}-1` }),
+          }),
+        );
+        strayId = ((await response.clone().json()) as { Id: number }).Id;
+        return response;
+      }
+      if (request.method === "DELETE" && scriptPath(request)) {
+        return new Response(null, { status: 500 });
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "creation-stray-and-refused-deletes")).toBe(1);
+    expect(strayId).toBeDefined();
+    // One line holds both: why the scripts were not removed, and the stray.
+    expect(
+      printed.filter(
+        (line) =>
+          line.includes("the API answered 500. Also: the second creation") &&
+          line.includes(`it carries the id ${strayId},`),
+      ).length,
+    ).toBe(1);
+    expect(zoneDeletes(fake)).toEqual([]);
+  });
+
+  test("a stray second script is said also when the cleanup of the scripts stops on an error of its own", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let creations = 0;
+    let firstGone = false;
+    io.transport = async (request) => {
+      const path = new URL(request.url).pathname;
+      if (
+        request.method === "POST" &&
+        path === "/compute/script" &&
+        ++creations === 2
+      ) {
+        const body = (await request.json()) as Record<string, unknown>;
+        return fake.handle(
+          new Request(request.url, {
+            method: "POST",
+            headers: request.headers,
+            body: JSON.stringify({ ...body, Name: `${String(body.Name)}-1` }),
+          }),
+        );
+      }
+      // Once the session's script is deleted, the listing in cleanup cannot be sent: the cleanup throws.
+      if (firstGone && request.method === "GET" && path === "/compute/script") {
+        throw new Error("socket closed");
+      }
+      const response = await fake.handle(request);
+      if (request.method === "DELETE" && scriptPath(request)) firstGone = true;
+      return response;
+    };
+    expect(await run(io, "creation-stray-and-thrown")).toBe(1);
+    expect(
+      printed.filter(
+        (line) =>
+          line.includes("could not be listed (the request failed)") &&
+          line.includes("Also: the second creation was accepted"),
+      ).length,
+    ).toBe(1);
+  });
+
+  for (const [ending, listing] of [
+    ["found nothing", undefined],
+    ["stopped on an error of its own", "thrown"],
+  ] as const) {
+    test(`a first creation accepted with another script's answer, and nothing under the session's name: the stray is said when the cleanup ${ending}`, async () => {
+      const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+      const before = snapshot(fake.state);
+      let first = true;
+      io.transport = async (request) => {
+        const path = new URL(request.url).pathname;
+        if (first && request.method === "POST") {
+          first = false;
+          // Nothing is made under the session's name: the answer is all there is.
+          return new Response(
+            JSON.stringify({ Id: 4242, Name: "someone-elses-script" }),
+            { status: 201, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (
+          listing === "thrown" &&
+          request.method === "GET" &&
+          path === "/compute/script"
+        ) {
+          throw new Error("socket closed");
+        }
+        return fake.handle(request);
+      };
+      expect(await run(io, `creation-stray-first-${listing}`)).toBe(1);
+      expect(
+        printed.filter((line) =>
+          line.includes(
+            "the first creation was accepted with an answer that is not a script of the session's name (it carries the id 4242, which the tool has not verified",
+          ),
+        ).length,
+      ).toBe(1);
+      expect(fake.log.filter((entry) => entry.method === "DELETE")).toEqual([]);
+      expect(snapshot(fake.state)).toEqual(before);
+    });
+  }
+
+  test("with no id known, a listing that fails after a whole session keeps the zone", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let creations = 0;
+    let deleted = false;
+    io.transport = async (request) => {
+      const url = new URL(request.url);
+      // The second creation is refused, so once the first script is deleted the session holds no id at all.
+      if (
+        request.method === "POST" &&
+        url.pathname === "/compute/script" &&
+        ++creations === 2
+      ) {
+        return new Response(null, { status: 400 });
+      }
+      if (
+        deleted &&
+        request.method === "GET" &&
+        url.pathname === "/compute/script"
+      ) {
+        return new Response(null, { status: 500 });
+      }
+      const response = await fake.handle(request);
+      if (request.method === "DELETE" && scriptPath(request)) deleted = true;
+      return response;
+    };
+    expect(await run(io, "creation-no-id-listing-fails")).toBe(1);
+    const zones = sessionZones(fake);
+    expect(zones.length).toBe(1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(
+      printed.filter((line) =>
+        line.includes(`pull zone ${zones[0]?.Id} was not deleted, because`),
+      ).length,
+    ).toBe(1);
+  });
+
+  test("a second script whose answer in cleanup cannot be read is kept, and so is the zone", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    let firstGone = false;
+    io.transport = async (request) => {
+      const response = await fake.handle(request);
+      if (request.method === "DELETE" && scriptPath(request)) firstGone = true;
+      // Once the first script is deleted, a read of a script answers a list of zones that is no list.
+      if (
+        !firstGone ||
+        request.method !== "GET" ||
+        !scriptPath(request) ||
+        !response.ok
+      ) {
+        return response;
+      }
+      const body = (await response.json()) as Record<string, unknown>;
+      return new Response(JSON.stringify({ ...body, LinkedPullZones: null }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    expect(await run(io, "creation-second-unreadable")).toBe(1);
+    expect(
+      [...fake.state.scripts.values()].filter((entry) =>
+        NAME.test(entry.script.Name),
+      ).length,
+    ).toBe(1);
+    const zones = sessionZones(fake);
+    expect(zones.length).toBe(1);
+    expect(zoneDeletes(fake)).toEqual([]);
+    expect(
+      printed.filter((line) =>
+        line.includes(`pull zone ${zones[0]?.Id} was not deleted, because`),
+      ).length,
+    ).toBe(1);
+  });
+
+  test("a creation answered with another script's document gives no id: that script and its zone are not touched, and the session's are found by name", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    fake.state.pullZones.set(880001, { ...bystander(), EdgeScriptId: 880010 });
+    let first = true;
+    io.transport = async (request) => {
+      const response = await fake.handle(request);
+      if (first && request.method === "POST") {
+        first = false;
+        return new Response(
+          JSON.stringify({
+            Id: 880010,
+            Name: "someone-elses-script",
+            SystemHostname: "https://someone-elses-zone.b-cdn.test",
+            LinkedPullZones: [
+              {
+                Id: 880001,
+                PullZoneName: "someone-elses-zone",
+                DefaultHostname: "https://someone-elses-zone.b-cdn.test",
+              },
+            ],
+          }),
+          { status: 201, headers: { "content-type": "application/json" } },
+        );
+      }
+      return response;
+    };
+    const before = snapshot(fake.state);
+    expect(await run(io, "creation-answered-with-another")).toBe(1);
+    expect(
+      fake.log.filter(
+        (entry) =>
+          entry.path === "/pullzone/880001" ||
+          entry.path === "/compute/script/880010",
+      ),
+    ).toEqual([]);
+    // The session's own script and zone, made by the fake before the answer was replaced, are gone.
+    expect(snapshot(fake.state)).toEqual(before);
+    // What the API made for an answer of another name is not known to the tool, and it says so.
+    expect(
+      printed.filter((line) =>
+        line.includes(
+          "the first creation was accepted with an answer that is not a script of the session's name (it carries the id 880010, which the tool has not verified: read that script before deleting it). Nothing was deleted for it",
+        ),
+      ).length,
+    ).toBe(1);
+  });
+
+  test("a listing that pairs the session's name with another script's id: that script is read, found to be another, and not deleted", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    // A bystander's script on the fake, with its own zone.
+    const other = await fake.handle(
+      new Request("http://fake-api.test/compute/script", {
+        method: "POST",
+        headers: { AccessKey: KEY, "content-type": "application/json" },
+        body: JSON.stringify({
+          Name: "someone-elses-script",
+          ScriptType: 1,
+          CreateLinkedPullZone: true,
+        }),
+      }),
+    );
+    const bystanderId = ((await other.json()) as { Id: number }).Id;
+    fake.log.length = 0;
+    let first = true;
+    io.transport = async (request) => {
+      if (first && request.method === "POST") {
+        first = false;
+        throw new Error("the request was lost");
+      }
+      return fake.handle(request);
+    };
+    // The listing gives the bystander's id under the session's name, which is the run's own: it is read from what the tool printed.
+    const run2 = io.transport;
+    io.transport = async (request) => {
+      const response = await run2(request);
+      const url = new URL(request.url);
+      if (request.method !== "GET" || url.pathname !== "/compute/script") {
+        return response;
+      }
+      const body = (await response.json()) as {
+        Items: Array<Record<string, unknown>>;
+      };
+      const name = printed
+        .find((line) => line.trim().startsWith('Edge Scripts named "'))
+        ?.trim()
+        .split('"')[1];
+      for (const item of body.Items) {
+        if (item.Id === bystanderId) item.Name = name;
+      }
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    expect(await run(io, "creation-listing-wrong-id")).toBe(1);
+    expect(fake.state.scripts.has(bystanderId)).toBe(true);
+    expect(fake.log.filter((entry) => entry.method === "DELETE")).toEqual([]);
+    expect(
+      printed.filter((line) =>
+        line.includes(
+          `script ${bystanderId} is not a script of the session's name`,
+        ),
+      ).length,
+    ).toBe(1);
+  });
+
+  test("the listing is read to its end though a script of the name was found on its first page", async () => {
+    const { fake, printed, io } = surroundings({ BUNNY_RECORD_API_KEY: KEY });
+    const before = snapshot(fake.state);
+    // Two scripts are made under the name while their creations answer an error; the listing gives one per page.
+    let creations = 0;
+    io.transport = async (request) => {
+      const url = new URL(request.url);
+      if (request.method === "POST" && url.pathname === "/compute/script") {
+        creations += 1;
+        if (creations === 2) {
+          const body = (await request.json()) as Record<string, unknown>;
+          for (const suffix of ["-a", "-b"]) {
+            await acceptedUnder(
+              fake,
+              String(body.Name),
+              await fake.handle(
+                new Request(request.url, {
+                  method: "POST",
+                  headers: request.headers,
+                  body: JSON.stringify({
+                    ...body,
+                    Name: `${String(body.Name)}${suffix}`,
+                  }),
+                }),
+              ),
+            );
+          }
+          return new Response(null, { status: 500 });
+        }
+      }
+      if (request.method === "GET" && url.pathname === "/compute/script") {
+        const page = Number(url.searchParams.get("page"));
+        const whole = new URL(request.url);
+        whole.searchParams.set("page", "1");
+        const response = await fake.handle(
+          new Request(whole.toString(), { headers: request.headers }),
+        );
+        const body = (await response.json()) as {
+          Items: Array<Record<string, unknown>>;
+        };
+        // The first page ends with the first script of the name; the second holds the other.
+        const half =
+          body.Items.findIndex((item) => NAME.test(String(item.Name))) + 1;
+        expect(half).toBeGreaterThan(0);
+        const items =
+          page === 1 ? body.Items.slice(0, half) : body.Items.slice(half);
+        if (page === 2) {
+          expect(
+            items.filter((item) => NAME.test(String(item.Name))).length,
+          ).toBe(1);
+        }
+        return new Response(
+          JSON.stringify({ ...body, Items: items, HasMoreItems: page === 1 }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return fake.handle(request);
+    };
+    expect(await run(io, "creation-two-pages")).toBe(0);
+    expect(printed).toContain("Everything the session created was removed.");
+    expect(snapshot(fake.state)).toEqual(before);
+  });
+
+  test("the one zone a script answer links, with every hostname the script reports", () => {
+    const zone = {
+      Id: 7,
+      PullZoneName: "made-zone",
+      DefaultHostname: "https://Made.bunny.test/",
+    };
+    const script = {
+      Id: 3,
+      Name: "made",
+      DefaultHostname: "https://made.bunny.test",
+      SystemHostname: "https://made-zone.b-cdn.test",
+      LinkedPullZones: [zone],
+    };
+    expect(linkedZone(script, 3, "made")).toEqual({
+      id: 7,
+      name: "made-zone",
+      scriptId: 3,
+      hostnames: ["made.bunny.test", "made-zone.b-cdn.test"],
+    });
+    // A script that reports no hostname of its own still has its zone's.
+    expect(
+      linkedZone(
+        { Id: 3, Name: "made", SystemHostname: null, LinkedPullZones: [zone] },
+        3,
+        "made",
+      ),
+    ).toEqual({
+      id: 7,
+      name: "made-zone",
+      scriptId: 3,
+      hostnames: ["made.bunny.test"],
+    });
+    expect(linkedZone({ ...script, LinkedPullZones: [] }, 3, "made")).toBe(
+      "none",
+    );
+    // The answer of another script, whole and well formed, is not an answer about this one.
+    expect(linkedZone(script, 4, "made")).toBe("unreadable");
+    // Nor is a script of another name, whatever id it carries: an id that is wrong at its source leads nowhere.
+    expect(linkedZone(script, 3, "made-2")).toBe("unreadable");
+    expect(linkedZone({ ...script, Name: "made-2" }, 3, "made")).toBe(
+      "unreadable",
+    );
+    expect(linkedZone({ ...script, Name: undefined }, 3, "made")).toBe(
+      "unreadable",
+    );
+    const unreadable: unknown[] = [
+      {},
+      { ...script, LinkedPullZones: null },
+      { ...script, LinkedPullZones: [zone, zone] },
+      { ...script, LinkedPullZones: [zone, "x"] },
+      { ...script, LinkedPullZones: ["x"] },
+      { ...script, LinkedPullZones: [{ ...zone, Id: 0 }] },
+      { ...script, LinkedPullZones: [{ ...zone, Id: -7 }] },
+      { ...script, LinkedPullZones: [{ ...zone, Id: 7.5 }] },
+      // Whole numbers that do not print as digits, or cannot be told from their neighbours.
+      { ...script, LinkedPullZones: [{ ...zone, Id: 1e21 }] },
+      { ...script, LinkedPullZones: [{ ...zone, Id: 2 ** 53 }] },
+      { ...script, LinkedPullZones: [{ ...zone, Id: "7" }] },
+      { ...script, LinkedPullZones: [{ ...zone, PullZoneName: "" }] },
+      { ...script, LinkedPullZones: [{ ...zone, DefaultHostname: null }] },
+      {
+        ...script,
+        LinkedPullZones: [{ ...zone, DefaultHostname: "https://" }],
+      },
+      // The script must say which script it is: the zone is held to that id.
+      { ...script, Id: undefined },
+      { ...script, Id: 0 },
+      { ...script, Id: "3" },
+      null,
+    ];
+    for (const answer of unreadable) {
+      expect([answer, linkedZone(answer, 3, "made")]).toEqual([
+        answer,
+        "unreadable",
+      ]);
+    }
+  });
+
+  test("what counts as the session's zone", () => {
+    const linked = {
+      id: 7,
+      name: "made-zone",
+      scriptId: 3,
+      hostnames: ["made.bunny.test", "made-zone.b-cdn.test"],
+    };
+    const system = {
+      Value: "made-zone.b-cdn.test",
+      IsSystemHostname: true,
+      IsManagedHostname: true,
+    };
+    const managed = {
+      Value: "Made.bunny.test",
+      IsSystemHostname: false,
+      IsManagedHostname: true,
+    };
+    const zone = {
+      Id: 7,
+      Name: "made-zone",
+      EdgeScriptId: 3,
+      Hostnames: [system, managed],
+    };
+    // Once its script is deleted the zone names none: the session's only if it was seen to name the script before.
+    const unlinked = { ...zone, EdgeScriptId: -1 };
+    expect(zoneIsTheSessions(unlinked, linked, true)).toBe(true);
+    expect(zoneIsTheSessions(unlinked, linked, false)).toBe(false);
+    expect(zoneIsTheSessions(unlinked, linked)).toBe(false);
+    for (const other of [0, -2, 4, null, undefined, "-1"]) {
+      expect([
+        other,
+        zoneIsTheSessions({ ...zone, EdgeScriptId: other }, linked, true),
+      ]).toEqual([other, false]);
+    }
+    // Staging's form, and a zone with its system hostname alone.
+    expect(zoneIsTheSessions(zone, linked)).toBe(true);
+    expect(zoneIsTheSessions(zone, linked, true)).toBe(true);
+    expect(zoneIsTheSessions({ ...zone, Hostnames: [system] }, linked)).toBe(
+      true,
+    );
+    const others: Array<[string, unknown]> = [
+      ["another id", { ...zone, Id: 8 }],
+      ["another name", { ...zone, Name: "made-zone-2" }],
+      ["the name in another case", { ...zone, Name: "Made-Zone" }],
+      ["another script's zone", { ...zone, EdgeScriptId: 4 }],
+      ["no script named", { Id: 7, Name: "made-zone", Hostnames: [system] }],
+      ["a script named as text", { ...zone, EdgeScriptId: "3" }],
+      ["no hostnames", { ...zone, Hostnames: [] }],
+      ["hostnames that are not a list", { ...zone, Hostnames: null }],
+      ["no system hostname", { ...zone, Hostnames: [managed] }],
+      [
+        "two system hostnames",
+        {
+          ...zone,
+          Hostnames: [system, { ...managed, IsSystemHostname: true }],
+        },
+      ],
+      [
+        "a hostname the script does not report",
+        {
+          ...zone,
+          Hostnames: [
+            system,
+            managed,
+            { ...managed, Value: "shop.example.org" },
+          ],
+        },
+      ],
+      [
+        "a reported hostname that is not managed",
+        {
+          ...zone,
+          Hostnames: [system, { ...managed, IsManagedHostname: false }],
+        },
+      ],
+      [
+        "the same hostname twice",
+        { ...zone, Hostnames: [system, managed, managed] },
+      ],
+      [
+        "an entry that is not an object",
+        { ...zone, Hostnames: [system, "made.bunny.test"] },
+      ],
+      [
+        "an entry with no value",
+        { ...zone, Hostnames: [system, { ...managed, Value: null }] },
+      ],
+      [
+        "a hostname that is the tail of a reported one",
+        { ...zone, Hostnames: [system, { ...managed, Value: "bunny.test" }] },
+      ],
+      [
+        "a hostname a reported one is the tail of",
+        {
+          ...zone,
+          Hostnames: [system, { ...managed, Value: "x.made.bunny.test" }],
+        },
+      ],
+      [
+        "a hostname that only starts like a reported one",
+        {
+          ...zone,
+          Hostnames: [
+            system,
+            { ...managed, Value: "made.bunny.test.example.org" },
+          ],
+        },
+      ],
+      [
+        "a system hostname the script does not report",
+        { ...zone, Hostnames: [{ ...system, Value: "elsewhere.b-cdn.test" }] },
+      ],
+      ["nothing", null],
+      ["a string", "made-zone"],
+    ];
+    for (const [what, other] of others) {
+      expect([what, zoneIsTheSessions(other, linked)]).toEqual([what, false]);
+      // Having been seen linked excuses a zone that names no script (-1) and nothing else: not even a zone with no such key.
+      expect([what, zoneIsTheSessions(other, linked, true)]).toEqual([
+        what,
+        false,
+      ]);
+    }
   });
 });
 

@@ -1,7 +1,7 @@
 scenario: create/domain-fails-json
 harness: spawned
 argv: scripts create my-script --type standalone --domain shop.example.com --output json
-declared changes: D1
+declared changes: D1, D20
 
 exit: 1
 
@@ -28,7 +28,7 @@ json document, keys sorted:
   {
     "customDomain": null,
     "customDomainError": "The hostname is already registered.",
-    "hostname": "my-script-zone.b-cdn.test",
+    "hostname": "https://my-script-zone.bunny-run.test",
     "id": 9001,
     "linked": true,
     "name": "my-script",
