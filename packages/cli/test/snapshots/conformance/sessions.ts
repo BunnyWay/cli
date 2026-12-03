@@ -1095,6 +1095,9 @@ export function derivedHostnames(params: SessionParams): {
   };
 }
 
+/** The sentence the API was recorded answering, with a 500, to the add of the invalid hostname. The fixture holds it. */
+export const RECORDED_FAILURE_SENTENCE = "An error has occurred.";
+
 /** A hostname of a pull zone, as the zone spells it. */
 interface ZoneEntry {
   name: string;
@@ -1134,10 +1137,11 @@ type Sent =
   /** An add whose outcome is not known: it failed on the way, the session was stopped, or the API answered an error of its own. It may still land. */
   | "unknown"
   /**
-   * The invalid hostname's add answered 500: what staging was recorded to
-   * answer, on 2026-11-25. Taken as the API's way of refusing that name, so no
-   * pause and no notice when the name is not on the zone. Nothing else is
-   * taken that way: another status, or a 500 for another name, is "unknown".
+   * The invalid hostname's add answered as recorded on staging and production
+   * on 2026-11-25: a 500 with that one sentence, alone, in a JSON body. Taken as the API's
+   * way of refusing that name, so no pause and no notice when the name is not
+   * on the zone. Nothing else is taken that way: another status, a 500 of
+   * another shape, or a 500 for another name, is "unknown".
    */
   | "errored"
   /** A name sent in another write, which should add nothing. */
@@ -1336,6 +1340,19 @@ async function pullZoneSession(
     }
   };
 
+  /**
+   * The answer recorded for the invalid hostname's add, on staging and on
+   * production: a 500 whose JSON body is that one sentence under `Message`
+   * and nothing else. A 500 of another shape, or with another sentence (a
+   * gateway's page, an empty body, a gateway's own JSON), is not taken for
+   * it, and says nothing of what happened to the add.
+   */
+  const isRecordedFailure = (response: RecordedResponse) =>
+    response.status === 500 &&
+    isRecord(response.body) &&
+    Object.keys(response.body).length === 1 &&
+    response.body.Message === RECORDED_FAILURE_SENTENCE;
+
   /** Sends an add, and keeps what is known of it whatever happens to the request. */
   const add = async (label: string, hostname: string) => {
     wrote = true;
@@ -1350,8 +1367,8 @@ async function pullZoneSession(
           ? "added"
           : response.status >= 400 && response.status < 500
             ? "refused"
-            : response.status === 500 &&
-                hostname === SESSION_FAKES.invalidHostname
+            : hostname === SESSION_FAKES.invalidHostname &&
+                isRecordedFailure(response)
               ? "errored"
               : "unknown",
       );

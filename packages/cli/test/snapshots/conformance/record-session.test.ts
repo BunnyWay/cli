@@ -29,9 +29,11 @@ import {
   unsafeEnvironment,
 } from "./record-session.ts";
 import { snapshot } from "./replay.ts";
+import { KEPT_ERROR_MESSAGES } from "./sanitise.ts";
 import {
   keyProblem,
   linkedZone,
+  RECORDED_FAILURE_SENTENCE,
   runSession,
   SESSION_FAKES,
   SETTLE_MS,
@@ -2894,6 +2896,9 @@ describe("the pull-zone session and what it may leave on the zone", () => {
     pathOf(request).endsWith("/addHostname") &&
     (await seen(request)).body?.Hostname === name;
   const ALL_CLEAR = "Everything the session created was removed.";
+  /** What the API was recorded answering to the invalid hostname's add. */
+  const recordedFailure = () =>
+    json({ Message: RECORDED_FAILURE_SENTENCE }, 500);
 
   for (const [what, answer, said] of [
     ["404", () => new Response(null, { status: 404 }), "the API answered 404"],
@@ -3278,6 +3283,13 @@ describe("the pull-zone session and what it may leave on the zone", () => {
     ["the domain answered 502", DOMAIN, 502],
     ["the domain answered 503", DOMAIN, 503],
     ["the domain answered 504", DOMAIN, 504],
+    // The recorded body does not make a refusal of another status, or of another name's 500.
+    [
+      "the invalid hostname answered 503 with the recorded body",
+      SESSION_FAKES.invalidHostname,
+      503,
+    ],
+    ["the domain answered 500 with the recorded body", DOMAIN, 500],
   ] as const) {
     test(`only the invalid hostname's 500 is taken for a refusal: ${what} and applied a moment later is waited for, removed, and said`, async () => {
       const { fake, printed, io } = world();
@@ -3291,7 +3303,9 @@ describe("the pull-zone session and what it may leave on the zone", () => {
             put(fake, name);
             landed = true;
           }, 60);
-          return new Response(null, { status });
+          return what.endsWith("with the recorded body")
+            ? json({ Message: "An error has occurred." }, status)
+            : new Response(null, { status });
         }
         const sent = await seen(request);
         if (sent.method === "DELETE" && sent.body?.Hostname === name) {
@@ -3300,7 +3314,7 @@ describe("the pull-zone session and what it may leave on the zone", () => {
         }
         return fake.handle(request);
       };
-      expect(await run(io, `pz-late-${status}-${name.length}`)).toBe(1);
+      expect(await run(io, `pz-late-${what.replace(/\W+/g, "-")}`)).toBe(1);
       // The add landed before the run ended, so the cleanup waited for it; and it was removed by one request.
       expect(landed).toBe(true);
       expect(removes).toBe(1);
@@ -3316,12 +3330,121 @@ describe("the pull-zone session and what it may leave on the zone", () => {
     });
   }
 
+  for (const [what, answer] of [
+    [
+      "a page that is not JSON",
+      () =>
+        new Response("<html>Bad gateway</html>", {
+          status: 500,
+          headers: { "content-type": "text/html" },
+        }),
+    ],
+    ["an empty body", () => new Response(null, { status: 500 })],
+    [
+      "a JSON body with a code beside the sentence",
+      () =>
+        json(
+          { ErrorKey: "server.error", Message: "An error has occurred." },
+          500,
+        ),
+    ],
+    ["a JSON body without a sentence", () => json({ Message: 3 }, 500)],
+    ["a JSON list", () => json(["An error has occurred."], 500)],
+    [
+      "a gateway's own JSON, its key in lower case",
+      () => json({ message: "Internal server error" }, 500),
+    ],
+    [
+      "the recorded sentence under a key in lower case",
+      () => json({ message: RECORDED_FAILURE_SENTENCE }, 500),
+    ],
+    [
+      "another sentence under Message",
+      () => json({ Message: "Bad Gateway" }, 500),
+    ],
+    ["an empty sentence", () => json({ Message: "" }, 500)],
+    // Near misses: the comparison is with the whole sentence, as written.
+    [
+      "the recorded sentence in capitals",
+      () => json({ Message: RECORDED_FAILURE_SENTENCE.toUpperCase() }, 500),
+    ],
+    [
+      "the recorded sentence with more after it",
+      () => json({ Message: `${RECORDED_FAILURE_SENTENCE} Try again.` }, 500),
+    ],
+    [
+      "the recorded sentence with more before it",
+      () => json({ Message: `Gateway: ${RECORDED_FAILURE_SENTENCE}` }, 500),
+    ],
+    [
+      "the recorded sentence without its full stop",
+      () => json({ Message: RECORDED_FAILURE_SENTENCE.slice(0, -1) }, 500),
+    ],
+    [
+      "the recorded sentence with a space after it",
+      () => json({ Message: `${RECORDED_FAILURE_SENTENCE} ` }, 500),
+    ],
+    [
+      "another sentence of the same length",
+      () =>
+        json({ Message: "x".repeat(RECORDED_FAILURE_SENTENCE.length) }, 500),
+    ],
+    [
+      "the recorded body under a status below 500",
+      () => json({ Message: RECORDED_FAILURE_SENTENCE }, 300),
+    ],
+    [
+      "the recorded body under 502",
+      () => json({ Message: RECORDED_FAILURE_SENTENCE }, 502),
+    ],
+  ] as const) {
+    test(`an answer to the invalid hostname's add that is not the recorded one (${what}) is not taken for a refusal: applied a moment later, it is waited for, removed, and said`, async () => {
+      const { fake, printed, io } = world();
+      const before = names(fake);
+      io.settleMs = 250;
+      let landed = false;
+      let removes = 0;
+      io.transport = async (request) => {
+        if (await isAddOf(request, SESSION_FAKES.invalidHostname)) {
+          setTimeout(() => {
+            put(fake, SESSION_FAKES.invalidHostname);
+            landed = true;
+          }, 60);
+          return answer();
+        }
+        const sent = await seen(request);
+        if (
+          landed &&
+          sent.method === "DELETE" &&
+          sent.body?.Hostname === SESSION_FAKES.invalidHostname
+        ) {
+          removes += 1;
+        }
+        return fake.handle(request);
+      };
+      expect(
+        await run(io, `pz-not-recorded-${what.replace(/\W+/g, "-")}`),
+      ).toBe(1);
+      expect(landed).toBe(true);
+      expect(removes).toBe(1);
+      expect(names(fake)).toEqual(before);
+      expect(
+        printed.filter(
+          (line) =>
+            line.includes(`The add of "${SESSION_FAKES.invalidHostname}"`) &&
+            line.includes("a remove was sent for it"),
+        ).length,
+      ).toBe(1);
+      expect(printed).not.toContain(ALL_CLEAR);
+    });
+  }
+
   test("the invalid hostname applied with its 500, whose remove does nothing: left, and said", async () => {
     const { fake, printed, io } = world();
     io.transport = async (request) => {
       if (await isAddOf(request, SESSION_FAKES.invalidHostname)) {
         put(fake, SESSION_FAKES.invalidHostname);
-        return new Response(null, { status: 500 });
+        return recordedFailure();
       }
       const sent = await seen(request);
       if (
@@ -3354,7 +3477,7 @@ describe("the pull-zone session and what it may leave on the zone", () => {
     io.transport = async (request) => {
       if (await isAddOf(request, SESSION_FAKES.invalidHostname)) {
         put(fake, SESSION_FAKES.invalidHostname);
-        return new Response(null, { status: 500 });
+        return recordedFailure();
       }
       const sent = await seen(request);
       if (
@@ -3432,7 +3555,7 @@ describe("the pull-zone session and what it may leave on the zone", () => {
       if (await isAddOf(request, SESSION_FAKES.invalidHostname)) {
         // Answered with an error, and applied all the same.
         put(fake, SESSION_FAKES.invalidHostname);
-        return new Response(null, { status: 500 });
+        return recordedFailure();
       }
       return fake.handle(request);
     };
@@ -3444,6 +3567,26 @@ describe("the pull-zone session and what it may leave on the zone", () => {
     expect(printed).not.toContain("NOT REMOVED. Remove by hand:");
     expect(printed).toContain("The session cannot vouch for everything:");
     expect(printed).not.toContain(ALL_CLEAR);
+  });
+
+  test("the sentence the session takes for the API's refusal is the one the recordings hold", () => {
+    expect(KEPT_ERROR_MESSAGES).toContain(RECORDED_FAILURE_SENTENCE);
+    const fixture = JSON.parse(
+      readFileSync(join(import.meta.dir, "fixtures", "pullzone.json"), "utf8"),
+    ) as {
+      exchanges: Array<{
+        label: string;
+        response: { status: number; body: unknown };
+      }>;
+    };
+    expect(
+      fixture.exchanges.find(
+        (exchange) => exchange.label === "hostname/add/invalid",
+      )?.response,
+    ).toMatchObject({
+      status: 500,
+      body: { Message: RECORDED_FAILURE_SENTENCE },
+    });
   });
 
   test("the pause is two seconds unless a test says otherwise", () => {
