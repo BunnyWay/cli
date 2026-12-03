@@ -3,25 +3,25 @@ document: stats
 origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
 
 {
-  "averageCpuTimeMs": 0.5,
-  "buckets": [
+  "AverageCpuTimeMs": 0.5,
+  "Buckets": [
     {
-      "averageCpuTimeMs": 0.75,
-      "requests": 40,
-      "time": "2026-03-03T22:00:00Z",
-      "totalCpuTimeMs": 30
+      "AverageCpuTimeMs": 0.75,
+      "Requests": 40,
+      "Time": "2026-03-03T22:00:00Z",
+      "TotalCpuTimeMs": 30
     },
     {
-      "averageCpuTimeMs": 0.25,
-      "requests": 2,
-      "time": "2026-03-03T23:00:00Z",
-      "totalCpuTimeMs": 1
+      "AverageCpuTimeMs": 0.25,
+      "Requests": 2,
+      "Time": "2026-03-03T23:00:00Z",
+      "TotalCpuTimeMs": 1
     }
   ],
-  "from": null,
-  "hourly": true,
-  "to": null,
-  "totalCpuTimeMs": 99,
-  "totalMonthlyCost": 0.11,
-  "totalRequests": 4242
+  "From": null,
+  "Hourly": true,
+  "To": null,
+  "TotalCpuTimeMs": 99,
+  "TotalMonthlyCost": 0.11,
+  "TotalRequests": 4242
 }

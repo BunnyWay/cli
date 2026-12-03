@@ -3,79 +3,79 @@ scenario: list/json
 --- stdout
 [
   {
-    "id": 1001,
-    "name": "alpha-standalone",
-    "type": "standalone",
-    "lastModified": "2026-03-04T05:06:07.891Z",
-    "defaultHostname": "https://alpha-default.b-cdn.test",
-    "systemHostname": "https://alpha-system.bunny.test",
-    "currentReleaseId": 3003,
-    "pullZones": [
+    "Id": 1001,
+    "Name": "alpha-standalone",
+    "Type": "standalone",
+    "LastModified": "2026-03-04T05:06:07.891Z",
+    "DefaultHostname": "https://alpha-default.b-cdn.test",
+    "SystemHostname": "https://alpha-system.bunny.test",
+    "CurrentReleaseId": 3003,
+    "PullZones": [
       {
-        "id": 2001,
-        "name": "alpha-zone",
-        "hostname": "https://alpha-zone.b-cdn.test"
+        "Id": 2001,
+        "Name": "alpha-zone",
+        "Hostname": "https://alpha-zone.b-cdn.test"
       }
     ],
-    "integration": {
-      "id": 5001,
-      "repositoryId": 5201,
-      "repository": {
-        "id": 5101,
-        "name": "example-org/alpha-repo",
-        "private": true,
-        "templateUrl": "https://github.example/example-org/template"
+    "Integration": {
+      "Id": 5001,
+      "RepositoryId": 5201,
+      "Repository": {
+        "Id": 5101,
+        "Name": "example-org/alpha-repo",
+        "Private": true,
+        "TemplateUrl": "https://github.example/example-org/template"
       },
-      "deploy": {
-        "branch": "release",
-        "installCommand": "pnpm install --frozen-lockfile",
-        "buildCommand": "pnpm run build",
-        "entryFile": "dist/worker.js",
-        "createWorkflow": true
+      "Deploy": {
+        "Branch": "release",
+        "InstallCommand": "pnpm install --frozen-lockfile",
+        "BuildCommand": "pnpm run build",
+        "EntryFile": "dist/worker.js",
+        "CreateWorkflow": true
       }
     },
-    "monthlyRequests": 67890,
-    "monthlyCpuTimeMs": 4321,
-    "monthlyCost": 12.345
+    "MonthlyRequests": 67890,
+    "MonthlyCpuTimeMs": 4321,
+    "MonthlyCost": 12.345
   },
   {
-    "id": 1002,
-    "name": "beta-middleware",
-    "type": "middleware",
-    "lastModified": "2026-01-02T03:04:05.123Z",
-    "defaultHostname": "https://beta-default.b-cdn.test",
-    "systemHostname": "https://beta-system.bunny.test",
-    "currentReleaseId": null,
-    "pullZones": [
+    "Id": 1002,
+    "Name": "beta-middleware",
+    "Type": "middleware",
+    "LastModified": "2026-01-02T03:04:05.123Z",
+    "DefaultHostname": "https://beta-default.b-cdn.test",
+    "SystemHostname": "https://beta-system.bunny.test",
+    "CurrentReleaseId": null,
+    "PullZones": [
       {
-        "id": 2002,
-        "name": "beta-zone-a",
-        "hostname": "https://beta-zone-a.b-cdn.test"
+        "Id": 2002,
+        "Name": "beta-zone-a",
+        "Hostname": "https://beta-zone-a.b-cdn.test"
       },
       {
-        "id": 2003,
-        "name": "beta-zone-b",
-        "hostname": "https://beta-zone-b.b-cdn.test"
+        "Id": 2003,
+        "Name": "beta-zone-b",
+        "Hostname": "https://beta-zone-b.b-cdn.test"
       }
     ],
-    "integration": null,
-    "monthlyRequests": 12,
-    "monthlyCpuTimeMs": 3,
-    "monthlyCost": 0.5
+    "Integration": null,
+    "MonthlyRequests": 12,
+    "MonthlyCpuTimeMs": 3,
+    "MonthlyCost": 0.5
   },
   {
-    "id": 1003,
-    "name": "gamma-bare",
-    "type": "standalone",
-    "lastModified": "2025-12-31T23:59:59.000Z",
-    "defaultHostname": null,
-    "systemHostname": null,
-    "currentReleaseId": null,
-    "pullZones": [],
-    "integration": null,
-    "monthlyRequests": 0,
-    "monthlyCpuTimeMs": 0,
-    "monthlyCost": 0
+    "Id": 1003,
+    "Name": "gamma-bare",
+    "Type": "standalone",
+    "LastModified": "2025-12-31T23:59:59.000Z",
+    "DefaultHostname": null,
+    "SystemHostname": null,
+    "CurrentReleaseId": null,
+    "PullZones": [],
+    "Integration": null,
+    "MonthlyRequests": 0,
+    "MonthlyCpuTimeMs": 0,
+    "MonthlyCost": 0
   }
 ]
 

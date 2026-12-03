@@ -1,7 +1,7 @@
 scenario: create/type-twice
 harness: spawned
 argv: scripts create my-script --type standalone --type standalone --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 1
 
@@ -16,6 +16,6 @@ files:
       | 
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "hint": "<wording>"
+    "Error": "<wording>",
+    "Hint": "<wording>"
   }

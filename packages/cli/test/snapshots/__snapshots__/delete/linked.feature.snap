@@ -1,7 +1,7 @@
 scenario: delete/linked
 harness: spawned
 argv: scripts delete --force --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -23,6 +23,6 @@ files:
       | 
 json document, keys sorted:
   {
-    "deleted": true,
-    "id": 1003
+    "Deleted": true,
+    "Id": 1003
   }

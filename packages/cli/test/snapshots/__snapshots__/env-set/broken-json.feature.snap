@@ -1,7 +1,7 @@
 scenario: env-set/broken-json
 harness: spawned
 argv: scripts env set A b --id 1001 --output json
-declared changes: D19
+declared changes: D19, D29
 
 exit: 1
 
@@ -15,6 +15,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "status": 200
+    "Error": "<wording>",
+    "Status": 200
   }

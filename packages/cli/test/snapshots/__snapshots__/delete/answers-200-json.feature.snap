@@ -1,7 +1,7 @@
 scenario: delete/answers-200-json
 harness: spawned
 argv: scripts delete 1003 --force --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -16,6 +16,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "deleted": true,
-    "id": 1003
+    "Deleted": true,
+    "Id": 1003
   }

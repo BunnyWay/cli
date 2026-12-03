@@ -1,7 +1,7 @@
 scenario: domains-add/ssl-refused-page-json
 harness: spawned
 argv: scripts domains add new.example.net 1001 --ssl --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 1
 
@@ -19,10 +19,10 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "cnameTarget": "alpha-zone.b-cdn.test",
-    "forceSSL": false,
-    "hostname": "new.example.net",
-    "pullZoneId": 2001,
-    "ssl": false,
-    "sslError": "API returned a non-JSON 400 response (content-type: text/html). This usually means an intermediate proxy or CDN is intercepting the request. Body starts with: <html>CANARY-proxy-page</html>"
+    "CnameTarget": "alpha-zone.b-cdn.test",
+    "ForceSSL": false,
+    "Hostname": "new.example.net",
+    "PullZoneId": 2001,
+    "Ssl": false,
+    "SslError": "API returned a non-JSON 400 response (content-type: text/html). This usually means an intermediate proxy or CDN is intercepting the request. Body starts with: <html>CANARY-proxy-page</html>"
   }

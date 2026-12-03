@@ -3,11 +3,11 @@ scenario: init/deploy-fails-json
 --- stdout
 
 {
-  "directory": "my-script",
-  "type": "standalone",
-  "template": "Empty",
-  "githubActions": false,
-  "dependenciesInstalled": false
+  "Directory": "my-script",
+  "Type": "standalone",
+  "Template": "Empty",
+  "GithubActions": false,
+  "DependenciesInstalled": false
 }
 
 --- stderr

@@ -2,8 +2,8 @@ scenario: env-set/variable-json
 
 --- stdout
 {
-  "name": "NEW_NAME",
-  "secret": false
+  "Name": "NEW_NAME",
+  "Secret": false
 }
 
 --- stderr

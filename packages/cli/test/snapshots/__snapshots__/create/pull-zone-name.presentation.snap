@@ -2,12 +2,12 @@ scenario: create/pull-zone-name
 
 --- stdout
 {
-  "id": 9001,
-  "name": "my-script",
-  "type": "standalone",
-  "hostname": "https://custom-zone.bunny-run.test",
-  "linked": true,
-  "customDomain": null
+  "Id": 9001,
+  "Name": "my-script",
+  "Type": "standalone",
+  "Hostname": "https://custom-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": null
 }
 
 --- stderr

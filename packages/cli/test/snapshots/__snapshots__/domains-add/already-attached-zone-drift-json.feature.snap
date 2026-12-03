@@ -1,7 +1,7 @@
 scenario: domains-add/already-attached-zone-drift-json
 harness: spawned
 argv: scripts domains add shop.example.com 1001 --output json
-declared changes: D16
+declared changes: D16, D29
 
 exit: 1
 
@@ -18,7 +18,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "field": "Hostname",
-    "status": 400
+    "Error": "<wording>",
+    "Field": "Hostname",
+    "Status": 400
   }

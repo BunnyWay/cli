@@ -1,7 +1,7 @@
 scenario: env-list/json
 harness: spawned
 argv: scripts env list 1001 --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -17,27 +17,27 @@ files: (none)
 json document, keys sorted:
   [
     {
-      "id": 4101,
-      "name": "API_TOKEN",
-      "secret": true,
-      "value": ""
+      "Id": 4101,
+      "Name": "API_TOKEN",
+      "Secret": true,
+      "Value": ""
     },
     {
-      "id": 4001,
-      "name": "GREETING",
-      "secret": false,
-      "value": "hello"
+      "Id": 4001,
+      "Name": "GREETING",
+      "Secret": false,
+      "Value": "hello"
     },
     {
-      "id": 4002,
-      "name": "Mixed_Case",
-      "secret": false,
-      "value": ""
+      "Id": 4002,
+      "Name": "Mixed_Case",
+      "Secret": false,
+      "Value": ""
     },
     {
-      "id": 4003,
-      "name": "REGION",
-      "secret": false,
-      "value": ""
+      "Id": 4003,
+      "Name": "REGION",
+      "Secret": false,
+      "Value": ""
     }
   ]

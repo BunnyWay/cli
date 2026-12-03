@@ -3,24 +3,24 @@ scenario: env-push/forced-kinds
 --- stdout
 [
   {
-    "name": "GREETING",
-    "secret": false,
-    "action": "created"
+    "Name": "GREETING",
+    "Secret": false,
+    "Action": "created"
   },
   {
-    "name": "NEW_PLAIN",
-    "secret": true,
-    "action": "created"
+    "Name": "NEW_PLAIN",
+    "Secret": true,
+    "Action": "created"
   },
   {
-    "name": "DB_PASSWORD",
-    "secret": false,
-    "action": "created"
+    "Name": "DB_PASSWORD",
+    "Secret": false,
+    "Action": "created"
   },
   {
-    "name": "QUOTED",
-    "secret": true,
-    "action": "created"
+    "Name": "QUOTED",
+    "Secret": true,
+    "Action": "created"
   }
 ]
 

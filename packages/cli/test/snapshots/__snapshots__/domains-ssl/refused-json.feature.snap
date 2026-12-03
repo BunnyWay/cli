@@ -1,7 +1,7 @@
 scenario: domains-ssl/refused-json
 harness: spawned
 argv: scripts domains ssl plain.example.org 1001 --output json
-declared changes: D20
+declared changes: D20, D29
 
 exit: 1
 
@@ -17,7 +17,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "field": "hostname",
-    "status": 400
+    "Error": "<wording>",
+    "Field": "hostname",
+    "Status": 400
   }

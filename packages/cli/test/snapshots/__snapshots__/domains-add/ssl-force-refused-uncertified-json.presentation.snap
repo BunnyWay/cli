@@ -2,12 +2,12 @@ scenario: domains-add/ssl-force-refused-uncertified-json
 
 --- stdout
 {
-  "hostname": "plain.example.org",
-  "pullZoneId": 2001,
-  "cnameTarget": "alpha-zone.b-cdn.test",
-  "ssl": false,
-  "forceSSL": false,
-  "sslError": "The requested hostname does not support SSL"
+  "Hostname": "plain.example.org",
+  "PullZoneId": 2001,
+  "CnameTarget": "alpha-zone.b-cdn.test",
+  "Ssl": false,
+  "ForceSSL": false,
+  "SslError": "The requested hostname does not support SSL"
 }
 
 --- stderr

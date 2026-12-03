@@ -3,17 +3,17 @@ document: stats
 origin: written by hand from plan 4.2, before any code
 
 {
-  "from": "2026-05-01T00:00:00.000Z",
-  "to": "2026-05-31T00:00:00.000Z",
-  "hourly": false,
-  "totalRequests": 1234567,
-  "totalCpuTimeMs": 7654,
-  "averageCpuTimeMs": 1.2345,
-  "totalMonthlyCost": 9.87,
-  "buckets": [
-    { "time": "2026-03-01T00:00:00Z", "requests": 100, "averageCpuTimeMs": 1.5, "totalCpuTimeMs": 150 },
-    { "time": "2026-03-02T00:00:00Z", "requests": 250, "averageCpuTimeMs": 2.25, "totalCpuTimeMs": 562 },
-    { "time": "2026-03-03T00:00:00Z", "requests": 0, "averageCpuTimeMs": null, "totalCpuTimeMs": null },
-    { "time": "2026-03-04T00:00:00Z", "requests": null, "averageCpuTimeMs": null, "totalCpuTimeMs": 7 }
+  "From": "2026-05-01T00:00:00.000Z",
+  "To": "2026-05-31T00:00:00.000Z",
+  "Hourly": false,
+  "TotalRequests": 1234567,
+  "TotalCpuTimeMs": 7654,
+  "AverageCpuTimeMs": 1.2345,
+  "TotalMonthlyCost": 9.87,
+  "Buckets": [
+    { "Time": "2026-03-01T00:00:00Z", "Requests": 100, "AverageCpuTimeMs": 1.5, "TotalCpuTimeMs": 150 },
+    { "Time": "2026-03-02T00:00:00Z", "Requests": 250, "AverageCpuTimeMs": 2.25, "TotalCpuTimeMs": 562 },
+    { "Time": "2026-03-03T00:00:00Z", "Requests": 0, "AverageCpuTimeMs": null, "TotalCpuTimeMs": null },
+    { "Time": "2026-03-04T00:00:00Z", "Requests": null, "AverageCpuTimeMs": null, "TotalCpuTimeMs": 7 }
   ]
 }

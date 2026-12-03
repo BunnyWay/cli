@@ -4,7 +4,7 @@
 
 feat(scripts): `scripts env set` and `scripts env push` move to the new Effect foundations.
 
-Their flags, the writes they send and the keys of their JSON documents are unchanged. What changes:
+Their flags and the writes they send are unchanged. Their JSON documents hold what they held, under PascalCase keys. What changes:
 
 - Cancelling either picker of a push (which variables to push, which are secrets), in `scripts env push` or `scripts env set --from-file`, with Ctrl-C or Esc, prints `Cancelled.`, exits 1 and pushes nothing. Before, cancelling "Which are secrets?" pushed every chosen variable as a plain, readable variable, credentials included, and cancelling the first picker printed `Nothing pushed.` with exit code 0. Confirming an empty selection still prints `Nothing pushed.` and exits 0.
 - Under `--output json`, `scripts env set` asks nothing: the name and the value are required, and a missing one fails with a hint, where a prompt opened if a terminal was there.

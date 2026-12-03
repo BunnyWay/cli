@@ -2,14 +2,14 @@ scenario: create/verbose-domain
 
 --- stdout
 {
-  "id": 9001,
-  "name": "my-script",
-  "type": "standalone",
-  "hostname": "https://my-script-zone.bunny-run.test",
-  "linked": true,
-  "customDomain": {
-    "hostname": "shop.example.net",
-    "cnameTarget": "my-script-zone.b-cdn.test"
+  "Id": 9001,
+  "Name": "my-script",
+  "Type": "standalone",
+  "Hostname": "https://my-script-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": {
+    "Hostname": "shop.example.net",
+    "CnameTarget": "my-script-zone.b-cdn.test"
   }
 }
 

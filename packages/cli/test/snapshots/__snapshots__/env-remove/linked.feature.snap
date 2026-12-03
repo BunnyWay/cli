@@ -1,7 +1,7 @@
 scenario: env-remove/linked
 harness: spawned
 argv: scripts env remove GREETING --force --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -24,6 +24,6 @@ files:
       | 
 json document, keys sorted:
   {
-    "name": "GREETING",
-    "secret": false
+    "Name": "GREETING",
+    "Secret": false
   }

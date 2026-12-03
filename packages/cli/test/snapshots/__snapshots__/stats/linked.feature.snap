@@ -1,7 +1,7 @@
 scenario: stats/linked
 harness: spawned
 argv: scripts stats --output json
-declared changes: D1
+declared changes: D1, D29
 
 exit: 0
 
@@ -23,37 +23,37 @@ files:
       | 
 json document, keys sorted:
   {
-    "averageCpuTimeMs": 1.2345,
-    "buckets": [
+    "AverageCpuTimeMs": 1.2345,
+    "Buckets": [
       {
-        "averageCpuTimeMs": 1.5,
-        "requests": 100,
-        "time": "2026-03-01T00:00:00Z",
-        "totalCpuTimeMs": 150
+        "AverageCpuTimeMs": 1.5,
+        "Requests": 100,
+        "Time": "2026-03-01T00:00:00Z",
+        "TotalCpuTimeMs": 150
       },
       {
-        "averageCpuTimeMs": 2.25,
-        "requests": 250,
-        "time": "2026-03-02T00:00:00Z",
-        "totalCpuTimeMs": 562
+        "AverageCpuTimeMs": 2.25,
+        "Requests": 250,
+        "Time": "2026-03-02T00:00:00Z",
+        "TotalCpuTimeMs": 562
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-03T00:00:00Z",
-        "totalCpuTimeMs": null
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-03T00:00:00Z",
+        "TotalCpuTimeMs": null
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": null,
-        "time": "2026-03-04T00:00:00Z",
-        "totalCpuTimeMs": 7
+        "AverageCpuTimeMs": null,
+        "Requests": null,
+        "Time": "2026-03-04T00:00:00Z",
+        "TotalCpuTimeMs": 7
       }
     ],
-    "from": null,
-    "hourly": false,
-    "to": null,
-    "totalCpuTimeMs": 7654,
-    "totalMonthlyCost": 9.87,
-    "totalRequests": 1234567
+    "From": null,
+    "Hourly": false,
+    "To": null,
+    "TotalCpuTimeMs": 7654,
+    "TotalMonthlyCost": 9.87,
+    "TotalRequests": 1234567
   }

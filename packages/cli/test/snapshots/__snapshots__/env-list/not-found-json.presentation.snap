@@ -1,7 +1,7 @@
 scenario: env-list/not-found-json
 
 --- stdout
-{"error":"Edge Script 1999 not found.","status":404,"field":"EdgeScript"}
+{"Error":"Edge Script 1999 not found.","Status":404,"Field":"EdgeScript"}
 
 --- stderr
 

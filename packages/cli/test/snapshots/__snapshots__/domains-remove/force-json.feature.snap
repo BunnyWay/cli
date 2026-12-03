@@ -1,7 +1,7 @@
 scenario: domains-remove/force-json
 harness: spawned
 argv: scripts domains rm PLAIN.example.org 1001 -f --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -18,7 +18,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "hostname": "PLAIN.example.org",
-    "pullZoneId": 2001,
-    "removed": true
+    "Hostname": "PLAIN.example.org",
+    "PullZoneId": 2001,
+    "Removed": true
   }

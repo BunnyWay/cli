@@ -1,7 +1,7 @@
 scenario: init/install-flag-no-package-json
 harness: spawned
 argv: scripts init --name my-script --template-repo example-org/custom-template --install --output json
-declared changes: D11
+declared changes: D11, D29
 
 exit: 0
 
@@ -25,9 +25,9 @@ files:
       | 
 json document, keys sorted:
   {
-    "dependenciesInstalled": false,
-    "directory": "my-script",
-    "githubActions": false,
-    "template": "Custom",
-    "type": "standalone"
+    "DependenciesInstalled": false,
+    "Directory": "my-script",
+    "GithubActions": false,
+    "Template": "Custom",
+    "Type": "standalone"
   }

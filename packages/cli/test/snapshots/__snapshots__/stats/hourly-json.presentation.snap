@@ -2,25 +2,25 @@ scenario: stats/hourly-json
 
 --- stdout
 {
-  "from": null,
-  "to": null,
-  "hourly": true,
-  "totalRequests": 4242,
-  "totalCpuTimeMs": 99,
-  "averageCpuTimeMs": 0.5,
-  "totalMonthlyCost": 0.11,
-  "buckets": [
+  "From": null,
+  "To": null,
+  "Hourly": true,
+  "TotalRequests": 4242,
+  "TotalCpuTimeMs": 99,
+  "AverageCpuTimeMs": 0.5,
+  "TotalMonthlyCost": 0.11,
+  "Buckets": [
     {
-      "time": "2026-03-03T22:00:00Z",
-      "requests": 40,
-      "averageCpuTimeMs": 0.75,
-      "totalCpuTimeMs": 30
+      "Time": "2026-03-03T22:00:00Z",
+      "Requests": 40,
+      "AverageCpuTimeMs": 0.75,
+      "TotalCpuTimeMs": 30
     },
     {
-      "time": "2026-03-03T23:00:00Z",
-      "requests": 2,
-      "averageCpuTimeMs": 0.25,
-      "totalCpuTimeMs": 1
+      "Time": "2026-03-03T23:00:00Z",
+      "Requests": 2,
+      "AverageCpuTimeMs": 0.25,
+      "TotalCpuTimeMs": 1
     }
   ]
 }

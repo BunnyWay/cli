@@ -3,15 +3,15 @@ scenario: init/deploy-json
 --- stdout
 
 {
-  "directory": "my-script",
-  "type": "standalone",
-  "template": "Empty",
-  "githubActions": false,
-  "dependenciesInstalled": false,
-  "script": {
-    "id": 9001,
-    "name": "my-script",
-    "hostname": "https://my-script-zone.bunny-run.test"
+  "Directory": "my-script",
+  "Type": "standalone",
+  "Template": "Empty",
+  "GithubActions": false,
+  "DependenciesInstalled": false,
+  "Script": {
+    "Id": 9001,
+    "Name": "my-script",
+    "Hostname": "https://my-script-zone.bunny-run.test"
   }
 }
 

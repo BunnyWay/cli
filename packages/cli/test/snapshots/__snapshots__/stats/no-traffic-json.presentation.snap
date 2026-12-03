@@ -2,14 +2,14 @@ scenario: stats/no-traffic-json
 
 --- stdout
 {
-  "from": null,
-  "to": null,
-  "hourly": false,
-  "totalRequests": 0,
-  "totalCpuTimeMs": 0,
-  "averageCpuTimeMs": 0,
-  "totalMonthlyCost": 0,
-  "buckets": []
+  "From": null,
+  "To": null,
+  "Hourly": false,
+  "TotalRequests": 0,
+  "TotalCpuTimeMs": 0,
+  "AverageCpuTimeMs": 0,
+  "TotalMonthlyCost": 0,
+  "Buckets": []
 }
 
 --- stderr

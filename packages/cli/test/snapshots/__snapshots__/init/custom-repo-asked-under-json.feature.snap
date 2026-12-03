@@ -1,7 +1,7 @@
 scenario: init/custom-repo-asked-under-json
 harness: in-process
 argv: scripts init --name my-script --template-repo example-org/custom-template --output json
-declared changes: D1, D4
+declared changes: D1, D4, D29
 terminal: yes
 answers: []
 prompts opened, in order: (none)
@@ -32,9 +32,9 @@ files:
       | 
 json document, keys sorted:
   {
-    "dependenciesInstalled": false,
-    "directory": "my-script",
-    "githubActions": false,
-    "template": "Custom",
-    "type": "standalone"
+    "DependenciesInstalled": false,
+    "Directory": "my-script",
+    "GithubActions": false,
+    "Template": "Custom",
+    "Type": "standalone"
   }

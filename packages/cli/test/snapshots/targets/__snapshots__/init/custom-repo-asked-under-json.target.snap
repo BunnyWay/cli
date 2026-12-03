@@ -3,9 +3,9 @@ document: init
 origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
 
 {
-  "dependenciesInstalled": false,
-  "directory": "my-script",
-  "githubActions": false,
-  "template": "Custom",
-  "type": "standalone"
+  "DependenciesInstalled": false,
+  "Directory": "my-script",
+  "GithubActions": false,
+  "Template": "Custom",
+  "Type": "standalone"
 }

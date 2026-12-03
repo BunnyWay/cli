@@ -1,7 +1,7 @@
 scenario: domains-add/ssl-add-500-json
 
 --- stdout
-{"error":"Internal server error.","status":500}
+{"Error":"Internal server error.","Status":500}
 
 --- stderr
 

@@ -18,24 +18,24 @@ export const creatableType = z.enum(["standalone", "middleware"]);
 
 const integration = z
   .object({
-    id: z.number().int(),
-    repositoryId: z.number().int().nullable(),
-    repository: z
+    Id: z.number().int(),
+    RepositoryId: z.number().int().nullable(),
+    Repository: z
       .object({
-        id: z.number().int().nullable(),
-        name: z.string().nullable(),
-        private: z.boolean(),
-        templateUrl: z.string().nullable(),
+        Id: z.number().int().nullable(),
+        Name: z.string().nullable(),
+        Private: z.boolean(),
+        TemplateUrl: z.string().nullable(),
       })
       .strict()
       .nullable(),
-    deploy: z
+    Deploy: z
       .object({
-        branch: z.string().nullable(),
-        installCommand: z.string().nullable(),
-        buildCommand: z.string().nullable(),
-        entryFile: z.string().nullable(),
-        createWorkflow: z.boolean(),
+        Branch: z.string().nullable(),
+        InstallCommand: z.string().nullable(),
+        BuildCommand: z.string().nullable(),
+        EntryFile: z.string().nullable(),
+        CreateWorkflow: z.boolean(),
       })
       .strict()
       .nullable(),
@@ -43,44 +43,44 @@ const integration = z
   .strict();
 
 const scriptFields = {
-  id: z.number().int(),
-  name: z.string(),
-  type: scriptType,
-  lastModified: utcInstant.nullable(),
-  defaultHostname: z.string().nullable(),
-  systemHostname: z.string().nullable(),
-  currentReleaseId: z.number().int().nullable(),
-  pullZones: z.array(
+  Id: z.number().int(),
+  Name: z.string(),
+  Type: scriptType,
+  LastModified: utcInstant.nullable(),
+  DefaultHostname: z.string().nullable(),
+  SystemHostname: z.string().nullable(),
+  CurrentReleaseId: z.number().int().nullable(),
+  PullZones: z.array(
     z
       .object({
-        id: z.number().int(),
-        name: z.string(),
-        hostname: z.string(),
+        Id: z.number().int(),
+        Name: z.string(),
+        Hostname: z.string(),
       })
       .strict(),
   ),
-  integration: integration.nullable(),
-  monthlyRequests: z.number(),
-  monthlyCpuTimeMs: z.number(),
-  monthlyCost: z.number(),
+  Integration: integration.nullable(),
+  MonthlyRequests: z.number(),
+  MonthlyCpuTimeMs: z.number(),
+  MonthlyCost: z.number(),
 };
 
 export const hostnameEntry = z
   .object({
-    id: z.number().int(),
-    hostname: z.string(),
-    system: z.boolean(),
-    managed: z.boolean(),
-    ssl: z.boolean(),
-    forceSSL: z.boolean(),
-    certificateProvisionType: z.enum([
+    Id: z.number().int(),
+    Hostname: z.string(),
+    System: z.boolean(),
+    Managed: z.boolean(),
+    Ssl: z.boolean(),
+    ForceSSL: z.boolean(),
+    CertificateProvisionType: z.enum([
       "unknown",
       "http01",
       "dns01",
       "custom",
       "managed",
     ]),
-    certificateKeyType: z.enum(["ecdsa", "rsa"]),
+    CertificateKeyType: z.enum(["ecdsa", "rsa"]),
   })
   .strict();
 
@@ -89,17 +89,17 @@ export const listDocument = z.array(z.object(scriptFields).strict());
 export const showDocument = z
   .object({
     ...scriptFields,
-    variables: z.array(
+    Variables: z.array(
       z
         .object({
-          id: z.number().int(),
-          name: z.string(),
-          defaultValue: z.string().nullable(),
-          required: z.boolean(),
+          Id: z.number().int(),
+          Name: z.string(),
+          DefaultValue: z.string().nullable(),
+          Required: z.boolean(),
         })
         .strict(),
     ),
-    hostnames: z.array(hostnameEntry),
+    Hostnames: z.array(hostnameEntry),
   })
   .strict();
 
@@ -108,36 +108,36 @@ export const domainsListDocument = z.array(hostnameEntry);
 export const deploymentsListDocument = z.array(
   z
     .object({
-      id: z.number().int(),
-      uuid: z.string().nullable(),
-      status: z.enum(["live", "archived"]),
-      author: z.string().nullable(),
-      authorEmail: z.string().nullable(),
-      note: z.string().nullable(),
-      commitSha: z.string().nullable(),
-      releasedAt: utcInstant.nullable(),
-      publishedAt: utcInstant.nullable(),
+      Id: z.number().int(),
+      Uuid: z.string().nullable(),
+      Status: z.enum(["live", "archived"]),
+      Author: z.string().nullable(),
+      AuthorEmail: z.string().nullable(),
+      Note: z.string().nullable(),
+      CommitSha: z.string().nullable(),
+      ReleasedAt: utcInstant.nullable(),
+      PublishedAt: utcInstant.nullable(),
     })
     .strict(),
 );
 
 export const statsDocument = z
   .object({
-    from: utcInstant.nullable(),
-    to: utcInstant.nullable(),
-    hourly: z.boolean(),
-    totalRequests: z.number(),
-    totalCpuTimeMs: z.number(),
-    averageCpuTimeMs: z.number(),
-    totalMonthlyCost: z.number(),
-    buckets: z.array(
+    From: utcInstant.nullable(),
+    To: utcInstant.nullable(),
+    Hourly: z.boolean(),
+    TotalRequests: z.number(),
+    TotalCpuTimeMs: z.number(),
+    AverageCpuTimeMs: z.number(),
+    TotalMonthlyCost: z.number(),
+    Buckets: z.array(
       z
         .object({
           // The key as the API sends it, not re-rendered.
-          time: z.string(),
-          requests: z.number().nullable(),
-          averageCpuTimeMs: z.number().nullable(),
-          totalCpuTimeMs: z.number().nullable(),
+          Time: z.string(),
+          Requests: z.number().nullable(),
+          AverageCpuTimeMs: z.number().nullable(),
+          TotalCpuTimeMs: z.number().nullable(),
         })
         .strict(),
     ),
@@ -146,33 +146,33 @@ export const statsDocument = z
 
 export const createDocument = z
   .object({
-    id: z.number().int(),
-    name: z.string(),
-    type: creatableType,
-    hostname: z.string().nullable(),
-    linked: z.boolean(),
-    customDomain: z
-      .object({ hostname: z.string(), cnameTarget: z.string().nullable() })
+    Id: z.number().int(),
+    Name: z.string(),
+    Type: creatableType,
+    Hostname: z.string().nullable(),
+    Linked: z.boolean(),
+    CustomDomain: z
+      .object({ Hostname: z.string(), CnameTarget: z.string().nullable() })
       .strict()
       .nullable(),
     // Present only when the custom domain could not be added, as today.
-    customDomainError: z.string().optional(),
+    CustomDomainError: z.string().optional(),
   })
   .strict();
 
 export const initDocument = z
   .object({
-    directory: z.string(),
-    type: creatableType,
-    template: z.string(),
-    githubActions: z.boolean(),
-    dependenciesInstalled: z.boolean(),
+    Directory: z.string(),
+    Type: creatableType,
+    Template: z.string(),
+    GithubActions: z.boolean(),
+    DependenciesInstalled: z.boolean(),
     // Present only when the script was created, as today.
-    script: z
+    Script: z
       .object({
-        id: z.number().int(),
-        name: z.string(),
-        hostname: z.string().optional(),
+        Id: z.number().int(),
+        Name: z.string(),
+        Hostname: z.string().optional(),
       })
       .strict()
       .optional(),
@@ -180,7 +180,7 @@ export const initDocument = z
   .strict();
 
 /** `docs`: the page it opens. It printed no document before it moved, so it has no target. */
-const docsDocument = z.object({ url: z.string().url() }).strict();
+const docsDocument = z.object({ Url: z.string().url() }).strict();
 
 export const DOCUMENTS = {
   list: listDocument,

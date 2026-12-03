@@ -4,7 +4,7 @@
 
 refactor(scripts): `scripts env list` moves to the new Effect foundations.
 
-Its table and its JSON document are unchanged. What changes:
+Its table is unchanged, and its JSON document holds what it held, under PascalCase keys (`Id`, `Name`, `Value`, `Secret`). What changes:
 
 - A script that does not exist is reported as `Edge Script <id> not found.`
 - An ID that was given and is not a positive whole number (`0`, `-5`, `1.5`) is refused before any request.

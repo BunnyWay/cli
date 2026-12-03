@@ -2,12 +2,12 @@ scenario: domains-add/no-system-hostname-wait-json
 
 --- stdout
 {
-  "hostname": "new.example.net",
-  "pullZoneId": 2001,
-  "cnameTarget": null,
-  "ssl": false,
-  "forceSSL": false,
-  "sslError": null
+  "Hostname": "new.example.net",
+  "PullZoneId": 2001,
+  "CnameTarget": null,
+  "Ssl": false,
+  "ForceSSL": false,
+  "SslError": null
 }
 
 --- stderr

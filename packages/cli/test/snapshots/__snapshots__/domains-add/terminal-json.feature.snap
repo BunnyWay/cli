@@ -1,7 +1,7 @@
 scenario: domains-add/terminal-json
 harness: in-process
 argv: scripts domains add new.example.net 1001 --output json
-declared changes: (none)
+declared changes: D29
 terminal: yes
 answers: []
 prompts opened, in order: (none)
@@ -21,10 +21,10 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "cnameTarget": "alpha-zone.b-cdn.test",
-    "forceSSL": false,
-    "hostname": "new.example.net",
-    "pullZoneId": 2001,
-    "ssl": false,
-    "sslError": null
+    "CnameTarget": "alpha-zone.b-cdn.test",
+    "ForceSSL": false,
+    "Hostname": "new.example.net",
+    "PullZoneId": 2001,
+    "Ssl": false,
+    "SslError": null
   }

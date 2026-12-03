@@ -1,7 +1,7 @@
 scenario: list/problem-details-json
 
 --- stdout
-{"error":"The request is invalid.","status":422,"validationErrors":[{"field":"type","message":"must be 1 or 2"}]}
+{"Error":"The request is invalid.","Status":422,"ValidationErrors":[{"Field":"type","Message":"must be 1 or 2"}]}
 
 --- stderr
 

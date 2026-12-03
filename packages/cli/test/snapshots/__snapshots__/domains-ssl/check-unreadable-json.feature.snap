@@ -1,7 +1,7 @@
 scenario: domains-ssl/check-unreadable-json
 harness: spawned
 argv: scripts domains ssl plain.example.org 1001 --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -19,8 +19,8 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "forceSSL": true,
-    "hostname": "plain.example.org",
-    "pullZoneId": 2001,
-    "ssl": true
+    "ForceSSL": true,
+    "Hostname": "plain.example.org",
+    "PullZoneId": 2001,
+    "Ssl": true
   }

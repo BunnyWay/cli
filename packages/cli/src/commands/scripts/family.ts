@@ -101,6 +101,8 @@ export const scripts = effectCommands({
       edgeLayer(args, { withhold: WITHHELD }),
     ),
   errors: familyErrors,
+  // Every document of the family, an error's included, has PascalCase keys (owner, 2026-11-27).
+  documentKeys: "pascal",
 });
 
 /** A failure the family's table words, as a command may report one inside a result or inside a failure of its own. */

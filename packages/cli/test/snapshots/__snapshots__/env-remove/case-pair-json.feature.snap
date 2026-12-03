@@ -1,7 +1,7 @@
 scenario: env-remove/case-pair-json
 harness: spawned
 argv: scripts env remove GREETING --id 1001 --force --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -17,6 +17,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "name": "Greeting",
-    "secret": true
+    "Name": "Greeting",
+    "Secret": true
   }

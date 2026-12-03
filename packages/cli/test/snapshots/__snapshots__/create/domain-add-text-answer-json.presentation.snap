@@ -2,13 +2,13 @@ scenario: create/domain-add-text-answer-json
 
 --- stdout
 {
-  "id": 9001,
-  "name": "my-script",
-  "type": "standalone",
-  "hostname": "https://my-script-zone.bunny-run.test",
-  "linked": true,
-  "customDomain": null,
-  "customDomainError": "The API answered pullZonePublicAddHostname with HTTP 200 in a form this version of the CLI does not expect."
+  "Id": 9001,
+  "Name": "my-script",
+  "Type": "standalone",
+  "Hostname": "https://my-script-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": null,
+  "CustomDomainError": "The API answered pullZonePublicAddHostname with HTTP 200 in a form this version of the CLI does not expect."
 }
 
 --- stderr

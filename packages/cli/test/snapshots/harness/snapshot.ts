@@ -188,22 +188,27 @@ export function featureSnapshot(
 }
 
 /**
- * In an error document the keys, `status`, `field` and `validationErrors` are
- * features; the wording of `error` and `hint` is presentation (declared
- * change D2 rewords errors) and is read in the presentation snapshot.
+ * In an error document the keys, the status, the field and the validation
+ * errors are features; the wording of the error and of the hint is
+ * presentation (declared change D2 rewords errors) and is read in the
+ * presentation snapshot. The keys are `error` and `hint` as `defineCommand`
+ * prints them, or `Error` and `Hint` from a family that writes PascalCase.
  */
 function maskErrorWording(document: unknown): unknown {
-  if (
-    !document ||
-    typeof document !== "object" ||
-    Array.isArray(document) ||
-    typeof (document as { error?: unknown }).error !== "string"
-  ) {
+  if (!document || typeof document !== "object" || Array.isArray(document)) {
     return document;
   }
-  const masked: Record<string, unknown> = { ...document, error: "<wording>" };
-  if (typeof masked.hint === "string") masked.hint = "<wording>";
-  return masked;
+  const held = document as Record<string, unknown>;
+  for (const [error, hint] of [
+    ["error", "hint"],
+    ["Error", "Hint"],
+  ] as const) {
+    if (typeof held[error] !== "string") continue;
+    const masked: Record<string, unknown> = { ...held, [error]: "<wording>" };
+    if (typeof masked[hint] === "string") masked[hint] = "<wording>";
+    return masked;
+  }
+  return document;
 }
 
 export function presentationSnapshot(

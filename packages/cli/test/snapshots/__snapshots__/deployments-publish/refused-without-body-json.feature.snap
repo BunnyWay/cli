@@ -1,7 +1,7 @@
 scenario: deployments-publish/refused-without-body-json
 harness: spawned
 argv: scripts deployments publish 3004 1001 --force --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 1
 
@@ -18,6 +18,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "status": 400
+    "Error": "<wording>",
+    "Status": 400
   }

@@ -1,7 +1,7 @@
 scenario: deployments-publish/linked
 harness: spawned
 argv: scripts deployments publish 3004 -f --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -25,8 +25,8 @@ files:
       | 
 json document, keys sorted:
   {
-    "id": 1001,
-    "published": true,
-    "release": 3004,
-    "uuid": "release-uuid-3004"
+    "Id": 1001,
+    "Published": true,
+    "Release": 3004,
+    "Uuid": "release-uuid-3004"
   }

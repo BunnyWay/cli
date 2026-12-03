@@ -1,7 +1,7 @@
 scenario: env-set/zero-id
 harness: spawned
 argv: scripts env set A b --id 0 --output json
-declared changes: D17
+declared changes: D17, D29
 
 exit: 1
 
@@ -13,6 +13,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "hint": "<wording>"
+    "Error": "<wording>",
+    "Hint": "<wording>"
   }

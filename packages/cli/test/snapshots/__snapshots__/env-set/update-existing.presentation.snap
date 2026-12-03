@@ -2,8 +2,8 @@ scenario: env-set/update-existing
 
 --- stdout
 {
-  "name": "GREETING",
-  "secret": false
+  "Name": "GREETING",
+  "Secret": false
 }
 
 --- stderr

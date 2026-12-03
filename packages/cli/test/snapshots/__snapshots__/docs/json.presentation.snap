@@ -2,7 +2,7 @@ scenario: docs/json
 
 --- stdout
 {
-  "url": "https://bunny.net/docs/scripting"
+  "Url": "https://bunny.net/docs/scripting"
 }
 
 --- stderr

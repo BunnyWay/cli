@@ -1,7 +1,7 @@
 scenario: stats/impossible-date-json
 
 --- stdout
-{"error":"--from and --to do not accept \"2026-02-30\".","hint":"Write YYYY-MM-DD, or YYYY-MM-DDTHH:MM with optional seconds and an optional zone (Z or +02:00). A time without a zone is UTC."}
+{"Error":"--from and --to do not accept \"2026-02-30\".","Hint":"Write YYYY-MM-DD, or YYYY-MM-DDTHH:MM with optional seconds and an optional zone (Z or +02:00). A time without a zone is UTC."}
 
 --- stderr
 

@@ -1,7 +1,7 @@
 scenario: deployments-publish/release-deleted-json
 harness: spawned
 argv: scripts deployments publish 3002 1001 --force --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 1
 
@@ -16,6 +16,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "hint": "<wording>"
+    "Error": "<wording>",
+    "Hint": "<wording>"
   }

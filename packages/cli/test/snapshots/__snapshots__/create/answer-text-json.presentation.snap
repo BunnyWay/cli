@@ -1,7 +1,7 @@
 scenario: create/answer-text-json
 
 --- stdout
-{"error":"bunny.net answered the creation of \"my-script\" with success, in a form this version of the CLI cannot read: the script may exist.","hint":"Run `bunny scripts list` before creating it again: a second script of that name may be made."}
+{"Error":"bunny.net answered the creation of \"my-script\" with success, in a form this version of the CLI cannot read: the script may exist.","Hint":"Run `bunny scripts list` before creating it again: a second script of that name may be made."}
 
 --- stderr
 

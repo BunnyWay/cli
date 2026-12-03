@@ -4,36 +4,36 @@ origin: written by hand from plan 4.2, before any code
 
 [
   {
-    "id": 3004,
-    "uuid": "release-uuid-3004",
-    "status": "archived",
-    "author": "Dana Draft",
-    "authorEmail": "dana@example.com",
-    "note": "never published",
-    "commitSha": "sha-3004",
-    "releasedAt": "2026-03-04T04:00:00.000Z",
-    "publishedAt": null
+    "Id": 3004,
+    "Uuid": "release-uuid-3004",
+    "Status": "archived",
+    "Author": "Dana Draft",
+    "AuthorEmail": "dana@example.com",
+    "Note": "never published",
+    "CommitSha": "sha-3004",
+    "ReleasedAt": "2026-03-04T04:00:00.000Z",
+    "PublishedAt": null
   },
   {
-    "id": 3003,
-    "uuid": "release-uuid-3003",
-    "status": "live",
-    "author": "Lee Live",
-    "authorEmail": "lee@example.com",
-    "note": "current",
-    "commitSha": "sha-3003",
-    "releasedAt": "2026-03-03T23:30:00.000Z",
-    "publishedAt": "2026-03-03T23:45:10.500Z"
+    "Id": 3003,
+    "Uuid": "release-uuid-3003",
+    "Status": "live",
+    "Author": "Lee Live",
+    "AuthorEmail": "lee@example.com",
+    "Note": "current",
+    "CommitSha": "sha-3003",
+    "ReleasedAt": "2026-03-03T23:30:00.000Z",
+    "PublishedAt": "2026-03-03T23:45:10.500Z"
   },
   {
-    "id": 3001,
-    "uuid": null,
-    "status": "archived",
-    "author": null,
-    "authorEmail": null,
-    "note": null,
-    "commitSha": null,
-    "releasedAt": "2026-03-01T08:00:00.000Z",
-    "publishedAt": null
+    "Id": 3001,
+    "Uuid": null,
+    "Status": "archived",
+    "Author": null,
+    "AuthorEmail": null,
+    "Note": null,
+    "CommitSha": null,
+    "ReleasedAt": "2026-03-01T08:00:00.000Z",
+    "PublishedAt": null
   }
 ]

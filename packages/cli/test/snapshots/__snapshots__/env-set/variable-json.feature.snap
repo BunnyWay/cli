@@ -1,7 +1,7 @@
 scenario: env-set/variable-json
 harness: spawned
 argv: scripts env set new_name hello --id 1001 --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -18,6 +18,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "name": "NEW_NAME",
-    "secret": false
+    "Name": "NEW_NAME",
+    "Secret": false
   }

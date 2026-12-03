@@ -1,7 +1,7 @@
 scenario: deploy/nothing-to-publish-json
 harness: spawned
 argv: scripts deploy dist/index.js 1001 --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 1
 
@@ -21,7 +21,7 @@ files:
       | 
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "field": "Code",
-    "status": 400
+    "Error": "<wording>",
+    "Field": "Code",
+    "Status": 400
   }

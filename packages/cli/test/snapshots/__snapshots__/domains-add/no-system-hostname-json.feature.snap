@@ -1,7 +1,7 @@
 scenario: domains-add/no-system-hostname-json
 harness: spawned
 argv: scripts domains add new.example.net 1001 --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -18,10 +18,10 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "cnameTarget": null,
-    "forceSSL": false,
-    "hostname": "new.example.net",
-    "pullZoneId": 2001,
-    "ssl": false,
-    "sslError": null
+    "CnameTarget": null,
+    "ForceSSL": false,
+    "Hostname": "new.example.net",
+    "PullZoneId": 2001,
+    "Ssl": false,
+    "SslError": null
   }

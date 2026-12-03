@@ -1,7 +1,7 @@
 scenario: domains-add/zone-drift-json
 
 --- stdout
-{"error":"The API answered pullZonePublicIndex with HTTP 200 in a form this version of the CLI does not expect.","hint":"new.example.net was added to pull zone 2001 before this error. Check for a newer version of the CLI. --verbose names the fields that do not fit."}
+{"Error":"The API answered pullZonePublicIndex with HTTP 200 in a form this version of the CLI does not expect.","Hint":"new.example.net was added to pull zone 2001 before this error. Check for a newer version of the CLI. --verbose names the fields that do not fit."}
 
 --- stderr
 

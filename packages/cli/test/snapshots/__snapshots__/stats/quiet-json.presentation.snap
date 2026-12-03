@@ -2,31 +2,31 @@ scenario: stats/quiet-json
 
 --- stdout
 {
-  "from": "2026-03-01T00:00:00.000Z",
-  "to": "2026-03-03T00:00:00.000Z",
-  "hourly": false,
-  "totalRequests": 0,
-  "totalCpuTimeMs": 0,
-  "averageCpuTimeMs": 0,
-  "totalMonthlyCost": 0,
-  "buckets": [
+  "From": "2026-03-01T00:00:00.000Z",
+  "To": "2026-03-03T00:00:00.000Z",
+  "Hourly": false,
+  "TotalRequests": 0,
+  "TotalCpuTimeMs": 0,
+  "AverageCpuTimeMs": 0,
+  "TotalMonthlyCost": 0,
+  "Buckets": [
     {
-      "time": "2026-03-01T00:00:00Z",
-      "requests": 0,
-      "averageCpuTimeMs": null,
-      "totalCpuTimeMs": 0
+      "Time": "2026-03-01T00:00:00Z",
+      "Requests": 0,
+      "AverageCpuTimeMs": null,
+      "TotalCpuTimeMs": 0
     },
     {
-      "time": "2026-03-02T00:00:00Z",
-      "requests": 0,
-      "averageCpuTimeMs": null,
-      "totalCpuTimeMs": 0
+      "Time": "2026-03-02T00:00:00Z",
+      "Requests": 0,
+      "AverageCpuTimeMs": null,
+      "TotalCpuTimeMs": 0
     },
     {
-      "time": "2026-03-03T00:00:00Z",
-      "requests": 0,
-      "averageCpuTimeMs": null,
-      "totalCpuTimeMs": 0
+      "Time": "2026-03-03T00:00:00Z",
+      "Requests": 0,
+      "AverageCpuTimeMs": null,
+      "TotalCpuTimeMs": 0
     }
   ]
 }

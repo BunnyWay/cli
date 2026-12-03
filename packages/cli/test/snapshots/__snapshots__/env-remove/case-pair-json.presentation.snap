@@ -2,8 +2,8 @@ scenario: env-remove/case-pair-json
 
 --- stdout
 {
-  "name": "Greeting",
-  "secret": true
+  "Name": "Greeting",
+  "Secret": true
 }
 
 --- stderr

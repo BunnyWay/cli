@@ -1,7 +1,7 @@
 scenario: deployments-publish/api-refuses-json
 harness: spawned
 argv: scripts deployments publish 3004 1001 --force --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 1
 
@@ -18,7 +18,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "field": "Uuid",
-    "status": 400
+    "Error": "<wording>",
+    "Field": "Uuid",
+    "Status": 400
   }

@@ -2,8 +2,8 @@ scenario: env-set/linked
 
 --- stdout
 {
-  "name": "A",
-  "secret": false
+  "Name": "A",
+  "Secret": false
 }
 
 --- stderr

@@ -2,12 +2,12 @@ scenario: create/name-taken-json
 
 --- stdout
 {
-  "id": 9001,
-  "name": "alpha-standalone",
-  "type": "standalone",
-  "hostname": null,
-  "linked": true,
-  "customDomain": null
+  "Id": 9001,
+  "Name": "alpha-standalone",
+  "Type": "standalone",
+  "Hostname": null,
+  "Linked": true,
+  "CustomDomain": null
 }
 
 --- stderr

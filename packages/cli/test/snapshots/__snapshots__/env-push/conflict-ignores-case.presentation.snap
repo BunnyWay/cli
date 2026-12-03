@@ -3,10 +3,10 @@ scenario: env-push/conflict-ignores-case
 --- stdout
 [
   {
-    "name": "MIXED_CASE",
-    "secret": true,
-    "action": "skipped",
-    "reason": "already exists as a variable"
+    "Name": "MIXED_CASE",
+    "Secret": true,
+    "Action": "skipped",
+    "Reason": "already exists as a variable"
   }
 ]
 

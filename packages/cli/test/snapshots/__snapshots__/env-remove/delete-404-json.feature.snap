@@ -1,7 +1,7 @@
 scenario: env-remove/delete-404-json
 harness: spawned
 argv: scripts env remove GREETING --id 1001 --force --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 1
 
@@ -17,7 +17,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "field": "EdgeScript",
-    "status": 404
+    "Error": "<wording>",
+    "Field": "EdgeScript",
+    "Status": 404
   }

@@ -1,7 +1,7 @@
 scenario: link/no-id-json-logged-out
 harness: spawned
 argv: scripts link --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 1
 
@@ -13,6 +13,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "hint": "<wording>"
+    "Error": "<wording>",
+    "Hint": "<wording>"
   }

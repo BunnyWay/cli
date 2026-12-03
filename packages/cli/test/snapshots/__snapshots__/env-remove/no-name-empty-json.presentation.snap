@@ -1,7 +1,7 @@
 scenario: env-remove/no-name-empty-json
 
 --- stdout
-{"error":"A variable or secret name is required under --output json.","hint":"Pass the name: `bunny scripts env remove <name> --force`."}
+{"Error":"A variable or secret name is required under --output json.","Hint":"Pass the name: `bunny scripts env remove <name> --force`."}
 
 --- stderr
 

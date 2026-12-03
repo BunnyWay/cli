@@ -1,7 +1,7 @@
 scenario: env-push/doubly-held-name-json
 harness: spawned
 argv: scripts env push --all --id 1001 --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -20,9 +20,9 @@ files:
 json document, keys sorted:
   [
     {
-      "action": "skipped",
-      "name": "GREETING",
-      "reason": "already exists as a secret",
-      "secret": false
+      "Action": "skipped",
+      "Name": "GREETING",
+      "Reason": "already exists as a secret",
+      "Secret": false
     }
   ]

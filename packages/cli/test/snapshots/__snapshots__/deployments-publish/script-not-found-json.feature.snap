@@ -1,7 +1,7 @@
 scenario: deployments-publish/script-not-found-json
 harness: spawned
 argv: scripts deployments publish 3004 1999 --force --output json
-declared changes: D20
+declared changes: D20, D29
 
 exit: 1
 
@@ -15,7 +15,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "field": "EdgeScript",
-    "status": 404
+    "Error": "<wording>",
+    "Field": "EdgeScript",
+    "Status": 404
   }

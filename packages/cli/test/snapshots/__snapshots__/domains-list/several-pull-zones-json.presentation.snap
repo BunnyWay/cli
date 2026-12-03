@@ -1,7 +1,7 @@
 scenario: domains-list/several-pull-zones-json
 
 --- stdout
-{"error":"Script has multiple linked pull zones.","hint":"Pass --pull-zone <id> to choose one: 2002 (beta-zone-a), 2003 (beta-zone-b)"}
+{"Error":"Script has multiple linked pull zones.","Hint":"Pass --pull-zone <id> to choose one: 2002 (beta-zone-a), 2003 (beta-zone-b)"}
 
 --- stderr
 

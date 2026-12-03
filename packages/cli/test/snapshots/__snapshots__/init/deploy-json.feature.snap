@@ -1,7 +1,7 @@
 scenario: init/deploy-json
 harness: spawned
 argv: scripts init --name my-script --type standalone --deploy --skip-install --output json
-declared changes: D1, D4, D20
+declared changes: D1, D4, D20, D29
 
 exit: 0
 
@@ -34,14 +34,14 @@ files:
       | 
 json document, keys sorted:
   {
-    "dependenciesInstalled": false,
-    "directory": "my-script",
-    "githubActions": false,
-    "script": {
-      "hostname": "https://my-script-zone.bunny-run.test",
-      "id": 9001,
-      "name": "my-script"
+    "DependenciesInstalled": false,
+    "Directory": "my-script",
+    "GithubActions": false,
+    "Script": {
+      "Hostname": "https://my-script-zone.bunny-run.test",
+      "Id": 9001,
+      "Name": "my-script"
     },
-    "template": "Empty",
-    "type": "standalone"
+    "Template": "Empty",
+    "Type": "standalone"
   }

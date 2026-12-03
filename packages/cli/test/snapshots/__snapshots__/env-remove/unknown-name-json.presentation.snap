@@ -1,7 +1,7 @@
 scenario: env-remove/unknown-name-json
 
 --- stdout
-{"error":"No variable or secret named \"NOPE\" found."}
+{"Error":"No variable or secret named \"NOPE\" found."}
 
 --- stderr
 

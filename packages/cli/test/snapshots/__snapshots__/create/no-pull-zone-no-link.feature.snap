@@ -1,7 +1,7 @@
 scenario: create/no-pull-zone-no-link
 harness: spawned
 argv: scripts create my-script --type standalone --no-pull-zone --no-link --output json
-declared changes: D1
+declared changes: D1, D29
 
 exit: 0
 
@@ -16,10 +16,10 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "customDomain": null,
-    "hostname": null,
-    "id": 9001,
-    "linked": false,
-    "name": "my-script",
-    "type": "standalone"
+    "CustomDomain": null,
+    "Hostname": null,
+    "Id": 9001,
+    "Linked": false,
+    "Name": "my-script",
+    "Type": "standalone"
   }

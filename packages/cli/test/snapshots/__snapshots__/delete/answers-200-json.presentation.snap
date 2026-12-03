@@ -2,8 +2,8 @@ scenario: delete/answers-200-json
 
 --- stdout
 {
-  "id": 1003,
-  "deleted": true
+  "Id": 1003,
+  "Deleted": true
 }
 
 --- stderr

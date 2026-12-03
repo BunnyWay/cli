@@ -2,8 +2,8 @@ scenario: link/by-id-json
 
 --- stdout
 {
-  "id": 1001,
-  "name": "alpha-standalone"
+  "Id": 1001,
+  "Name": "alpha-standalone"
 }
 
 --- stderr

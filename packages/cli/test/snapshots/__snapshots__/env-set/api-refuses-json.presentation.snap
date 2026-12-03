@@ -1,7 +1,7 @@
 scenario: env-set/api-refuses-json
 
 --- stdout
-{"error":"Invalid name.","status":400,"field":"Name"}
+{"Error":"Invalid name.","Status":400,"Field":"Name"}
 
 --- stderr
 

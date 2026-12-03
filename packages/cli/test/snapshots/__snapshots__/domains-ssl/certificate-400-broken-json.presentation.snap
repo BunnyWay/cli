@@ -1,7 +1,7 @@
 scenario: domains-ssl/certificate-400-broken-json
 
 --- stdout
-{"error":"API returned a 400 response that is not valid JSON.","status":400}
+{"Error":"API returned a 400 response that is not valid JSON.","Status":400}
 
 --- stderr
 

@@ -1,7 +1,7 @@
 scenario: env-push/nearest-file-from-subdirectory
 harness: spawned
 argv: scripts env push --all --id 1001 --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -33,23 +33,23 @@ files:
 json document, keys sorted:
   [
     {
-      "action": "updated",
-      "name": "GREETING",
-      "secret": false
+      "Action": "updated",
+      "Name": "GREETING",
+      "Secret": false
     },
     {
-      "action": "created",
-      "name": "NEW_PLAIN",
-      "secret": false
+      "Action": "created",
+      "Name": "NEW_PLAIN",
+      "Secret": false
     },
     {
-      "action": "created",
-      "name": "DB_PASSWORD",
-      "secret": true
+      "Action": "created",
+      "Name": "DB_PASSWORD",
+      "Secret": true
     },
     {
-      "action": "created",
-      "name": "QUOTED",
-      "secret": false
+      "Action": "created",
+      "Name": "QUOTED",
+      "Secret": false
     }
   ]

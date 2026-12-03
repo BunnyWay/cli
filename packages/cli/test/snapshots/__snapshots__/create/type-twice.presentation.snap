@@ -1,7 +1,7 @@
 scenario: create/type-twice
 
 --- stdout
-{"error":"--type was given more than once.","hint":"Pass it once."}
+{"Error":"--type was given more than once.","Hint":"Pass it once."}
 
 --- stderr
 

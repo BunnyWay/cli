@@ -3,10 +3,10 @@ document: create
 origin: written by hand from plan 4.2, before any code
 
 {
-  "id": 9001,
-  "name": "my-middleware",
-  "type": "middleware",
-  "hostname": "https://my-middleware-zone.bunny-run.test",
-  "linked": true,
-  "customDomain": null
+  "Id": 9001,
+  "Name": "my-middleware",
+  "Type": "middleware",
+  "Hostname": "https://my-middleware-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": null
 }

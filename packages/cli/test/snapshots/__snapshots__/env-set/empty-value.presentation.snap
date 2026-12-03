@@ -2,8 +2,8 @@ scenario: env-set/empty-value
 
 --- stdout
 {
-  "name": "EMPTY",
-  "secret": false
+  "Name": "EMPTY",
+  "Secret": false
 }
 
 --- stderr

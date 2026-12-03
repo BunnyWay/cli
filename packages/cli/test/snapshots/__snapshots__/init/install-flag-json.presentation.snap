@@ -3,11 +3,11 @@ scenario: init/install-flag-json
 --- stdout
 
 {
-  "directory": "my-script",
-  "type": "standalone",
-  "template": "Custom",
-  "githubActions": false,
-  "dependenciesInstalled": true
+  "Directory": "my-script",
+  "Type": "standalone",
+  "Template": "Custom",
+  "GithubActions": false,
+  "DependenciesInstalled": true
 }
 
 --- stderr

@@ -1,7 +1,7 @@
 scenario: create/refused-json
 
 --- stdout
-{"error":"The script name is invalid.","status":400,"field":"Name"}
+{"Error":"The script name is invalid.","Status":400,"Field":"Name"}
 
 --- stderr
 

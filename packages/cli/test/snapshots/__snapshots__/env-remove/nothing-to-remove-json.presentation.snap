@@ -2,7 +2,7 @@ scenario: env-remove/nothing-to-remove-json
 
 --- stdout
 {
-  "removed": false
+  "Removed": false
 }
 
 --- stderr

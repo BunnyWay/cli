@@ -1,7 +1,7 @@
 scenario: domains-add/listing-lacks-name-ssl-json
 harness: spawned
 argv: scripts domains add new.example.net 1001 --ssl --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 1
 
@@ -18,10 +18,10 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "cnameTarget": "alpha-zone.b-cdn.test",
-    "forceSSL": false,
-    "hostname": "new.example.net",
-    "pullZoneId": 2001,
-    "ssl": false,
-    "sslError": "\"new.example.net\" is not on pull zone 2001."
+    "CnameTarget": "alpha-zone.b-cdn.test",
+    "ForceSSL": false,
+    "Hostname": "new.example.net",
+    "PullZoneId": 2001,
+    "Ssl": false,
+    "SslError": "\"new.example.net\" is not on pull zone 2001."
   }

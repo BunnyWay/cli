@@ -1,7 +1,7 @@
 scenario: docs/json
 harness: spawned
 argv: scripts docs --output json
-declared changes: D1, D12
+declared changes: D1, D12, D29
 
 exit: 0
 
@@ -14,5 +14,5 @@ processes started:
 files: (none)
 json document, keys sorted:
   {
-    "url": "https://bunny.net/docs/scripting"
+    "Url": "https://bunny.net/docs/scripting"
   }

@@ -3,24 +3,24 @@ scenario: env-push/all-json
 --- stdout
 [
   {
-    "name": "GREETING",
-    "secret": false,
-    "action": "updated"
+    "Name": "GREETING",
+    "Secret": false,
+    "Action": "updated"
   },
   {
-    "name": "NEW_PLAIN",
-    "secret": false,
-    "action": "created"
+    "Name": "NEW_PLAIN",
+    "Secret": false,
+    "Action": "created"
   },
   {
-    "name": "DB_PASSWORD",
-    "secret": true,
-    "action": "created"
+    "Name": "DB_PASSWORD",
+    "Secret": true,
+    "Action": "created"
   },
   {
-    "name": "QUOTED",
-    "secret": false,
-    "action": "created"
+    "Name": "QUOTED",
+    "Secret": false,
+    "Action": "created"
   }
 ]
 

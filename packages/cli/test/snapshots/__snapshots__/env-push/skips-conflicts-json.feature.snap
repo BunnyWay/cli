@@ -1,7 +1,7 @@
 scenario: env-push/skips-conflicts-json
 harness: spawned
 argv: scripts env push --all --plain API_TOKEN --secrets GREETING --id 1001 --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -24,20 +24,20 @@ files:
 json document, keys sorted:
   [
     {
-      "action": "skipped",
-      "name": "API_TOKEN",
-      "reason": "already exists as a secret",
-      "secret": false
+      "Action": "skipped",
+      "Name": "API_TOKEN",
+      "Reason": "already exists as a secret",
+      "Secret": false
     },
     {
-      "action": "skipped",
-      "name": "GREETING",
-      "reason": "already exists as a variable",
-      "secret": true
+      "Action": "skipped",
+      "Name": "GREETING",
+      "Reason": "already exists as a variable",
+      "Secret": true
     },
     {
-      "action": "created",
-      "name": "FRESH",
-      "secret": false
+      "Action": "created",
+      "Name": "FRESH",
+      "Secret": false
     }
   ]

@@ -1,7 +1,7 @@
 scenario: create/link-with-text-id
 
 --- stdout
-{"error":"Script type is required.","hint":"Pass --type standalone or --type middleware."}
+{"Error":"Script type is required.","Hint":"Pass --type standalone or --type middleware."}
 
 --- stderr
 

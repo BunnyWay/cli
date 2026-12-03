@@ -3,10 +3,10 @@ document: create
 origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
 
 {
-  "customDomain": null,
-  "hostname": "https://dir-named-script-zone.bunny-run.test",
-  "id": 9001,
-  "linked": true,
-  "name": "dir-named-script",
-  "type": "standalone"
+  "CustomDomain": null,
+  "Hostname": "https://dir-named-script-zone.bunny-run.test",
+  "Id": 9001,
+  "Linked": true,
+  "Name": "dir-named-script",
+  "Type": "standalone"
 }

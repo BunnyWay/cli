@@ -1,7 +1,7 @@
 scenario: create/refused-json
 harness: spawned
 argv: scripts create my-script --type standalone --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 1
 
@@ -16,7 +16,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "field": "Name",
-    "status": 400
+    "Error": "<wording>",
+    "Field": "Name",
+    "Status": 400
   }

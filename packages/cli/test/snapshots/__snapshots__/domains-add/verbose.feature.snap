@@ -1,7 +1,7 @@
 scenario: domains-add/verbose
 harness: spawned
 argv: scripts domains add new.example.net 1001 --verbose --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -18,10 +18,10 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "cnameTarget": "alpha-zone.b-cdn.test",
-    "forceSSL": false,
-    "hostname": "new.example.net",
-    "pullZoneId": 2001,
-    "ssl": false,
-    "sslError": null
+    "CnameTarget": "alpha-zone.b-cdn.test",
+    "ForceSSL": false,
+    "Hostname": "new.example.net",
+    "PullZoneId": 2001,
+    "Ssl": false,
+    "SslError": null
   }

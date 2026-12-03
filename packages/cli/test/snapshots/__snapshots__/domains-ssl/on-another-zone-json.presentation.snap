@@ -1,7 +1,7 @@
 scenario: domains-ssl/on-another-zone-json
 
 --- stdout
-{"error":"\"beta-zone-a.b-cdn.test\" is not on pull zone 2001.","hint":"Add it first, then request a certificate."}
+{"Error":"\"beta-zone-a.b-cdn.test\" is not on pull zone 2001.","Hint":"Add it first, then request a certificate."}
 
 --- stderr
 

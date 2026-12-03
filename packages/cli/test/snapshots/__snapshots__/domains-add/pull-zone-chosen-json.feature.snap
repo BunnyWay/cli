@@ -1,7 +1,7 @@
 scenario: domains-add/pull-zone-chosen-json
 harness: spawned
 argv: scripts domains add new.example.net 1002 --pull-zone 2002 --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -18,10 +18,10 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "cnameTarget": "beta-zone-a.b-cdn.test",
-    "forceSSL": false,
-    "hostname": "new.example.net",
-    "pullZoneId": 2002,
-    "ssl": false,
-    "sslError": null
+    "CnameTarget": "beta-zone-a.b-cdn.test",
+    "ForceSSL": false,
+    "Hostname": "new.example.net",
+    "PullZoneId": 2002,
+    "Ssl": false,
+    "SslError": null
   }

@@ -1,7 +1,7 @@
 scenario: env-push/forced-kinds
 harness: spawned
 argv: scripts env push --all --secrets new_plain,QUOTED --plain DB_PASSWORD --id 1003 --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -32,23 +32,23 @@ files:
 json document, keys sorted:
   [
     {
-      "action": "created",
-      "name": "GREETING",
-      "secret": false
+      "Action": "created",
+      "Name": "GREETING",
+      "Secret": false
     },
     {
-      "action": "created",
-      "name": "NEW_PLAIN",
-      "secret": true
+      "Action": "created",
+      "Name": "NEW_PLAIN",
+      "Secret": true
     },
     {
-      "action": "created",
-      "name": "DB_PASSWORD",
-      "secret": false
+      "Action": "created",
+      "Name": "DB_PASSWORD",
+      "Secret": false
     },
     {
-      "action": "created",
-      "name": "QUOTED",
-      "secret": true
+      "Action": "created",
+      "Name": "QUOTED",
+      "Secret": true
     }
   ]

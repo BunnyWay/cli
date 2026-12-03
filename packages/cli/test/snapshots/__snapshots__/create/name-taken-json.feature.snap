@@ -1,7 +1,7 @@
 scenario: create/name-taken-json
 harness: spawned
 argv: scripts create alpha-standalone --type standalone --no-pull-zone --output json
-declared changes: D1, D20
+declared changes: D1, D20, D29
 
 exit: 0
 
@@ -23,10 +23,10 @@ files:
       | 
 json document, keys sorted:
   {
-    "customDomain": null,
-    "hostname": null,
-    "id": 9001,
-    "linked": true,
-    "name": "alpha-standalone",
-    "type": "standalone"
+    "CustomDomain": null,
+    "Hostname": null,
+    "Id": 9001,
+    "Linked": true,
+    "Name": "alpha-standalone",
+    "Type": "standalone"
   }

@@ -10,6 +10,8 @@ import {
   instant,
   mapRelease,
   mapScript,
+  mapShow,
+  mapStats,
   statsInstant,
   toTarget,
 } from "./mapping.ts";
@@ -244,8 +246,12 @@ describe("target documents (D1)", () => {
       if (document === undefined || !migrated.includes(document)) continue;
       if (!wantsJson(scenario.args)) continue;
       const { json } = snapshot(scenario.id);
-      // An error document is not the command's document.
-      if (json !== null && typeof json === "object" && "error" in json)
+      // An error document is not the command's document. A command's own error has `Error`; a usage error is printed by the CLI's shared code, which writes `error`.
+      if (
+        json !== null &&
+        typeof json === "object" &&
+        ("Error" in json || "error" in json)
+      )
         continue;
       const parsed = DOCUMENTS[document].safeParse(json);
       expect([scenario.id, parsed.error?.issues ?? []]).toEqual([
@@ -272,16 +278,16 @@ describe("target documents (D1)", () => {
   });
 
   test("a `list` item is the `show` document without variables and hostnames", () => {
-    const list = readTarget("list/json").json as Array<{ id: number }>;
+    const list = readTarget("list/json").json as Array<{ Id: number }>;
     const {
-      variables: _v,
-      hostnames: _h,
+      Variables: _v,
+      Hostnames: _h,
       ...script
     } = readTarget("show/json").json as Record<string, unknown>;
-    expect(sorted(list.find((item) => item.id === 1001))).toEqual(
+    expect(sorted(list.find((item) => item.Id === 1001))).toEqual(
       sorted(script),
     );
-    expect(list.map((item) => item.id)).toEqual([1001, 1002, 1003]);
+    expect(list.map((item) => item.Id)).toEqual([1001, 1002, 1003]);
   });
 
   test("no target prints what D1 stops printing", () => {
@@ -301,8 +307,8 @@ describe("target documents (D1)", () => {
       const { json } = snapshot(scenario.id);
       const { scriptType: _old, ...before } = json as Record<string, unknown>;
       const {
-        type: _new,
-        dependenciesInstalled: _added,
+        Type: _new,
+        DependenciesInstalled: _added,
         ...after
       } = readTarget(scenario.id).json as Record<string, unknown>;
       if (REACHED.includes(scenario.id)) continue;
@@ -328,11 +334,122 @@ describe("the reference mapping", () => {
       SystemHostname: (json as Record<string, unknown>).DefaultHostname,
     };
     const target = readTarget("show/json").json as Record<string, unknown>;
-    expect(mapScript(swapped).defaultHostname).not.toBe(target.defaultHostname);
+    expect(mapScript(swapped).DefaultHostname).not.toBe(target.DefaultHostname);
     const values = Object.values(
       mapScript(json as Record<string, unknown>),
     ).filter((value) => typeof value === "string" || typeof value === "number");
     expect(new Set(values).size).toBe(values.length);
+  });
+
+  // Every targeted scenario has reached its target, so no test above runs the mapping on a snapshot any more. These hold it to the schemas on old documents: the one kept as a fixture, and ones written here in the old commands' form.
+  test("the old `show` document maps to one the schema takes, with the keys of the target at every depth", () => {
+    const mapped = mapShow(showBefore());
+    expect(DOCUMENTS.show.safeParse(mapped).error?.issues ?? []).toEqual([]);
+    const keys = (value: unknown): unknown =>
+      Array.isArray(value)
+        ? value.map(keys)
+        : value !== null && typeof value === "object"
+          ? Object.fromEntries(
+              Object.entries(value)
+                .sort(([a], [b]) => (a < b ? -1 : 1))
+                .map(([key, held]) => [key, keys(held)]),
+            )
+          : typeof value;
+    expect(keys(mapped)).toEqual(keys(readTarget("show/json").json));
+  });
+
+  test("an old release, an old statistics body and the old `create` and `init` documents map to ones their schemas take", () => {
+    const release = mapRelease({
+      Id: 3004,
+      Uuid: "release-uuid-3004",
+      Status: 0,
+      Author: "Dana Draft",
+      AuthorEmail: null,
+      Note: "never published",
+      CommitSha: "sha-3004",
+      DateReleased: "2026-03-04T04:00:00",
+      DatePublished: "0001-01-01T00:00:00",
+      Code: "dropped",
+      Deleted: false,
+    });
+    expect(
+      DOCUMENTS["deployments list"].safeParse([release]).error?.issues ?? [],
+    ).toEqual([]);
+    expect(release).toMatchObject({ Status: "archived", PublishedAt: null });
+    expect(mapRelease({ Id: 1, Status: 1 }).Status).toBe("live");
+
+    const stats = mapStats(
+      {
+        TotalRequestsServed: 350,
+        TotalCpuUsed: 712,
+        AverageCpuTimePerExecution: 2,
+        TotalMonthlyCost: 0.5,
+        RequestsServedChart: { "2026-03-01T00:00:00Z": 100 },
+        AverageCpuTimeChart: {},
+        TotalCpuTimeChart: { "2026-03-02T00:00:00Z": 7 },
+      },
+      ["scripts", "stats", "1001", "--from", "2026-03-01", "--hourly"],
+    );
+    expect(DOCUMENTS.stats.safeParse(stats).error?.issues ?? []).toEqual([]);
+    expect(stats).toMatchObject({
+      From: "2026-03-01T00:00:00.000Z",
+      To: null,
+      Hourly: true,
+      Buckets: [
+        {
+          Time: "2026-03-01T00:00:00Z",
+          Requests: 100,
+          AverageCpuTimeMs: null,
+          TotalCpuTimeMs: null,
+        },
+        {
+          Time: "2026-03-02T00:00:00Z",
+          Requests: null,
+          AverageCpuTimeMs: null,
+          TotalCpuTimeMs: 7,
+        },
+      ],
+    });
+
+    const scenario = (id: string) => {
+      const found = SCENARIOS.find((candidate) => candidate.id === id);
+      if (found === undefined) throw new Error(`no scenario ${id}`);
+      return found;
+    };
+    const created = toTarget(
+      scenario("create/domain-json"),
+      {
+        id: 9001,
+        name: "my-script",
+        scriptType: 2,
+        hostname: "https://my-script.test",
+        linked: true,
+        customDomain: { hostname: "shop.example.net", cnameTarget: null },
+      },
+      false,
+    );
+    expect(DOCUMENTS.create.safeParse(created).error?.issues ?? []).toEqual([]);
+    expect(created).toMatchObject({
+      Type: "middleware",
+      CustomDomain: { Hostname: "shop.example.net", CnameTarget: null },
+    });
+    const made = toTarget(
+      scenario("init/deploy-json"),
+      {
+        directory: "my-script",
+        scriptType: 1,
+        template: "Empty",
+        githubActions: false,
+        script: { id: 9001, name: "my-script" },
+      },
+      true,
+    );
+    expect(DOCUMENTS.init.safeParse(made).error?.issues ?? []).toEqual([]);
+    expect(made).toMatchObject({
+      Type: "standalone",
+      DependenciesInstalled: true,
+      Script: { Id: 9001, Name: "my-script" },
+    });
   });
 
   test("dates: no zone is UTC, an offset is converted, extra digits are cut to milliseconds, the zero date is null", () => {
@@ -378,12 +495,12 @@ describe("the reference mapping", () => {
   test("the schema refuses an omitted key, an extra key, a number for an enum and a date that is not a UTC instant", () => {
     const good = readTarget("show/json").json as Record<string, unknown>;
     expect(DOCUMENTS.show.safeParse(good).success).toBe(true);
-    const { currentReleaseId: _omitted, ...missing } = good;
+    const { CurrentReleaseId: _omitted, ...missing } = good;
     expect(DOCUMENTS.show.safeParse(missing).success).toBe(false);
     expect(
-      DOCUMENTS.show.safeParse({ ...good, deploymentKey: "x" }).success,
+      DOCUMENTS.show.safeParse({ ...good, DeploymentKey: "x" }).success,
     ).toBe(false);
-    expect(DOCUMENTS.show.safeParse({ ...good, type: 1 }).success).toBe(false);
+    expect(DOCUMENTS.show.safeParse({ ...good, Type: 1 }).success).toBe(false);
     for (const date of [
       "2026-03-04T05:06:07.891",
       "2026-03-04T05:06:07Z",
@@ -391,7 +508,7 @@ describe("the reference mapping", () => {
     ]) {
       expect(utcInstant.safeParse(date).success).toBe(false);
       expect(
-        DOCUMENTS.show.safeParse({ ...good, lastModified: date }).success,
+        DOCUMENTS.show.safeParse({ ...good, LastModified: date }).success,
       ).toBe(false);
     }
   });

@@ -2,12 +2,12 @@ scenario: domains-add/ssl-refused-page-json
 
 --- stdout
 {
-  "hostname": "new.example.net",
-  "pullZoneId": 2001,
-  "cnameTarget": "alpha-zone.b-cdn.test",
-  "ssl": false,
-  "forceSSL": false,
-  "sslError": "API returned a non-JSON 400 response (content-type: text/html). This usually means an intermediate proxy or CDN is intercepting the request. Body starts with: <html>CANARY-proxy-page</html>"
+  "Hostname": "new.example.net",
+  "PullZoneId": 2001,
+  "CnameTarget": "alpha-zone.b-cdn.test",
+  "Ssl": false,
+  "ForceSSL": false,
+  "SslError": "API returned a non-JSON 400 response (content-type: text/html). This usually means an intermediate proxy or CDN is intercepting the request. Body starts with: <html>CANARY-proxy-page</html>"
 }
 
 --- stderr

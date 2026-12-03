@@ -1,7 +1,7 @@
 scenario: domains-add/ssl-check-unreadable-json
 harness: spawned
 argv: scripts domains add new.example.net 1001 --ssl --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -21,10 +21,10 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "cnameTarget": "alpha-zone.b-cdn.test",
-    "forceSSL": true,
-    "hostname": "new.example.net",
-    "pullZoneId": 2001,
-    "ssl": true,
-    "sslError": null
+    "CnameTarget": "alpha-zone.b-cdn.test",
+    "ForceSSL": true,
+    "Hostname": "new.example.net",
+    "PullZoneId": 2001,
+    "Ssl": true,
+    "SslError": null
   }

@@ -1,7 +1,7 @@
 scenario: env-pull/json
 harness: spawned
 argv: scripts env pull 1001 --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -16,15 +16,15 @@ files: (none)
 json document, keys sorted:
   [
     {
-      "name": "GREETING",
-      "value": "hello"
+      "Name": "GREETING",
+      "Value": "hello"
     },
     {
-      "name": "Mixed_Case",
-      "value": ""
+      "Name": "Mixed_Case",
+      "Value": ""
     },
     {
-      "name": "REGION",
-      "value": ""
+      "Name": "REGION",
+      "Value": ""
     }
   ]

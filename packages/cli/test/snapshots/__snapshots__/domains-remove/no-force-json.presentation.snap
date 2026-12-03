@@ -1,7 +1,7 @@
 scenario: domains-remove/no-force-json
 
 --- stdout
-{"error":"Removing plain.example.org needs a confirmation prompt.","hint":"Re-run with --force to remove it non-interactively."}
+{"Error":"Removing plain.example.org needs a confirmation prompt.","Hint":"Re-run with --force to remove it non-interactively."}
 
 --- stderr
 

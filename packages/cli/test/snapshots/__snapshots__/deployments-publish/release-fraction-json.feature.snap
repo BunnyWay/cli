@@ -1,7 +1,7 @@
 scenario: deployments-publish/release-fraction-json
 harness: spawned
 argv: scripts deployments publish 1.5 1001 --force --output json
-declared changes: D24
+declared changes: D24, D29
 
 exit: 1
 
@@ -15,6 +15,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "hint": "<wording>"
+    "Error": "<wording>",
+    "Hint": "<wording>"
   }

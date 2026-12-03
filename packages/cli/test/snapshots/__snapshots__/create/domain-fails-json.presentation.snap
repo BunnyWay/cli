@@ -2,13 +2,13 @@ scenario: create/domain-fails-json
 
 --- stdout
 {
-  "id": 9001,
-  "name": "my-script",
-  "type": "standalone",
-  "hostname": "https://my-script-zone.bunny-run.test",
-  "linked": true,
-  "customDomain": null,
-  "customDomainError": "The hostname is already registered."
+  "Id": 9001,
+  "Name": "my-script",
+  "Type": "standalone",
+  "Hostname": "https://my-script-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": null,
+  "CustomDomainError": "The hostname is already registered."
 }
 
 --- stderr

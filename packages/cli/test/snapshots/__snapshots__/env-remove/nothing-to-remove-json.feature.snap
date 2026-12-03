@@ -1,7 +1,7 @@
 scenario: env-remove/nothing-to-remove-json
 harness: spawned
 argv: scripts env remove ANY --id 1003 --force --output json
-declared changes: D5
+declared changes: D5, D29
 
 exit: 0
 
@@ -16,5 +16,5 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "removed": false
+    "Removed": false
   }

@@ -2,12 +2,12 @@ scenario: create/middleware-json
 
 --- stdout
 {
-  "id": 9001,
-  "name": "my-middleware",
-  "type": "middleware",
-  "hostname": "https://my-middleware-zone.bunny-run.test",
-  "linked": true,
-  "customDomain": null
+  "Id": 9001,
+  "Name": "my-middleware",
+  "Type": "middleware",
+  "Hostname": "https://my-middleware-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": null
 }
 
 --- stderr

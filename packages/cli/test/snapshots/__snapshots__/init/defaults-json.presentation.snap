@@ -3,11 +3,11 @@ scenario: init/defaults-json
 --- stdout
 
 {
-  "directory": "my-script",
-  "type": "standalone",
-  "template": "Empty",
-  "githubActions": false,
-  "dependenciesInstalled": true
+  "Directory": "my-script",
+  "Type": "standalone",
+  "Template": "Empty",
+  "GithubActions": false,
+  "DependenciesInstalled": true
 }
 
 --- stderr

@@ -1,7 +1,7 @@
 scenario: env-set/linked
 harness: spawned
 argv: scripts env set A b --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -25,6 +25,6 @@ files:
       | 
 json document, keys sorted:
   {
-    "name": "A",
-    "secret": false
+    "Name": "A",
+    "Secret": false
   }

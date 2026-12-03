@@ -1,7 +1,7 @@
 scenario: delete/confirmed-under-json
 harness: in-process
 argv: scripts delete 1003 --output json
-declared changes: D4
+declared changes: D4, D29
 terminal: yes
 answers: []
 prompts opened, in order: (none)
@@ -18,6 +18,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "hint": "<wording>"
+    "Error": "<wording>",
+    "Hint": "<wording>"
   }

@@ -1,7 +1,7 @@
 scenario: deploy/linked
 harness: spawned
 argv: scripts deploy dist/index.js --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -28,7 +28,7 @@ files:
       | 
 json document, keys sorted:
   {
-    "file": "dist/index.js",
-    "id": 1001,
-    "published": true
+    "File": "dist/index.js",
+    "Id": 1001,
+    "Published": true
   }

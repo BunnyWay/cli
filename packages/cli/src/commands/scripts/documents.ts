@@ -14,7 +14,10 @@ import { Output } from "@/core/effect/output.ts";
 
 /**
  * The JSON documents `bunny scripts` defines, and the words its tables use
- * for the same values. A document has camelCase keys, dates as UTC
+ * for the same values. A document is built here with camelCase keys and
+ * printed with PascalCase ones: the family sets `documentKeys` (`family.ts`),
+ * and the bridge puts the first letter of every key in capitals. So no
+ * document uses data as a key. A document has dates as UTC
  * instants, words for kinds, and `null` for a value that is absent: a key
  * is never left out.
  */

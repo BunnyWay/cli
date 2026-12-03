@@ -1,7 +1,7 @@
 scenario: deployments-list/limit-fraction-json
 harness: spawned
 argv: scripts deployments list 1001 --limit 1.5 --output json
-declared changes: D6
+declared changes: D6, D29
 
 exit: 1
 
@@ -13,5 +13,5 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>"
+    "Error": "<wording>"
   }

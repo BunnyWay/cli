@@ -3,14 +3,14 @@ scenario: env-push/keys-differ-by-case
 --- stdout
 [
   {
-    "name": "FRESH",
-    "secret": false,
-    "action": "created"
+    "Name": "FRESH",
+    "Secret": false,
+    "Action": "created"
   },
   {
-    "name": "FRESH",
-    "secret": false,
-    "action": "created"
+    "Name": "FRESH",
+    "Secret": false,
+    "Action": "created"
   }
 ]
 

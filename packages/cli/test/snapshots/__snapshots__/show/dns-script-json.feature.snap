@@ -1,7 +1,7 @@
 scenario: show/dns-script-json
 harness: spawned
 argv: scripts show 1004 --output json
-declared changes: D1
+declared changes: D1, D29
 
 exit: 0
 
@@ -15,18 +15,18 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "currentReleaseId": null,
-    "defaultHostname": null,
-    "hostnames": [],
-    "id": 1004,
-    "integration": null,
-    "lastModified": "2025-11-11T11:11:11.000Z",
-    "monthlyCost": 0.01,
-    "monthlyCpuTimeMs": 2,
-    "monthlyRequests": 1,
-    "name": "delta-dns",
-    "pullZones": [],
-    "systemHostname": null,
-    "type": "dns",
-    "variables": []
+    "CurrentReleaseId": null,
+    "DefaultHostname": null,
+    "Hostnames": [],
+    "Id": 1004,
+    "Integration": null,
+    "LastModified": "2025-11-11T11:11:11.000Z",
+    "MonthlyCost": 0.01,
+    "MonthlyCpuTimeMs": 2,
+    "MonthlyRequests": 1,
+    "Name": "delta-dns",
+    "PullZones": [],
+    "SystemHostname": null,
+    "Type": "dns",
+    "Variables": []
   }

@@ -1,7 +1,7 @@
 scenario: stats/quiet-hourly-json
 harness: spawned
 argv: scripts stats 1002 --from 2026-03-01 --to 2026-03-01 --hourly --output json
-declared changes: D1, D10
+declared changes: D1, D10, D29
 
 exit: 0
 
@@ -16,157 +16,157 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "averageCpuTimeMs": 0,
-    "buckets": [
+    "AverageCpuTimeMs": 0,
+    "Buckets": [
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T00:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T00:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T01:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T01:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T02:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T02:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T03:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T03:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T04:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T04:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T05:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T05:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T06:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T06:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T07:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T07:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T08:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T08:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T09:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T09:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T10:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T10:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T11:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T11:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T12:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T12:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T13:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T13:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T14:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T14:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T15:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T15:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T16:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T16:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T17:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T17:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T18:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T18:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T19:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T19:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T20:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T20:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T21:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T21:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T22:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T22:00:00Z",
+        "TotalCpuTimeMs": 0
       },
       {
-        "averageCpuTimeMs": null,
-        "requests": 0,
-        "time": "2026-03-01T23:00:00Z",
-        "totalCpuTimeMs": 0
+        "AverageCpuTimeMs": null,
+        "Requests": 0,
+        "Time": "2026-03-01T23:00:00Z",
+        "TotalCpuTimeMs": 0
       }
     ],
-    "from": "2026-03-01T00:00:00.000Z",
-    "hourly": true,
-    "to": "2026-03-01T00:00:00.000Z",
-    "totalCpuTimeMs": 0,
-    "totalMonthlyCost": 0,
-    "totalRequests": 0
+    "From": "2026-03-01T00:00:00.000Z",
+    "Hourly": true,
+    "To": "2026-03-01T00:00:00.000Z",
+    "TotalCpuTimeMs": 0,
+    "TotalMonthlyCost": 0,
+    "TotalRequests": 0
   }

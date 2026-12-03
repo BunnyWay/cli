@@ -1,7 +1,7 @@
 scenario: env-list/drift-verbose-json
 harness: spawned
 argv: scripts env list 1001 --verbose --output json
-declared changes: D16
+declared changes: D16, D29
 
 exit: 1
 
@@ -15,6 +15,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "hint": "<wording>"
+    "Error": "<wording>",
+    "Hint": "<wording>"
   }

@@ -5,8 +5,9 @@ import {
 } from "@bunny.net/effect-kit/api";
 import { Cause, Effect, Exit, type Layer, Option, type Scope } from "effect";
 import type { Argv, CommandModule } from "yargs";
+import { profileExists } from "@/config/index.ts";
 import { defineCommand } from "@/core/define-command.ts";
-import { ApiError, UserError } from "@/core/errors.ts";
+import { ApiError, UserError, unauthorizedError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
 import type { GlobalArgs } from "@/core/types.ts";
 import type { Browser } from "./browser.ts";
@@ -160,6 +161,12 @@ export interface EffectFamily<R, EL extends Tagged, Table extends AnyTable> {
   readonly layer: (args: GlobalArgs) => Layer.Layer<R | Output, EL>;
   /** The entries every command of the family shares. Start from `sharedErrors`. */
   readonly errors: Table;
+  /**
+   * How the keys of everything the family prints under `--output json` are
+   * written: its documents and its error documents. Left out, they are
+   * printed as built, and an error document is `defineCommand`'s.
+   */
+  readonly documentKeys?: "pascal";
 }
 
 /** The failures of `E` the family's table has no entry for: what a command's own table must hold. */
@@ -327,6 +334,68 @@ export const toThrown = (presentation: ErrorPresentation): Error => {
   return error;
 };
 
+/**
+ * A document with the first letter of every key in capitals, at every
+ * depth. It is what `JSON.stringify` would print that is rewritten, not the
+ * value handed in: a `Date` is its instant and an `Option` its JSON form
+ * before any key is looked at, as they would be printed without this.
+ * Values are untouched, a word that names a kind included. So a document
+ * never uses data as a key: a variable's name would be rewritten.
+ */
+export const pascalKeys = (value: unknown): unknown => {
+  const printed = JSON.stringify(value);
+  // Nothing `JSON.stringify` prints (`undefined`, a function): left as it is, for the caller to print the same nothing.
+  return printed === undefined ? value : capitalised(JSON.parse(printed));
+};
+
+const capitalised = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(capitalised);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, held]) => [
+      `${key.charAt(0).toUpperCase()}${key.slice(1)}`,
+      capitalised(held),
+    ]),
+  );
+};
+
+/** What a family's `documentKeys` does to a document. */
+type Keys = (document: unknown) => unknown;
+
+/**
+ * The error document `defineCommand` prints under `--output json`, for the
+ * error it would be given: the same message, hint, status, field and
+ * validation errors, by the same rules (a 401 or a 403 gets the credential
+ * hint, and a 401 its message). A family that writes its keys its own way
+ * prints this itself, since `defineCommand` writes them one way.
+ */
+export const errorDocument = (
+  error: Error,
+  args: GlobalArgs,
+): { readonly document: Record<string, unknown>; readonly exitCode: 1 | 2 } => {
+  const isUser = error instanceof UserError;
+  const api = error instanceof ApiError ? error : undefined;
+  const rejected =
+    api !== undefined && (api.status === 401 || api.status === 403)
+      ? unauthorizedError({ ...args, hasProfile: profileExists(args.profile) })
+      : undefined;
+  const hint =
+    rejected?.hint ?? (error instanceof UserError ? error.hint : undefined);
+  const document: Record<string, unknown> = {
+    error:
+      (api?.status === 401 ? rejected?.message : undefined) ?? error.message,
+  };
+  if (isUser && hint) document.hint = hint;
+  if (api !== undefined) {
+    document.status = api.status;
+    if (api.field) document.field = api.field;
+    if (api.validationErrors?.length) {
+      document.validationErrors = api.validationErrors;
+    }
+  }
+  return { document, exitCode: isUser ? 1 : 2 };
+};
+
 const UNEXPECTED = "An unexpected error occurred.";
 
 /**
@@ -372,8 +441,21 @@ const run = async <E extends Tagged, R>(
   effect: Effect.Effect<0 | 1, E, R | Scope.Scope>,
   layer: Layer.Layer<R, Tagged>,
   table: AnyTable,
-  mode: { readonly verbose: boolean; readonly json: boolean },
+  mode: {
+    readonly verbose: boolean;
+    readonly json: boolean;
+    /** Set when the family writes its keys its own way: the error document is then printed here. */
+    readonly keys?: Keys;
+    readonly args: GlobalArgs;
+  },
 ): Promise<void> => {
+  /** Ends the command on `error`: thrown for `defineCommand` to print, or printed here with the family's keys. */
+  const end = (error: Error): never => {
+    if (!mode.json || mode.keys === undefined) throw error;
+    const { document, exitCode } = errorDocument(error, mode.args);
+    console.log(JSON.stringify(mode.keys(document)));
+    return process.exit(exitCode);
+  };
   const interrupt = new AbortController();
   const onSigint = () => {
     // A second Ctrl-C does not wait for the finalizers of the first.
@@ -401,7 +483,7 @@ const run = async <E extends Tagged, R>(
     if (presentation.detail !== undefined) {
       logger.debug(presentation.detail, mode.verbose);
     }
-    throw toThrown(presentation);
+    return end(toThrown(presentation));
   }
   // Under JSON with `--verbose`, the best-effort description goes to stderr as a debug line, never into the document.
   if (mode.json) {
@@ -412,20 +494,22 @@ const run = async <E extends Tagged, R>(
       mode.verbose,
     );
   }
-  throw toDefect(exit.cause, mode.json);
+  return end(toDefect(exit.cause, mode.json));
 };
 
 const print = <Result>(
   def: Presented<Result>,
   result: Result,
+  keys: Keys,
 ): Effect.Effect<void, never, Output> =>
-  Effect.flatMap(Output, (output) =>
-    output.log(
+  Effect.flatMap(Output, (output) => {
+    const document = keys(def.json(result));
+    return output.log(
       def.jsonStyle === "compact"
-        ? JSON.stringify(def.json(result))
-        : JSON.stringify(def.json(result), null, 2),
-    ),
-  );
+        ? JSON.stringify(document)
+        : JSON.stringify(document, null, 2),
+    );
+  });
 
 /**
  * The bridge from a yargs command to an Effect program, for one command
@@ -445,73 +529,87 @@ export const effectCommands = <
   const Table extends AnyTable,
 >(
   family: EffectFamily<R, EL, Table> & NamedEntries<Table>,
-): EffectCommands<R, EL, Table> => ({
-  staged:
-    <A = NoArguments>() =>
-    <
-      Input,
-      Result,
-      EP extends Tagged = never,
-      EU extends Tagged = never,
-      EA extends Tagged = never,
-    >(
-      def: StagedDefinition<A, Input, Result, EP, EU, EA, R, EL, Table>,
-    ): CommandModule =>
-      defineCommand<A>({
-        command: def.command,
-        aliases: def.aliases,
-        describe: def.describe,
-        hidden: def.hidden,
-        examples: def.examples,
-        epilogue: def.epilogue,
-        builder: def.builder,
-        handler: (args) =>
-          run(
-            Effect.gen(function* () {
-              const prepared = yield* def.prepare(args);
-              if (isDeclined(prepared)) {
-                const output = yield* Output;
-                yield* output.log("Cancelled.");
-                return 0;
-              }
-              const result = yield* def.program(prepared);
-              if (args.output === "json") {
-                yield* print(def, result);
-              } else {
-                yield* def.render(result, args);
-                if (def.after) yield* def.after(result, prepared, args);
-              }
-              return def.exitCode?.(result) ?? 0;
-            }),
-            family.layer(args),
-            { ...family.errors, ...def.errors },
-            { verbose: args.verbose, json: args.output === "json" },
-          ),
-      }),
+): EffectCommands<R, EL, Table> => {
+  const keys = family.documentKeys === "pascal" ? pascalKeys : undefined;
+  const written: Keys = keys ?? ((document) => document);
+  return {
+    staged:
+      <A = NoArguments>() =>
+      <
+        Input,
+        Result,
+        EP extends Tagged = never,
+        EU extends Tagged = never,
+        EA extends Tagged = never,
+      >(
+        def: StagedDefinition<A, Input, Result, EP, EU, EA, R, EL, Table>,
+      ): CommandModule =>
+        defineCommand<A>({
+          command: def.command,
+          aliases: def.aliases,
+          describe: def.describe,
+          hidden: def.hidden,
+          examples: def.examples,
+          epilogue: def.epilogue,
+          builder: def.builder,
+          handler: (args) =>
+            run(
+              Effect.gen(function* () {
+                const prepared = yield* def.prepare(args);
+                if (isDeclined(prepared)) {
+                  const output = yield* Output;
+                  yield* output.log("Cancelled.");
+                  return 0;
+                }
+                const result = yield* def.program(prepared);
+                if (args.output === "json") {
+                  yield* print(def, result, written);
+                } else {
+                  yield* def.render(result, args);
+                  if (def.after) yield* def.after(result, prepared, args);
+                }
+                return def.exitCode?.(result) ?? 0;
+              }),
+              family.layer(args),
+              { ...family.errors, ...def.errors },
+              {
+                verbose: args.verbose,
+                json: args.output === "json",
+                keys,
+                args,
+              },
+            ),
+        }),
 
-  flow:
-    <A = NoArguments>() =>
-    <Result, E extends Tagged = never>(
-      def: FlowDefinition<A, Result, E, R, EL, Table>,
-    ): CommandModule =>
-      defineCommand<A>({
-        command: def.command,
-        aliases: def.aliases,
-        describe: def.describe,
-        hidden: def.hidden,
-        examples: def.examples,
-        epilogue: def.epilogue,
-        builder: def.builder,
-        handler: (args) =>
-          run(
-            Effect.gen(function* () {
-              const result = yield* def.run(args);
-              if (args.output === "json") yield* print(def, result);
-              return def.exitCode?.(result) ?? 0;
-            }),
-            family.layer(args),
-            { ...family.errors, ...def.errors },
-            { verbose: args.verbose, json: args.output === "json" },
-          ),
-      }),
-});
+    flow:
+      <A = NoArguments>() =>
+      <Result, E extends Tagged = never>(
+        def: FlowDefinition<A, Result, E, R, EL, Table>,
+      ): CommandModule =>
+        defineCommand<A>({
+          command: def.command,
+          aliases: def.aliases,
+          describe: def.describe,
+          hidden: def.hidden,
+          examples: def.examples,
+          epilogue: def.epilogue,
+          builder: def.builder,
+          handler: (args) =>
+            run(
+              Effect.gen(function* () {
+                const result = yield* def.run(args);
+                if (args.output === "json") yield* print(def, result, written);
+                return def.exitCode?.(result) ?? 0;
+              }),
+              family.layer(args),
+              { ...family.errors, ...def.errors },
+              {
+                verbose: args.verbose,
+                json: args.output === "json",
+                keys,
+                args,
+              },
+            ),
+        }),
+  };
+};

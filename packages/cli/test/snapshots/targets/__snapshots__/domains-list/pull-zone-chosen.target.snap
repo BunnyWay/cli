@@ -4,23 +4,23 @@ origin: derived once by the reference mapping from the record of today's output;
 
 [
   {
-    "certificateKeyType": "ecdsa",
-    "certificateProvisionType": "managed",
-    "forceSSL": false,
-    "hostname": "beta-zone-b.b-cdn.test",
-    "id": 7003,
-    "managed": false,
-    "ssl": true,
-    "system": true
+    "CertificateKeyType": "ecdsa",
+    "CertificateProvisionType": "managed",
+    "ForceSSL": false,
+    "Hostname": "beta-zone-b.b-cdn.test",
+    "Id": 7003,
+    "Managed": false,
+    "Ssl": true,
+    "System": true
   },
   {
-    "certificateKeyType": "rsa",
-    "certificateProvisionType": "custom",
-    "forceSSL": true,
-    "hostname": "custom.example.net",
-    "id": 6102,
-    "managed": false,
-    "ssl": true,
-    "system": false
+    "CertificateKeyType": "rsa",
+    "CertificateProvisionType": "custom",
+    "ForceSSL": true,
+    "Hostname": "custom.example.net",
+    "Id": 6102,
+    "Managed": false,
+    "Ssl": true,
+    "System": false
   }
 ]

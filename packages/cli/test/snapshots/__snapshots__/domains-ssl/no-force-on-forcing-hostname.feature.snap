@@ -1,7 +1,7 @@
 scenario: domains-ssl/no-force-on-forcing-hostname
 harness: spawned
 argv: scripts domains ssl shop.example.com 1001 --no-force-ssl --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -19,8 +19,8 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "forceSSL": false,
-    "hostname": "shop.example.com",
-    "pullZoneId": 2001,
-    "ssl": true
+    "ForceSSL": false,
+    "Hostname": "shop.example.com",
+    "PullZoneId": 2001,
+    "Ssl": true
   }

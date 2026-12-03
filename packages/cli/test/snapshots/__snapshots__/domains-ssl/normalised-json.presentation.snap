@@ -2,10 +2,10 @@ scenario: domains-ssl/normalised-json
 
 --- stdout
 {
-  "hostname": "PLAIN.example.org",
-  "pullZoneId": 2001,
-  "ssl": true,
-  "forceSSL": true
+  "Hostname": "PLAIN.example.org",
+  "PullZoneId": 2001,
+  "Ssl": true,
+  "ForceSSL": true
 }
 
 --- stderr

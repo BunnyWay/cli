@@ -3,21 +3,21 @@ scenario: env-push/skips-conflicts-json
 --- stdout
 [
   {
-    "name": "API_TOKEN",
-    "secret": false,
-    "action": "skipped",
-    "reason": "already exists as a secret"
+    "Name": "API_TOKEN",
+    "Secret": false,
+    "Action": "skipped",
+    "Reason": "already exists as a secret"
   },
   {
-    "name": "GREETING",
-    "secret": true,
-    "action": "skipped",
-    "reason": "already exists as a variable"
+    "Name": "GREETING",
+    "Secret": true,
+    "Action": "skipped",
+    "Reason": "already exists as a variable"
   },
   {
-    "name": "FRESH",
-    "secret": false,
-    "action": "created"
+    "Name": "FRESH",
+    "Secret": false,
+    "Action": "created"
   }
 ]
 

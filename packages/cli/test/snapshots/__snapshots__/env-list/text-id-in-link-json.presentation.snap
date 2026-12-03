@@ -3,28 +3,28 @@ scenario: env-list/text-id-in-link-json
 --- stdout
 [
   {
-    "id": 4101,
-    "name": "API_TOKEN",
-    "value": "",
-    "secret": true
+    "Id": 4101,
+    "Name": "API_TOKEN",
+    "Value": "",
+    "Secret": true
   },
   {
-    "id": 4001,
-    "name": "GREETING",
-    "value": "hello",
-    "secret": false
+    "Id": 4001,
+    "Name": "GREETING",
+    "Value": "hello",
+    "Secret": false
   },
   {
-    "id": 4002,
-    "name": "Mixed_Case",
-    "value": "",
-    "secret": false
+    "Id": 4002,
+    "Name": "Mixed_Case",
+    "Value": "",
+    "Secret": false
   },
   {
-    "id": 4003,
-    "name": "REGION",
-    "value": "",
-    "secret": false
+    "Id": 4003,
+    "Name": "REGION",
+    "Value": "",
+    "Secret": false
   }
 ]
 

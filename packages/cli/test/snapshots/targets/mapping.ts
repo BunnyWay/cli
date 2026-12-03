@@ -24,72 +24,72 @@ export const DROPPED = {
 /** Old key to new key, per object. A key in neither this table nor `DROPPED` fails the mapping. */
 export const RENAMED = {
   script: {
-    Id: "id",
-    Name: "name",
-    ScriptType: "type",
-    LastModified: "lastModified",
-    DefaultHostname: "defaultHostname",
-    SystemHostname: "systemHostname",
-    CurrentReleaseId: "currentReleaseId",
-    LinkedPullZones: "pullZones",
-    Integration: "integration",
-    IntegrationId: "integration.id",
-    RepositoryId: "integration.repositoryId",
-    MonthlyRequestCount: "monthlyRequests",
-    MonthlyCpuTime: "monthlyCpuTimeMs",
-    MonthlyCost: "monthlyCost",
-    EdgeScriptVariables: "variables",
-    Hostnames: "hostnames",
+    Id: "Id",
+    Name: "Name",
+    ScriptType: "Type",
+    LastModified: "LastModified",
+    DefaultHostname: "DefaultHostname",
+    SystemHostname: "SystemHostname",
+    CurrentReleaseId: "CurrentReleaseId",
+    LinkedPullZones: "PullZones",
+    Integration: "Integration",
+    IntegrationId: "Integration.Id",
+    RepositoryId: "Integration.RepositoryId",
+    MonthlyRequestCount: "MonthlyRequests",
+    MonthlyCpuTime: "MonthlyCpuTimeMs",
+    MonthlyCost: "MonthlyCost",
+    EdgeScriptVariables: "Variables",
+    Hostnames: "Hostnames",
   },
-  pullZone: { Id: "id", PullZoneName: "name", DefaultHostname: "hostname" },
+  pullZone: { Id: "Id", PullZoneName: "Name", DefaultHostname: "Hostname" },
   repository: {
-    Id: "id",
-    Name: "name",
-    Private: "private",
-    TemplateUrl: "templateUrl",
+    Id: "Id",
+    Name: "Name",
+    Private: "Private",
+    TemplateUrl: "TemplateUrl",
   },
   deploy: {
-    Branch: "branch",
-    InstallCommand: "installCommand",
-    BuildCommand: "buildCommand",
-    EntryFile: "entryFile",
-    CreateWorkflow: "createWorkflow",
+    Branch: "Branch",
+    InstallCommand: "InstallCommand",
+    BuildCommand: "BuildCommand",
+    EntryFile: "EntryFile",
+    CreateWorkflow: "CreateWorkflow",
   },
   variable: {
-    Id: "id",
-    Name: "name",
-    DefaultValue: "defaultValue",
-    Required: "required",
+    Id: "Id",
+    Name: "Name",
+    DefaultValue: "DefaultValue",
+    Required: "Required",
   },
   hostname: {
-    Id: "id",
-    Value: "hostname",
-    IsSystemHostname: "system",
-    IsManagedHostname: "managed",
-    HasCertificate: "ssl",
-    ForceSSL: "forceSSL",
-    CertificateProvisionType: "certificateProvisionType",
-    CertificateKeyType: "certificateKeyType",
+    Id: "Id",
+    Value: "Hostname",
+    IsSystemHostname: "System",
+    IsManagedHostname: "Managed",
+    HasCertificate: "Ssl",
+    ForceSSL: "ForceSSL",
+    CertificateProvisionType: "CertificateProvisionType",
+    CertificateKeyType: "CertificateKeyType",
   },
   release: {
-    Id: "id",
-    Uuid: "uuid",
-    Status: "status",
-    Author: "author",
-    AuthorEmail: "authorEmail",
-    Note: "note",
-    CommitSha: "commitSha",
-    DateReleased: "releasedAt",
-    DatePublished: "publishedAt",
+    Id: "Id",
+    Uuid: "Uuid",
+    Status: "Status",
+    Author: "Author",
+    AuthorEmail: "AuthorEmail",
+    Note: "Note",
+    CommitSha: "CommitSha",
+    DateReleased: "ReleasedAt",
+    DatePublished: "PublishedAt",
   },
   statistics: {
-    TotalRequestsServed: "totalRequests",
-    TotalCpuUsed: "totalCpuTimeMs",
-    AverageCpuTimePerExecution: "averageCpuTimeMs",
-    TotalMonthlyCost: "totalMonthlyCost",
-    RequestsServedChart: "buckets[].requests",
-    AverageCpuTimeChart: "buckets[].averageCpuTimeMs",
-    TotalCpuTimeChart: "buckets[].totalCpuTimeMs",
+    TotalRequestsServed: "TotalRequests",
+    TotalCpuUsed: "TotalCpuTimeMs",
+    AverageCpuTimePerExecution: "AverageCpuTimeMs",
+    TotalMonthlyCost: "TotalMonthlyCost",
+    RequestsServedChart: "Buckets[].Requests",
+    AverageCpuTimeChart: "Buckets[].AverageCpuTimeMs",
+    TotalCpuTimeChart: "Buckets[].TotalCpuTimeMs",
   },
 } as const;
 
@@ -144,30 +144,30 @@ export function mapScript(old: Json): Json {
   const repository = integration?.RepositorySettings as Json | null | undefined;
   const deploy = integration?.DeployConfiguration as Json | null | undefined;
   const mapped: Json = {
-    id: old.Id,
-    name: old.Name,
-    type: word(SCRIPT_TYPES, old.ScriptType),
-    lastModified: instant(old.LastModified),
-    defaultHostname: old.DefaultHostname ?? null,
-    systemHostname: old.SystemHostname ?? null,
-    currentReleaseId: old.CurrentReleaseId ?? null,
-    pullZones: ((old.LinkedPullZones as Json[] | null) ?? []).map((zone) =>
+    Id: old.Id,
+    Name: old.Name,
+    Type: word(SCRIPT_TYPES, old.ScriptType),
+    LastModified: instant(old.LastModified),
+    DefaultHostname: old.DefaultHostname ?? null,
+    SystemHostname: old.SystemHostname ?? null,
+    CurrentReleaseId: old.CurrentReleaseId ?? null,
+    PullZones: ((old.LinkedPullZones as Json[] | null) ?? []).map((zone) =>
       rename(zone, RENAMED.pullZone),
     ),
-    integration:
+    Integration:
       old.IntegrationId == null
         ? null
         : {
-            id: old.IntegrationId,
-            repositoryId: old.RepositoryId ?? null,
-            repository: repository
+            Id: old.IntegrationId,
+            RepositoryId: old.RepositoryId ?? null,
+            Repository: repository
               ? rename(repository, RENAMED.repository)
               : null,
-            deploy: deploy ? rename(deploy, RENAMED.deploy) : null,
+            Deploy: deploy ? rename(deploy, RENAMED.deploy) : null,
           },
-    monthlyRequests: old.MonthlyRequestCount,
-    monthlyCpuTimeMs: old.MonthlyCpuTime,
-    monthlyCost: old.MonthlyCost,
+    MonthlyRequests: old.MonthlyRequestCount,
+    MonthlyCpuTimeMs: old.MonthlyCpuTime,
+    MonthlyCost: old.MonthlyCost,
   };
   return mapped;
 }
@@ -175,42 +175,42 @@ export function mapScript(old: Json): Json {
 export function mapHostname(old: Json): Json {
   accountFor(old, RENAMED.hostname);
   return {
-    id: old.Id,
-    hostname: old.Value,
-    system: old.IsSystemHostname,
-    managed: old.IsManagedHostname,
-    ssl: old.HasCertificate,
-    forceSSL: old.ForceSSL,
-    certificateProvisionType: word(
+    Id: old.Id,
+    Hostname: old.Value,
+    System: old.IsSystemHostname,
+    Managed: old.IsManagedHostname,
+    Ssl: old.HasCertificate,
+    ForceSSL: old.ForceSSL,
+    CertificateProvisionType: word(
       PROVISION_TYPES,
       old.CertificateProvisionType,
     ),
-    certificateKeyType: word(KEY_TYPES, old.CertificateKeyType),
+    CertificateKeyType: word(KEY_TYPES, old.CertificateKeyType),
   };
 }
 
 export function mapShow(old: Json): Json {
   return {
     ...mapScript(old),
-    variables: ((old.EdgeScriptVariables as Json[] | null) ?? []).map(
+    Variables: ((old.EdgeScriptVariables as Json[] | null) ?? []).map(
       (variable) => rename(variable, RENAMED.variable),
     ),
-    hostnames: (old.Hostnames as Json[]).map(mapHostname),
+    Hostnames: (old.Hostnames as Json[]).map(mapHostname),
   };
 }
 
 export function mapRelease(old: Json): Json {
   accountFor(old, RENAMED.release, DROPPED.release);
   return {
-    id: old.Id,
-    uuid: old.Uuid ?? null,
-    status: old.Status === 1 ? "live" : "archived",
-    author: old.Author ?? null,
-    authorEmail: old.AuthorEmail ?? null,
-    note: old.Note ?? null,
-    commitSha: old.CommitSha ?? null,
-    releasedAt: instant(old.DateReleased),
-    publishedAt: instant(old.DatePublished),
+    Id: old.Id,
+    Uuid: old.Uuid ?? null,
+    Status: old.Status === 1 ? "live" : "archived",
+    Author: old.Author ?? null,
+    AuthorEmail: old.AuthorEmail ?? null,
+    Note: old.Note ?? null,
+    CommitSha: old.CommitSha ?? null,
+    ReleasedAt: instant(old.DateReleased),
+    PublishedAt: instant(old.DatePublished),
   };
 }
 
@@ -239,18 +239,18 @@ export function mapStats(old: Json, args: string[]): Json {
     ]),
   ].sort();
   return {
-    from: statsInstant(flag(args, "--from")),
-    to: statsInstant(flag(args, "--to")),
-    hourly: args.includes("--hourly"),
-    totalRequests: old.TotalRequestsServed,
-    totalCpuTimeMs: old.TotalCpuUsed,
-    averageCpuTimeMs: old.AverageCpuTimePerExecution,
-    totalMonthlyCost: old.TotalMonthlyCost,
-    buckets: keys.map((time) => ({
-      time,
-      requests: requests[time] ?? null,
-      averageCpuTimeMs: average[time] ?? null,
-      totalCpuTimeMs: total[time] ?? null,
+    From: statsInstant(flag(args, "--from")),
+    To: statsInstant(flag(args, "--to")),
+    Hourly: args.includes("--hourly"),
+    TotalRequests: old.TotalRequestsServed,
+    TotalCpuTimeMs: old.TotalCpuUsed,
+    AverageCpuTimeMs: old.AverageCpuTimePerExecution,
+    TotalMonthlyCost: old.TotalMonthlyCost,
+    Buckets: keys.map((time) => ({
+      Time: time,
+      Requests: requests[time] ?? null,
+      AverageCpuTimeMs: average[time] ?? null,
+      TotalCpuTimeMs: total[time] ?? null,
     })),
   };
 }
@@ -258,7 +258,19 @@ export function mapStats(old: Json, args: string[]): Json {
 /** `create` and `init`: `scriptType` becomes `type`, every other key unchanged. */
 function typeAsWord(old: Json): Json {
   const { scriptType, ...rest } = old;
-  return { ...rest, type: word(SCRIPT_TYPES, scriptType) };
+  return pascal({ ...rest, type: word(SCRIPT_TYPES, scriptType) }) as Json;
+}
+
+/** The first letter of every key in capitals, at every depth (the owner's ruling of 2026-11-27). Written here, like the rest of the mapping, from nothing in `src/`. */
+function pascal(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(pascal);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, held]) => [
+      key.slice(0, 1).toUpperCase() + key.slice(1),
+      pascal(held),
+    ]),
+  );
 }
 
 /** Which document a scenario prints, from its arguments. */
@@ -304,7 +316,7 @@ export function toTarget(
     case "create":
       return typeAsWord(today as Json);
     case "init":
-      return { ...typeAsWord(today as Json), dependenciesInstalled: installed };
+      return { ...typeAsWord(today as Json), DependenciesInstalled: installed };
     default:
       throw new Error(`mapping: ${scenario.id} prints no redefined document`);
   }

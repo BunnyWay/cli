@@ -3,11 +3,11 @@ scenario: init/middleware-template
 --- stdout
 
 {
-  "directory": "mw",
-  "type": "middleware",
-  "template": "Simple Middleware",
-  "githubActions": false,
-  "dependenciesInstalled": true
+  "Directory": "mw",
+  "Type": "middleware",
+  "Template": "Simple Middleware",
+  "GithubActions": false,
+  "DependenciesInstalled": true
 }
 
 --- stderr

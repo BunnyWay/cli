@@ -1,7 +1,7 @@
 scenario: domains-add/ssl-refused-json
 harness: spawned
 argv: scripts domains add plain.example.org 1001 --ssl --output json
-declared changes: D20
+declared changes: D20, D29
 
 exit: 1
 
@@ -19,10 +19,10 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "cnameTarget": "alpha-zone.b-cdn.test",
-    "forceSSL": false,
-    "hostname": "plain.example.org",
-    "pullZoneId": 2001,
-    "ssl": false,
-    "sslError": "The domain plain.example.org is not pointing to our servers."
+    "CnameTarget": "alpha-zone.b-cdn.test",
+    "ForceSSL": false,
+    "Hostname": "plain.example.org",
+    "PullZoneId": 2001,
+    "Ssl": false,
+    "SslError": "The domain plain.example.org is not pointing to our servers."
   }

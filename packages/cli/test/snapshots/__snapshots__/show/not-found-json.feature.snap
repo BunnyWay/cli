@@ -1,7 +1,7 @@
 scenario: show/not-found-json
 harness: spawned
 argv: scripts show 1999 --output json
-declared changes: D21
+declared changes: D21, D29
 
 exit: 1
 
@@ -15,7 +15,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "field": "EdgeScript",
-    "status": 404
+    "Error": "<wording>",
+    "Field": "EdgeScript",
+    "Status": 404
   }

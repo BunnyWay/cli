@@ -1,7 +1,7 @@
 scenario: domains-list/json
 harness: spawned
 argv: scripts domains list 1001 --output json
-declared changes: D1
+declared changes: D1, D29
 
 exit: 0
 
@@ -17,33 +17,33 @@ files: (none)
 json document, keys sorted:
   [
     {
-      "certificateKeyType": "ecdsa",
-      "certificateProvisionType": "managed",
-      "forceSSL": false,
-      "hostname": "alpha-zone.b-cdn.test",
-      "id": 6001,
-      "managed": false,
-      "ssl": true,
-      "system": true
+      "CertificateKeyType": "ecdsa",
+      "CertificateProvisionType": "managed",
+      "ForceSSL": false,
+      "Hostname": "alpha-zone.b-cdn.test",
+      "Id": 6001,
+      "Managed": false,
+      "Ssl": true,
+      "System": true
     },
     {
-      "certificateKeyType": "ecdsa",
-      "certificateProvisionType": "unknown",
-      "forceSSL": false,
-      "hostname": "plain.example.org",
-      "id": 6002,
-      "managed": true,
-      "ssl": false,
-      "system": false
+      "CertificateKeyType": "ecdsa",
+      "CertificateProvisionType": "unknown",
+      "ForceSSL": false,
+      "Hostname": "plain.example.org",
+      "Id": 6002,
+      "Managed": true,
+      "Ssl": false,
+      "System": false
     },
     {
-      "certificateKeyType": "rsa",
-      "certificateProvisionType": "dns01",
-      "forceSSL": true,
-      "hostname": "shop.example.com",
-      "id": 6003,
-      "managed": false,
-      "ssl": true,
-      "system": false
+      "CertificateKeyType": "rsa",
+      "CertificateProvisionType": "dns01",
+      "ForceSSL": true,
+      "Hostname": "shop.example.com",
+      "Id": 6003,
+      "Managed": false,
+      "Ssl": true,
+      "System": false
     }
   ]

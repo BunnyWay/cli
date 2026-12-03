@@ -1,7 +1,7 @@
 scenario: domains-add/ssl-force-refused-uncertified-json
 harness: spawned
 argv: scripts domains add plain.example.org 1001 --ssl --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 1
 
@@ -21,10 +21,10 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "cnameTarget": "alpha-zone.b-cdn.test",
-    "forceSSL": false,
-    "hostname": "plain.example.org",
-    "pullZoneId": 2001,
-    "ssl": false,
-    "sslError": "The requested hostname does not support SSL"
+    "CnameTarget": "alpha-zone.b-cdn.test",
+    "ForceSSL": false,
+    "Hostname": "plain.example.org",
+    "PullZoneId": 2001,
+    "Ssl": false,
+    "SslError": "The requested hostname does not support SSL"
   }

@@ -3,71 +3,71 @@ document: show
 origin: written by hand from plan 4.2, before any code
 
 {
-  "id": 1001,
-  "name": "alpha-standalone",
-  "type": "standalone",
-  "lastModified": "2026-03-04T05:06:07.891Z",
-  "defaultHostname": "https://alpha-default.b-cdn.test",
-  "systemHostname": "https://alpha-system.bunny.test",
-  "currentReleaseId": 3003,
-  "pullZones": [
-    { "id": 2001, "name": "alpha-zone", "hostname": "https://alpha-zone.b-cdn.test" }
+  "Id": 1001,
+  "Name": "alpha-standalone",
+  "Type": "standalone",
+  "LastModified": "2026-03-04T05:06:07.891Z",
+  "DefaultHostname": "https://alpha-default.b-cdn.test",
+  "SystemHostname": "https://alpha-system.bunny.test",
+  "CurrentReleaseId": 3003,
+  "PullZones": [
+    { "Id": 2001, "Name": "alpha-zone", "Hostname": "https://alpha-zone.b-cdn.test" }
   ],
-  "integration": {
-    "id": 5001,
-    "repositoryId": 5201,
-    "repository": {
-      "id": 5101,
-      "name": "example-org/alpha-repo",
-      "private": true,
-      "templateUrl": "https://github.example/example-org/template"
+  "Integration": {
+    "Id": 5001,
+    "RepositoryId": 5201,
+    "Repository": {
+      "Id": 5101,
+      "Name": "example-org/alpha-repo",
+      "Private": true,
+      "TemplateUrl": "https://github.example/example-org/template"
     },
-    "deploy": {
-      "branch": "release",
-      "installCommand": "pnpm install --frozen-lockfile",
-      "buildCommand": "pnpm run build",
-      "entryFile": "dist/worker.js",
-      "createWorkflow": true
+    "Deploy": {
+      "Branch": "release",
+      "InstallCommand": "pnpm install --frozen-lockfile",
+      "BuildCommand": "pnpm run build",
+      "EntryFile": "dist/worker.js",
+      "CreateWorkflow": true
     }
   },
-  "monthlyRequests": 67890,
-  "monthlyCpuTimeMs": 4321,
-  "monthlyCost": 12.345,
-  "variables": [
-    { "id": 4001, "name": "GREETING", "defaultValue": "hello", "required": true },
-    { "id": 4002, "name": "Mixed_Case", "defaultValue": "", "required": false },
-    { "id": 4003, "name": "REGION", "defaultValue": null, "required": false }
+  "MonthlyRequests": 67890,
+  "MonthlyCpuTimeMs": 4321,
+  "MonthlyCost": 12.345,
+  "Variables": [
+    { "Id": 4001, "Name": "GREETING", "DefaultValue": "hello", "Required": true },
+    { "Id": 4002, "Name": "Mixed_Case", "DefaultValue": "", "Required": false },
+    { "Id": 4003, "Name": "REGION", "DefaultValue": null, "Required": false }
   ],
-  "hostnames": [
+  "Hostnames": [
     {
-      "id": 6001,
-      "hostname": "alpha-zone.b-cdn.test",
-      "system": true,
-      "managed": false,
-      "ssl": true,
-      "forceSSL": false,
-      "certificateProvisionType": "managed",
-      "certificateKeyType": "ecdsa"
+      "Id": 6001,
+      "Hostname": "alpha-zone.b-cdn.test",
+      "System": true,
+      "Managed": false,
+      "Ssl": true,
+      "ForceSSL": false,
+      "CertificateProvisionType": "managed",
+      "CertificateKeyType": "ecdsa"
     },
     {
-      "id": 6002,
-      "hostname": "plain.example.org",
-      "system": false,
-      "managed": true,
-      "ssl": false,
-      "forceSSL": false,
-      "certificateProvisionType": "unknown",
-      "certificateKeyType": "ecdsa"
+      "Id": 6002,
+      "Hostname": "plain.example.org",
+      "System": false,
+      "Managed": true,
+      "Ssl": false,
+      "ForceSSL": false,
+      "CertificateProvisionType": "unknown",
+      "CertificateKeyType": "ecdsa"
     },
     {
-      "id": 6003,
-      "hostname": "shop.example.com",
-      "system": false,
-      "managed": false,
-      "ssl": true,
-      "forceSSL": true,
-      "certificateProvisionType": "dns01",
-      "certificateKeyType": "rsa"
+      "Id": 6003,
+      "Hostname": "shop.example.com",
+      "System": false,
+      "Managed": false,
+      "Ssl": true,
+      "ForceSSL": true,
+      "CertificateProvisionType": "dns01",
+      "CertificateKeyType": "rsa"
     }
   ]
 }

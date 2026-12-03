@@ -51,3 +51,6 @@ bsql
 
 # Throwaway local testing
 .test
+
+# Review verdicts (local, see CLAUDE.md "Review")
+.reviews/

@@ -1,7 +1,7 @@
 scenario: list/rejected-key-json
 harness: spawned
 argv: scripts list --output json --api-key not-a-known-key
-declared changes: (none)
+declared changes: D29
 
 exit: 1
 
@@ -15,7 +15,7 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "hint": "<wording>",
-    "status": 401
+    "Error": "<wording>",
+    "Hint": "<wording>",
+    "Status": 401
   }

@@ -1,7 +1,7 @@
 scenario: env-remove/named-under-json-at-terminal
 harness: in-process
 argv: scripts env remove GREETING --id 1001 --output json
-declared changes: D4
+declared changes: D4, D29
 terminal: yes
 answers: []
 prompts opened, in order: (none)
@@ -19,6 +19,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "hint": "<wording>"
+    "Error": "<wording>",
+    "Hint": "<wording>"
   }

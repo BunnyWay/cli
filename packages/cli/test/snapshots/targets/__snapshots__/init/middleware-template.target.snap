@@ -3,9 +3,9 @@ document: init
 origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
 
 {
-  "dependenciesInstalled": true,
-  "directory": "mw",
-  "githubActions": false,
-  "template": "Simple Middleware",
-  "type": "middleware"
+  "DependenciesInstalled": true,
+  "Directory": "mw",
+  "GithubActions": false,
+  "Template": "Simple Middleware",
+  "Type": "middleware"
 }

@@ -1,7 +1,7 @@
 scenario: create/domain-zone-drift-json
 harness: spawned
 argv: scripts create my-script --type standalone --domain shop.example.net --output json
-declared changes: D1, D16, D27
+declared changes: D1, D16, D27, D29
 
 exit: 1
 
@@ -26,11 +26,11 @@ files:
       | 
 json document, keys sorted:
   {
-    "customDomain": null,
-    "customDomainError": "Added shop.example.net to pull zone 9002, but couldn't read the zone afterwards: The API answered pullZonePublicIndex with HTTP 200 in a form this version of the CLI does not expect.",
-    "hostname": "https://my-script-zone.bunny-run.test",
-    "id": 9001,
-    "linked": true,
-    "name": "my-script",
-    "type": "standalone"
+    "CustomDomain": null,
+    "CustomDomainError": "Added shop.example.net to pull zone 9002, but couldn't read the zone afterwards: The API answered pullZonePublicIndex with HTTP 200 in a form this version of the CLI does not expect.",
+    "Hostname": "https://my-script-zone.bunny-run.test",
+    "Id": 9001,
+    "Linked": true,
+    "Name": "my-script",
+    "Type": "standalone"
   }

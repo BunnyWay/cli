@@ -1,7 +1,7 @@
 scenario: env-push/broken-json
 harness: spawned
 argv: scripts env push --all --id 1001 --output json
-declared changes: D19
+declared changes: D19, D29
 
 exit: 1
 
@@ -18,6 +18,6 @@ files:
       | 
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "status": 200
+    "Error": "<wording>",
+    "Status": 200
   }

@@ -1,7 +1,7 @@
 scenario: domains-add/already-attached-json
 harness: spawned
 argv: scripts domains add PLAIN.example.org 1001 --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -18,10 +18,10 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "cnameTarget": "alpha-zone.b-cdn.test",
-    "forceSSL": false,
-    "hostname": "PLAIN.example.org",
-    "pullZoneId": 2001,
-    "ssl": false,
-    "sslError": null
+    "CnameTarget": "alpha-zone.b-cdn.test",
+    "ForceSSL": false,
+    "Hostname": "PLAIN.example.org",
+    "PullZoneId": 2001,
+    "Ssl": false,
+    "SslError": null
   }

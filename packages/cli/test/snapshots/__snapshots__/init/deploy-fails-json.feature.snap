@@ -1,7 +1,7 @@
 scenario: init/deploy-fails-json
 harness: spawned
 argv: scripts init --name my-script --type standalone --deploy --skip-install --output json
-declared changes: D1, D4
+declared changes: D1, D4, D29
 
 exit: 0
 
@@ -32,9 +32,9 @@ files:
       | 
 json document, keys sorted:
   {
-    "dependenciesInstalled": false,
-    "directory": "my-script",
-    "githubActions": false,
-    "template": "Empty",
-    "type": "standalone"
+    "DependenciesInstalled": false,
+    "Directory": "my-script",
+    "GithubActions": false,
+    "Template": "Empty",
+    "Type": "standalone"
   }

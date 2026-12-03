@@ -2,12 +2,12 @@ scenario: create/name-from-directory
 
 --- stdout
 {
-  "id": 9001,
-  "name": "dir-named-script",
-  "type": "standalone",
-  "hostname": "https://dir-named-script-zone.bunny-run.test",
-  "linked": true,
-  "customDomain": null
+  "Id": 9001,
+  "Name": "dir-named-script",
+  "Type": "standalone",
+  "Hostname": "https://dir-named-script-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": null
 }
 
 --- stderr

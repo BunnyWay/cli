@@ -1,7 +1,7 @@
 scenario: domains-add/normalised
 harness: spawned
 argv: scripts domains add  https://New.Example.net/  1001 --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 0
 
@@ -18,10 +18,10 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "cnameTarget": "alpha-zone.b-cdn.test",
-    "forceSSL": false,
-    "hostname": "New.Example.net",
-    "pullZoneId": 2001,
-    "ssl": false,
-    "sslError": null
+    "CnameTarget": "alpha-zone.b-cdn.test",
+    "ForceSSL": false,
+    "Hostname": "New.Example.net",
+    "PullZoneId": 2001,
+    "Ssl": false,
+    "SslError": null
   }

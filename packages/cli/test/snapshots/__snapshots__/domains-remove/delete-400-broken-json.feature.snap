@@ -1,7 +1,7 @@
 scenario: domains-remove/delete-400-broken-json
 harness: spawned
 argv: scripts domains remove plain.example.org 1001 --force --output json
-declared changes: (none)
+declared changes: D29
 
 exit: 1
 
@@ -18,6 +18,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "status": 400
+    "Error": "<wording>",
+    "Status": 400
   }

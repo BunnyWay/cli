@@ -2,12 +2,12 @@ scenario: domains-add/ssl-check-unreadable-json
 
 --- stdout
 {
-  "hostname": "new.example.net",
-  "pullZoneId": 2001,
-  "cnameTarget": "alpha-zone.b-cdn.test",
-  "ssl": true,
-  "forceSSL": true,
-  "sslError": null
+  "Hostname": "new.example.net",
+  "PullZoneId": 2001,
+  "CnameTarget": "alpha-zone.b-cdn.test",
+  "Ssl": true,
+  "ForceSSL": true,
+  "SslError": null
 }
 
 --- stderr

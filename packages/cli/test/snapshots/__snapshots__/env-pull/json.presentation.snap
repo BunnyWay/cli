@@ -3,16 +3,16 @@ scenario: env-pull/json
 --- stdout
 [
   {
-    "name": "GREETING",
-    "value": "hello"
+    "Name": "GREETING",
+    "Value": "hello"
   },
   {
-    "name": "Mixed_Case",
-    "value": ""
+    "Name": "Mixed_Case",
+    "Value": ""
   },
   {
-    "name": "REGION",
-    "value": ""
+    "Name": "REGION",
+    "Value": ""
   }
 ]
 

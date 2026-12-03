@@ -1,7 +1,7 @@
 scenario: show/bare-script-json
 harness: spawned
 argv: scripts show 1003 --output json
-declared changes: D1
+declared changes: D1, D29
 
 exit: 0
 
@@ -15,18 +15,18 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "currentReleaseId": null,
-    "defaultHostname": null,
-    "hostnames": [],
-    "id": 1003,
-    "integration": null,
-    "lastModified": "2025-12-31T23:59:59.000Z",
-    "monthlyCost": 0,
-    "monthlyCpuTimeMs": 0,
-    "monthlyRequests": 0,
-    "name": "gamma-bare",
-    "pullZones": [],
-    "systemHostname": null,
-    "type": "standalone",
-    "variables": []
+    "CurrentReleaseId": null,
+    "DefaultHostname": null,
+    "Hostnames": [],
+    "Id": 1003,
+    "Integration": null,
+    "LastModified": "2025-12-31T23:59:59.000Z",
+    "MonthlyCost": 0,
+    "MonthlyCpuTimeMs": 0,
+    "MonthlyRequests": 0,
+    "Name": "gamma-bare",
+    "PullZones": [],
+    "SystemHostname": null,
+    "Type": "standalone",
+    "Variables": []
   }

@@ -1,7 +1,7 @@
 scenario: domains-list/zone-broken-json
 
 --- stdout
-{"error":"API returned a 200 response that is not valid JSON.","status":200}
+{"Error":"API returned a 200 response that is not valid JSON.","Status":200}
 
 --- stderr
 

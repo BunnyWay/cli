@@ -1,7 +1,7 @@
 scenario: link/no-id-json-logged-out
 
 --- stdout
-{"error":"Not logged in.","hint":"Run \"bunny login\" to authenticate."}
+{"Error":"Not logged in.","Hint":"Run \"bunny login\" to authenticate."}
 
 --- stderr
 

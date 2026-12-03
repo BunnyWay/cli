@@ -3,11 +3,11 @@ scenario: init/custom-repo-no-terminal-json
 --- stdout
 
 {
-  "directory": "my-script",
-  "type": "standalone",
-  "template": "Custom",
-  "githubActions": false,
-  "dependenciesInstalled": false
+  "Directory": "my-script",
+  "Type": "standalone",
+  "Template": "Custom",
+  "GithubActions": false,
+  "DependenciesInstalled": false
 }
 
 --- stderr

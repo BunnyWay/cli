@@ -1,7 +1,7 @@
 scenario: create/answer-without-id-json
 harness: spawned
 argv: scripts create my-script --type standalone --no-link --output json
-declared changes: D16
+declared changes: D16, D29
 
 exit: 1
 
@@ -16,6 +16,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "hint": "<wording>"
+    "Error": "<wording>",
+    "Hint": "<wording>"
   }

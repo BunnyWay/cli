@@ -2,9 +2,9 @@ scenario: deploy/answers-200
 
 --- stdout
 {
-  "id": 1001,
-  "file": "dist/index.js",
-  "published": true
+  "Id": 1001,
+  "File": "dist/index.js",
+  "Published": true
 }
 
 --- stderr

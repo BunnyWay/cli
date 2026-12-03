@@ -1,7 +1,7 @@
 scenario: delete/no-force-no-terminal-json
 
 --- stdout
-{"error":"Deleting \"gamma-bare\" needs a confirmation prompt.","hint":"Re-run with --force to delete non-interactively."}
+{"Error":"Deleting \"gamma-bare\" needs a confirmation prompt.","Hint":"Re-run with --force to delete non-interactively."}
 
 --- stderr
 
