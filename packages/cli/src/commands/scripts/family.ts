@@ -1,6 +1,10 @@
-import type { UnsafeProjectPath } from "@bunny.net/effect-kit";
+import type {
+  ProjectFileUnavailable,
+  UnsafeProjectPath,
+} from "@bunny.net/effect-kit";
 import {
   type NoLinkedScript,
+  projectLayer,
   type ScriptNotFound,
   scriptingLayer,
 } from "@bunny.net/scripting";
@@ -72,6 +76,9 @@ const familyErrors = {
   UnsafeProjectPath: (failure: UnsafeProjectPath) => ({
     message: `Refusing to write ${failure.path}: it leads outside the project.`,
   }),
+  ProjectFileUnavailable: (failure: ProjectFileUnavailable) => ({
+    message: `Could not ${failure.operation} ${failure.path} (${failure.code}).`,
+  }),
 };
 
 /**
@@ -85,6 +92,8 @@ export const scripts = effectCommands({
       Layer.mergeAll(
         scriptingLayer(accountAccess(BUNNY_API_URL)),
         pullZoneLayer(accountAccess(BUNNY_API_URL)),
+        // The manager that started the CLI (`bunx`, `npx`), which `init` prefers for a new project's install.
+        projectLayer(process.env.npm_config_user_agent),
         TlsProbeLive,
         DnsResolverLive,
         bunnyDnsLive(args),
@@ -98,6 +107,8 @@ export const scripts = effectCommands({
 type FamilyWorded =
   | ScriptNotFound
   | PullZoneNotFound
+  | UnsafeProjectPath
+  | ProjectFileUnavailable
   | Exclude<SharedFailure, LegacyFailure>;
 
 /**

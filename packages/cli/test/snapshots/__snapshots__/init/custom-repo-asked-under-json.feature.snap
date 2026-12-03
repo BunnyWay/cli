@@ -1,11 +1,10 @@
 scenario: init/custom-repo-asked-under-json
 harness: in-process
 argv: scripts init --name my-script --template-repo example-org/custom-template --output json
-declared changes: D1, D4, D12
+declared changes: D1, D4
 terminal: yes
-answers: [true]
-prompts opened, in order:
-  confirm: Install dependencies?
+answers: []
+prompts opened, in order: (none)
 
 exit: 0
 
@@ -13,9 +12,7 @@ writes, in order: (none)
 reads, as a set: (none)
 credentials seen by the API: (none)
 network refused: (none)
-processes started:
-  bun --version | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=present BUNNYNET_API_URL=present SNAPSHOT_CALLER_VAR=absent
-  bun install | cwd=<SANDBOX>/work/my-script | BUNNYNET_API_KEY=present BUNNYNET_API_URL=present SNAPSHOT_CALLER_VAR=absent
+processes started: (none)
 files:
   my-script/.bunny/script.json 600
       | {
@@ -35,8 +32,9 @@ files:
       | 
 json document, keys sorted:
   {
+    "dependenciesInstalled": false,
     "directory": "my-script",
     "githubActions": false,
-    "scriptType": 1,
-    "template": "Custom"
+    "template": "Custom",
+    "type": "standalone"
   }

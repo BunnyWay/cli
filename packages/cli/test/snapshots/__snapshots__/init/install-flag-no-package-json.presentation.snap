@@ -1,0 +1,19 @@
+scenario: init/install-flag-no-package-json
+
+--- stdout
+
+{
+  "directory": "my-script",
+  "type": "standalone",
+  "template": "Custom",
+  "githubActions": false,
+  "dependenciesInstalled": false
+}
+
+--- stderr
+✓ Created project from "Custom" template.
+✓ Initialized git repository.
+✓ Project created in my-script
+  cd my-script
+
+--- end

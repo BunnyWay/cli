@@ -1,9 +1,9 @@
 scenario: init/wizard-ci-and-deploy
 harness: in-process
 argv: scripts init
-declared changes: (none)
+declared changes: D28
 terminal: yes
-answers: ["wizard-script",1,{"name":"Empty","description":"An empty Edge Script project","repo":"https://github.com/BunnyWay/es-empty-script","scriptType":1},true,false,true,"",false]
+answers: ["wizard-script","standalone","Empty",true,false,true,"",false]
 prompts opened, in order:
   text: Project directory name:
   select: Script type:

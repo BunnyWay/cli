@@ -1,0 +1,9 @@
+scenario: init/name-twice
+
+--- stdout
+
+--- stderr
+✖ --name was given more than once.
+Pass it once.
+
+--- end

@@ -1,3 +1,4 @@
+import { ProcessRunner } from "@bunny.net/effect-kit";
 import {
   type ApiAccess,
   apiClient,
@@ -7,6 +8,12 @@ import type { HttpClient } from "@effect/platform";
 import { Context, Effect, Layer } from "effect";
 import { httpEnvironmentRepository } from "./environment/adapters/http-environment-repository.ts";
 import { EnvironmentRepository } from "./environment/ports/environment-repository.ts";
+import { fsProjectFiles } from "./project/adapters/fs-project-files.ts";
+import { gitTemplateSource } from "./project/adapters/git-template-source.ts";
+import { probingPackageManagers } from "./project/adapters/probing-package-managers.ts";
+import { PackageManagers } from "./project/ports/package-managers.ts";
+import { ProjectFiles } from "./project/ports/project-files.ts";
+import { TemplateSource } from "./project/ports/template-source.ts";
 import { httpReleaseRepository } from "./release/adapters/http-release-repository.ts";
 import { ReleaseRepository } from "./release/ports/release-repository.ts";
 import { ComputeApi } from "./script/adapters/compute-api.ts";
@@ -40,6 +47,27 @@ export const scriptingLayer = <R>(
         Context.add(StatisticsRepository, httpStatisticsRepository(compute)),
         Context.add(ReleaseRepository, httpReleaseRepository(compute)),
         Context.add(ScriptCode, httpScriptCode(compute)),
+      ),
+    ),
+  );
+
+/** The ports of this package that reach the machine and not the account: what making a project needs. */
+export type ProjectServices = TemplateSource | ProjectFiles | PackageManagers;
+
+/**
+ * The project ports on this machine: `git`, the file system, and the
+ * package managers found by running them. `userAgent` is the caller's
+ * `npm_config_user_agent`, which names the manager that started the CLI.
+ * Every process goes through the host's `ProcessRunner`.
+ */
+export const projectLayer = (
+  userAgent: string | undefined,
+): Layer.Layer<ProjectServices, never, ProcessRunner> =>
+  Layer.effectContext(
+    Effect.map(ProcessRunner, (runner) =>
+      Context.make(TemplateSource, gitTemplateSource(runner)).pipe(
+        Context.add(ProjectFiles, fsProjectFiles),
+        Context.add(PackageManagers, probingPackageManagers(runner, userAgent)),
       ),
     ),
   );

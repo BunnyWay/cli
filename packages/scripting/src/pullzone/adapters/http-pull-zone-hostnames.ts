@@ -14,6 +14,7 @@ import {
   keyWithCode,
   PullZoneNotFound,
   provisionWithCode,
+  spentHostname,
   systemFirst,
   type ZoneHostname,
 } from "../domain/hostname.ts";
@@ -142,8 +143,9 @@ export const httpPullZoneHostnames = (
           ),
         );
       }),
-    remove: ({ attached }) =>
+    remove: (removable) =>
       Effect.gen(function* () {
+        const { attached } = spentHostname(removable);
         const api = yield* core;
         yield* doneOnAnySuccess(
           withApiFailures(
@@ -154,8 +156,9 @@ export const httpPullZoneHostnames = (
           ),
         );
       }),
-    setForceSsl: (hostname, on) =>
+    setForceSsl: (given, on) =>
       Effect.gen(function* () {
+        const hostname = spentHostname(given);
         const api = yield* core;
         yield* doneOnAnySuccess(
           withApiFailures(
@@ -166,8 +169,9 @@ export const httpPullZoneHostnames = (
           ),
         );
       }),
-    issueCertificate: (hostname) =>
+    issueCertificate: (given) =>
       Effect.gen(function* () {
+        const hostname = spentHostname(given);
         const api = yield* core;
         const accepted = yield* accepting(
           withApiFailures(

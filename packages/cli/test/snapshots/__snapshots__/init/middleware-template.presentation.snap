@@ -4,9 +4,10 @@ scenario: init/middleware-template
 
 {
   "directory": "mw",
-  "scriptType": 2,
+  "type": "middleware",
   "template": "Simple Middleware",
-  "githubActions": false
+  "githubActions": false,
+  "dependenciesInstalled": true
 }
 
 --- stderr

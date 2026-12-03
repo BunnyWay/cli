@@ -20,6 +20,7 @@ const FILES = [
   "bunny-dns.ts",
   "../hostnames/index.ts",
   "../create.ts",
+  "../init.ts",
   "../browser-offer.ts",
 ] as const;
 

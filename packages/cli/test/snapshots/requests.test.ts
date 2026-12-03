@@ -212,3 +212,17 @@ test("`create --domain` creates the script, then adds the name and reads the new
     "POST /compute/script",
   ]);
 });
+
+test("`init --deploy` sends one creation and nothing else: the script is not read back, and a failed creation is not sent again", async () => {
+  expect(await requestsOf("init/deploy-json")).toEqual([
+    "POST /compute/script",
+  ]);
+  expect(await requestsOf("init/deploy-fails-json")).toEqual([
+    "POST /compute/script",
+  ]);
+  expect(await requestsOf("init/deploy-answer-unread")).toEqual([
+    "POST /compute/script",
+  ]);
+  // Without `--deploy` nothing is asked of the API, logged in or not.
+  expect(await requestsOf("init/defaults-json")).toEqual([]);
+});

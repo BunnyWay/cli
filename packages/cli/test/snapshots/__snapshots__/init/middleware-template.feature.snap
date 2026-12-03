@@ -10,8 +10,8 @@ reads, as a set: (none)
 credentials seen by the API: (none)
 network refused: (none)
 processes started:
-  bun --version | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=present BUNNYNET_API_URL=present SNAPSHOT_CALLER_VAR=absent
-  bun install | cwd=<SANDBOX>/work/mw | BUNNYNET_API_KEY=present BUNNYNET_API_URL=present SNAPSHOT_CALLER_VAR=absent
+  bun --version | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=absent
+  bun install | cwd=<SANDBOX>/work/mw | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=absent
 files:
   mw/.bunny/script.json 600
       | {
@@ -31,8 +31,9 @@ files:
       | 
 json document, keys sorted:
   {
+    "dependenciesInstalled": true,
     "directory": "mw",
     "githubActions": false,
-    "scriptType": 2,
-    "template": "Simple Middleware"
+    "template": "Simple Middleware",
+    "type": "middleware"
   }

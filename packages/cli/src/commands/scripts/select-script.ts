@@ -55,7 +55,10 @@ export const selectScript = (
       );
       return { script, picked: false } satisfies SelectedScript;
     }
-    if (args.output === "json") return yield* Effect.fail(known.left);
+    // Only "no script named, none linked" opens the picker. A link that is there and cannot be read is the command's failure.
+    if (known.left._tag !== "NoLinkedScript" || args.output === "json") {
+      return yield* Effect.fail(known.left);
+    }
     const listed = yield* Progress.step("Fetching Edge Scripts...")(
       scripts.list,
     );

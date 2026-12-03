@@ -4,9 +4,10 @@ scenario: init/defaults-json
 
 {
   "directory": "my-script",
-  "scriptType": 1,
+  "type": "standalone",
   "template": "Empty",
-  "githubActions": false
+  "githubActions": false,
+  "dependenciesInstalled": true
 }
 
 --- stderr

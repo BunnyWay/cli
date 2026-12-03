@@ -47,8 +47,12 @@ bunny scripts init --template-repo https://github.com/owner/my-template         
 | `--deploy`                  | Create script on bunny.net after scaffolding                                         |
 | `--skip-git`                | Skip git initialization                                                              |
 | `--skip-install`            | Skip dependency installation                                                         |
+| `--install`                 | Install dependencies without asking (runs the template's install scripts)            |
 
 - `--repo`/`--template-repo` without `--type` defaults to `standalone`.
+- `init --output json` asks nothing: pass `--name`, and `--type` unless `--template-repo` is given. It prints `directory`, `type` (`standalone` or `middleware`), `template` (`Custom` for a repository), `githubActions`, `dependenciesInstalled`, and `script` (`id`, `name`, `hostname`) only when `--deploy` created one. Progress lines go to stderr.
+- A custom repository's dependencies are installed only with `--install` (or a yes at the terminal): without it, a scripted run skips the install and reports `dependenciesInstalled: false`. A catalogue template is installed without asking when `--name` is given; the wizard asks. `--no-install` is `--skip-install`; `--install --skip-install` is refused.
+- `init --deploy` never fails on the creation: the project is made, a warning says why, and the exit code is 0. `script` is absent from the document when no script was created; it is present when the script was created and only linking the project to it failed, and the warning then gives the `bunny scripts link --id <id>` to run. `dependenciesInstalled: false` does not mean that no code of the template ran. If the warning says the script "may exist", check `bunny scripts list` before creating one.
 - With `--github-actions`, git is initialized automatically and the `SCRIPT_ID` to add as a GitHub repo secret is printed after script creation.
 - The interactive wizard offers an optional custom domain after creating the script (same DNS + HTTPS flow as `domains add`). If the domain is in one of the account's Bunny DNS zones, it offers — after confirmation — to add or repoint the DNS record, then issues SSL straight away since DNS is already live on bunny's resolvers. A domain delegated to bunny's nameservers with no zone in the account gets an offer to create the zone first.
 

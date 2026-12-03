@@ -1,5 +1,6 @@
 import {
   ProjectDirectory,
+  type ProjectFileUnavailable,
   type UnsafeProjectPath,
 } from "@bunny.net/effect-kit";
 import { Effect, Option } from "effect";
@@ -18,11 +19,12 @@ export const pulledEnvFile: Effect.Effect<
 > = Effect.gen(function* () {
   const directory = yield* ProjectDirectory;
   const { root } = yield* directory.locate(SCRIPT_LINK_FILE);
-  const held = yield* directory.read(root, PULLED_ENV_FILE);
-  return {
-    path: directory.pathOf(root, PULLED_ENV_FILE),
-    exists: Option.isSome(held),
-  };
+  // Something that is there and cannot be read is there: the question is whether a pull would replace anything.
+  const exists = yield* directory.read(root, PULLED_ENV_FILE).pipe(
+    Effect.map(Option.isSome),
+    Effect.catchTag("ProjectFileUnavailable", () => Effect.succeed(true)),
+  );
+  return { path: directory.pathOf(root, PULLED_ENV_FILE), exists };
 });
 
 /**
@@ -33,7 +35,11 @@ export const pulledEnvFile: Effect.Effect<
  */
 export const pullEnvironment = (
   variables: ReadonlyArray<ScriptVariable>,
-): Effect.Effect<Option.Option<string>, UnsafeProjectPath, ProjectDirectory> =>
+): Effect.Effect<
+  Option.Option<string>,
+  UnsafeProjectPath | ProjectFileUnavailable,
+  ProjectDirectory
+> =>
   Effect.gen(function* () {
     if (variables.length === 0) return Option.none();
     const directory = yield* ProjectDirectory;

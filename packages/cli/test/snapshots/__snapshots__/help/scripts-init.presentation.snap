@@ -18,6 +18,9 @@ Options:
                                                                        [boolean]
       --skip-git               Skip git initialization                 [boolean]
       --skip-install           Skip dependency installation            [boolean]
+      --install                Install the template's dependencies without
+                               asking, which runs its install scripts (use
+                               --no-install to skip, as --skip-install)[boolean]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

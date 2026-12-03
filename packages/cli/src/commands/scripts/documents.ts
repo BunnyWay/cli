@@ -113,6 +113,46 @@ export const createdDocument = (created: {
   }),
 });
 
+/**
+ * A project as `init` prints the one it made. `type` is the kind, as a
+ * word; `template` is the catalogue's name for it, or `Custom` for a
+ * repository. `dependenciesInstalled` is true only when an install ran and
+ * exited 0: false does not say that no code of the template ran. `script`
+ * is there only when a script was created for the project, and its
+ * `hostname` only when the script has one.
+ */
+export const initDocument = (made: {
+  readonly directory: string;
+  readonly kind: CreatableKind;
+  readonly template: string;
+  readonly githubActions: boolean;
+  readonly dependenciesInstalled: boolean;
+  readonly script: Option.Option<{
+    readonly id: number;
+    readonly name: string;
+    readonly hostname: Option.Option<string>;
+  }>;
+}) => ({
+  directory: made.directory,
+  type: made.kind,
+  template: made.template,
+  githubActions: made.githubActions,
+  dependenciesInstalled: made.dependenciesInstalled,
+  ...Option.match(made.script, {
+    onNone: () => ({}),
+    onSome: (script) => ({
+      script: {
+        id: script.id,
+        name: script.name,
+        ...Option.match(script.hostname, {
+          onNone: () => ({}),
+          onSome: (hostname) => ({ hostname }),
+        }),
+      },
+    }),
+  }),
+});
+
 /** A hostname as `show` prints each one. No certificate material: the model holds none. */
 export const hostnameDocument = (hostname: ZoneHostname) => ({
   id: hostname.id,

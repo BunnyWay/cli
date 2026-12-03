@@ -7,6 +7,7 @@ import {
   HostnameId,
   type PullZoneId,
   PullZoneNotFound,
+  spentHostname,
   systemFirst,
   type ZoneHostname,
 } from "../../pullzone/domain/hostname.ts";
@@ -184,72 +185,81 @@ export const memoryPullZones = (
           return Effect.void;
         }),
       ),
-    remove: ({ attached }) =>
-      call(
-        "remove",
-        Effect.suspend(() =>
-          Option.match(current(attached), {
-            onNone: () =>
-              outsideThePromise(
-                `a remove of ${attached.name}, which zone ${attached.zone} no longer holds`,
-              ),
-            onSome: (entry) => {
-              replace(attached.zone, (held) =>
-                held.filter((candidate) => candidate.id !== entry.id),
-              );
-              return Effect.void;
-            },
-          }),
-        ),
-      ),
-    setForceSsl: (hostname, on) =>
-      call(
-        "setForceSsl",
-        Effect.suspend(() =>
-          Option.match(current(hostname), {
-            onNone: () =>
-              outsideThePromise(
-                `force SSL for ${hostname.name}, which zone ${hostname.zone} no longer holds`,
-              ),
-            onSome: (entry) => {
-              // Decided from the zone as it stands, not from the value passed, which was read before any certificate.
-              if (on && !entry.certified) {
-                return outsideThePromise(
-                  `force SSL turned on for ${hostname.name}, which has no certificate`,
+    remove: (given) =>
+      Effect.suspend(() => {
+        const { attached } = spentHostname(given);
+        return call(
+          "remove",
+          Effect.suspend(() =>
+            Option.match(current(attached), {
+              onNone: () =>
+                outsideThePromise(
+                  `a remove of ${attached.name}, which zone ${attached.zone} no longer holds`,
+                ),
+              onSome: (entry) => {
+                replace(attached.zone, (held) =>
+                  held.filter((candidate) => candidate.id !== entry.id),
                 );
-              }
-              change(hostname, entry, { forceSsl: on });
-              return Effect.void;
-            },
-          }),
-        ),
-      ),
-    issueCertificate: (hostname) =>
-      call(
-        "issueCertificate",
-        Effect.suspend(() =>
-          Option.match(current(hostname), {
-            onNone: () =>
-              outsideThePromise(
-                `a certificate for ${hostname.name}, which zone ${hostname.zone} no longer holds`,
-              ),
-            onSome: (entry) => {
-              if (certificateSilent.has(hostname.name.toLowerCase())) {
-                return Effect.fail(
-                  new CertificateNotIssued({ name: hostname.name }),
-                );
-              }
-              // Both together: "not stated, yet certified" is a state nothing means.
-              change(hostname, entry, {
-                certified: true,
-                certificateStated: true,
-                provision: "http01",
-              });
-              return Effect.void;
-            },
-          }),
-        ),
-      ),
+                return Effect.void;
+              },
+            }),
+          ),
+        );
+      }),
+    setForceSsl: (given, on) =>
+      Effect.suspend(() => {
+        const hostname = spentHostname(given);
+        return call(
+          "setForceSsl",
+          Effect.suspend(() =>
+            Option.match(current(hostname), {
+              onNone: () =>
+                outsideThePromise(
+                  `force SSL for ${hostname.name}, which zone ${hostname.zone} no longer holds`,
+                ),
+              onSome: (entry) => {
+                // Decided from the zone as it stands, not from the value passed, which was read before any certificate.
+                if (on && !entry.certified) {
+                  return outsideThePromise(
+                    `force SSL turned on for ${hostname.name}, which has no certificate`,
+                  );
+                }
+                change(hostname, entry, { forceSsl: on });
+                return Effect.void;
+              },
+            }),
+          ),
+        );
+      }),
+    issueCertificate: (given) =>
+      Effect.suspend(() => {
+        const hostname = spentHostname(given);
+        return call(
+          "issueCertificate",
+          Effect.suspend(() =>
+            Option.match(current(hostname), {
+              onNone: () =>
+                outsideThePromise(
+                  `a certificate for ${hostname.name}, which zone ${hostname.zone} no longer holds`,
+                ),
+              onSome: (entry) => {
+                if (certificateSilent.has(hostname.name.toLowerCase())) {
+                  return Effect.fail(
+                    new CertificateNotIssued({ name: hostname.name }),
+                  );
+                }
+                // Both together: "not stated, yet certified" is a state nothing means.
+                change(hostname, entry, {
+                  certified: true,
+                  certificateStated: true,
+                  provision: "http01",
+                });
+                return Effect.void;
+              },
+            }),
+          ),
+        );
+      }),
   };
 
   return {

@@ -1,0 +1,8 @@
+scenario: create/type-twice
+
+--- stdout
+{"error":"--type was given more than once.","hint":"Pass it once."}
+
+--- stderr
+
+--- end

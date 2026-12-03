@@ -158,6 +158,28 @@ export const pullZoneHostnamesContract =
         yield* s.hostnames.setForceSsl(hostname, false);
         expect((yield* entryOf(s, s.uncertified)).forceSsl).toBe(false);
       }),
+    "a write for a hostname this package did not make is a defect, and the zone is as it was":
+      (s) =>
+        Effect.gen(function* () {
+          const hostname = yield* attached(s, s.uncertified);
+          const before = yield* s.hostnames.list(s.zone.id);
+          // Each copy type-checks without a cast: the compiler refuses a spread and not `Object.assign`.
+          // Plain copies of a hostname that is on the zone: were they taken, each write would go through and show.
+          const copied = Object.assign({}, hostname);
+          const forged = Object.assign(
+            {},
+            Either.getOrThrow(removable(hostname)),
+          );
+          for (const write of [
+            s.hostnames.issueCertificate(copied),
+            s.hostnames.setForceSsl(copied, false),
+            s.hostnames.remove(forged),
+          ]) {
+            const exit = yield* Effect.exit(write);
+            expect(exit._tag === "Failure" && exit.cause._tag).toBe("Die");
+          }
+          expect(yield* s.hostnames.list(s.zone.id)).toEqual(before);
+        }),
     "force SSL turned off on a hostname without a certificate is accepted (recorded)":
       (s) =>
         Effect.gen(function* () {

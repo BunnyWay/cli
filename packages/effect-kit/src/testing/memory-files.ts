@@ -34,6 +34,62 @@ export class MemoryFiles {
     return this.#files.get(this.resolve(path));
   }
 
+  /** `path` with every link on the way followed, but not one at `path` itself. */
+  #entry(path: string): string {
+    const absolute = posix.resolve(this.cwd, path);
+    return posix.join(
+      this.resolve(posix.dirname(absolute)),
+      posix.basename(absolute),
+    );
+  }
+
+  /** Whether `path` itself is a symbolic link. */
+  isLink(path: string): boolean {
+    return this.#links.has(this.#entry(path));
+  }
+
+  /** Whether anything is at `path`: a file, a directory, or a link, wherever it leads. */
+  exists(path: string): boolean {
+    return (
+      this.isLink(path) ||
+      this.#files.has(this.resolve(path)) ||
+      this.isDirectory(path)
+    );
+  }
+
+  /** Remove what is at `path` and all under it. A link, at `path` or under it, is removed as a link: what it points at stays. */
+  removeTree(path: string): void {
+    const entry = this.#entry(path);
+    if (this.#links.delete(entry)) return;
+    const prefix = `${entry}/`;
+    for (const held of [this.#files, this.#links]) {
+      for (const key of [...held.keys()]) {
+        if (key === entry || key.startsWith(prefix)) held.delete(key);
+      }
+    }
+  }
+
+  /** Whether `path` is a directory: something lives under it. */
+  isDirectory(path: string): boolean {
+    const prefix = `${this.resolve(path)}/`;
+    for (const held of [this.#files, this.#links]) {
+      for (const key of held.keys()) {
+        if (key.startsWith(prefix)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Whether a file stands where a directory on the way to `path` should be. */
+  blockedByFile(path: string): boolean {
+    let directory = posix.dirname(this.resolve(path));
+    while (directory !== "/") {
+      if (this.#files.has(directory)) return true;
+      directory = posix.dirname(directory);
+    }
+    return false;
+  }
+
   /** Remove the file at `path`, following links. Resolves with whether it existed. */
   remove(path: string): boolean {
     return this.#files.delete(this.resolve(path));

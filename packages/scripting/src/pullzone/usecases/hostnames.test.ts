@@ -296,3 +296,29 @@ describe("removeHostname", () => {
     }),
   );
 });
+
+describe("a hostname this package did not make", () => {
+  effectTest(
+    "is a defect in the use cases that would write for it: the zone is as it was",
+    () =>
+      Effect.gen(function* () {
+        const { provide, names } = world();
+        const attached = yield* provide(
+          findAttached(ZONE, named("plain.example.org")),
+        );
+        const before = names();
+        // Neither copy needs a cast: `Object.assign` type-checks where a spread does not.
+        // Plain copies of a hostname that is on the zone: were they taken, the certificate would be issued and the name removed.
+        const copied = Object.assign({}, attached);
+        const forged = Object.assign(
+          {},
+          Either.getOrThrow(removable(attached)),
+        );
+        for (const write of [enableSsl(copied, true), removeHostname(forged)]) {
+          const exit = yield* Effect.exit(provide(write));
+          expect(exit._tag === "Failure" && exit.cause._tag).toBe("Die");
+        }
+        expect(names()).toEqual(before);
+      }),
+  );
+});

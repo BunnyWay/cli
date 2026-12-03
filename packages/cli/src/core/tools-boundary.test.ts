@@ -68,8 +68,6 @@ const PENDING_MIGRATION = new Set([
   "commands/dns/zone/stats.ts",
   "commands/sandbox/url/list.ts",
   "commands/sandbox/url/remove.ts",
-  // `create` moved to Effect; the two old helpers `init` shared with it moved into `init.ts`, which goes when `init` moves.
-  "commands/scripts/init.ts",
   "commands/scripts/hostnames/index.ts",
   "commands/sites/ci/init.ts",
   "commands/sites/create.ts",

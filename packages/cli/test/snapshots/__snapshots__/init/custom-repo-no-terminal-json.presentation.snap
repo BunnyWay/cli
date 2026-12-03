@@ -2,17 +2,16 @@ scenario: init/custom-repo-no-terminal-json
 
 --- stdout
 
-
 {
   "directory": "my-script",
-  "scriptType": 1,
+  "type": "standalone",
   "template": "Custom",
-  "githubActions": false
+  "githubActions": false,
+  "dependenciesInstalled": false
 }
 
 --- stderr
 ✓ Created project from "Custom" template.
-⚠ Can't prompt: stdin is not an interactive terminal. Pass values as flags, or --force to skip confirmations.
 ✓ Initialized git repository.
 ✓ Project created in my-script
   cd my-script

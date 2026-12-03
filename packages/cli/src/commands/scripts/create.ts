@@ -2,7 +2,6 @@ import { basename, resolve } from "node:path";
 import { Progress } from "@bunny.net/effect-kit";
 import {
   CREATABLE_KINDS,
-  type CreatableKind,
   linkDirectory,
   linkedElsewhere,
   linkFileText,
@@ -32,6 +31,13 @@ import {
   setupHostname,
 } from "./domains/flow.ts";
 import { failureMessage, scripts } from "./family.ts";
+import { askKind, kindNamed } from "./kind-question.ts";
+import {
+  type FlagGivenTwice,
+  flagGivenTwiceError,
+  type TextFlag,
+  textFlag,
+} from "./text-flag.ts";
 
 const COMMAND = "create [name]";
 const DESCRIPTION = "Create a new Edge Script on bunny.net.";
@@ -52,12 +58,9 @@ const ARG_DOMAIN = "domain";
 const ARG_DOMAIN_DESCRIPTION =
   "Add a custom domain to the new script's pull zone (prompted when interactive)";
 
-/** What the parser hands over for a flag that takes text: the text, `false` for its negation (`--no-domain`), or a list when it was given more than once. */
-type TextFlag = string | boolean | ReadonlyArray<string | boolean>;
-
 export interface CreateArgs {
   [ARG_NAME]?: TextFlag;
-  [ARG_TYPE]?: string;
+  [ARG_TYPE]?: TextFlag;
   [ARG_PULL_ZONE]?: boolean;
   [ARG_PULL_ZONE_NAME]?: TextFlag;
   [ARG_LINK]?: boolean;
@@ -79,59 +82,19 @@ export class ScriptTypeRequired extends Data.TaggedError(
   "ScriptTypeRequired",
 ) {}
 
-/** The script was created, and the directory was not linked to it: the link file would have been written outside the project. */
+/**
+ * The script was created, and the directory was not linked to it: the link
+ * file would have been written outside the project, or the system refused
+ * the write, and then `code` is its code for that.
+ */
 export class ScriptCreatedNotLinked extends Data.TaggedError(
   "ScriptCreatedNotLinked",
 )<{
   readonly id: number;
   readonly name: string;
   readonly path: string;
+  readonly code?: string;
 }> {}
-
-/** A flag that takes one text was given more than once. Nothing was sent. */
-export class FlagGivenTwice extends Data.TaggedError("FlagGivenTwice")<{
-  readonly flag: string;
-}> {}
-
-/**
- * A text flag as the parser hands it over: its text; none when it is
- * absent or negated (`--no-domain` arrives as `false`); refused when it
- * was given more than once, which arrives as a list.
- */
-const textFlag = (
-  flag: string,
-  given: TextFlag | undefined,
-): Effect.Effect<Option.Option<string>, FlagGivenTwice> =>
-  Array.isArray(given)
-    ? Effect.fail(new FlagGivenTwice({ flag }))
-    : Effect.succeed(
-        typeof given === "string" ? Option.some(given) : Option.none(),
-      );
-
-const KIND_TITLES: Readonly<Record<CreatableKind, string>> = {
-  standalone: "Standalone — handles requests independently",
-  middleware: "Middleware — processes requests before/after origin",
-};
-
-/** The kind `--type` names; none for a word that names no kind, which the parser refuses before this is asked. */
-const kindNamed = (word: string | undefined): Option.Option<CreatableKind> =>
-  Option.fromNullable(CREATABLE_KINDS.find((kind) => kind === word));
-
-/** The kind a person picks: one of the question's values, which `Prompt` holds an answer to. A cancelled question, or nobody to answer, leaves none. */
-const askKind = Effect.flatMap(Prompt, (prompt) =>
-  prompt.select<CreatableKind>({
-    message: "Script type:",
-    choices: CREATABLE_KINDS.map((kind) => ({
-      title: KIND_TITLES[kind],
-      value: kind,
-    })),
-  }),
-).pipe(
-  Effect.map(Option.some),
-  Effect.catchTag("PromptUnanswered", () =>
-    Effect.succeed(Option.none<CreatableKind>()),
-  ),
-);
 
 /** What `create` leaves: the document `--output json` prints, and whether a custom domain that was asked for could not be added. */
 export interface CreateResult {
@@ -187,7 +150,9 @@ export const runCreate = (
     const link = yield* linkFileText;
 
     // The kind: the flag, else the one the link file remembers, else asked.
-    const flagged = Option.orElse(kindNamed(args[ARG_TYPE]), () =>
+    // Given twice it arrives as a list, which names no kind. It is refused here, so the link's kind is not taken in its place in silence.
+    const typeGiven = yield* textFlag(ARG_TYPE, args[ARG_TYPE]);
+    const flagged = Option.orElse(Option.flatMap(typeGiven, kindNamed), () =>
       Option.flatMap(link, rememberedKind),
     );
     const kind = yield* Option.match(
@@ -228,7 +193,7 @@ export const runCreate = (
             )
           : true;
     if (linked) {
-      // The kind asked for, not the one answered. A link file that leads out of the project is not written: the script exists by now, and the error says so.
+      // The kind asked for, not the one answered. A link file that leads out of the project, or that the system will not write, leaves no link: the script exists by now, and the error says so.
       yield* Effect.mapError(
         linkDirectory({ id: created.id, name: created.name, kind }),
         (refused) =>
@@ -236,6 +201,9 @@ export const runCreate = (
             id: created.id,
             name: created.name,
             path: refused.path,
+            ...(refused._tag === "ProjectFileUnavailable"
+              ? { code: refused.code }
+              : {}),
           }),
       );
     }
@@ -370,10 +338,7 @@ const addFailureMessage = (failure: AddFailure): string =>
 /** How the failures of `create` read, beside the family's. */
 export const createErrors = {
   ScriptNameRequired: { message: "Script name is required." },
-  FlagGivenTwice: (failure: FlagGivenTwice) => ({
-    message: `--${failure.flag} was given more than once.`,
-    hint: "Pass it once.",
-  }),
+  FlagGivenTwice: (failure: FlagGivenTwice) => flagGivenTwiceError(failure),
   DomainNeedsPullZone: {
     message: "--domain requires a linked pull zone.",
     hint: "Drop --no-pull-zone to attach a custom domain.",
@@ -383,7 +348,10 @@ export const createErrors = {
     hint: "Pass --type standalone or --type middleware.",
   },
   ScriptCreatedNotLinked: (failure: ScriptCreatedNotLinked) => ({
-    message: `Created script "${failure.name}" (${failure.id}), but did not link this directory: refusing to write ${failure.path}, which leads outside the project.`,
+    message:
+      failure.code === undefined
+        ? `Created script "${failure.name}" (${failure.id}), but did not link this directory: refusing to write ${failure.path}, which leads outside the project.`
+        : `Created script "${failure.name}" (${failure.id}), but did not link this directory: could not write ${failure.path} (${failure.code}).`,
     hint: `The script exists: do not create it again. Run \`bunny scripts link --id ${failure.id}\` once the directory can be linked.`,
   }),
   ScriptCreationUnread: (failure: ScriptCreationUnread) => ({

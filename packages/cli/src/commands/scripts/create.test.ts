@@ -81,6 +81,10 @@ interface Options {
   readonly link?: string;
   /** `.bunny` is a link that leads out of the project. */
   readonly linkLeadsOut?: boolean;
+  /** A file stands where the project's state directory should be. */
+  readonly stateIsFile?: boolean;
+  /** A directory stands where the link file should be. */
+  readonly linkIsDirectory?: boolean;
   readonly faults?: ReadonlyArray<MemoryFault>;
   readonly dns?: (looksBefore: number) => boolean;
   /** What the creation gives in place of the repository's own answer. */
@@ -151,6 +155,8 @@ const world = (options: Options = {}) => {
   const files = new MemoryFiles(ROOT);
   if (options.link !== undefined) files.write(LINK, options.link);
   if (options.linkLeadsOut) files.link(`${ROOT}/.bunny`, "/elsewhere");
+  if (options.stateIsFile) files.write(`${ROOT}/.bunny`, "a file");
+  if (options.linkIsDirectory) files.write(`${LINK}/inside`, "");
   const captured = capturedOutput();
   const progress = recordingProgress();
   const scripted = scriptedPrompt(options.answers ?? []);
@@ -623,6 +629,30 @@ describe("scripts create: the link", () => {
           message: `Created script "my-script" (9001), but did not link this directory: refusing to write ${LINK}, which leads outside the project.`,
           hint: "The script exists: do not create it again. Run `bunny scripts link --id 9001` once the directory can be linked.",
         });
+        // A link file the system will not write: the same error, with the system's code, after the one creation.
+        const blocked = world({ stateIsFile: true });
+        const unwritten = failureOf(yield* ending({ output: "json" }, blocked));
+        expect(unwritten).toMatchObject({
+          _tag: "ScriptCreatedNotLinked",
+          id: MADE,
+          path: LINK,
+          code: "ENOTDIR",
+        });
+        expect(blocked.created).toHaveLength(1);
+        expect(
+          createErrors.ScriptCreatedNotLinked(unwritten as never).message,
+        ).toBe(
+          `Created script "my-script" (9001), but did not link this directory: could not write ${LINK} (ENOTDIR).`,
+        );
+        // A link file that is there and cannot be read fails the command before anything is sent.
+        const unreadable = world({ linkIsDirectory: true });
+        expect(failureOf(yield* ending({}, unreadable))).toMatchObject({
+          _tag: "ProjectFileUnavailable",
+          operation: "read",
+          path: LINK,
+          code: "EISDIR",
+        });
+        expect(unreadable.created).toEqual([]);
         // With --no-link nothing is written, so nothing is refused.
         const unlinked = world({ linkLeadsOut: true });
         expect(
@@ -1180,6 +1210,23 @@ describe("scripts create: flags and answers that are not what they seem", () => 
         ).toBe("ScriptNameRequired");
         expect(unnamed.created).toEqual([]);
         expect(unnamed.progress.events()).toEqual([]);
+      }),
+  );
+
+  effectTest.clocked(
+    "--type given twice is refused by name: as a list it named no kind, and the link's kind was created in its place",
+    () =>
+      Effect.gen(function* () {
+        // The link remembers middleware; standalone is asked for, twice.
+        const w = world({ link: '{"scriptType":2}' });
+        expect(
+          failureOf(yield* ending({ type: ["standalone", "standalone"] }, w)),
+        ).toMatchObject({ _tag: "FlagGivenTwice", flag: "type" });
+        expect(w.created).toEqual([]);
+        // Negated, it is no flag: the link's kind is taken, as with no --type at all.
+        const negated = world({ link: '{"scriptType":2}' });
+        yield* ending({ type: false, output: "json" }, negated);
+        expect(negated.created).toMatchObject([{ kind: "middleware" }]);
       }),
   );
 

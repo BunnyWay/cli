@@ -1,3 +1,10 @@
+// For the one contract run that lives in the CLI: `TemplateSource` on a real `git` and the CLI's own process runner.
+export { gitTemplateSource } from "../project/adapters/git-template-source.ts";
+export {
+  TEMPLATE_FILE,
+  type TemplateSourceSubject,
+  templateSourceContract,
+} from "../project/ports/template-source.contract.ts";
 export {
   domainNamed,
   outOfOrder,
@@ -25,6 +32,14 @@ export {
 } from "./memory/account.ts";
 export { memoryEnvironmentRepository } from "./memory/environment-repository.ts";
 export { memoryScripting } from "./memory/layer.ts";
+export {
+  type MemoryProjectFilesOptions,
+  type MemoryTemplates,
+  memoryPackageManagers,
+  memoryProjectFiles,
+  memoryTemplateSource,
+  NO_SUCH_REPOSITORY,
+} from "./memory/project.ts";
 export {
   type MemoryFault,
   type MemoryPullZoneHostnames,

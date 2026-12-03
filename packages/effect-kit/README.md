@@ -42,7 +42,7 @@ Host services, as `Context.Tag`s with typed failures. Each has a contract.
 | `Progress`         | Shows a labelled step until its scope closes                                                              |
 | `EnvFile`          | Finds a dotenv file and returns its entries                                                               |
 
-`ProjectDirectory.write` fails with `UnsafeProjectPath` when a symbolic link would take the write out of the project, or when the name given is not one file name. `serialiseEnvEntries` gives the text of a dotenv file; writing it is the job of whoever owns the destination. The live implementations are the host's: this package uses no `Bun` API outside `testing`.
+`ProjectDirectory.write` fails with `UnsafeProjectPath` when a symbolic link would take the write out of the project, or when the name given is not one file name. `read`, `write` and `remove` fail with `ProjectFileUnavailable` when the system refuses the file: a directory in its place, no permission, or a link to itself. A file where the state directory should be fails a `write` the same way, and is an absence for `read` and `remove`. The failure carries the path, the operation and the system's code, never its message. A file that does not exist is still an absence, not a failure. `serialiseEnvEntries` gives the text of a dotenv file; writing it is the job of whoever owns the destination. The live implementations are the host's: this package uses no `Bun` API outside `testing`.
 
 ## `@bunny.net/effect-kit/testing`
 

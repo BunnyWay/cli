@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { ScriptId } from "@bunny.net/scripting";
 import { Option } from "effect";
-import { createdDocument } from "./documents.ts";
+import { createdDocument, initDocument } from "./documents.ts";
 
 const created = {
   script: { id: ScriptId.make(9001), name: "my-script" },
@@ -70,4 +70,64 @@ test("a custom domain that could not be added is said in customDomainError, last
     customDomainError: "The hostname is already registered.",
   });
   expect(Object.keys(document).at(-1)).toBe("customDomainError");
+});
+
+const made = {
+  directory: "my-script",
+  kind: "standalone" as const,
+  template: "Empty",
+  githubActions: false,
+  dependenciesInstalled: true,
+  script: Option.none(),
+};
+
+test("a new project's document: its keys in the order `init` always printed them, the kind as a word, and no script key when none was created", () => {
+  const document = initDocument(made);
+  expect<unknown>(document).toEqual({
+    directory: "my-script",
+    type: "standalone",
+    template: "Empty",
+    githubActions: false,
+    dependenciesInstalled: true,
+  });
+  expect(Object.keys(document)).toEqual([
+    "directory",
+    "type",
+    "template",
+    "githubActions",
+    "dependenciesInstalled",
+  ]);
+});
+
+test("a created script is reported with its id and name, and its hostname only when it has one", () => {
+  const withZone = initDocument({
+    ...made,
+    script: Option.some({
+      id: 9001,
+      name: "my-script",
+      hostname: Option.some("https://my-script-zone.bunny-run.test"),
+    }),
+  });
+  expect<unknown>(withZone.script).toEqual({
+    id: 9001,
+    name: "my-script",
+    hostname: "https://my-script-zone.bunny-run.test",
+  });
+  expect(Object.keys(withZone)).toEqual([
+    "directory",
+    "type",
+    "template",
+    "githubActions",
+    "dependenciesInstalled",
+    "script",
+  ]);
+  const bare = initDocument({
+    ...made,
+    script: Option.some({
+      id: 9001,
+      name: "my-script",
+      hostname: Option.none(),
+    }),
+  });
+  expect<unknown>(bare.script).toEqual({ id: 9001, name: "my-script" });
 });

@@ -23,6 +23,7 @@ export {
   PROJECT_STATE_DIRECTORY,
   ProjectDirectory,
   type ProjectDirectoryService,
+  ProjectFileUnavailable,
   type ProjectLocation,
   UnsafeProjectPath,
 } from "./host/project-directory.ts";

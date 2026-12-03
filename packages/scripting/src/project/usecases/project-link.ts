@@ -1,20 +1,27 @@
 import {
   ProjectDirectory,
+  type ProjectFileUnavailable,
   type UnsafeProjectPath,
 } from "@bunny.net/effect-kit";
 import { Effect, Option } from "effect";
-import type { ScriptId, ScriptSummary } from "../../script/domain/script.ts";
+import type {
+  CreatableKind,
+  ScriptId,
+  ScriptSummary,
+} from "../../script/domain/script.ts";
 import {
   linkedScriptId,
   linkFileFor,
+  linkFileForKind,
   NoLinkedScript,
   SCRIPT_LINK_FILE,
 } from "../domain/link.ts";
+import { type FetchedProject, spent } from "../domain/scaffold.ts";
 
 /** The script the working directory, or a directory above it, is linked to. */
 export const linkedScript: Effect.Effect<
   Option.Option<ScriptId>,
-  never,
+  ProjectFileUnavailable,
   ProjectDirectory
 > = Effect.gen(function* () {
   const directory = yield* ProjectDirectory;
@@ -26,7 +33,7 @@ export const linkedScript: Effect.Effect<
 /** The text of the link file of the working directory, or of a directory above it; none when there is no such file. */
 export const linkFileText: Effect.Effect<
   Option.Option<string>,
-  never,
+  ProjectFileUnavailable,
   ProjectDirectory
 > = Effect.gen(function* () {
   const directory = yield* ProjectDirectory;
@@ -40,7 +47,11 @@ export const linkFileText: Effect.Effect<
  */
 export const resolveScript = (
   given: Option.Option<ScriptId>,
-): Effect.Effect<ScriptId, NoLinkedScript, ProjectDirectory> =>
+): Effect.Effect<
+  ScriptId,
+  NoLinkedScript | ProjectFileUnavailable,
+  ProjectDirectory
+> =>
   Option.match(given, {
     onSome: Effect.succeed,
     onNone: () =>
@@ -59,9 +70,55 @@ export const resolveScript = (
  */
 export const linkDirectory = (
   script: ScriptSummary,
-): Effect.Effect<void, UnsafeProjectPath, ProjectDirectory> =>
+): Effect.Effect<
+  void,
+  UnsafeProjectPath | ProjectFileUnavailable,
+  ProjectDirectory
+> =>
   Effect.gen(function* () {
     const directory = yield* ProjectDirectory;
     const { root } = yield* directory.locate(SCRIPT_LINK_FILE);
     yield* directory.write(root, SCRIPT_LINK_FILE, linkFileFor(script));
   });
+
+/**
+ * Write a new project's link file with the kind alone, before any script
+ * exists. The file is replaced whole: an id a template shipped in its own
+ * link file does not survive.
+ */
+export const rememberKindAt = (
+  project: FetchedProject,
+  kind: CreatableKind,
+): Effect.Effect<
+  void,
+  UnsafeProjectPath | ProjectFileUnavailable,
+  ProjectDirectory
+> =>
+  Effect.flatMap(ProjectDirectory, (directory) =>
+    Effect.asVoid(
+      directory.write(
+        spent(project).directory,
+        SCRIPT_LINK_FILE,
+        linkFileForKind(kind),
+      ),
+    ),
+  );
+
+/** Link a new project to the script made for it, replacing its link file whole. */
+export const linkDirectoryAt = (
+  project: FetchedProject,
+  script: ScriptSummary,
+): Effect.Effect<
+  void,
+  UnsafeProjectPath | ProjectFileUnavailable,
+  ProjectDirectory
+> =>
+  Effect.flatMap(ProjectDirectory, (directory) =>
+    Effect.asVoid(
+      directory.write(
+        spent(project).directory,
+        SCRIPT_LINK_FILE,
+        linkFileFor(script),
+      ),
+    ),
+  );

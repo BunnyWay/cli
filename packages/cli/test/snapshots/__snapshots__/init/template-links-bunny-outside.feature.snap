@@ -3,7 +3,7 @@ harness: spawned
 argv: scripts init --name my-script --type standalone --skip-install --skip-git
 declared changes: D13
 
-exit: 0
+exit: 1
 
 writes, in order: (none)
 reads, as a set: (none)
@@ -14,10 +14,4 @@ files:
   my-script/.bunny -> <SANDBOX>/outside
   my-script/src/main.ts 644
       | export default {};
-      | 
-files outside the project:
-  script.json 600
-      | {
-      |   "scriptType": 1
-      | }
       | 

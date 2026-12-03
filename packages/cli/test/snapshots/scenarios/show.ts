@@ -45,6 +45,19 @@ export const showScenarios = [
     { files: LINKED_ALPHA, declared: ["D1", "D20"] },
   ),
   spawned(
+    "show/link-file-is-a-directory",
+    "scripts show --output json",
+    "`.bunny/script.json` is a directory: the link is there and cannot be read, which is an error with the system's code, exit 1, on every command that reads the link. Recorded on the Effect stack only; it ended as an unexpected error, exit 2.",
+    { files: { ".bunny/script.json/inside": "" } },
+  ),
+  atTerminal(
+    "show/link-file-is-a-directory-at-terminal",
+    "scripts show",
+    [],
+    "The same at a terminal, in text: the error, and no picker. A link that cannot be read is not a directory without a link. Recorded on the Effect stack only.",
+    { files: { ".bunny/script.json/inside": "" } },
+  ),
+  spawned(
     "show/linked-from-subdirectory",
     "scripts show --output json",
     "The link is found in a parent directory.",

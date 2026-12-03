@@ -1,0 +1,20 @@
+scenario: init/install-fails-json
+
+--- stdout
+
+{
+  "directory": "my-script",
+  "type": "standalone",
+  "template": "Empty",
+  "githubActions": false,
+  "dependenciesInstalled": false
+}
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ Failed to install dependencies. Run `bun install` manually.
+✓ Initialized git repository.
+✓ Project created in my-script
+  cd my-script
+
+--- end

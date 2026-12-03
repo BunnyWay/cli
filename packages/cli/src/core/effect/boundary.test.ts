@@ -503,15 +503,69 @@ const contractRunRule = (
 const DECLARES_SERVICE =
   /\b(?:Context\s*\.\s*(?:Tag|GenericTag|Reference)|Effect\s*\.\s*(?:Tag|Service))\s*[(<]|\bextends\s+(?:Tag|GenericTag|Reference|Service)\s*[(<]|\bGenericTag\s*[(<]/;
 
+/** A port of the scripting package that reaches the machine and not the API: it has no HTTP side. */
+interface HostPort {
+  /** The port's file. */
+  readonly port: string;
+  /** The test that runs its contract on its real adapter: the one beside it, or one elsewhere. */
+  readonly adapterRun: string;
+  /** What that test must name: the adapter, and for one elsewhere what it runs on. */
+  readonly names: ReadonlyArray<string>;
+  /** The key the adapter's subject has in that test's `runContract` call. The rule looks for the key in the call, whole-line and block comments apart; it does not read what stands under it. */
+  readonly label: string;
+}
+
+/**
+ * The host ports, each with where its contract meets its real adapter.
+ * `TemplateSource`'s adapter is `git clone`: on a scripted runner the
+ * contract would test the script, so it runs in the CLI, on the CLI's own
+ * process runner and a real `git`.
+ */
+const HOST_PORTS: ReadonlyArray<HostPort> = [
+  {
+    port: `${SCRIPTING_SRC}/project/ports/project-files.ts`,
+    adapterRun: `${SCRIPTING_SRC}/project/ports/project-files.contract.test.ts`,
+    names: ["fsProjectFiles"],
+    label: "on disk",
+  },
+  {
+    port: `${SCRIPTING_SRC}/project/ports/package-managers.ts`,
+    adapterRun: `${SCRIPTING_SRC}/project/ports/package-managers.contract.test.ts`,
+    names: ["probingPackageManagers"],
+    label: "by probing, on scripted probes",
+  },
+  {
+    port: `${SCRIPTING_SRC}/project/ports/template-source.ts`,
+    adapterRun: `${CLI_SRC}/commands/scripts/template-source.contract.test.ts`,
+    names: ["gitTemplateSource", "liveProcessRunner"],
+    label: "over git, on the CLI's process runner",
+  },
+];
+
 /**
  * Every port of the scripting package has a contract, run by the test
  * beside it against the in-memory adapter and against the HTTP adapter
  * over the fake API. A port is any service the package declares, however
  * it declares it; one declared outside `<module>/ports/` is refused, so
  * that none can be put where this rule would not look.
+ *
+ * A host port, named in `hostPorts`, has no HTTP side: its contract runs
+ * in memory beside it and on its real adapter in the test the list names:
+ * that test must name the adapter, and its `runContract` call must have an
+ * entry under the label the list gives. What the rule does not see, and is
+ * known: what stands under that label (the in-memory subject under the
+ * adapter's label passes), a label left in a comment that follows code on
+ * the same line, an adapter named in an expression that runs
+ * nothing, and an HTTP adapter under another file name. It catches an
+ * adapter's run that is deleted or commented out, not one that is faked.
+ * The list is no way round the HTTP run: a port that has an HTTP adapter
+ * (`<module>/adapters/http-<port>.ts`) is refused on it.
+ * `others` holds the files outside the package that such a test may be.
  */
 const portContractRule = (
   files: ReadonlyArray<SourceFile>,
+  hostPorts: ReadonlyArray<HostPort> = [],
+  others: ReadonlyArray<SourceFile> = [],
 ): ReadonlyArray<string> =>
   files
     .filter(
@@ -541,12 +595,59 @@ const portContractRule = (
         { path: runPath, source: run?.source },
       ]);
       if (missing.length > 0 || run === undefined) return missing;
+      const inMemory = /\bmemory[A-Z]\w*\(/.test(run.source)
+        ? []
+        : [`${runPath} does not run the contract against an in-memory adapter`];
+      const host = hostPorts.find((entry) => entry.port === port.path);
+      if (host !== undefined) {
+        const adapterRun = [...files, ...others].find(
+          (file) => file.path === host.adapterRun,
+        );
+        const unrun = contractRunRule(contract, [
+          { path: host.adapterRun, source: adapterRun?.source },
+        ]);
+        const unnamed =
+          adapterRun === undefined
+            ? []
+            : host.names
+                .filter(
+                  (name) => !new RegExp(`\\b${name}\\b`).test(code(adapterRun)),
+                )
+                .map(
+                  (name) =>
+                    `${host.adapterRun} does not run the contract on ${name}`,
+                );
+        const name = contract.source.match(/export const (\w+Contract)\b/)?.[1];
+        const call =
+          adapterRun === undefined || name === undefined
+            ? undefined
+            : // The source, not `code()`: the label is a string, which `code()` blanks.
+              adapterRun.source.match(
+                new RegExp(
+                  `\\brunContract\\(\\s*${name}\\b[\\s\\S]*?\\n\\}\\);|\\brunContract\\(\\s*${name}\\b[^;]*;`,
+                ),
+              )?.[0];
+        // Comments out: an entry commented out in place is not an entry.
+        const live = call
+          ?.replace(/\/\*[\s\S]*?\*\//g, "")
+          .replace(/^\s*\/\/.*$/gm, "");
+        const unlabelled =
+          live === undefined || live.includes(JSON.stringify(host.label))
+            ? []
+            : [
+                `${host.adapterRun} does not run the contract under ${JSON.stringify(host.label)}`,
+              ];
+        const stem = posix.basename(port.path, ".ts");
+        const httpAdapter = `${posix.dirname(posix.dirname(port.path))}/adapters/http-${stem}.ts`;
+        const dodging = files.some((file) => file.path === httpAdapter)
+          ? [
+              `${port.path} is listed as a host port and has an HTTP adapter, ${httpAdapter}: it owes the HTTP run`,
+            ]
+          : [];
+        return [...inMemory, ...unrun, ...unnamed, ...unlabelled, ...dodging];
+      }
       return [
-        ...(/\bmemory[A-Z]\w*\(/.test(run.source)
-          ? []
-          : [
-              `${runPath} does not run the contract against an in-memory adapter`,
-            ]),
+        ...inMemory,
         ...(/\bscriptingOverFake\(/.test(run.source) &&
         /\bMOUNTS\b/.test(run.source)
           ? []
@@ -609,7 +710,7 @@ const guardedNames = (statement: Statement): ReadonlyArray<string> => {
   return [];
 };
 
-/** The helpers of the scripting commands that have not moved: a command on the bridge takes from them only what is listed. `interactive.ts` is gone since every command that picked a script moved; its name stays guarded so that it does not come back. */
+/** The old helpers of the scripting commands. Both files are gone, `interactive.ts` since every command that picked a script moved and `api.ts` since `init` did; their names stay guarded so that they do not come back. */
 const isOldScriptingHelper = (module: string): boolean =>
   module === "@/commands/scripts/api.ts" ||
   module === "@/commands/scripts/interactive.ts";
@@ -702,8 +803,7 @@ const legacyRule = (
  * name; a test below holds it to every file of the CLI outside this family
  * that calls `Bun.spawn`, so a new one fails until it is listed, but a
  * package from the registry that spawns is not seen); a file that reaches the old browser opener through an
- * excepted file, as `init.ts` does through `api.ts` until it moves; and
- * whatever reaches `Bun` or `process` through `any`. A command on the
+ * excepted file; and whatever reaches `Bun` or `process` through `any`. A command on the
  * bridge that imports the old stack is caught by `legacyRule` first.
  */
 const SPAWNING_MODULES: ReadonlyArray<string> = [
@@ -729,14 +829,6 @@ const PROCESS_BUILTINS: ReadonlyArray<string> = [
 
 /** Files that still do, each until its command moves. The tree test fails an entry that no longer offends. */
 const PROCESS_EXCEPTIONS: ReadonlyMap<string, string> = new Map([
-  [
-    `${CLI_SRC}/commands/scripts/init.ts`,
-    "clones and installs itself until `init` moves",
-  ],
-  [
-    `${CLI_SRC}/commands/scripts/api.ts`,
-    "the old browser offer, gone when `init` moves",
-  ],
   [
     `${CLI_SRC}/commands/scripts/docs.ts`,
     "opens the documentation with the old opener",
@@ -893,7 +985,19 @@ describe("the tree", () => {
       (file) => /\/ports\/[^/]+\.ts$/.test(file.path) && !isTest(file.path),
     );
     expect(ports.length).toBeGreaterThan(1);
-    expect(portContractRule(files)).toEqual([]);
+    expect(
+      portContractRule(
+        files,
+        HOST_PORTS,
+        filesUnder(`${CLI_SRC}/commands/scripts`),
+      ),
+    ).toEqual([]);
+    // Every host port named is a port that exists: a stale entry would exempt nothing and say nothing.
+    expect(
+      HOST_PORTS.filter(
+        (entry) => !files.some((file) => file.path === entry.port),
+      ),
+    ).toEqual([]);
   });
 
   test("bunfig.toml holds the release age and excludes exactly the three client packages the owner named", () => {
@@ -1777,6 +1881,153 @@ describe("portContractRule", () => {
     }
   });
 
+  describe("a host port", () => {
+    const ADAPTER_RUN = `${CLI_SRC}/commands/things/thing.contract.test.ts`;
+    const beside: HostPort = {
+      port: PORT,
+      adapterRun: `${SCRIPTING_SRC}/thing/ports/thing-repository.contract.test.ts`,
+      names: ["fsThings"],
+      label: "on disk",
+    };
+    const elsewhere: HostPort = {
+      port: PORT,
+      adapterRun: ADAPTER_RUN,
+      names: ["gitThings", "liveProcessRunner"],
+      label: "git",
+    };
+    const MEMORY = `runContract(thingRepositoryContract, { "in memory": memoryThings(files) });`;
+
+    test("passes with its contract run in memory and on its adapter, beside it or in the test named", () => {
+      expect(
+        portContractRule(
+          [
+            port,
+            contract,
+            run(
+              `runContract(thingRepositoryContract, { "in memory": memoryThings(files), "on disk": fsThings });`,
+            ),
+          ],
+          [beside],
+        ),
+      ).toEqual([]);
+      expect(
+        portContractRule(
+          [port, contract, run(MEMORY)],
+          [elsewhere],
+          [
+            planted(
+              ADAPTER_RUN,
+              `runContract(thingRepositoryContract, { "git": gitThings(liveProcessRunner) });`,
+            ),
+          ],
+        ),
+      ).toEqual([]);
+    });
+
+    test("fails without the in-memory run, without the adapter's run, and when that run names another adapter or runner", () => {
+      expect(
+        portContractRule(
+          [
+            port,
+            contract,
+            run(`runContract(thingRepositoryContract, { disk: fsThings });`),
+          ],
+          [beside],
+        ).join("\n"),
+      ).toContain("against an in-memory adapter");
+      expect(
+        portContractRule([port, contract, run(MEMORY)], [beside]).join("\n"),
+      ).toContain("does not run the contract on fsThings");
+      expect(
+        portContractRule([port, contract, run(MEMORY)], [elsewhere]).join("\n"),
+      ).toContain(`${ADAPTER_RUN} does not run thingRepositoryContract`);
+      expect(
+        portContractRule(
+          [port, contract, run(MEMORY)],
+          [elsewhere],
+          [
+            planted(
+              ADAPTER_RUN,
+              `// gitThings is named in a comment only\nrunContract(thingRepositoryContract, { "git": scripted(liveProcessRunner) });`,
+            ),
+          ],
+        ).join("\n"),
+      ).toContain("does not run the contract on gitThings");
+      expect(
+        portContractRule(
+          [port, contract, run(MEMORY)],
+          [elsewhere],
+          [
+            planted(
+              ADAPTER_RUN,
+              `runContract(thingRepositoryContract, { "git": gitThings(memoryProcessRunner()) });`,
+            ),
+          ],
+        ).join("\n"),
+      ).toContain("does not run the contract on liveProcessRunner");
+    });
+
+    test("fails an adapter that is named and not run: built in the file, and left out of the call", () => {
+      expect(
+        portContractRule(
+          [
+            port,
+            contract,
+            run(
+              `const onDisk = fsThings;\nrunContract(thingRepositoryContract, { "in memory": memoryThings(files) });`,
+            ),
+          ],
+          [beside],
+        ).join("\n"),
+      ).toContain('does not run the contract under "on disk"');
+    });
+
+    test("fails an entry that is commented out in place, on a line or in a block", () => {
+      for (const commented of [
+        `// "on disk": fsThings,`,
+        `/* "on disk": fsThings, */`,
+      ]) {
+        expect(
+          portContractRule(
+            [
+              port,
+              contract,
+              run(
+                `const onDisk = fsThings;\nrunContract(thingRepositoryContract, {\n  "in memory": memoryThings(files),\n  ${commented}\n});`,
+              ),
+            ],
+            [beside],
+          ).join("\n"),
+        ).toContain('does not run the contract under "on disk"');
+      }
+    });
+
+    test("fails a port with an HTTP adapter that is put on the list to skip its HTTP run", () => {
+      expect(
+        portContractRule(
+          [
+            port,
+            contract,
+            run(
+              `runContract(thingRepositoryContract, { "in memory": memoryThings(files), "on disk": fsThings });`,
+            ),
+            planted(
+              `${SCRIPTING_SRC}/thing/adapters/http-thing-repository.ts`,
+              `export const httpThings = 1;`,
+            ),
+          ],
+          [beside],
+        ).join("\n"),
+      ).toContain("is listed as a host port and has an HTTP adapter");
+    });
+
+    test("a port that is not on the list still owes the HTTP run", () => {
+      expect(
+        portContractRule([port, contract, run(MEMORY)], []).join("\n"),
+      ).toContain("against the HTTP adapter on both mounts");
+    });
+  });
+
   test.each([
     [
       "Context.GenericTag",
@@ -1980,7 +2231,6 @@ describe("legacyRule", () => {
     ["@/core/hostnames/bunny-dns.js", "@/core/hostnames/bunny-dns.ts"],
     ["@/core/hostnames", "@/core/hostnames/index.ts"],
     ["@/core/client-options", "@/core/client-options.ts"],
-    ["@/commands/scripts/api", "@/commands/scripts/api.ts"],
     ["@/core/../core/client-options.ts", "@/core/client-options.ts"],
     ["@/core//hostnames/bunny-dns.ts", "@/core/hostnames/bunny-dns.ts"],
     ["@bunny.net/cli/src/core/client-options.ts", "@/core/client-options.ts"],

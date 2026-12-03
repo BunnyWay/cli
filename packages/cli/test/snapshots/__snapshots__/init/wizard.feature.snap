@@ -1,9 +1,9 @@
 scenario: init/wizard
 harness: in-process
 argv: scripts init
-declared changes: D12
+declared changes: D12, D28
 terminal: yes
-answers: ["wizard-script",1,{"name":"Return JSON","description":"A script that returns JSON responses","repo":"https://github.com/BunnyWay/es-return-json","scriptType":1},false,true,true,false]
+answers: ["wizard-script","standalone","Return JSON",false,true,true,false]
 prompts opened, in order:
   text: Project directory name:
   select: Script type:
@@ -20,8 +20,8 @@ reads, as a set: (none)
 credentials seen by the API: (none)
 network refused: (none)
 processes started:
-  bun --version | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=present BUNNYNET_API_URL=present SNAPSHOT_CALLER_VAR=absent
-  bun install | cwd=<SANDBOX>/work/wizard-script | BUNNYNET_API_KEY=present BUNNYNET_API_URL=present SNAPSHOT_CALLER_VAR=absent
+  bun --version | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=absent
+  bun install | cwd=<SANDBOX>/work/wizard-script | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=absent
 files:
   wizard-script/.bunny/script.json 600
       | {

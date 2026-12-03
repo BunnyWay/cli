@@ -132,8 +132,9 @@ const made: unique symbol = Symbol("made by the pull-zone domain");
  * A class with a private field, and not an interface: a copy made by a
  * spread (`{ ...attached, zone: other }`) lacks the field and is not one,
  * and an instance is frozen, so its zone, entry and name are not changed
- * in place. What goes through `any` or a structured clone is not guarded:
- * that is a bypass a reader sees as one.
+ * in place. A copy the compiler does not refuse (`Object.assign`, a
+ * structured clone, a `Proxy`, `any`) is refused where it is spent, by
+ * `spentHostname` below.
  */
 export class AttachedHostname {
   readonly #made = made;
@@ -149,6 +150,11 @@ export class AttachedHostname {
     }
     Object.freeze(this);
   }
+
+  /** Whether `value` came out of this class's constructor: a copy, however it was made, did not. */
+  static made(value: unknown): value is AttachedHostname {
+    return typeof value === "object" && value !== null && #made in value;
+  }
 }
 
 /** A hostname of a zone that someone added, and so can take away. Only `removable` builds one. */
@@ -163,7 +169,32 @@ export class RemovableHostname {
     }
     Object.freeze(this);
   }
+
+  /** Whether `value` came out of this class's constructor: a copy, however it was made, did not. */
+  static made(value: unknown): value is RemovableHostname {
+    return typeof value === "object" && value !== null && #made in value;
+  }
 }
+
+/**
+ * `hostname` if this module made it, and what it carries too; a defect
+ * otherwise. The compiler refuses a spread copy and not every copy
+ * (`Object.assign({}, attached, { zone })` type-checks), so a write asks
+ * this first: a forged hostname is a bug in the caller, found before a
+ * request is sent for it.
+ */
+export const spentHostname = <A extends AttachedHostname | RemovableHostname>(
+  hostname: A,
+): A => {
+  const genuine = AttachedHostname.made(hostname)
+    ? true
+    : RemovableHostname.made(hostname) &&
+      AttachedHostname.made(hostname.attached);
+  if (!genuine) {
+    throw new Error("a hostname that the pull-zone domain did not make");
+  }
+  return hostname;
+};
 
 /** Whether a zone's entry is this name: without regard to case, as the API matches them. */
 const answersTo = (hostname: ZoneHostname, name: DomainName): boolean =>

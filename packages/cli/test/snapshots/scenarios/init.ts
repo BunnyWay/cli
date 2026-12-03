@@ -13,19 +13,22 @@ const base = { templates: CATALOGUE, clones: true } as const;
 const custom = { templates: CUSTOM, clones: true } as const;
 
 /**
- * Every scenario that starts a package manager declares D12: today the
- * process inherits the CLI's API key, and the process log says so.
+ * Every scenario that starts a package manager declares D12: before the
+ * move the process inherited the CLI's API key, and the process log said so.
  *
- * Not covered, and why: a failed clone (git's wording differs by version);
- * the `./tpl` shorthand, which becomes a GitHub URL today (left to the `init`
- * pull request); a custom domain given at a terminal after `--deploy` (it
- * queries real resolvers).
+ * Each scenario was recorded on the old command first, unless its
+ * description says it was recorded after the move only.
+ *
+ * Not covered, and why: a failed clone (git's wording differs by version;
+ * `init.test.ts` holds it on a scripted runner); the `./tpl` shorthand,
+ * which becomes a GitHub URL (the same test, and the template's own); a
+ * wait for DNS that is accepted (it queries real resolvers).
  */
 export const initScenarios = [
   spawned(
     "init/defaults",
     "scripts init --name my-script --type standalone",
-    "With a name the run is scripted: the Empty template, `.github` and `.changeset` removed, a catalogue install without asking, git initialised, `.bunny/` ignored, no API call. A caller's variable reaches the install, and so does the API key.",
+    "With a name the run is scripted: the Empty template, `.github` and `.changeset` removed, a catalogue install without asking, git initialised, `.bunny/` ignored, no API call. A caller's variable reaches the install; the CLI's API key and URL do not (D12).",
     {
       ...base,
       env: { SNAPSHOT_CALLER_VAR: "set-by-caller" },
@@ -35,7 +38,7 @@ export const initScenarios = [
   spawned(
     "init/defaults-json",
     "scripts init --name my-script --type standalone --output json",
-    "Today's document: `scriptType` as a number, no `dependenciesInstalled`; the narration still goes to stderr.",
+    "The document: `type` as a word and `dependenciesInstalled` (D1); the narration still goes to stderr. Before the move, `scriptType` as a number.",
     { ...base, declared: ["D1", "D4", "D12"] },
   ),
   spawned(
@@ -153,7 +156,7 @@ export const initScenarios = [
       declared: ["D12"],
     },
   ),
-  // Install consent (D11), as it stands today.
+  // Install consent (D11).
   spawned(
     "init/custom-repo-no-terminal",
     "scripts init --name my-script --template-repo example-org/custom-template",
@@ -163,7 +166,7 @@ export const initScenarios = [
   spawned(
     "init/custom-repo-no-terminal-json",
     "scripts init --name my-script --repo example-org/custom-template --output json",
-    "The same under JSON, with the `--repo` alias: nothing installed (D4 adds `dependenciesInstalled: false`).",
+    "The same under JSON, with the `--repo` alias: nothing is asked, nothing installed, `dependenciesInstalled: false` (D4).",
     { ...custom, declared: ["D1", "D4"] },
   ),
   spawned(
@@ -181,14 +184,68 @@ export const initScenarios = [
   spawned(
     "init/install-flag",
     "scripts init --name my-script --template-repo example-org/custom-template --install",
-    "`--install` does not exist today (D11 adds it: the install runs without a question).",
+    "`--install` with a custom repository and nobody to ask: the install runs without a question (D11). Before the move the flag was unknown.",
     { ...custom, declared: ["D11"] },
   ),
   spawned(
     "init/no-install-flag",
     "scripts init --name my-script --type standalone --no-install",
-    "`--no-install` is refused today (D11: the same as --skip-install).",
+    "`--no-install` is `--skip-install` (D11): no package manager is started. Before the move the parser refused it.",
     { ...base, declared: ["D11"] },
+  ),
+  // The rest of D11's table. Each was recorded on the old command first, where `--install` was an unknown flag and every row ended at the parser.
+  spawned(
+    "init/install-flag-json",
+    "scripts init --name my-script --template-repo example-org/custom-template --install --output json",
+    "`--install` with a custom repository under JSON: the install runs, `dependenciesInstalled: true` (D11).",
+    { ...custom, declared: ["D11"] },
+  ),
+  atTerminal(
+    "init/install-flag-at-terminal",
+    "scripts init --name my-script --template-repo example-org/custom-template --install",
+    [],
+    "`--install` with a custom repository at a terminal: the install runs and nothing is asked (D11).",
+    { ...custom, declared: ["D11"] },
+  ),
+  spawned(
+    "init/install-and-skip-install",
+    "scripts init --name my-script --type standalone --install --skip-install",
+    "`--install` with `--skip-install`: refused by the command before anything is cloned (D11).",
+    { ...base, declared: ["D11"] },
+  ),
+  spawned(
+    "init/install-flag-no-package-json",
+    "scripts init --name my-script --template-repo example-org/custom-template --install --output json",
+    "`--install` on a template with no package.json: nothing to install, no package manager started, `dependenciesInstalled: false` (D11).",
+    {
+      templates: { "custom-template": TEMPLATE_WITHOUT_PACKAGE },
+      clones: true,
+      declared: ["D11"],
+    },
+  ),
+  spawned(
+    "init/install-flag-install-fails",
+    "scripts init --name my-script --template-repo example-org/custom-template --install --output json",
+    "`--install` with an install that fails: a warning, exit 0, `dependenciesInstalled: false` (D11).",
+    { ...custom, installExitCode: 1, declared: ["D11"] },
+  ),
+  spawned(
+    "init/install-flag-no-package-manager",
+    "scripts init --name my-script --template-repo example-org/custom-template --install --output json",
+    "`--install` with no package manager on PATH: a warning, exit 0, `dependenciesInstalled: false` (D11).",
+    { ...custom, packageManagers: [], declared: ["D11"] },
+  ),
+  spawned(
+    "init/install-fails-json",
+    "scripts init --name my-script --type standalone --output json",
+    "A catalogue install that fails, under JSON: a warning, exit 0, `dependenciesInstalled: false` (D1).",
+    { ...base, installExitCode: 1, declared: ["D1", "D4", "D12"] },
+  ),
+  spawned(
+    "init/no-git",
+    "scripts init --name my-script --type standalone",
+    "No `git` on PATH: the clone cannot start, and the error says to install git, exit 1. Before the move it was an unexpected error, exit 2.",
+    { withoutGit: true },
   ),
   atTerminal(
     "init/custom-repo-accepted",
@@ -207,9 +264,9 @@ export const initScenarios = [
   atTerminal(
     "init/custom-repo-asked-under-json",
     "scripts init --name my-script --template-repo example-org/custom-template --output json",
-    [true],
-    "Today the install question opens under JSON at a terminal (D4: it does not ask and does not install).",
-    { ...custom, declared: ["D1", "D4", "D12"] },
+    [],
+    "A custom repository under JSON, at a terminal: nothing is asked and nothing is installed, `dependenciesInstalled: false` (D4). Before the move the question opened.",
+    { ...custom, declared: ["D1", "D4"] },
   ),
   atTerminal(
     "init/catalogue-at-terminal-with-name",
@@ -253,11 +310,45 @@ export const initScenarios = [
       declared: ["D1", "D4"],
     },
   ),
+  atTerminal(
+    "init/deploy-domain-wait-declined",
+    "scripts init --name my-script --type standalone --deploy --skip-install",
+    ["shop.example.net", false, false],
+    "--deploy at a terminal: the custom domain is asked and added, the CNAME to set is printed, the wait and the browser are declined. The hints carry `--id`, since the caller is outside the project.",
+    base,
+  ),
+  spawned(
+    "init/deploy-answer-unread",
+    "scripts init --name my-script --type standalone --deploy --skip-install",
+    "The creation answers 201 with a body that has no id: the script may exist and cannot be read. A warning saying so, with the hint to look before creating again, the project made, exit 0 (D16). Recorded after the move only.",
+    {
+      ...base,
+      api: fault({
+        method: "POST",
+        path: "/compute/script",
+        status: 201,
+        body: { Name: "my-script" },
+      }),
+      declared: ["D16"],
+    },
+  ),
+  spawned(
+    "init/type-twice",
+    "scripts init --name my-script --template-repo example-org/custom-template --type middleware --type middleware --output json",
+    "`--type` given twice is refused by name before anything is cloned. Before the move the list named no type, and with a repository a standalone project was made in silence. Recorded after the move only.",
+    custom,
+  ),
+  spawned(
+    "init/name-twice",
+    "scripts init --name one --name two --type standalone",
+    "`--name` given twice is refused by name before anything is cloned. Recorded after the move only.",
+    base,
+  ),
   // The file system
   spawned(
     "init/template-links-bunny-outside",
     "scripts init --name my-script --type standalone --skip-install --skip-git",
-    "Today a template shipping `.bunny` as a link out of the project gets the manifest written outside it (D13 refuses).",
+    "A template shipping `.bunny` as a link out of the project: the link file is refused, the command fails, nothing is written outside (D13). Before the move it was written through the link.",
     {
       templates: {
         "es-empty-script": {
@@ -273,7 +364,7 @@ export const initScenarios = [
   spawned(
     "init/template-links-gitignore-outside",
     "scripts init --name my-script --type standalone --skip-install",
-    "Today a template shipping `.gitignore` as a link out of the project gets it written outside (D13 refuses).",
+    "A template shipping `.gitignore` as a link out of the project: it is refused after `git init`, the command fails, nothing is written outside (D13). Before the move it was written through the link.",
     {
       templates: {
         "es-empty-script": {
@@ -290,63 +381,23 @@ export const initScenarios = [
   atTerminal(
     "init/wizard",
     "scripts init",
-    [
-      "wizard-script",
-      1,
-      {
-        name: "Return JSON",
-        description: "A script that returns JSON responses",
-        repo: "https://github.com/BunnyWay/es-return-json",
-        scriptType: 1,
-      },
-      false,
-      true,
-      true,
-      false,
-    ],
-    "The whole wizard: name, type, template, no CI, install, git, no deploy.",
-    { ...base, declared: ["D12"] },
+    ["wizard-script", "standalone", "Return JSON", false, true, true, false],
+    "The whole wizard: name, type, template, no CI, install, git, no deploy. The scripted answers to the type and template questions are their new values, a kind's word and a template's name (D28).",
+    { ...base, declared: ["D12", "D28"] },
   ),
   atTerminal(
     "init/wizard-all-declined",
     "scripts init",
-    [
-      "wizard-script",
-      2,
-      {
-        name: "Empty",
-        description: "An empty Edge Script project",
-        repo: "https://github.com/BunnyWay/es-empty-script",
-        scriptType: 2,
-      },
-      false,
-      false,
-      false,
-      false,
-    ],
+    ["wizard-script", "middleware", "Empty", false, false, false, false],
     "Everything optional declined: no install, no repository, no deploy.",
-    base,
+    { ...base, declared: ["D28"] },
   ),
   atTerminal(
     "init/wizard-ci-and-deploy",
     "scripts init",
-    [
-      "wizard-script",
-      1,
-      {
-        name: "Empty",
-        description: "An empty Edge Script project",
-        repo: "https://github.com/BunnyWay/es-empty-script",
-        scriptType: 1,
-      },
-      true,
-      false,
-      true,
-      "",
-      false,
-    ],
+    ["wizard-script", "standalone", "Empty", true, false, true, "", false],
     "CI accepted implies git without asking; deploy accepted, the custom domain left blank, the browser declined.",
-    base,
+    { ...base, declared: ["D28"] },
   ),
   atTerminal(
     "init/wizard-name-cancelled",
@@ -358,27 +409,14 @@ export const initScenarios = [
   atTerminal(
     "init/wizard-under-json",
     "scripts init --output json",
-    [
-      "wizard-script",
-      1,
-      {
-        name: "Empty",
-        description: "An empty Edge Script project",
-        repo: "https://github.com/BunnyWay/es-empty-script",
-        scriptType: 1,
-      },
-      false,
-      false,
-      false,
-      false,
-    ],
-    "Today the wizard opens under JSON at a terminal (D4: it fails with a hint naming --name).",
+    [],
+    "No name under JSON, at a terminal: nothing is asked, and the error names --name (D4). Before the move the wizard opened.",
     { ...base, declared: ["D4"] },
   ),
   spawned(
     "init/no-type-no-terminal-json",
     "scripts init --name my-script --output json",
-    "A name without a type under JSON (D4: a hint naming --type).",
+    "A name without a type under JSON: the error names --type (D4).",
     { ...base, declared: ["D4"] },
   ),
 ];

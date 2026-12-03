@@ -10,8 +10,8 @@ reads, as a set: (none)
 credentials seen by the API: (none)
 network refused: (none)
 processes started:
-  bun --version | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=present BUNNYNET_API_URL=present SNAPSHOT_CALLER_VAR=set-by-caller
-  bun install | cwd=<SANDBOX>/work/my-script | BUNNYNET_API_KEY=present BUNNYNET_API_URL=present SNAPSHOT_CALLER_VAR=set-by-caller
+  bun --version | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=set-by-caller
+  bun install | cwd=<SANDBOX>/work/my-script | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=set-by-caller
 files:
   my-script/.bunny/script.json 600
       | {

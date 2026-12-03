@@ -4,20 +4,18 @@ scenario: init/custom-repo-asked-under-json
 
 {
   "directory": "my-script",
-  "scriptType": 1,
+  "type": "standalone",
   "template": "Custom",
-  "githubActions": false
+  "githubActions": false,
+  "dependenciesInstalled": false
 }
 
 --- stderr
 - Cloning template "Custom"...
 ✓ Created project from "Custom" template.
-- Installing dependencies (bun)...
-✓ Dependencies installed.
 ✓ Initialized git repository.
 ✓ Project created in my-script
   cd my-script
 
 --- prompts
-confirm: Install dependencies? (initial: false)
 --- end

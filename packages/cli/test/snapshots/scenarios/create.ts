@@ -204,6 +204,24 @@ export const createScenarios = [
       declared: ["D13"],
     },
   ),
+  spawned(
+    "create/type-twice",
+    "scripts create my-script --type standalone --type standalone --output json",
+    "`--type` given twice is refused by name, and nothing is sent. Until slice D the list named no type: the link file's was taken (middleware here), or the command asked. Recorded after that change only.",
+    { files: { ".bunny/script.json": '{ "scriptType": 2 }\n' } },
+  ),
+  spawned(
+    "create/state-directory-is-a-file",
+    "scripts create my-script --type standalone --output json",
+    "`.bunny` is a file, so the link file cannot be written: the script is created, and the error names it and gives the system's code, exit 1. Recorded after the move only.",
+    { files: { ".bunny": "a file" } },
+  ),
+  spawned(
+    "create/link-file-is-a-directory",
+    "scripts create my-script --type standalone --output json",
+    "`.bunny/script.json` is a directory: the link cannot be read, and the command fails before anything is sent, exit 1. Recorded after the move only.",
+    { files: { ".bunny/script.json/inside": "" } },
+  ),
   atTerminal(
     "create/type-asked",
     "scripts create my-script",

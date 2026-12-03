@@ -34,6 +34,7 @@ files:
       | 
 json document, keys sorted:
   {
+    "dependenciesInstalled": false,
     "directory": "my-script",
     "githubActions": false,
     "script": {
@@ -41,6 +42,6 @@ json document, keys sorted:
       "id": 9001,
       "name": "my-script"
     },
-    "scriptType": 1,
-    "template": "Empty"
+    "template": "Empty",
+    "type": "standalone"
   }

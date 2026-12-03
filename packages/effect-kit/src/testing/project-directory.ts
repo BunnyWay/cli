@@ -4,6 +4,7 @@ import {
   isPlainFileName,
   PROJECT_STATE_DIRECTORY,
   type ProjectDirectoryService,
+  ProjectFileUnavailable,
   UnsafeProjectPath,
 } from "../host/project-directory.ts";
 import type { MemoryFiles } from "./memory-files.ts";
@@ -29,6 +30,26 @@ export const memoryProjectDirectory = (
       : Effect.fail(new UnsafeProjectPath({ path }));
   };
 
+  /** The system's refusals this tree can stand for: a directory where the file should be, a file where a directory should be. */
+  const available = (
+    root: string,
+    name: string,
+    operation: ProjectFileUnavailable["operation"],
+  ): Effect.Effect<void, ProjectFileUnavailable> => {
+    const path = pathOf(root, name);
+    const code = files.isDirectory(path)
+      ? operation === "remove"
+        ? "EPERM"
+        : "EISDIR"
+      : // A file where a directory should be holds nothing to remove: an absence there, as on disk.
+        files.blockedByFile(path) && operation !== "remove"
+        ? "ENOTDIR"
+        : undefined;
+    return code === undefined
+      ? Effect.void
+      : Effect.fail(new ProjectFileUnavailable({ path, operation, code }));
+  };
+
   return {
     locate: (manifest) =>
       Effect.sync(() => {
@@ -46,18 +67,28 @@ export const memoryProjectDirectory = (
       }),
     pathOf,
     read: (root, name) =>
-      Effect.sync(() =>
+      Effect.as(
+        // A file where the state directory should be holds no such file: an absence, as on disk.
+        files.isDirectory(pathOf(root, name))
+          ? available(root, name, "read")
+          : Effect.void,
         Option.map(
           Option.fromNullable(files.read(pathOf(root, name))),
           (file) => file.content,
         ),
       ),
     write: (root, name, content) =>
-      Effect.map(insideProject(root, name), (real) => {
+      Effect.gen(function* () {
+        const real = yield* insideProject(root, name);
+        yield* available(root, name, "write");
         files.write(real, content, OWNER_ONLY);
         return pathOf(root, name);
       }),
     remove: (root, name) =>
-      Effect.map(insideProject(root, name), (real) => files.remove(real)),
+      Effect.gen(function* () {
+        const real = yield* insideProject(root, name);
+        yield* available(root, name, "remove");
+        return files.remove(real);
+      }),
   };
 };

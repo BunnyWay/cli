@@ -1,9 +1,9 @@
 scenario: init/wizard-all-declined
 harness: in-process
 argv: scripts init
-declared changes: (none)
+declared changes: D28
 terminal: yes
-answers: ["wizard-script",2,{"name":"Empty","description":"An empty Edge Script project","repo":"https://github.com/BunnyWay/es-empty-script","scriptType":2},false,false,false,false]
+answers: ["wizard-script","middleware","Empty",false,false,false,false]
 prompts opened, in order:
   text: Project directory name:
   select: Script type:

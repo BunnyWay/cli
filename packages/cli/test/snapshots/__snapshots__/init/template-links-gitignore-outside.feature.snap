@@ -3,7 +3,7 @@ harness: spawned
 argv: scripts init --name my-script --type standalone --skip-install
 declared changes: D13
 
-exit: 0
+exit: 1
 
 writes, in order: (none)
 reads, as a set: (none)
@@ -20,8 +20,4 @@ files:
   my-script/.gitignore -> <SANDBOX>/outside/ignored
   my-script/src/main.ts 644
       | export default {};
-      | 
-files outside the project:
-  ignored 644
-      | .bunny/
       | 

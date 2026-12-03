@@ -44,6 +44,13 @@ export const linkFileFor = (script: ScriptSummary): string =>
     2,
   )}\n`;
 
+/**
+ * The link file of a project whose script does not exist yet: the kind
+ * alone, as the API's number, which is what `rememberedKind` reads back.
+ */
+export const linkFileForKind = (kind: CreatableKind): string =>
+  `${JSON.stringify({ scriptType: codeOfKind(kind) }, null, 2)}\n`;
+
 /** A link file as loosely as the commands that run before a script exists read it: any JSON object, else nothing. */
 const fieldsOf = (text: string): Readonly<Record<string, unknown>> => {
   try {
@@ -77,6 +84,8 @@ export const linkedElsewhere = (
   script: ScriptId,
 ): Option.Option<string> => {
   const { id, name } = fieldsOf(text);
-  // Loosely: any id that is there and is not this script's counts, whatever its form (a number, text).
-  return id && id !== script ? Option.some(String(name ?? id)) : Option.none();
+  // The file's script as every other command reads it: an id written as text of digits is that script too.
+  const same = Option.contains(linkedScriptId(text), script);
+  // Loosely beyond that: any id that is there counts as a link to something, whatever its form.
+  return id && !same ? Option.some(String(name ?? id)) : Option.none();
 };

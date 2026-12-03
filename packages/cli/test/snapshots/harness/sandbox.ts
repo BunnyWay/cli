@@ -60,6 +60,8 @@ export interface SandboxOptions {
   templates?: Record<string, TemplateSpec>;
   /** Package managers present on PATH. All four when omitted. */
   packageManagers?: ReadonlyArray<PackageManagerName>;
+  /** Leave `git` off PATH, as on a machine without it. Not with `templates`, which the sandbox builds with git. */
+  withoutGit?: boolean;
   /** Exit code of the stub package manager's `install`. */
   installExitCode?: number;
   /** Where the credential comes from. `none` leaves the run logged out. */
@@ -167,7 +169,12 @@ export function createSandbox(
     writeFileSync(path, stubScript(processLog, exitFile));
     chmodSync(path, 0o755);
   }
-  symlinkSync(which("git"), join(bin, "git"));
+  if (options.withoutGit && options.templates) {
+    throw new Error(
+      "snapshot harness: a scenario without git cannot have templates",
+    );
+  }
+  if (!options.withoutGit) symlinkSync(which("git"), join(bin, "git"));
   symlinkSync(which("rm"), join(bin, "rm"));
 
   const gitConfig = join(root, "gitconfig");

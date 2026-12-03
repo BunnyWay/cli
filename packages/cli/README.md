@@ -712,20 +712,47 @@ bunny scripts init --repo owner/my-template
 
 # Use a custom template repo (full git URL)
 bunny scripts init --template-repo https://github.com/owner/my-template
+
+# Scripted, from a custom template: install its dependencies without the question
+bunny scripts init --name my-script --repo owner/my-template --install --output json
 ```
 
-| Flag                        | Description                                                                          |
-| --------------------------- | ------------------------------------------------------------------------------------ |
-| `--name`                    | Project directory name                                                               |
-| `--type`                    | Script type: `standalone` or `middleware`                                            |
-| `--template`                | Template name                                                                        |
-| `--template-repo`, `--repo` | Git repository URL or GitHub `owner/repo` shorthand to use as template               |
-| `--github-actions`          | Keep the template's GitHub Actions workflow (use `--no-github-actions` to remove it) |
-| `--deploy`                  | Create script on bunny.net after scaffolding                                         |
-| `--skip-git`                | Skip git initialization                                                              |
-| `--skip-install`            | Skip dependency installation                                                         |
+| Flag                        | Description                                                                                                    |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `--name`                    | Project directory name                                                                                         |
+| `--type`                    | Script type: `standalone` or `middleware`                                                                      |
+| `--template`                | Template name                                                                                                  |
+| `--template-repo`, `--repo` | Git repository URL or GitHub `owner/repo` shorthand to use as template                                         |
+| `--github-actions`          | Keep the template's GitHub Actions workflow (use `--no-github-actions` to remove it)                           |
+| `--deploy`                  | Create script on bunny.net after scaffolding                                                                   |
+| `--skip-git`                | Skip git initialization                                                                                        |
+| `--skip-install`            | Skip dependency installation                                                                                   |
+| `--install`                 | Install the template's dependencies without asking, which runs its install scripts (`--no-install` skips them) |
 
 When `--repo` / `--template-repo` is given without `--type`, the script type defaults to `standalone`.
+
+Without `--name` the command is a wizard and asks for every choice a flag does not make. With `--name` it asks only for what it cannot default: the type, and, for a custom template repository, whether to install its dependencies. Installing runs the template's install scripts, so a custom repository is installed only when you answer yes or pass `--install`; a template from the catalogue is installed without asking when `--name` is given, and asked about in the wizard. `--install` cannot be combined with `--skip-install`; `--no-install` is the same as `--skip-install`, and when both `--install` and `--no-install` are given the last one wins.
+
+Under `--output json` nothing is asked: `--name` is required, and so is `--type` unless `--template-repo` is given. A custom repository is not installed unless `--install` is passed. The progress lines go to stderr and the document to stdout:
+
+```json
+{
+  "directory": "my-script",
+  "type": "standalone",
+  "template": "Empty",
+  "githubActions": false,
+  "dependenciesInstalled": true,
+  "script": {
+    "id": 12345,
+    "name": "my-script",
+    "hostname": "https://my-script.example.b-cdn.net"
+  }
+}
+```
+
+`template` is `Custom` for a repository. `dependenciesInstalled` is `true` only when an install ran and exited 0; `false` does not mean that no code of the template ran. `script` is there only when `--deploy` created one. A creation that fails does not fail the command: the project is made, a warning says what happened, and the exit code is 0.
+
+`git` and the package manager are started without the CLI's credentials (`BUNNYNET_API_KEY`, `BUNNYNET_API_URL`, `BUNNY_API_KEY`). A template that ships `.bunny` or `.gitignore` as a symbolic link leading out of the project makes the command fail: nothing is written outside the project.
 
 After creating the script on bunny.net, the interactive wizard also asks for an optional custom domain — the same DNS + HTTPS flow as `bunny scripts create` and `bunny scripts domains add`, including the offer to wire up the DNS record for you (after confirmation) when the domain is on Bunny DNS.
 

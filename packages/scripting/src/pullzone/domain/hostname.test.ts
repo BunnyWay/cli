@@ -13,6 +13,7 @@ import {
   PullZoneId,
   type RemovableHostname,
   removable,
+  spentHostname,
   systemFirst,
   type ZoneHostname,
 } from "./hostname.ts";
@@ -282,6 +283,21 @@ describe("the values only this module makes", () => {
     attachedTo(ZONE, entries, named("zone.b-cdn.test")),
   );
   const custom = Either.getOrThrow(removable(attached));
+
+  test("a copy the compiler lets through is refused where it is spent: Object.assign with another zone, and a removable hostname pointed at the system one", () => {
+    expect(spentHostname(attached)).toBe(attached);
+    expect(spentHostname(custom)).toBe(custom);
+    // Neither line needs a cast or `any`, which is why the check is at run time.
+    const otherZone = Object.assign({}, attached, { zone: PullZoneId.make(8) });
+    const forged = Object.assign({}, custom, { attached: system });
+    // `removable` takes what is typed as attached, and a copy is: the removable hostname it makes is genuine, and carries a forgery.
+    const carrying = Either.getOrThrow(removable(Object.assign({}, attached)));
+    for (const copy of [otherZone, forged, carrying]) {
+      expect(() => spentHostname(copy)).toThrow(
+        "a hostname that the pull-zone domain did not make",
+      );
+    }
+  });
 
   test("a copy made by a spread is not one: the zone, the entry, the name and what is removable cannot be swapped", () => {
     // Each line is a compile error; the test fails to typecheck the day one of them is not.

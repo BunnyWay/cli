@@ -4,9 +4,10 @@ scenario: init/deploy-json
 
 {
   "directory": "my-script",
-  "scriptType": 1,
+  "type": "standalone",
   "template": "Empty",
   "githubActions": false,
+  "dependenciesInstalled": false,
   "script": {
     "id": 9001,
     "name": "my-script",

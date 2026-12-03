@@ -1,0 +1,47 @@
+scenario: init/deploy-domain-wait-declined
+harness: in-process
+argv: scripts init --name my-script --type standalone --deploy --skip-install
+declared changes: (none)
+terminal: yes
+answers: ["shop.example.net",false,false]
+prompts opened, in order:
+  text: Custom domain (leave blank to skip):
+  confirm: Wait for DNS and enable HTTPS now?
+  confirm: Open script in browser?
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":1}
+  POST /pullzone/9002/addHostname
+    body: {"Hostname":"shop.example.net"}
+reads, as a set:
+  GET /dnszone?page=1&perPage=1000
+  GET /pullzone/9002
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused:
+  refuse dns example.net
+  refuse dns net
+  refuse dns shop.example.net
+processes started: (none)
+files:
+  my-script/.bunny/script.json 600
+      | {
+      |   "id": 9001,
+      |   "name": "my-script",
+      |   "scriptType": 1
+      | }
+      | 
+  my-script/.git/ (git repository, contents not recorded)
+  my-script/.gitignore 644
+      | node_modules
+      | .bunny/
+      | 
+  my-script/package.json 644
+      | { "name": "template", "scripts": {} }
+      | 
+  my-script/src/main.ts 644
+      | export default {};
+      | 

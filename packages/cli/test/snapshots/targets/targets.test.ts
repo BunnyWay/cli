@@ -38,6 +38,7 @@ const NO_TARGET: Record<string, string> = {
   "create/link-not-json": ADDED_LATER,
   "create/zone-name-without-zone-json": ADDED_LATER,
   "create/domain-zone-drift-json": ADDED_LATER,
+  "init/install-fails-json": ADDED_LATER,
   "stats/not-hourly": ADDED_LATER,
   "stats/quiet-json": ADDED_WITH_THE_RECORDING,
   "stats/quiet-hourly-json": ADDED_WITH_THE_RECORDING,
@@ -84,6 +85,12 @@ const REACHED: ReadonlyArray<string> = [
   "create/domain-fails-json",
   "create/verbose-domain",
   "create/json-at-terminal",
+  "init/defaults-json",
+  "init/middleware-template",
+  "init/custom-repo-no-terminal-json",
+  "init/custom-repo-asked-under-json",
+  "init/deploy-json",
+  "init/deploy-fails-json",
 ];
 
 const targeted = SCENARIOS.filter(
@@ -224,6 +231,7 @@ describe("target documents (D1)", () => {
       "deployments list",
       "domains list",
       "create",
+      "init",
     ];
     const checked: string[] = [];
     for (const scenario of SCENARIOS) {
@@ -245,6 +253,7 @@ describe("target documents (D1)", () => {
     expect(checked).toContain("deployments-list/limit-across-pages");
     expect(checked).toContain("stats/zoned-date-json");
     expect(checked).toContain("domains-list/http01-zone-json");
+    expect(checked).toContain("init/install-flag-json");
     expect(checked.length).toBeGreaterThan(20);
   });
 

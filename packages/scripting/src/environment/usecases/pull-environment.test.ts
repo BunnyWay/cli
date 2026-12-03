@@ -63,3 +63,24 @@ effectTest(
       expect(empty.read(PATH)).toBeUndefined();
     }),
 );
+
+effectTest(
+  "a directory where the pulled file should be counts as a file that is there, and a pull into it fails with the system's code",
+  () =>
+    Effect.gen(function* () {
+      const files = new MemoryFiles("/work/project");
+      files.write(`${PATH}/inside`, "");
+      expect(yield* within(files)(pulledEnvFile)).toEqual({
+        path: PATH,
+        exists: true,
+      });
+      expect(
+        yield* Effect.flip(within(files)(pullEnvironment([greeting]))),
+      ).toMatchObject({
+        _tag: "ProjectFileUnavailable",
+        operation: "write",
+        path: PATH,
+        code: "EISDIR",
+      });
+    }),
+);

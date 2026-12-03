@@ -1,0 +1,20 @@
+scenario: init/install-flag-json
+
+--- stdout
+
+{
+  "directory": "my-script",
+  "type": "standalone",
+  "template": "Custom",
+  "githubActions": false,
+  "dependenciesInstalled": true
+}
+
+--- stderr
+✓ Created project from "Custom" template.
+✓ Dependencies installed.
+✓ Initialized git repository.
+✓ Project created in my-script
+  cd my-script
+
+--- end

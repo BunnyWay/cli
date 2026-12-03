@@ -13,5 +13,6 @@ processes started: (none)
 files: (none)
 json document, keys sorted:
   {
-    "error": "<wording>"
+    "error": "<wording>",
+    "hint": "<wording>"
   }

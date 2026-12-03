@@ -5,6 +5,7 @@ import {
   linkedElsewhere,
   linkedScriptId,
   linkFileFor,
+  linkFileForKind,
   rememberedKind,
 } from "./link.ts";
 
@@ -121,8 +122,16 @@ describe("the script a link file already points at", () => {
     );
   });
 
-  test("an id in any form counts, as it did: text is another script than a number, and a name that is no text is printed as it is", () => {
-    expect(linkedElsewhere('{"id":"9001"}', made)).toEqual(Option.some("9001"));
+  test("the script is the one `linkedScriptId` reads: an id written as text of digits is that script, here as for every other command", () => {
+    expect(linkedScriptId('{"id":"9001"}')).toEqual(Option.some(made));
+    expect(linkedElsewhere('{"id":"9001"}', made)).toEqual(Option.none());
+    expect(linkedElsewhere('{"id":"9002"}', made)).toEqual(Option.some("9002"));
+  });
+
+  test("an id in any other form still counts as a link to something, and a name that is no text is printed as it is", () => {
+    expect(linkedElsewhere('{"id":"0x2329"}', made)).toEqual(
+      Option.some("0x2329"),
+    );
     expect(linkedElsewhere('{"id":"1003","name":7}', made)).toEqual(
       Option.some("7"),
     );
@@ -143,5 +152,17 @@ describe("the script a link file already points at", () => {
     ["JSON that is no object", "7"],
   ])("nothing for %s", (_name, text) => {
     expect(linkedElsewhere(text, made)).toEqual(Option.none());
+  });
+});
+
+describe("a link file before a script exists", () => {
+  test("holds the kind alone, as the API's number, and reads back as that kind and as no script", () => {
+    expect(linkFileForKind("standalone")).toBe('{\n  "scriptType": 1\n}\n');
+    expect(linkFileForKind("middleware")).toBe('{\n  "scriptType": 2\n}\n');
+    for (const kind of ["standalone", "middleware"] as const) {
+      const text = linkFileForKind(kind);
+      expect(rememberedKind(text)).toEqual(Option.some(kind));
+      expect(linkedScriptId(text)).toEqual(Option.none());
+    }
   });
 });

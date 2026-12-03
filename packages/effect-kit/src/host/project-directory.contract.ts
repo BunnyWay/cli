@@ -1,7 +1,11 @@
 import { expect } from "bun:test";
 import { Effect, Option } from "effect";
 import { defineContract } from "../testing/contract.ts";
-import type { ProjectDirectoryService } from "./project-directory.ts";
+import type {
+  ProjectDirectoryService,
+  ProjectFileUnavailable,
+  UnsafeProjectPath,
+} from "./project-directory.ts";
 
 /**
  * What a `ProjectDirectory` contract case is handed: the service, and the
@@ -83,6 +87,63 @@ export const projectDirectoryContract = defineContract<ProjectDirectorySubject>(
       Effect.gen(function* () {
         expect(yield* s.projects.read(s.root, MANIFEST)).toEqual(Option.none());
       }),
+
+    "a directory where the file should be: read, write and remove fail with the system's code, and nothing is changed":
+      (s) =>
+        Effect.gen(function* () {
+          const inside = s.join(s.root, STATE, MANIFEST, "inside");
+          yield* s.plantFile(inside, "untouched", 0o644);
+          const path = s.join(s.root, STATE, MANIFEST);
+          const attempts: ReadonlyArray<
+            readonly [
+              ProjectFileUnavailable["operation"],
+              Effect.Effect<
+                unknown,
+                UnsafeProjectPath | ProjectFileUnavailable
+              >,
+            ]
+          > = [
+            ["read", s.projects.read(s.root, MANIFEST)],
+            ["write", s.projects.write(s.root, MANIFEST, "new")],
+            ["remove", s.projects.remove(s.root, MANIFEST)],
+          ];
+          for (const [operation, attempt] of attempts) {
+            const failure = yield* Effect.flip(attempt);
+            expect([operation, failure._tag]).toEqual([
+              operation,
+              "ProjectFileUnavailable",
+            ]);
+            if (failure._tag !== "ProjectFileUnavailable") continue;
+            expect(failure.path).toBe(path);
+            expect(failure.operation).toBe(operation);
+            // The code is the system's, and differs by system for a removal; a word in capitals either way.
+            expect(failure.code).toMatch(/^E[A-Z]+$/);
+          }
+          expect(yield* s.inspect(inside)).toEqual(
+            Option.some({ content: "untouched", mode: 0o644 }),
+          );
+        }),
+
+    "a file where the state directory should be: nothing is read, nothing is there to remove, and a write fails with the system's code":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plantFile(s.join(s.root, STATE), "a file", 0o644);
+          expect(yield* s.projects.read(s.root, MANIFEST)).toEqual(
+            Option.none(),
+          );
+          expect(yield* s.projects.remove(s.root, MANIFEST)).toBe(false);
+          const failure = yield* Effect.flip(
+            s.projects.write(s.root, MANIFEST, "new"),
+          );
+          expect(failure).toMatchObject({
+            _tag: "ProjectFileUnavailable",
+            operation: "write",
+            path: s.join(s.root, STATE, MANIFEST),
+          });
+          expect(yield* s.inspect(s.join(s.root, STATE))).toEqual(
+            Option.some({ content: "a file", mode: 0o644 }),
+          );
+        }),
 
     "write creates the state directory, and read returns what was written": (
       s,
