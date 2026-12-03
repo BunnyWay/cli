@@ -169,7 +169,7 @@ Without `--limit` it shows what the API returns in one request. With it, it show
 
 ### `bunny scripts deployments publish` — Roll back to a past release
 
-Re-publishes an earlier release by its release ID (from `deployments list`) without touching the current code.
+Re-publishes an earlier release by its release ID (from `deployments list`) without touching the current code. Confirms unless `--force`; under `--output json`, or with no terminal, `--force` is required.
 
 ```bash
 bunny scripts deployments publish <release-id>
