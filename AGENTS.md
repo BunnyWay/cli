@@ -566,6 +566,11 @@ Hard-won, not inferable from the code, and expensive to rediscover.
 - **The `/storagezone/regions` endpoint is not reliable.** The region catalog is hand-maintained in the storage constants. The available set is a function of both tier and S3 support: Edge (SSD) zones can only be primaried in DE and the create API silently rewrites any other region rather than erroring, so reject a conflicting `--region` client-side.
 - **Storage zone tier and S3 support are create-time only.** The update API takes neither.
 - **Storage replication is irreversible.** There is no API to remove a replication region, so `update` models replication as additive: it offers only new regions, warns on omissions, and confirms before adding.
+- **Several pull zones can share one storage origin**, so `BUNNY_STORAGE_CDN_URL` is written only when exactly one pull zone fronts the zone.
+- **Edge Script variables and secrets cannot be converted into each other.** `scripts env push` skips a name that already exists as the other type.
+- **A failed Stream upload's video entry is deleted only when it never received bytes.** An unreadable status keeps it, since a lost response is not a rejection.
+- **Stream's cleanup dry run returns only a status**, so `videos cleanup --dry-run` computes the list locally from the video's resolutions.
+- **Stream gives no signal when a fetch dies silently.** `stream import` flags long-running fetches as "(stalled?)" by elapsed time.
 - **Wildcard hostnames can shadow deeper names** at the edge. `reportIssuedCertificate()` TLS-probes the hostname (retrying once) and warns instead of printing "Live at" when the edge answers with a bad certificate.
 - **SSL cannot be pre-issued.** Certificate validation resolves through DNS pointing at bunny, so there is no useful preemptive or background issuance; the flow already issues as soon as it can.
 - **`loadFreeCertificate` can return 200 without issuing.** `enableSsl()` verifies `HasCertificate` landed on the exact hostname afterwards, and skips Force SSL when it did not.
