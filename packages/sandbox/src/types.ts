@@ -1,7 +1,7 @@
 export interface SandboxAuth {
   /** bunny.net API key. Falls back to BUNNYNET_API_KEY when omitted. */
   apiKey?: string;
-  /** Root of the bunny.net API; Magic Containers is served from `<apiUrl>/mc`. */
+  /** Override the Magic Containers API base URL. */
   apiUrl?: string;
   /** Emit request/response debug lines to onDebug. */
   verbose?: boolean;

@@ -46,7 +46,7 @@ export function resolveApiKey(auth: SandboxAuth): string {
 export function mcClient(auth: SandboxAuth): McClient {
   const options: ClientOptions = {
     apiKey: resolveApiKey(auth),
-    apiUrl: auth.apiUrl,
+    baseUrl: auth.apiUrl,
     verbose: auth.verbose,
     userAgent: "bunny-sandbox-sdk",
     onDebug: auth.onDebug,

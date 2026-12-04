@@ -1,5 +1,9 @@
-import { Sandbox } from "@bunny.net/sandbox";
-import { getSandbox, resolveConfig } from "@/config/index.ts";
+import { Sandbox, type SandboxAuth } from "@bunny.net/sandbox";
+import {
+  getSandbox,
+  type ResolvedConfig,
+  resolveConfig,
+} from "@/config/index.ts";
 import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
 
@@ -52,13 +56,21 @@ export function sandboxFromName(
       agentToken: record.agent_token,
       sshHost: record.ssh_host ?? "",
     },
-    {
-      apiKey: config.apiKey,
-      apiUrl: config.apiUrl,
-      verbose,
-      onDebug: (msg) => logger.debug(msg, true),
-    },
+    sandboxAuth(config, verbose),
   );
+}
+
+/** SandboxAuth for a resolved config; the SDK takes the Magic Containers base, not the API root. */
+export function sandboxAuth(
+  config: ResolvedConfig,
+  verbose?: boolean,
+): SandboxAuth {
+  return {
+    apiKey: config.apiKey,
+    apiUrl: config.apiUrl && `${config.apiUrl.replace(/\/+$/, "")}/mc`,
+    verbose,
+    onDebug: (msg) => logger.debug(msg, true),
+  };
 }
 
 /** Like sandboxFromName, but for SSH/SFTP commands that need an endpoint. */

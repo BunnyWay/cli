@@ -4,6 +4,7 @@ import { defineCommand } from "@/core/define-command.ts";
 import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
 import { spinner } from "@/core/ui.ts";
+import { sandboxAuth } from "../resolve.ts";
 
 interface AddArgs {
   name: string;
@@ -57,12 +58,7 @@ export const sandboxUrlAddCommand = defineCommand<AddArgs>({
           agentToken: record.agent_token,
           sshHost: record.ssh_host ?? "",
         },
-        {
-          apiKey: config.apiKey,
-          apiUrl: config.apiUrl,
-          verbose,
-          onDebug: (msg) => logger.debug(msg, true),
-        },
+        sandboxAuth(config, verbose),
       );
       url = await sandbox.exposePort(port, label);
     } catch (err) {
