@@ -1,5 +1,11 @@
 # @bunny.net/openapi-client
 
+## 0.4.0
+
+### Minor Changes
+
+- [#312](https://github.com/BunnyWay/cli/pull/312) [`71ec716`](https://github.com/BunnyWay/cli/commit/71ec716e9645a191727c7470d85ddcb09705838d) Thanks [@twogood](https://github.com/twogood)! - fix: `BUNNYNET_API_URL` no longer breaks the `db`, `apps` and `sandbox` commands
+
 ## 0.3.3
 
 ### Patch Changes

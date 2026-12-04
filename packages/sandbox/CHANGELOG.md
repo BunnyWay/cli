@@ -1,5 +1,12 @@
 # @bunny.net/sandbox
 
+## 0.4.5
+
+### Patch Changes
+
+- Updated dependencies [[`71ec716`](https://github.com/BunnyWay/cli/commit/71ec716e9645a191727c7470d85ddcb09705838d)]:
+  - @bunny.net/openapi-client@0.4.0
+
 ## 0.4.4
 
 ### Patch Changes

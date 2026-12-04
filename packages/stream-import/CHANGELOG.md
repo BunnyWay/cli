@@ -1,5 +1,12 @@
 # @bunny.net/stream-import
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [[`71ec716`](https://github.com/BunnyWay/cli/commit/71ec716e9645a191727c7470d85ddcb09705838d)]:
+  - @bunny.net/openapi-client@0.4.0
+
 ## 0.2.1
 
 ### Patch Changes
