@@ -215,7 +215,7 @@ bunny storage regions --tier ssd --s3
 bunny storage regions --output json
 ```
 
-Use this to find valid `--region` and `--replication` codes. It lists one row per region and tier, with main, replication, and S3 support, and needs no login.
+Use this to find valid `--region` and `--replication` codes. It lists one row per region and tier, with main, replication, and S3 support.
 
 ---
 

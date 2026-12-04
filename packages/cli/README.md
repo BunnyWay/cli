@@ -637,7 +637,7 @@ bunny storage zones delete my-zone                     # confirms twice (yes/no,
 bunny storage link my-zone
 bunny storage unlink
 
-# List storage regions, one row per tier, with main, replication, and S3 support (no login needed)
+# List storage regions, one row per tier, with main, replication, and S3 support
 bunny storage regions
 bunny storage regions --tier ssd --s3
 
