@@ -44,7 +44,7 @@ Each client is scoped to a specific bunny.net API domain:
 >
 > **Stream** expects a per-library Stream API key as `apiKey`, not the account-wide key.
 >
-> **`apiUrl`** points every client served from the bunny.net API at another root (a staging host or a proxy). Core, Edge Scripting and Shield use it as is, Database appends `/database` and Magic Containers appends `/mc`. Storage, Stream and Origin Errors are on other hosts and ignore it. The CLI sets it from `BUNNYNET_API_URL`.
+> **`apiUrl`** points the clients served from `api.bunny.net` at another root (staging or a proxy); Database and Magic Containers append `/database` and `/mc`.
 
 All clients accept a `ClientOptions` object:
 
@@ -52,7 +52,7 @@ All clients accept a `ClientOptions` object:
 interface ClientOptions {
   apiKey: string;
   baseUrl?: string; // full base URL of this client's API; wins over apiUrl
-  apiUrl?: string; // root of the bunny.net API, e.g. a staging host or a proxy
+  apiUrl?: string; // root of the bunny.net API
   verbose?: boolean;
   userAgent?: string;
   onDebug?: (msg: string) => void;

@@ -102,9 +102,10 @@ export function connectStreamLibrary(
 ): StreamClient {
   const apiKey = libraryApiKey(library);
 
-  // apiUrl is the bunny.net API root, which the Stream API is not served from; drop it.
-  const { apiUrl: _api, ...options } = clientOptions(opts.config, opts.verbose);
-  return createStreamClient({ ...options, apiKey });
+  return createStreamClient({
+    ...clientOptions(opts.config, opts.verbose),
+    apiKey,
+  });
 }
 
 /** Create the video entry that the file bytes are then uploaded into. */

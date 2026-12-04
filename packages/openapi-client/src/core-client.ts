@@ -31,12 +31,10 @@ type CustomPaths = {
   };
 };
 
-const CORE_BASE_URL = "https://api.bunny.net";
-
 /** Create a type-safe client for the bunny.net Core API (CDN, DNS, storage zones, billing). */
 export function createCoreClient(options: ClientOptions) {
   const client = createClient<paths & CustomPaths>({
-    baseUrl: resolveBaseUrl(options, CORE_BASE_URL),
+    baseUrl: resolveBaseUrl(options),
   });
   client.use(authMiddleware(options));
   return client;

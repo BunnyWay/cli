@@ -6,12 +6,10 @@ import {
   resolveBaseUrl,
 } from "./middleware.ts";
 
-const SHIELD_BASE_URL = "https://api.bunny.net";
-
 /** Create a type-safe client for the Bunny Shield API (WAF, DDoS, rate limiting, bot detection). */
 export function createShieldClient(options: ClientOptions) {
   const client = createClient<paths>({
-    baseUrl: resolveBaseUrl(options, SHIELD_BASE_URL),
+    baseUrl: resolveBaseUrl(options),
   });
   client.use(authMiddleware(options));
   return client;
