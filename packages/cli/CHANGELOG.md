@@ -1,5 +1,15 @@
 # @bunny.net/cli
 
+## 0.24.1
+
+### Patch Changes
+
+- [#312](https://github.com/BunnyWay/cli/pull/312) [`71ec716`](https://github.com/BunnyWay/cli/commit/71ec716e9645a191727c7470d85ddcb09705838d) Thanks [@twogood](https://github.com/twogood)! - fix: `BUNNYNET_API_URL` no longer breaks the `db`, `apps` and `sandbox` commands
+
+- [#329](https://github.com/BunnyWay/cli/pull/329) [`b37c43e`](https://github.com/BunnyWay/cli/commit/b37c43eaed7e65ed8e2f5f8d1884fe58cf619047) Thanks [@NathanZBunny](https://github.com/NathanZBunny)! - `stream libraries create` and `storage zones create` no longer suggest SG as a replication region.
+
+- [#330](https://github.com/BunnyWay/cli/pull/330) [`6e7683d`](https://github.com/BunnyWay/cli/commit/6e7683dd07cb19f3385ed52b3a8af7c27a2576fe) Thanks [@NathanZBunny](https://github.com/NathanZBunny)! - `stream libraries create` accepts `--force` to skip every prompt
+
 ## 0.24.0
 
 ### Minor Changes
