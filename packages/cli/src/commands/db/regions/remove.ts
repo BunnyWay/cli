@@ -90,7 +90,10 @@ export const dbRegionsRemoveCommand = defineCommand<RemoveArgs>({
     const config = resolveConfig(profile, apiKey, verbose);
     const client = createDbClient(clientOptions(config, verbose));
 
-    const { id: databaseId } = await resolveDbId(client, databaseIdArg);
+    const { id: databaseId } = await resolveDbId(client, databaseIdArg, {
+      output,
+      force,
+    });
 
     const spin = spinner("Fetching database and regions...");
     spin.start();

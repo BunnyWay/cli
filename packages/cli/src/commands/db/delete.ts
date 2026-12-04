@@ -87,7 +87,11 @@ export const dbDeleteCommand = defineCommand<DeleteArgs>({
     const config = resolveConfig(profile, apiKey, verbose);
     const client = createDbClient(clientOptions(config, verbose));
 
-    const { id: databaseId, source } = await resolveDbId(client, databaseIdArg);
+    const { id: databaseId, source } = await resolveDbId(
+      client,
+      databaseIdArg,
+      { output, force },
+    );
 
     // Fetch database details so we can show/confirm the name
     const fetchSpin = spinner("Fetching database...");

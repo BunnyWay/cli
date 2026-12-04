@@ -115,6 +115,7 @@ export const dbMigrationsListCommand = defineCommand<ListArgs>({
       profile,
       apiKey,
       verbose,
+      output,
     });
 
     const client = connectForMigrations({ url, authToken: token });

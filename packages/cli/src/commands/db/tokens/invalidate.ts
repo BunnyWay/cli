@@ -116,7 +116,7 @@ export const dbTokensInvalidateCommand = defineCommand<{
       id: databaseId,
       name: databaseName,
       source,
-    } = await resolveDbId(client, databaseIdArg);
+    } = await resolveDbId(client, databaseIdArg, { output, force });
 
     const dbLabel = databaseName
       ? `${databaseName} (${databaseId})`
