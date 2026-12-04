@@ -75,7 +75,7 @@ bunny storage zones create my-zone --region DE --s3 --connection s3 --save-env
 | `--save-env`       | Write the connection details to `.env` (needs `--connection`)                               |
 | `--force`          | Skip prompts and confirmations, using flag values only                                      |
 
-**Create-time only**: the tier, the main region, and S3 compatibility are all fixed once the zone exists, so interactive `create` prompts for each when its flag is omitted, and none of them can be changed later. Edge (SSD) zones are always primaried in `DE`, so `--tier ssd` rejects any other `--region` rather than letting the API rewrite it silently. Replication regions are unaffected.
+**Create-time only**: the tier, the main region, and S3 compatibility are all fixed once the zone exists, so interactive `create` prompts for each when its flag is omitted, and none of them can be changed later. Edge (SSD) zones can only be primaried in the regions `bunny storage regions --tier ssd` marks as main (today `DE`), so `--tier ssd` rejects any other `--region` rather than letting the API rewrite it silently. Replication regions are unaffected.
 
 After creating the zone, interactive `create` offers to link the directory, print connection details, and save them to `.env`. Credentials print in full here because they were explicitly asked for; `zones credentials` masks them by default.
 
@@ -211,10 +211,11 @@ bunny storage unlink --force     # skip the confirmation
 
 ```bash
 bunny storage regions
+bunny storage regions --tier ssd --s3
 bunny storage regions --output json
 ```
 
-Use this to find valid `--region` and `--replication` codes.
+Use this to find valid `--region` and `--replication` codes. It lists one row per region and tier, with main, replication, and S3 support, and needs no login.
 
 ---
 
