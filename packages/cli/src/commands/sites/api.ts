@@ -3,6 +3,7 @@ import type { components } from "@bunny.net/openapi-client/generated/core.d.ts";
 import {
   type CoreClient,
   fetchStorageZone,
+  fetchStorageZones,
   type StorageZoneModel,
 } from "@/commands/storage/api.ts";
 import {
@@ -256,7 +257,13 @@ async function fetchPullZones(
 
 // Discover sites: every storage-backed pull zone gets the per-zone `_bunny/site.json` read (concurrency-capped). A candidate is only a site when the state names it as the site's own pull zone, so another zone pointed at the same storage origin is never mistaken for one.
 export async function fetchSites(client: CoreClient): Promise<SiteSummary[]> {
-  const candidates = (await fetchPullZones(client)).filter(
+  // One list call per resource; a per-zone GET for every candidate bursts the core API into 429s on larger accounts.
+  const [pullZones, storageZones] = await Promise.all([
+    fetchPullZones(client),
+    fetchStorageZones(client),
+  ]);
+  const zonesById = new Map(storageZones.map((zone) => [zone.Id, zone]));
+  const candidates = pullZones.filter(
     // The live API reports "no storage origin" as 0 (URL origin) or -1 (script/container origin), not null.
     (pz: PullZone) => (pz.StorageZoneId ?? 0) > 0,
   );
@@ -267,7 +274,10 @@ export async function fetchSites(client: CoreClient): Promise<SiteSummary[]> {
     8,
     async (pz: PullZone): Promise<SiteSummary | null> => {
       try {
-        const zone = await fetchStorageZone(client, pz.StorageZoneId as number);
+        const listed = zonesById.get(pz.StorageZoneId);
+        const zone = listed?.Password
+          ? listed
+          : await fetchStorageZone(client, pz.StorageZoneId as number);
         const context = await siteContextFromZone(zone);
         if (!context || context.state.pullZoneId !== pz.Id) return null;
         return { ...context, systemHostname: systemHostname(pz.Hostnames) };
