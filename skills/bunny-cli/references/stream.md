@@ -27,6 +27,9 @@ Non-interactive runs (`--output json`, no TTY, or `--force`) error instead of pr
 # New library: link this directory and write BUNNY_STREAM_LIBRARY_ID and BUNNY_STREAM_API_KEY to .env
 bunny stream libraries create my-library --link --save-env --no-add-videos
 
+# Same, but never prompt even in a terminal (anything without a flag is skipped; no replicas unless --replication-regions)
+bunny stream libraries create my-library --force --link --save-env
+
 # Upload a local file, or have bunny.net fetch a URL server-side
 bunny stream videos upload ./video.mp4 --title "Launch demo"
 bunny stream videos fetch https://example.com/video.mp4 --header "Authorization: Bearer abc"
