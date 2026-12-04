@@ -25,11 +25,7 @@ export const REGION_CODES = [
 ] as const;
 
 /** Replication regions preselected when `stream libraries create` asks which to add. */
-export const SUGGESTED_REPLICATION_REGIONS: readonly string[] = [
-  "SG",
-  "LA",
-  "NY",
-];
+export const SUGGESTED_REPLICATION_REGIONS: readonly string[] = ["LA", "NY"];
 
 /** Upper-case, validate, and dedupe region codes, dropping `DE`, which is never a replication zone. */
 export function parseReplicationRegions(values: readonly string[]): string[] {
