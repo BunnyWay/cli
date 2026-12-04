@@ -4,7 +4,7 @@ import { defineCommand } from "@/core/define-command.ts";
 import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
 import { spinner } from "@/core/ui.ts";
-import { sandboxAuth } from "../resolve.ts";
+import { sandboxAuth } from "@/commands/sandbox/resolve.ts";
 
 interface AddArgs {
   name: string;
