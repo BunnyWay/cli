@@ -47,11 +47,11 @@ function jsonRows(catalog: StorageRegionOption[], args: RegionsArgs) {
   const replica = new Set(
     replicationChoices(catalog, undefined, scope).map((r) => r.code),
   );
-  const scoped = args.tier !== undefined || args.s3 !== undefined;
   const rows = regionRows(catalog, args);
 
+  // Include exactly the regions the table lists, whatever the top-level fields' default tier.
   return storageRegions(catalog)
-    .filter((r) => !scoped || main.has(r.code) || replica.has(r.code))
+    .filter((r) => rows.some((row) => row.code === r.code))
     .map((region) => ({
       ...region,
       main: main.has(region.code),
