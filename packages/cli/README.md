@@ -527,7 +527,7 @@ bunny registry tags myapp                             # list tags for a reposito
 
 Two groups: **`bunny dns record`** (aliases `records`, `rec`) and **`bunny dns zone`** (settings, DNSSEC, logging, stats, nameservers; aliases `zones`, `domain`, `domains`).
 
-- `[domain]` takes a domain name or zone ID; omit it to pick a zone.
+- `[domain]` takes a domain name or zone ID. The link is `.bunny/dns.json`; see [Resource resolution](#resource-resolution-and-interactivity).
 - `record update`/`record remove` prompt for the record when the ID is omitted.
 
 ```bash
@@ -565,6 +565,8 @@ bunny dns zone create example.com
 bunny dns zone create             # prompts for the domain (alias: add)
 bunny dns zone show example.com
 bunny dns zone delete example.com
+bunny dns zone link example.com     # commands can then omit [domain]
+bunny dns zone unlink
 
 # Query statistics (default: last 30 days)
 bunny dns zone stats example.com
@@ -1801,7 +1803,7 @@ mkdir -p ~/.config/fish/completions && bunny completion > ~/.config/fish/complet
 
 ### Resource resolution and interactivity
 
-Storage zones, Stream libraries, scripts, and sites share these rules:
+DNS zones, storage zones, Stream libraries, scripts, and sites share these rules:
 
 - A resource resolves from the explicit argument, then the directory's link (`.bunny/<resource>.json`, written by `link`), then an interactive picker.
 - After a picker choice, the command offers to link the directory. Destructive commands never offer.
