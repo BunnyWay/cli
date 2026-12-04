@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  DEFAULT_MAIN_REGION,
   mainRegionChoices,
   normalizeReplicationRegions,
   type RegionScope,
@@ -7,6 +8,7 @@ import {
   replicationChoices,
   STORAGE_REGIONS,
   sdkRegionKey,
+  suggestedReplicationRegions,
   zoneTierLabel,
   zoneTierValue,
 } from "./constants.ts";
@@ -143,4 +145,39 @@ test("sdkRegionKey maps a zone region code to the SDK enum member", () => {
   expect(sdkRegionKey("DE")).toBe("Falkenstein");
   expect(sdkRegionKey("ny")).toBe("NewYork");
   expect(sdkRegionKey("XX")).toBeUndefined();
+});
+
+// `storage zones create` preselects these, so they must be on offer for every zone shape.
+test("default main region and suggested replicas are valid for every tier and S3 combination", () => {
+  const scopes: RegionScope[] = [
+    { tier: "hdd" },
+    { tier: "ssd" },
+    { tier: "hdd", s3: true },
+    { tier: "ssd", s3: true },
+  ];
+  for (const scope of scopes) {
+    expect(mainRegionChoices(scope).map((r) => r.code)).toContain(
+      DEFAULT_MAIN_REGION,
+    );
+    const replicas = replicationChoices(DEFAULT_MAIN_REGION, scope).map(
+      (r) => r.code,
+    );
+    const suggested = suggestedReplicationRegions(scope);
+    for (const code of suggested) {
+      expect(replicas).toContain(code);
+    }
+    expect(suggested).not.toContain("SG");
+  }
+});
+
+test("Edge (SSD) zones suggest MI in place of LA, and NY alone with S3", () => {
+  expect(suggestedReplicationRegions({ tier: "hdd" })).toEqual(["NY", "LA"]);
+  expect(suggestedReplicationRegions({ tier: "hdd", s3: true })).toEqual([
+    "NY",
+    "LA",
+  ]);
+  expect(suggestedReplicationRegions({ tier: "ssd" })).toEqual(["NY", "MI"]);
+  expect(suggestedReplicationRegions({ tier: "ssd", s3: true })).toEqual([
+    "NY",
+  ]);
 });

@@ -46,8 +46,8 @@ export const streamLibraryCreateCommand = defineCommand<LibraryCreateArgs>({
     ["$0 stream libraries create my-library", "Create a video library"],
     ["$0 stream libraries create", "Interactive: prompts for the name"],
     [
-      "$0 stream libraries create my-library --replication-regions NY,SG",
-      "Replicate to New York and Singapore (plus DE, the main region)",
+      "$0 stream libraries create my-library --replication-regions NY,LA",
+      "Replicate to New York and Los Angeles (plus DE, the main region)",
     ],
     [
       "$0 stream libraries create internal --replication-regions DE",

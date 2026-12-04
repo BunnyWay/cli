@@ -22,12 +22,14 @@ import {
 } from "@/commands/storage/connection.ts";
 import {
   confirmAddedReplicationRegions,
+  DEFAULT_MAIN_REGION,
   mainRegionChoices,
   normalizeReplicationRegions,
   replicationChoices,
   SSD_PRIMARY_REGION,
   STORAGE_MANIFEST,
   type StorageZoneManifest,
+  suggestedReplicationRegions,
   ZONE_TIER_CHOICES,
   type ZoneTierChoice,
   zoneTierValue,
@@ -103,7 +105,7 @@ export const storageZoneCreateCommand = defineCommand<ZoneCreateArgs>({
       "Create a zone in Frankfurt",
     ],
     [
-      "$0 storage zones create my-zone --region NY --replication LA,SG",
+      "$0 storage zones create my-zone --region NY --replication LA",
       "Create a zone with replication regions",
     ],
     [
@@ -136,7 +138,7 @@ export const storageZoneCreateCommand = defineCommand<ZoneCreateArgs>({
       })
       .option("region", {
         type: "string",
-        describe: "Main storage region code (e.g. DE, NY, LA, SG)",
+        describe: "Main storage region code (e.g. DE, NY, LA)",
       })
       .option("tier", {
         type: "string",
@@ -320,21 +322,26 @@ export const storageZoneCreateCommand = defineCommand<ZoneCreateArgs>({
         );
       }
     } else if (!mainRegion && interactive) {
+      const choices = mainRegionChoices(scope);
       const { picked } = await prompts({
         type: "select",
         name: "picked",
         message: "Main region:",
-        choices: mainRegionChoices(scope).map((r) => ({
+        choices: choices.map((r) => ({
           title: `${r.name} (${r.code})`,
           value: r.code,
         })),
+        initial: Math.max(
+          0,
+          choices.findIndex((r) => r.code === DEFAULT_MAIN_REGION),
+        ),
       });
       mainRegion = picked;
     }
     if (!mainRegion) {
       throw new UserError(
         "A region is required.",
-        "Pass --region with a region code (e.g. DE, NY, LA, SG).",
+        "Pass --region with a region code (e.g. DE, NY, LA).",
       );
     }
     mainRegion = mainRegion.toUpperCase();
@@ -349,6 +356,7 @@ export const storageZoneCreateCommand = defineCommand<ZoneCreateArgs>({
 
     let replicationRegions = replication;
     if (replicationRegions === undefined && interactive) {
+      const suggested = suggestedReplicationRegions(scope);
       const { picked } = await prompts({
         type: "multiselect",
         name: "picked",
@@ -357,6 +365,7 @@ export const storageZoneCreateCommand = defineCommand<ZoneCreateArgs>({
         choices: replicationChoices(mainRegion, scope).map((region) => ({
           title: `${region.name} (${region.code})`,
           value: region.code,
+          selected: suggested.includes(region.code),
         })),
       });
       // Cancelling (Ctrl+C) yields undefined; an empty array is a deliberate "no replication".

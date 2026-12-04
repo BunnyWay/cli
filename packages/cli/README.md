@@ -621,9 +621,9 @@ Saving to `.env` writes `BUNNY_STORAGE_ZONE`, `BUNNY_STORAGE_PASSWORD`, and `BUN
 ```bash
 # Zones (lifecycle)
 bunny storage zones list
-bunny storage zones create                             # interactive: prompts for name and region (alias: add)
+bunny storage zones create                             # interactive: prompts for name and region (DE highlighted; NY, LA preselected as replicas, NY, MI on Edge (SSD), NY alone on Edge (SSD) with S3) (alias: add)
 bunny storage zones create my-zone --region DE
-bunny storage zones create my-zone --region NY --replication LA,SG
+bunny storage zones create my-zone --region NY --replication LA
 bunny storage zones create my-zone --region DE --pull-zone   # also create a pull zone to serve it on the web
 bunny storage zones create my-zone --region DE --domain cdn.example.com   # pull zone + custom domain
 bunny storage zones create my-zone --tier ssd --s3        # Edge (SSD) tier (always DE) with S3-compatible access
@@ -1133,8 +1133,8 @@ There is deliberately no `videos create`: a video is added either by uploading a
 # Libraries
 bunny stream libraries list                          # ID, name, videos, storage, traffic, replication regions
 bunny stream libraries create my-library             # interactive: prompts for the name when omitted
-bunny stream libraries create my-library             # stored in DE (the fixed main region); in a terminal, asks whether to replicate (SG, LA, NY preselected)
-bunny stream libraries create my-library --replication-regions NY,SG   # DE + NY, SG without asking; pass DE alone for no replication
+bunny stream libraries create my-library             # stored in DE (the fixed main region); in a terminal, asks whether to replicate (LA, NY preselected)
+bunny stream libraries create my-library --replication-regions NY,LA   # DE + NY, LA without asking; pass DE alone for no replication
 bunny stream libraries create my-library --encoding-tier premium --codecs x264,vp9   # premium encoding with extra codecs
 bunny stream libraries create my-library --link --save-env   # link this directory and write BUNNY_STREAM_LIBRARY_ID, BUNNY_STREAM_API_KEY and BUNNY_STREAM_CDN_HOSTNAME to .env
 bunny stream libraries show my-library               # details; API keys are never printed here, in any output format
@@ -1147,7 +1147,7 @@ bunny stream libraries credentials my-library        # library ID + API key, mas
 bunny stream libraries credentials my-library --show-secret --read-only   # reveal the read-only key
 bunny stream libraries credentials my-library --rotate   # reset the API key (confirms first), then show the new one
 bunny stream libraries credentials my-library --save-env   # write BUNNY_STREAM_LIBRARY_ID, BUNNY_STREAM_API_KEY and BUNNY_STREAM_CDN_HOSTNAME to .env
-bunny stream regions                               # region codes: DE is the fixed main region, SG, LA, NY the suggested replicas
+bunny stream regions                               # region codes: DE is the fixed main region, LA, NY the suggested replicas
 
 # Player and security settings (per library)
 bunny stream libraries player show my-library
