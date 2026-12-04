@@ -623,7 +623,7 @@ Saving to `.env` writes `BUNNY_STORAGE_ZONE`, `BUNNY_STORAGE_PASSWORD`, and `BUN
 bunny storage zones list
 bunny storage zones create                             # interactive: prompts for name and region (alias: add)
 bunny storage zones create my-zone --region DE
-bunny storage zones create my-zone --region NY --replication LA,SG
+bunny storage zones create my-zone --region NY --replication LA
 bunny storage zones create my-zone --region DE --pull-zone   # also create a pull zone to serve it on the web
 bunny storage zones create my-zone --region DE --domain cdn.example.com   # pull zone + custom domain
 bunny storage zones create my-zone --tier ssd --s3        # Edge (SSD) tier (always DE) with S3-compatible access
@@ -1126,7 +1126,7 @@ Manage bunny.net Stream through three resource groups: **`bunny stream libraries
 
 `libraries` commands take the library as an optional positional (name or numeric ID); every other stream command takes it as the `--lib`/`--library` flag, since their positional is the video GUID, the collection ID, or a local file path. When the library is omitted it resolves from the directory's linked library (`bunny stream link`, stored in `.bunny/stream.json`), then an interactive picker, which offers to link the directory to the picked library (destructive commands never offer it). Non-interactive runs (`--output json`, no TTY, or `--force`) error with a hint instead of prompting: pass a library or link the directory. A `videos`, `collections`, or `videos captions` command with no ID behaves the same way, offering a picker interactively and erroring otherwise. `videos upload [file]` and `videos captions add [file] [video] [lang]` offer the matching files in the working directory (or a typed path) when the file is omitted, and `videos fetch [url]` asks for the URL. `videos captions add` then asks for the language code, and `videos captions remove [video] [lang]` offers the video's caption languages to pick from; unattended runs need the video and the language.
 
-After creating a library, `libraries create` offers to link the directory, to save `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY` and `BUNNY_STREAM_CDN_HOSTNAME` to `.env` (the names the [Stream examples](https://github.com/BunnyWay/examples/tree/main/stream) read), and to add videos straight away by importing from another platform or uploading a file. `--link`/`--no-link` and `--save-env`/`--no-save-env` answer the first two without prompting, and `--no-add-videos` skips the third; non-interactive runs skip anything not set by a flag.
+After creating a library, `libraries create` offers to link the directory, to save `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY` and `BUNNY_STREAM_CDN_HOSTNAME` to `.env` (the names the [Stream examples](https://github.com/BunnyWay/examples/tree/main/stream) read), and to add videos straight away by importing from another platform or uploading a file. `--link`/`--no-link` and `--save-env`/`--no-save-env` answer the first two without prompting, and `--no-add-videos` skips the third; non-interactive runs skip anything not set by a flag. `--force` does the same in a terminal.
 
 There is deliberately no `videos create`: a video is added either by uploading a local file with `videos upload`, or by handing bunny.net a URL to download with `videos fetch`.
 
@@ -1134,10 +1134,11 @@ There is deliberately no `videos create`: a video is added either by uploading a
 # Libraries
 bunny stream libraries list                          # ID, name, videos, storage, traffic, replication regions
 bunny stream libraries create my-library             # interactive: prompts for the name when omitted
-bunny stream libraries create my-library             # stored in DE (the fixed main region); in a terminal, asks whether to replicate (SG, LA, NY preselected)
-bunny stream libraries create my-library --replication-regions NY,SG   # DE + NY, SG without asking; pass DE alone for no replication
+bunny stream libraries create my-library             # stored in DE (the fixed main region); in a terminal, asks whether to replicate (LA, NY preselected)
+bunny stream libraries create my-library --replication-regions NY,LA   # DE + NY, LA without asking; pass DE alone for no replication
 bunny stream libraries create my-library --encoding-tier premium --codecs x264,vp9   # premium encoding with extra codecs
 bunny stream libraries create my-library --link --save-env   # link this directory and write BUNNY_STREAM_LIBRARY_ID, BUNNY_STREAM_API_KEY and BUNNY_STREAM_CDN_HOSTNAME to .env
+bunny stream libraries create my-library --force     # no prompts, even in a terminal: DE only, not linked, no .env
 bunny stream libraries show my-library               # details; API keys are never printed here, in any output format
 bunny stream libraries update my-library             # interactive: edit name, resolutions, transcribing
 bunny stream libraries update my-library --resolutions 720p,1080p      # set just the enabled resolutions
@@ -1148,7 +1149,7 @@ bunny stream libraries credentials my-library        # library ID + API key, mas
 bunny stream libraries credentials my-library --show-secret --read-only   # reveal the read-only key
 bunny stream libraries credentials my-library --rotate   # reset the API key (confirms first), then show the new one
 bunny stream libraries credentials my-library --save-env   # write BUNNY_STREAM_LIBRARY_ID, BUNNY_STREAM_API_KEY and BUNNY_STREAM_CDN_HOSTNAME to .env
-bunny stream regions                               # region codes: DE is the fixed main region, SG, LA, NY the suggested replicas
+bunny stream regions                               # region codes: DE is the fixed main region, LA, NY the suggested replicas
 
 # Player and security settings (per library)
 bunny stream libraries player show my-library

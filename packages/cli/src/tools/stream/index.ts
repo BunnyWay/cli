@@ -190,7 +190,7 @@ export const streamLibrariesCreate = defineTool({
     regions: z
       .array(z.string())
       .optional()
-      .describe('Replication region codes besides DE, e.g. `["NY", "SG"]`.'),
+      .describe('Replication region codes besides DE, e.g. `["NY", "LA"]`.'),
   }),
   kind: "write",
   resultSchema: LibrarySummarySchema,

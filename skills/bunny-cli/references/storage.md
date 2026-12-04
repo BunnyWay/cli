@@ -51,7 +51,7 @@ Reports name, ID, main region, tier, and S3 support per zone.
 ```bash
 bunny storage zones create                                              # interactive
 bunny storage zones create my-zone --region DE
-bunny storage zones create my-zone --region NY --replication LA,SG
+bunny storage zones create my-zone --region NY --replication LA
 bunny storage zones create my-zone --region DE --pull-zone              # also serve it on the web
 bunny storage zones create my-zone --region DE --domain cdn.example.com # pull zone + custom domain
 bunny storage zones create my-zone --tier ssd --s3                      # Edge tier with S3 access
@@ -62,7 +62,7 @@ bunny storage zones create my-zone --region DE --s3 --connection s3 --save-env
 
 | Flag               | Description                                                                                 |
 | ------------------ | ------------------------------------------------------------------------------------------- |
-| `--region`         | Main storage region code (e.g. `DE`, `NY`, `LA`, `SG`). Run `bunny storage regions` to list |
+| `--region`         | Main storage region code (e.g. `DE`, `NY`, `LA`, `UK`). Run `bunny storage regions` to list |
 | `--replication`    | Replication region codes, comma-separated or repeated (any region except the primary)       |
 | `--tier`           | `hdd` (Standard) or `ssd` (Edge)                                                            |
 | `--s3`             | Enable S3-compatible API access                                                             |
@@ -98,7 +98,7 @@ Reports the zone's settings, its tier, whether S3 is enabled, and the S3 endpoin
 ```bash
 bunny storage zones update my-zone                              # interactive, pre-filled
 bunny storage zones update my-zone --custom-404-path /404.html
-bunny storage zones update my-zone --replication SG
+bunny storage zones update my-zone --replication LA
 ```
 
 Only the settings that aren't create-time can change here (see `--help` for the full list). **Replication is additive**: bunny.net has no API to remove a replication region once added, so `update` only offers regions the zone doesn't have, unions the flags with the current set, warns when an existing region is omitted rather than dropping it, and confirms before adding.

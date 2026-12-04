@@ -22,6 +22,7 @@ import {
 } from "@/commands/storage/connection.ts";
 import {
   confirmAddedReplicationRegions,
+  DEFAULT_MAIN_REGION,
   loadStorageRegions,
   mainRegionChoices,
   normalizeReplicationRegions,
@@ -29,6 +30,7 @@ import {
   STORAGE_MANIFEST,
   type StorageZoneManifest,
   scopeLabel,
+  suggestedReplicationRegions,
   ZONE_TIER_CHOICES,
   type ZoneTierChoice,
   zoneTierValue,
@@ -104,7 +106,7 @@ export const storageZoneCreateCommand = defineCommand<ZoneCreateArgs>({
       "Create a zone in Frankfurt",
     ],
     [
-      "$0 storage zones create my-zone --region NY --replication LA,SG",
+      "$0 storage zones create my-zone --region NY --replication LA",
       "Create a zone with replication regions",
     ],
     [
@@ -137,7 +139,7 @@ export const storageZoneCreateCommand = defineCommand<ZoneCreateArgs>({
       })
       .option("region", {
         type: "string",
-        describe: "Main storage region code (e.g. DE, NY, LA, SG)",
+        describe: "Main storage region code (e.g. DE, NY, LA)",
       })
       .option("tier", {
         type: "string",
@@ -335,6 +337,10 @@ export const storageZoneCreateCommand = defineCommand<ZoneCreateArgs>({
           title: `${r.name} (${r.code})`,
           value: r.code,
         })),
+        initial: Math.max(
+          0,
+          allowedMain.findIndex((r) => r.code === DEFAULT_MAIN_REGION),
+        ),
       });
       mainRegion = picked;
     }
@@ -347,6 +353,7 @@ export const storageZoneCreateCommand = defineCommand<ZoneCreateArgs>({
 
     let replicationRegions = replication;
     if (replicationRegions === undefined && interactive) {
+      const suggested = suggestedReplicationRegions(catalog, scope);
       const { picked } = await prompts({
         type: "multiselect",
         name: "picked",
@@ -356,6 +363,7 @@ export const storageZoneCreateCommand = defineCommand<ZoneCreateArgs>({
           (region) => ({
             title: `${region.name} (${region.code})`,
             value: region.code,
+            selected: suggested.includes(region.code),
           }),
         ),
       });
