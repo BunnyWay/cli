@@ -30,9 +30,10 @@ export async function resolveReplicationRegions(
   if (answer === "cancel") throw new UserError("Creation cancelled.");
   if (answer === "no") return [];
 
+  // The catalog only supplies display names, so a failed fetch falls back to bare codes.
   const catalog = await withSpinner("Fetching regions...", () =>
     storageRegionsList.invoke(ctx, {}),
-  );
+  ).catch(() => []);
   const { picked } = await prompts({
     type: "multiselect",
     name: "picked",
