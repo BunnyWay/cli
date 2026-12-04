@@ -12,6 +12,8 @@ curl -fsSL https://cli.bunny.net/install.sh | sh
 npm install -g @bunny.net/cli
 ```
 
+On Alpine and other musl-based Linux, both pick a musl build, which needs `libstdc++` and `libgcc` (`apk add libstdc++ libgcc`).
+
 ## Quick Start
 
 ```bash

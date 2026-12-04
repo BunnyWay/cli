@@ -164,6 +164,14 @@ jobs:
             os: ubuntu-latest
             npm-pkg: cli-linux-arm64
             binary: bunny
+          - target: bun-linux-x64-musl
+            os: ubuntu-latest
+            npm-pkg: cli-linux-x64-musl
+            binary: bunny
+          - target: bun-linux-arm64-musl
+            os: ubuntu-latest
+            npm-pkg: cli-linux-arm64-musl
+            binary: bunny
           - target: bun-darwin-x64
             os: macos-latest
             npm-pkg: cli-darwin-x64
@@ -219,6 +227,9 @@ jobs:
           - target: bun-linux-x64-baseline
             os: ubuntu-latest
             binary: bunny-linux-x64-baseline
+          - target: bun-linux-x64-musl-baseline
+            os: ubuntu-latest
+            binary: bunny-linux-x64-musl-baseline
           - target: bun-darwin-x64-baseline
             os: macos-latest
             binary: bunny-darwin-x64-baseline
@@ -351,6 +362,81 @@ jobs:
           path: ${{ matrix.binary }}
           if-no-files-found: error
 
+  # A binary that exits 0 is not enough: a glibc build under gcompat once ran as plain Bun, so check the exact version output.
+  smoke-test-cli:
+    name: Smoke ${{ matrix.binary }} on ${{ matrix.image }}
+    needs:
+      - version
+      - build-cli-binaries
+      - build-cli-baseline
+    if: needs.version.outputs.cli-version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - artifact: cli-linux-x64
+            binary: bunny
+            platform: linux-x64
+            runner: ubuntu-latest
+            image: ubuntu:24.04
+          - artifact: cli-linux-x64
+            binary: bunny
+            platform: linux-x64
+            runner: ubuntu-latest
+            image: debian:12-slim
+          - artifact: cli-linux-x64-musl
+            binary: bunny
+            platform: linux-x64
+            runner: ubuntu-latest
+            image: alpine:3.21
+            setup: apk add -q libstdc++ libgcc
+          - artifact: cli-linux-arm64
+            binary: bunny
+            platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            image: ubuntu:24.04
+          - artifact: cli-linux-arm64-musl
+            binary: bunny
+            platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            image: alpine:3.21
+            setup: apk add -q libstdc++ libgcc
+          - artifact: bunny-linux-x64-baseline
+            binary: bunny-linux-x64-baseline
+            platform: linux-x64
+            runner: ubuntu-latest
+            image: ubuntu:24.04
+          - artifact: bunny-linux-x64-musl-baseline
+            binary: bunny-linux-x64-musl-baseline
+            platform: linux-x64
+            runner: ubuntu-latest
+            image: alpine:3.21
+            setup: apk add -q libstdc++ libgcc
+
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: bin
+
+      - name: Run in a clean container
+        env:
+          BINARY: ${{ matrix.binary }}
+          EXPECTED: ${{ needs.version.outputs.cli-version }} ${{ matrix.platform }}
+          SETUP: ${{ matrix.setup || 'true' }}
+        run: |
+          chmod +x "bin/$BINARY"
+          docker run --rm -v "$PWD/bin:/smoke" -e BINARY -e EXPECTED -e SETUP ${{ matrix.image }} sh -c '
+            set -e
+            eval "$SETUP"
+            out=$("/smoke/$BINARY" -v)
+            [ "$out" = "$EXPECTED" ] || { echo "expected \"$EXPECTED\", got \"$out\""; exit 1; }
+            "/smoke/$BINARY" --help | grep -q "bunny <command>" || { echo "--help did not print bunny usage"; exit 1; }
+            echo "ok: $out"
+          '
+
   publish-cli:
     name: Publish CLI
     runs-on: ubuntu-latest
@@ -362,6 +448,7 @@ jobs:
       - version
       - build-cli-binaries
       - build-cli-baseline
+      - smoke-test-cli
     steps:
       - uses: actions/checkout@v5
 
@@ -377,7 +464,7 @@ jobs:
 
       - name: Copy binaries into npm packages
         run: |
-          for pkg in cli-linux-x64 cli-linux-arm64 cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
+          for pkg in cli-linux-x64 cli-linux-arm64 cli-linux-x64-musl cli-linux-arm64-musl cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
             cp -r npm-artifacts/$pkg/* packages/$pkg/
           done
 
@@ -385,15 +472,19 @@ jobs:
       - name: Copy baseline binaries into x64 npm packages
         run: |
           cp npm-artifacts/bunny-linux-x64-baseline/bunny-linux-x64-baseline packages/cli-linux-x64/bunny-baseline
+          cp npm-artifacts/bunny-linux-x64-musl-baseline/bunny-linux-x64-musl-baseline packages/cli-linux-x64-musl/bunny-baseline
           cp npm-artifacts/bunny-darwin-x64-baseline/bunny-darwin-x64-baseline packages/cli-darwin-x64/bunny-baseline
 
       - name: Set execute permissions
         run: |
           chmod +x packages/cli-linux-x64/bunny
           chmod +x packages/cli-linux-arm64/bunny
+          chmod +x packages/cli-linux-x64-musl/bunny
+          chmod +x packages/cli-linux-arm64-musl/bunny
           chmod +x packages/cli-darwin-x64/bunny
           chmod +x packages/cli-darwin-arm64/bunny
           chmod +x packages/cli-linux-x64/bunny-baseline
+          chmod +x packages/cli-linux-x64-musl/bunny-baseline
           chmod +x packages/cli-darwin-x64/bunny-baseline
 
       # Everything that can fail runs before the npm publish, which cannot be undone.
@@ -402,10 +493,13 @@ jobs:
           mkdir release
           mv npm-artifacts/cli-linux-x64/bunny release/bunny-linux-x64
           mv npm-artifacts/cli-linux-arm64/bunny release/bunny-linux-arm64
+          mv npm-artifacts/cli-linux-x64-musl/bunny release/bunny-linux-x64-musl
+          mv npm-artifacts/cli-linux-arm64-musl/bunny release/bunny-linux-arm64-musl
           mv npm-artifacts/cli-darwin-x64/bunny release/bunny-darwin-x64
           mv npm-artifacts/cli-darwin-arm64/bunny release/bunny-darwin-arm64
           mv npm-artifacts/cli-windows-x64/bunny.exe release/bunny-windows-x64.exe
           mv npm-artifacts/bunny-linux-x64-baseline/bunny-linux-x64-baseline release/
+          mv npm-artifacts/bunny-linux-x64-musl-baseline/bunny-linux-x64-musl-baseline release/
           mv npm-artifacts/bunny-darwin-x64-baseline/bunny-darwin-x64-baseline release/
 
       - name: Generate checksums
@@ -419,7 +513,7 @@ jobs:
 
       - name: Publish platform packages
         run: |
-          for pkg in cli-linux-x64 cli-linux-arm64 cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
+          for pkg in cli-linux-x64 cli-linux-arm64 cli-linux-x64-musl cli-linux-arm64-musl cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
             cd packages/$pkg
             VERSION=$(node -p "require('./package.json').version")
             if [ -n "$(npm view "@bunny.net/$pkg@$VERSION" version 2>/dev/null)" ]; then
@@ -435,7 +529,7 @@ jobs:
       - name: Wait for platform packages on npm
         run: |
           VERSION=$(node -p "require('./packages/cli/package.json').version")
-          for pkg in cli-linux-x64 cli-linux-arm64 cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
+          for pkg in cli-linux-x64 cli-linux-arm64 cli-linux-x64-musl cli-linux-arm64-musl cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
             for i in $(seq 1 120); do
               [ -n "$(npm view "@bunny.net/$pkg@$VERSION" version --prefer-online 2>/dev/null)" ] && break
               [ "$i" = 120 ] && { echo "@bunny.net/$pkg@$VERSION never became available"; exit 1; }
@@ -465,10 +559,13 @@ jobs:
           files: |
             release/bunny-linux-x64
             release/bunny-linux-arm64
+            release/bunny-linux-x64-musl
+            release/bunny-linux-arm64-musl
             release/bunny-darwin-x64
             release/bunny-darwin-arm64
             release/bunny-windows-x64.exe
             release/bunny-linux-x64-baseline
+            release/bunny-linux-x64-musl-baseline
             release/bunny-darwin-x64-baseline
             release/SHA256SUMS
           fail_on_unmatched_files: true

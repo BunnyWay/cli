@@ -29,6 +29,13 @@ has_avx2() {
   esac
 }
 
+# Alpine and other musl distros cannot run the glibc build: it fails to load, or under gcompat silently runs as plain Bun.
+is_musl() {
+  [ "$OS" = "linux" ] || return 1
+  ls /lib/ld-musl-* > /dev/null 2>&1 && return 0
+  ldd --version 2>&1 | grep -qi musl
+}
+
 download() {
   if command -v curl > /dev/null 2>&1; then
     curl -fsSL "$1" -o "$2"
@@ -68,6 +75,15 @@ if [ "$OS" = "unsupported" ] || [ "$ARCH" = "unsupported" ]; then
   exit 1
 fi
 
+LIBC=""
+if is_musl; then
+  LIBC="-musl"
+  echo "musl libc detected; using musl build."
+  if [ ! -e /usr/lib/libstdc++.so.6 ]; then
+    echo "Note: the musl build needs libstdc++ and libgcc (on Alpine: apk add libstdc++ libgcc)."
+  fi
+fi
+
 # The default Bun-compiled binary uses AVX2; pre-Haswell (~2013) x64 CPUs lack it and crash with "Illegal instruction", so fall back to the baseline build.
 VARIANT=""
 if [ "$ARCH" = "x64" ] && ! has_avx2; then
@@ -75,7 +91,7 @@ if [ "$ARCH" = "x64" ] && ! has_avx2; then
   echo "AVX2 not detected; using baseline build."
 fi
 
-BINARY="bunny-${OS}-${ARCH}${VARIANT}"
+BINARY="bunny-${OS}-${ARCH}${LIBC}${VARIANT}"
 
 if [ -n "${1:-}" ]; then
   VERSION="$1"
@@ -98,7 +114,11 @@ TMPFILE=$(mktemp)
 SUMSFILE=$(mktemp)
 trap 'rm -f "$TMPFILE" "$SUMSFILE"' EXIT
 
-download "${BASE_URL}/${BINARY}" "$TMPFILE"
+if ! download "${BASE_URL}/${BINARY}" "$TMPFILE"; then
+  echo "Error: could not download ${BINARY} for ${VERSION}."
+  [ -n "$LIBC" ] && echo "  Releases before musl support have no musl build; install a newer version."
+  exit 1
+fi
 
 # Releases published before checksums shipped have no SHA256SUMS, so only a mismatch is fatal.
 if download "${BASE_URL}/SHA256SUMS" "$SUMSFILE" 2>/dev/null; then

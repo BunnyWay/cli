@@ -1,6 +1,5 @@
 {
   "lockfileVersion": 1,
-  "configVersion": 0,
   "workspaces": {
     "": {
       "name": "bun-ny-cli",
@@ -52,7 +51,9 @@
         "@bunny.net/cli-darwin-arm64": "0.24.0",
         "@bunny.net/cli-darwin-x64": "0.24.0",
         "@bunny.net/cli-linux-arm64": "0.24.0",
+        "@bunny.net/cli-linux-arm64-musl": "0.24.0",
         "@bunny.net/cli-linux-x64": "0.24.0",
+        "@bunny.net/cli-linux-x64-musl": "0.24.0",
         "@bunny.net/cli-windows-x64": "0.24.0",
       },
     },
@@ -68,8 +69,16 @@
       "name": "@bunny.net/cli-linux-arm64",
       "version": "0.24.0",
     },
+    "packages/cli-linux-arm64-musl": {
+      "name": "@bunny.net/cli-linux-arm64-musl",
+      "version": "0.24.0",
+    },
     "packages/cli-linux-x64": {
       "name": "@bunny.net/cli-linux-x64",
+      "version": "0.24.0",
+    },
+    "packages/cli-linux-x64-musl": {
+      "name": "@bunny.net/cli-linux-x64-musl",
       "version": "0.24.0",
     },
     "packages/cli-windows-x64": {
@@ -458,7 +467,11 @@
 
     "@bunny.net/cli-linux-arm64": ["@bunny.net/cli-linux-arm64@workspace:packages/cli-linux-arm64"],
 
+    "@bunny.net/cli-linux-arm64-musl": ["@bunny.net/cli-linux-arm64-musl@workspace:packages/cli-linux-arm64-musl"],
+
     "@bunny.net/cli-linux-x64": ["@bunny.net/cli-linux-x64@workspace:packages/cli-linux-x64"],
+
+    "@bunny.net/cli-linux-x64-musl": ["@bunny.net/cli-linux-x64-musl@workspace:packages/cli-linux-x64-musl"],
 
     "@bunny.net/cli-windows-x64": ["@bunny.net/cli-windows-x64@workspace:packages/cli-windows-x64"],
 
