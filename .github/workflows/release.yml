@@ -362,6 +362,81 @@ jobs:
           path: ${{ matrix.binary }}
           if-no-files-found: error
 
+  # A binary that exits 0 is not enough: a glibc build under gcompat once ran as plain Bun, so check the exact version output.
+  smoke-test-cli:
+    name: Smoke ${{ matrix.binary }} on ${{ matrix.image }}
+    needs:
+      - version
+      - build-cli-binaries
+      - build-cli-baseline
+    if: needs.version.outputs.cli-version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - artifact: cli-linux-x64
+            binary: bunny
+            platform: linux-x64
+            runner: ubuntu-latest
+            image: ubuntu:24.04
+          - artifact: cli-linux-x64
+            binary: bunny
+            platform: linux-x64
+            runner: ubuntu-latest
+            image: debian:12-slim
+          - artifact: cli-linux-x64-musl
+            binary: bunny
+            platform: linux-x64
+            runner: ubuntu-latest
+            image: alpine:3.21
+            setup: apk add -q libstdc++ libgcc
+          - artifact: cli-linux-arm64
+            binary: bunny
+            platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            image: ubuntu:24.04
+          - artifact: cli-linux-arm64-musl
+            binary: bunny
+            platform: linux-arm64
+            runner: ubuntu-24.04-arm
+            image: alpine:3.21
+            setup: apk add -q libstdc++ libgcc
+          - artifact: bunny-linux-x64-baseline
+            binary: bunny-linux-x64-baseline
+            platform: linux-x64
+            runner: ubuntu-latest
+            image: ubuntu:24.04
+          - artifact: bunny-linux-x64-musl-baseline
+            binary: bunny-linux-x64-musl-baseline
+            platform: linux-x64
+            runner: ubuntu-latest
+            image: alpine:3.21
+            setup: apk add -q libstdc++ libgcc
+
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: bin
+
+      - name: Run in a clean container
+        env:
+          BINARY: ${{ matrix.binary }}
+          EXPECTED: ${{ needs.version.outputs.cli-version }} ${{ matrix.platform }}
+          SETUP: ${{ matrix.setup || 'true' }}
+        run: |
+          chmod +x "bin/$BINARY"
+          docker run --rm -v "$PWD/bin:/smoke" -e BINARY -e EXPECTED -e SETUP ${{ matrix.image }} sh -c '
+            set -e
+            eval "$SETUP"
+            out=$("/smoke/$BINARY" -v)
+            [ "$out" = "$EXPECTED" ] || { echo "expected \"$EXPECTED\", got \"$out\""; exit 1; }
+            "/smoke/$BINARY" --help | grep -q "bunny <command>" || { echo "--help did not print bunny usage"; exit 1; }
+            echo "ok: $out"
+          '
+
   publish-cli:
     name: Publish CLI
     runs-on: ubuntu-latest
@@ -373,6 +448,7 @@ jobs:
       - version
       - build-cli-binaries
       - build-cli-baseline
+      - smoke-test-cli
     steps:
       - uses: actions/checkout@v5
 
