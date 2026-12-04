@@ -125,9 +125,6 @@ export const streamLibraryCreateCommand = defineCommand<LibraryCreateArgs>({
       args;
     // JSON output, non-TTY, and --force all stay non-interactive; values must come from flags.
     const interactive = isInteractive(output) && !force;
-    // Under --force an omitted flag means "don't": no replicas, no link, no .env.
-    const flagOrSkip = <T>(value: T | undefined, skip: T) =>
-      force ? (value ?? skip) : value;
     const config = resolveConfig(profile, apiKey, verbose);
     const client = createCoreClient(clientOptions(config, verbose));
 
@@ -148,8 +145,9 @@ export const streamLibraryCreateCommand = defineCommand<LibraryCreateArgs>({
     }
     const name = nameInput;
 
+    // Under --force an omitted flag means "don't": no replicas, no link, no .env.
     const regions = await resolveReplicationRegions(
-      flagOrSkip(replicationRegions, []),
+      replicationRegions ?? (force ? [] : undefined),
       output,
     );
     const warnings = librarySettingsWarnings(args);
@@ -220,10 +218,10 @@ export const streamLibraryCreateCommand = defineCommand<LibraryCreateArgs>({
     for (const warning of warnings) logger.warn(warning);
     if (!created?.Id) return;
 
-    await offerLink(created, flagOrSkip(args.link, false), output);
+    await offerLink(created, args.link ?? (force ? false : undefined), output);
     await offerSaveEnv(
       created,
-      flagOrSkip(args.saveEnv, false),
+      args.saveEnv ?? (force ? false : undefined),
       output,
       toolContext(config, { verbose }),
     );
