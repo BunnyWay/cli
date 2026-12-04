@@ -43,13 +43,16 @@ Each client is scoped to a specific bunny.net API domain:
 > **Storage** is region-specific — pass `baseUrl` (e.g. `https://la.storage.bunnycdn.com`) to target a non-default region. The `apiKey` should be the Storage Zone password.
 >
 > **Stream** expects a per-library Stream API key as `apiKey`, not the account-wide key.
+>
+> **`apiUrl`** points the clients served from `api.bunny.net` at another root (staging or a proxy); Database and Magic Containers append `/database` and `/mc`.
 
 All clients accept a `ClientOptions` object:
 
 ```typescript
 interface ClientOptions {
   apiKey: string;
-  baseUrl?: string;
+  baseUrl?: string; // full base URL of this client's API; wins over apiUrl
+  apiUrl?: string; // root of the bunny.net API
   verbose?: boolean;
   userAgent?: string;
   onDebug?: (msg: string) => void;

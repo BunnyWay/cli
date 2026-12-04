@@ -102,12 +102,10 @@ export function connectStreamLibrary(
 ): StreamClient {
   const apiKey = libraryApiKey(library);
 
-  // baseUrl is the core API host: leaving it in would point the Stream client at api.bunny.net.
-  const { baseUrl: _core, ...options } = clientOptions(
-    opts.config,
-    opts.verbose,
-  );
-  return createStreamClient({ ...options, apiKey });
+  return createStreamClient({
+    ...clientOptions(opts.config, opts.verbose),
+    apiKey,
+  });
 }
 
 /** Create the video entry that the file bytes are then uploaded into. */

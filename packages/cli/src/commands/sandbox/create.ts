@@ -5,6 +5,7 @@ import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
 import { prompts, spinner } from "@/core/ui.ts";
 import { collectEnv, type EnvOptionArgs, withEnvOptions } from "./env-args.ts";
+import { sandboxAuth } from "./resolve.ts";
 
 const DEFAULT_REGION = "AMS";
 
@@ -76,10 +77,7 @@ export const sandboxCreateCommand = defineCommand<CreateArgs>({
     let sandbox: Sandbox;
     try {
       sandbox = await Sandbox.create({
-        apiKey: config.apiKey,
-        apiUrl: config.apiUrl,
-        verbose,
-        onDebug: (msg) => logger.debug(msg, true),
+        ...sandboxAuth(config, verbose),
         name: sandboxName,
         region,
         env: envVars,

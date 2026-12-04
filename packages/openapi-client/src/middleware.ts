@@ -3,7 +3,10 @@ import { ApiError } from "./errors.ts";
 
 export interface ClientOptions {
   apiKey: string;
+  /** Full base URL of this client's API; wins over `apiUrl`. */
   baseUrl?: string;
+  /** Root of the bunny.net API; Database and Magic Containers append `/database` and `/mc`. */
+  apiUrl?: string;
   verbose?: boolean;
   /** User-Agent header value (e.g. "bunny-cli/0.1.0"). Defaults to "bunnynet-api". */
   userAgent?: string;
@@ -245,4 +248,15 @@ export function authMiddleware(options: ClientOptions): Middleware {
       );
     },
   };
+}
+
+/** Resolve the base URL of a client served from the bunny.net API. */
+export function resolveBaseUrl(
+  options: Pick<ClientOptions, "baseUrl" | "apiUrl">,
+  prefix = "",
+): string {
+  return (
+    options.baseUrl ??
+    `${(options.apiUrl || "https://api.bunny.net").replace(/\/+$/, "")}${prefix}`
+  );
 }

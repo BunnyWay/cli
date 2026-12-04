@@ -1,4 +1,5 @@
 import { Sandbox, SandboxError } from "@bunny.net/sandbox";
+import { sandboxAuth } from "@/commands/sandbox/resolve.ts";
 import { getSandbox, resolveConfig } from "@/config/index.ts";
 import { defineCommand } from "@/core/define-command.ts";
 import { UserError } from "@/core/errors.ts";
@@ -57,12 +58,7 @@ export const sandboxUrlAddCommand = defineCommand<AddArgs>({
           agentToken: record.agent_token,
           sshHost: record.ssh_host ?? "",
         },
-        {
-          apiKey: config.apiKey,
-          apiUrl: config.apiUrl,
-          verbose,
-          onDebug: (msg) => logger.debug(msg, true),
-        },
+        sandboxAuth(config, verbose),
       );
       url = await sandbox.exposePort(port, label);
     } catch (err) {

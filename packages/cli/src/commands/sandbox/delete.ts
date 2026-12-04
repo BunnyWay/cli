@@ -4,6 +4,7 @@ import { defineCommand } from "@/core/define-command.ts";
 import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
 import { confirm, spinner } from "@/core/ui.ts";
+import { sandboxAuth } from "./resolve.ts";
 
 interface DeleteArgs {
   name: string;
@@ -63,12 +64,7 @@ export const sandboxDeleteCommand = defineCommand<DeleteArgs>({
           agentToken: record.agent_token,
           sshHost: record.ssh_host ?? "",
         },
-        {
-          apiKey: config.apiKey,
-          apiUrl: config.apiUrl,
-          verbose,
-          onDebug: (msg) => logger.debug(msg, true),
-        },
+        sandboxAuth(config, verbose),
       );
       await sandbox.delete();
     } catch (err) {
