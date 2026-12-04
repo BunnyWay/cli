@@ -30,10 +30,22 @@ const PLATFORMS = {
   "darwin-x64": "@bunny.net/cli-darwin-x64",
   "linux-arm64": "@bunny.net/cli-linux-arm64",
   "linux-x64": "@bunny.net/cli-linux-x64",
+  "linux-arm64-musl": "@bunny.net/cli-linux-arm64-musl",
+  "linux-x64-musl": "@bunny.net/cli-linux-x64-musl",
   "win32-x64": "@bunny.net/cli-windows-x64",
 };
 
-const platform = `${process.platform}-${process.arch}`;
+// Node's report header only carries glibcVersionRuntime when linked against glibc, so its absence on Linux means musl.
+function isMusl() {
+  if (process.platform !== "linux") return false;
+  try {
+    return !process.report.getReport().header.glibcVersionRuntime;
+  } catch {
+    return false;
+  }
+}
+
+const platform = `${process.platform}-${process.arch}${isMusl() ? "-musl" : ""}`;
 const pkg = PLATFORMS[platform];
 
 if (!pkg) {

@@ -7,6 +7,8 @@
       "@bunny.net/cli",
       "@bunny.net/cli-linux-x64",
       "@bunny.net/cli-linux-arm64",
+      "@bunny.net/cli-linux-x64-musl",
+      "@bunny.net/cli-linux-arm64-musl",
       "@bunny.net/cli-darwin-x64",
       "@bunny.net/cli-darwin-arm64",
       "@bunny.net/cli-windows-x64"

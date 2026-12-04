@@ -164,6 +164,14 @@ jobs:
             os: ubuntu-latest
             npm-pkg: cli-linux-arm64
             binary: bunny
+          - target: bun-linux-x64-musl
+            os: ubuntu-latest
+            npm-pkg: cli-linux-x64-musl
+            binary: bunny
+          - target: bun-linux-arm64-musl
+            os: ubuntu-latest
+            npm-pkg: cli-linux-arm64-musl
+            binary: bunny
           - target: bun-darwin-x64
             os: macos-latest
             npm-pkg: cli-darwin-x64
@@ -219,6 +227,9 @@ jobs:
           - target: bun-linux-x64-baseline
             os: ubuntu-latest
             binary: bunny-linux-x64-baseline
+          - target: bun-linux-x64-musl-baseline
+            os: ubuntu-latest
+            binary: bunny-linux-x64-musl-baseline
           - target: bun-darwin-x64-baseline
             os: macos-latest
             binary: bunny-darwin-x64-baseline
@@ -377,7 +388,7 @@ jobs:
 
       - name: Copy binaries into npm packages
         run: |
-          for pkg in cli-linux-x64 cli-linux-arm64 cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
+          for pkg in cli-linux-x64 cli-linux-arm64 cli-linux-x64-musl cli-linux-arm64-musl cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
             cp -r npm-artifacts/$pkg/* packages/$pkg/
           done
 
@@ -385,15 +396,19 @@ jobs:
       - name: Copy baseline binaries into x64 npm packages
         run: |
           cp npm-artifacts/bunny-linux-x64-baseline/bunny-linux-x64-baseline packages/cli-linux-x64/bunny-baseline
+          cp npm-artifacts/bunny-linux-x64-musl-baseline/bunny-linux-x64-musl-baseline packages/cli-linux-x64-musl/bunny-baseline
           cp npm-artifacts/bunny-darwin-x64-baseline/bunny-darwin-x64-baseline packages/cli-darwin-x64/bunny-baseline
 
       - name: Set execute permissions
         run: |
           chmod +x packages/cli-linux-x64/bunny
           chmod +x packages/cli-linux-arm64/bunny
+          chmod +x packages/cli-linux-x64-musl/bunny
+          chmod +x packages/cli-linux-arm64-musl/bunny
           chmod +x packages/cli-darwin-x64/bunny
           chmod +x packages/cli-darwin-arm64/bunny
           chmod +x packages/cli-linux-x64/bunny-baseline
+          chmod +x packages/cli-linux-x64-musl/bunny-baseline
           chmod +x packages/cli-darwin-x64/bunny-baseline
 
       # Everything that can fail runs before the npm publish, which cannot be undone.
@@ -402,10 +417,13 @@ jobs:
           mkdir release
           mv npm-artifacts/cli-linux-x64/bunny release/bunny-linux-x64
           mv npm-artifacts/cli-linux-arm64/bunny release/bunny-linux-arm64
+          mv npm-artifacts/cli-linux-x64-musl/bunny release/bunny-linux-x64-musl
+          mv npm-artifacts/cli-linux-arm64-musl/bunny release/bunny-linux-arm64-musl
           mv npm-artifacts/cli-darwin-x64/bunny release/bunny-darwin-x64
           mv npm-artifacts/cli-darwin-arm64/bunny release/bunny-darwin-arm64
           mv npm-artifacts/cli-windows-x64/bunny.exe release/bunny-windows-x64.exe
           mv npm-artifacts/bunny-linux-x64-baseline/bunny-linux-x64-baseline release/
+          mv npm-artifacts/bunny-linux-x64-musl-baseline/bunny-linux-x64-musl-baseline release/
           mv npm-artifacts/bunny-darwin-x64-baseline/bunny-darwin-x64-baseline release/
 
       - name: Generate checksums
@@ -419,7 +437,7 @@ jobs:
 
       - name: Publish platform packages
         run: |
-          for pkg in cli-linux-x64 cli-linux-arm64 cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
+          for pkg in cli-linux-x64 cli-linux-arm64 cli-linux-x64-musl cli-linux-arm64-musl cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
             cd packages/$pkg
             VERSION=$(node -p "require('./package.json').version")
             if [ -n "$(npm view "@bunny.net/$pkg@$VERSION" version 2>/dev/null)" ]; then
@@ -435,7 +453,7 @@ jobs:
       - name: Wait for platform packages on npm
         run: |
           VERSION=$(node -p "require('./packages/cli/package.json').version")
-          for pkg in cli-linux-x64 cli-linux-arm64 cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
+          for pkg in cli-linux-x64 cli-linux-arm64 cli-linux-x64-musl cli-linux-arm64-musl cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
             for i in $(seq 1 120); do
               [ -n "$(npm view "@bunny.net/$pkg@$VERSION" version --prefer-online 2>/dev/null)" ] && break
               [ "$i" = 120 ] && { echo "@bunny.net/$pkg@$VERSION never became available"; exit 1; }
@@ -465,10 +483,13 @@ jobs:
           files: |
             release/bunny-linux-x64
             release/bunny-linux-arm64
+            release/bunny-linux-x64-musl
+            release/bunny-linux-arm64-musl
             release/bunny-darwin-x64
             release/bunny-darwin-arm64
             release/bunny-windows-x64.exe
             release/bunny-linux-x64-baseline
+            release/bunny-linux-x64-musl-baseline
             release/bunny-darwin-x64-baseline
             release/SHA256SUMS
           fail_on_unmatched_files: true
