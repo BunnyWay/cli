@@ -621,7 +621,7 @@ Saving to `.env` writes `BUNNY_STORAGE_ZONE`, `BUNNY_STORAGE_PASSWORD`, and `BUN
 ```bash
 # Zones (lifecycle)
 bunny storage zones list
-bunny storage zones create                             # interactive: prompts for name and region (DE highlighted; NY, LA preselected as replicas, NY, MI on Edge (SSD), NY alone on Edge (SSD) with S3) (alias: add)
+bunny storage zones create                             # interactive: prompts for name and region (alias: add)
 bunny storage zones create my-zone --region DE
 bunny storage zones create my-zone --region NY --replication LA
 bunny storage zones create my-zone --region DE --pull-zone   # also create a pull zone to serve it on the web

@@ -49,7 +49,7 @@ Reports name, ID, main region, tier, and S3 support per zone.
 ## `bunny storage zones create` — Create a storage zone
 
 ```bash
-bunny storage zones create                                              # interactive (DE highlighted; NY, LA preselected as replicas, NY, MI on Edge (SSD), NY alone on Edge (SSD) with S3)
+bunny storage zones create                                              # interactive
 bunny storage zones create my-zone --region DE
 bunny storage zones create my-zone --region NY --replication LA
 bunny storage zones create my-zone --region DE --pull-zone              # also serve it on the web
@@ -60,20 +60,20 @@ bunny storage zones create my-zone --region DE --s3 --connection s3 --save-env
 
 ### Flags
 
-| Flag               | Description                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------- |
-| `--region`         | Main storage region code (e.g. `DE`, `NY`, `LA`). Run `bunny storage regions` to list |
-| `--replication`    | Replication region codes, comma-separated or repeated (any region except the primary) |
-| `--tier`           | `hdd` (Standard) or `ssd` (Edge)                                                      |
-| `--s3`             | Enable S3-compatible API access                                                       |
-| `--pull-zone`      | Also create a pull zone with this storage zone as its origin                          |
-| `--pull-zone-name` | Name for that pull zone (defaults to the storage zone name)                           |
-| `--domain`         | Custom domain to add to the pull zone (implies `--pull-zone`)                         |
-| `--link`           | Link this directory to the new zone. `--no-link` skips without prompting              |
-| `--connection`     | Print connection details for `http`, `ftp`, or `s3`                                   |
-| `--format`         | Emit client config instead of a table: `sdk`, `rclone`, `aws`, `s3cmd`, `env`         |
-| `--save-env`       | Write the connection details to `.env` (needs `--connection`)                         |
-| `--force`          | Skip prompts and confirmations, using flag values only                                |
+| Flag               | Description                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------- |
+| `--region`         | Main storage region code (e.g. `DE`, `NY`, `LA`, `UK`). Run `bunny storage regions` to list |
+| `--replication`    | Replication region codes, comma-separated or repeated (any region except the primary)       |
+| `--tier`           | `hdd` (Standard) or `ssd` (Edge)                                                            |
+| `--s3`             | Enable S3-compatible API access                                                             |
+| `--pull-zone`      | Also create a pull zone with this storage zone as its origin                                |
+| `--pull-zone-name` | Name for that pull zone (defaults to the storage zone name)                                 |
+| `--domain`         | Custom domain to add to the pull zone (implies `--pull-zone`)                               |
+| `--link`           | Link this directory to the new zone. `--no-link` skips without prompting                    |
+| `--connection`     | Print connection details for `http`, `ftp`, or `s3`                                         |
+| `--format`         | Emit client config instead of a table: `sdk`, `rclone`, `aws`, `s3cmd`, `env`               |
+| `--save-env`       | Write the connection details to `.env` (needs `--connection`)                               |
+| `--force`          | Skip prompts and confirmations, using flag values only                                      |
 
 **Create-time only**: the tier, the main region, and S3 compatibility are all fixed once the zone exists, so interactive `create` prompts for each when its flag is omitted, and none of them can be changed later. Edge (SSD) zones are always primaried in `DE`, so `--tier ssd` rejects any other `--region` rather than letting the API rewrite it silently. Replication regions are unaffected.
 
