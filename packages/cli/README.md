@@ -140,7 +140,9 @@ Most `db` commands accept an optional `<database-id>` positional argument. When 
 1. Explicit `<database-id>` argument
 2. `.bunny/database.json` manifest written by `bunny db link`
 3. `BUNNY_DATABASE_URL` in a `.env` file (walked up from the current directory) matched against your database list
-4. Interactive selection prompt
+4. Interactive selection prompt, which offers to link the directory (not on destructive commands)
+
+With `--output json`, no TTY, or `--force`, step 4 is an error instead.
 
 For `db shell`, the CLI also reads `BUNNY_DATABASE_AUTH_TOKEN` from `.env` to skip token generation. `db quickstart` prints both variables ready to paste; `db create --token --save-env` writes them for you.
 

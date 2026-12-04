@@ -2,6 +2,7 @@ import { createDbClient } from "@bunny.net/openapi-client";
 import { resolveConfig } from "@/config/index.ts";
 import { clientOptions } from "@/core/client-options.ts";
 import { UserError } from "@/core/errors.ts";
+import type { OutputFormat } from "@/core/types.ts";
 import { spinner } from "@/core/ui.ts";
 import { readEnvValue } from "@/utils/env-file.ts";
 import { generateToken, tokenExpiryFromNow } from "./api.ts";
@@ -29,6 +30,8 @@ export interface ResolveCredentialsOptions {
   profile: string;
   apiKey?: string;
   verbose?: boolean;
+  output?: OutputFormat;
+  force?: boolean;
 }
 
 /** Schemes that encrypt in transit. `libsql:` resolves to `https:`/`wss:` unless it opts out with `?tls=0`. */
@@ -166,7 +169,11 @@ export async function resolveCredentials(
   const config = resolveConfig(opts.profile, opts.apiKey, opts.verbose);
   const apiClient = createDbClient(clientOptions(config, opts.verbose));
 
-  const { id: databaseId } = await resolveDbId(apiClient, opts.databaseId);
+  const { id: databaseId } = await resolveDbId(apiClient, opts.databaseId, {
+    output: opts.output,
+    force: opts.force,
+    offerLink: true,
+  });
 
   const spin = spinner("Connecting...");
   spin.start();
