@@ -623,7 +623,7 @@ Saving to `.env` writes `BUNNY_STORAGE_ZONE`, `BUNNY_STORAGE_PASSWORD`, and `BUN
 bunny storage zones list
 bunny storage zones create                             # interactive: prompts for name and region (alias: add)
 bunny storage zones create my-zone --region DE
-bunny storage zones create my-zone --region NY --replication LA,SG
+bunny storage zones create my-zone --region NY --replication LA
 bunny storage zones create my-zone --region DE --pull-zone   # also create a pull zone to serve it on the web
 bunny storage zones create my-zone --region DE --domain cdn.example.com   # pull zone + custom domain
 bunny storage zones create my-zone --tier ssd --s3        # Edge (SSD) tier (always DE) with S3-compatible access
@@ -1035,7 +1035,7 @@ bunny scripts docs
 
 Host static sites on bunny.net. Each site is two resources provisioned and wired together for you: a **storage zone** holding the files and a **pull zone** serving them over the CDN, with edge rules that route requests to the deploy that should answer them. Zones are named `sites-<name>-<suffix>` (the prefix groups them in the dashboard; the suffix is because zone names are global across bunny.net) while commands take the clean site name.
 
-Deploys are immutable: every `sites deploy` uploads to its own `deploys/<id>/` directory and then goes live. Publishing retargets the pull zone's rewrite rule and purges the cache, so going live and rolling back to any earlier deploy are instant and move no files. HTML is served with `max-age=0` so browsers pick up new deploys immediately, while static assets get a one-day browser cache. Deploy IDs are the git short SHA when the working tree is clean and a content hash otherwise, which makes redeploying identical content a no-op.
+Deploys are immutable: every `sites deploy` uploads to its own `deploys/<id>/` directory and then goes live. Publishing retargets the pull zone's rewrite rule and purges the cache, so going live and rolling back to any earlier deploy are instant and move no files. HTML is served with `max-age=0` so browsers pick up new deploys immediately, while static assets get a one-day browser cache. Deploy IDs are the git short SHA when the working tree is clean and a content hash otherwise, which makes redeploying identical content a no-op. Each deploy is its own folder in your storage zone and is billed until deleted, so `sites deploy` prunes after publishing, keeping only the live and previous deploys (rollback to the previous one stays instant). Set `sites.keep` in `bunny.jsonc` to keep the newest N instead, or `"all"` to never prune. Sites created before auto-prune keep every deploy until someone opts in: the next `sites deploy` in a terminal asks once and records the answer on the site, so CI follows it too; non-interactive deploys never prune an un-opted-in site and print how to choose. Every deploy ends by saying how many deploys are stored and their total size, and warns when nothing is being pruned. `sites deployments prune` uses the same setting unless you pass `--keep`.
 
 Commands take the site as an optional positional (`[site]`), except `deploy`, `ci init`, `deployments publish`, and `deployments delete`, which use `--site`. Either accepts the site name or its storage zone ID. When omitted, the site resolves from the directory's linked site (`.bunny/site.json`, written by `sites link` or by `create`/`deploy`), then `sites.name` in `bunny.jsonc`, then an interactive picker that offers to link. Non-interactive runs (`--output json`, no TTY, or `--force` on a destructive command) error instead of prompting.
 
@@ -1055,12 +1055,13 @@ bunny sites deploy --build                            # run `sites.build` from b
 bunny sites deploy --build "npm run build" --env API_URL=https://api.example.com
 bunny sites deploy ./dist --site my-site --force      # target a site explicitly; redeploy unchanged content
 bunny sites deploy ./catalog --deploy-id 20260827-1433-r42   # your own release ID instead of the git sha / content hash
+bunny sites deploy ./dist --keep 3                    # this run only: keep the newest 3 deploys (live and previous always kept)
 
 # Deploys: list, publish (roll back), prune, delete
 bunny sites deployments list                          # ● Live / ○ Previous markers, created, source, files, size
 bunny sites deployments publish a1b2c3d4              # promote a past deploy (alias: promote)
 bunny sites deployments publish --previous            # instant rollback
-bunny sites deployments prune --keep 10               # delete old deploys (default keeps 5; never live/previous)
+bunny sites deployments prune --keep 10               # delete old deploys (default: sites.keep or the site's setting; never live/previous)
 bunny sites deployments delete a1b2c3d4 --force       # delete one deploy (never the live or rollback deploy)
 
 # Custom production domains
@@ -1087,7 +1088,7 @@ bunny sites delete my-site --keep-storage             # typed-name confirmation;
 
 **Client-side routing and 404s.** Single-page apps serve `index.html` for extensionless paths that aren't files (a refresh on `/products/42` returns the app with a 200), while missing assets still 404. This is on automatically when the detected framework is a single-page one (Vite, Create React App, React Router, Angular, Vue CLI, Ember, Preact, Blazor WebAssembly) and the output has a root `index.html` and no `404.html` (a built not-found page wins over the framework heuristic); set `sites.spa` to `true` or `false` in `bunny.jsonc`, or pass `--spa`/`--no-spa` on the deploy, to decide yourself. When neither applies but the output looks client-routed (a single root `index.html` plus scripts), an interactive deploy asks once and saves the answer to `sites.spa`; the flags answer it in scripts. Otherwise a root `404.html` in the output (as Astro, Eleventy, Hugo, and most static generators emit) becomes the site's not-found page, served with a 404 status. The choice is recorded per deploy and follows rollbacks; `sites show` prints the live one.
 
-Preconfigure the `sites` block in `bunny.jsonc` (`name`, `build`, `dir`, `spa`) and a deploy needs no arguments: `bunny sites deploy --build`. `sites ci init` reads the same block, so the generated workflow builds and deploys exactly what the local command does; without it, the framework is detected from `package.json` deps, a Blazor WebAssembly `.csproj`, `Gemfile`, or a `hugo`/`python`/`zola` config file, with the lockfile picking the package manager. `sites create` offers to scaffold the workflow on GitHub repos.
+Preconfigure the `sites` block in `bunny.jsonc` (`name`, `build`, `dir`, `spa`, `keep`) and a deploy needs no arguments: `bunny sites deploy --build`. `sites ci init` reads the same block, so the generated workflow builds and deploys exactly what the local command does; without it, the framework is detected from `package.json` deps, a Blazor WebAssembly `.csproj`, `Gemfile`, or a `hugo`/`python`/`zola` config file, with the lockfile picking the package manager. `sites create` offers to scaffold the workflow on GitHub repos.
 
 **Importing an existing zone.** `sites create <name> --from-zone <zone>` turns a storage zone you already serve through a pull zone (for example one deployed by a community storage action) into a site, so custom hostnames, certificates, and DNS stay as they are. The import only writes the site state and the edge rules that block `/_bunny/` and `/deploys/`; nothing else visitors see changes until the first `sites deploy`, which adds the rest of the site's rules and cache settings and goes live on the existing hostnames (a wildcard hostname never becomes the production domain). Files already at the zone root stay in storage but stop being served after that deploy; delete them yourself once you're happy. The edge blocks `_bunny/` and `deploys/` at any depth, so a nested path such as `docs/_bunny/` or `assets/deploys/` stops being served at import. The import refuses a zone that already has a root `deploys` or `_bunny` entry, a pull zone running an edge script, or anything but exactly one storage-backed pull zone; `--region`, `--tier` and `--domain` don't apply. Other edge rules on the pull zone are left in place. `sites delete` treats an imported site like any other and deletes both zones with everything in them.
 
@@ -1106,7 +1107,7 @@ Every deploy publishes: the files land in an immutable `deploys/<id>/` directory
 | `--deploy-id`                          | `deploy`                                                                                 | Identify the deploy yourself (release tag, catalog ID); case-sensitive, used exactly as given                           |
 | `--spa`, `--no-spa`                    | `deploy`                                                                                 | Serve `index.html` for client-side routes, or the 404 page; beats `sites.spa` and framework detection, skips the prompt |
 | `--previous`                           | `deployments publish`                                                                    | Publish the previous deploy (instant rollback)                                                                          |
-| `--keep`                               | `deployments prune`                                                                      | Number of recent deploys to keep (default 5; live and previous are always kept)                                         |
+| `--keep`                               | `deploy`, `deployments prune`                                                            | Number of recent deploys to keep (live and previous always kept); on `deploy` it overrides `sites.keep` for that run    |
 | `--ssl`, `--wait`, `--force-ssl`       | `domains add`                                                                            | Issue SSL now; wait up to 10 minutes for DNS then issue it; `--no-force-ssl` keeps HTTP working                         |
 | `--force-ssl`                          | `ssl`                                                                                    | Force HTTP→HTTPS on the system host; `--no-force-ssl` allows plain HTTP                                                 |
 | `--framework`                          | `ci init`                                                                                | Framework preset for the workflow's build steps (default: detected)                                                     |
@@ -1124,7 +1125,7 @@ Manage bunny.net Stream through three resource groups: **`bunny stream libraries
 
 `libraries` commands take the library as an optional positional (name or numeric ID); every other stream command takes it as the `--lib`/`--library` flag, since their positional is the video GUID, the collection ID, or a local file path. When the library is omitted it resolves from the directory's linked library (`bunny stream link`, stored in `.bunny/stream.json`), then an interactive picker, which offers to link the directory to the picked library (destructive commands never offer it). Non-interactive runs (`--output json`, no TTY, or `--force`) error with a hint instead of prompting: pass a library or link the directory. A `videos`, `collections`, or `videos captions` command with no ID behaves the same way, offering a picker interactively and erroring otherwise. `videos upload [file]` and `videos captions add [file] [video] [lang]` offer the matching files in the working directory (or a typed path) when the file is omitted, and `videos fetch [url]` asks for the URL. `videos captions add` then asks for the language code, and `videos captions remove [video] [lang]` offers the video's caption languages to pick from; unattended runs need the video and the language.
 
-After creating a library, `libraries create` offers to link the directory, to save `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY` and `BUNNY_STREAM_CDN_HOSTNAME` to `.env` (the names the [Stream examples](https://github.com/BunnyWay/examples/tree/main/stream) read), and to add videos straight away by importing from another platform or uploading a file. `--link`/`--no-link` and `--save-env`/`--no-save-env` answer the first two without prompting, and `--no-add-videos` skips the third; non-interactive runs skip anything not set by a flag.
+After creating a library, `libraries create` offers to link the directory, to save `BUNNY_STREAM_LIBRARY_ID`, `BUNNY_STREAM_API_KEY` and `BUNNY_STREAM_CDN_HOSTNAME` to `.env` (the names the [Stream examples](https://github.com/BunnyWay/examples/tree/main/stream) read), and to add videos straight away by importing from another platform or uploading a file. `--link`/`--no-link` and `--save-env`/`--no-save-env` answer the first two without prompting, and `--no-add-videos` skips the third; non-interactive runs skip anything not set by a flag. `--force` does the same in a terminal.
 
 There is deliberately no `videos create`: a video is added either by uploading a local file with `videos upload`, or by handing bunny.net a URL to download with `videos fetch`.
 
@@ -1132,10 +1133,11 @@ There is deliberately no `videos create`: a video is added either by uploading a
 # Libraries
 bunny stream libraries list                          # ID, name, videos, storage, traffic, replication regions
 bunny stream libraries create my-library             # interactive: prompts for the name when omitted
-bunny stream libraries create my-library             # stored in DE (the fixed main region); in a terminal, asks whether to replicate (SG, LA, NY preselected)
-bunny stream libraries create my-library --replication-regions NY,SG   # DE + NY, SG without asking; pass DE alone for no replication
+bunny stream libraries create my-library             # stored in DE (the fixed main region); in a terminal, asks whether to replicate (LA, NY preselected)
+bunny stream libraries create my-library --replication-regions NY,LA   # DE + NY, LA without asking; pass DE alone for no replication
 bunny stream libraries create my-library --encoding-tier premium --codecs x264,vp9   # premium encoding with extra codecs
 bunny stream libraries create my-library --link --save-env   # link this directory and write BUNNY_STREAM_LIBRARY_ID, BUNNY_STREAM_API_KEY and BUNNY_STREAM_CDN_HOSTNAME to .env
+bunny stream libraries create my-library --force     # no prompts, even in a terminal: DE only, not linked, no .env
 bunny stream libraries show my-library               # details; API keys are never printed here, in any output format
 bunny stream libraries update my-library             # interactive: edit name, resolutions, transcribing
 bunny stream libraries update my-library --resolutions 720p,1080p      # set just the enabled resolutions
@@ -1146,7 +1148,7 @@ bunny stream libraries credentials my-library        # library ID + API key, mas
 bunny stream libraries credentials my-library --show-secret --read-only   # reveal the read-only key
 bunny stream libraries credentials my-library --rotate   # reset the API key (confirms first), then show the new one
 bunny stream libraries credentials my-library --save-env   # write BUNNY_STREAM_LIBRARY_ID, BUNNY_STREAM_API_KEY and BUNNY_STREAM_CDN_HOSTNAME to .env
-bunny stream regions                               # region codes: DE is the fixed main region, SG, LA, NY the suggested replicas
+bunny stream regions                               # region codes: DE is the fixed main region, LA, NY the suggested replicas
 
 # Player and security settings (per library)
 bunny stream libraries player show my-library
@@ -1330,7 +1332,9 @@ bunny stream import --library 12345 --source vimeo --resume   # continue an inte
 bunny stream import status --library 12345 --source vimeo     # what Bunny has finished, is encoding, or failed
 ```
 
-Source folders (Vimeo and Wistia projects, Brightcove folders, the first level of S3 prefixes) become collections of the same name, created when missing. Every imported video carries a per-source metaTag (`vimeoId`, `s3Source`, `wistiaId`, `muxAssetId`, `cfStreamId`, `jwPlayerId`, `brightcoveId`), and that tag is how a re-run knows what to skip, so running the import twice never duplicates a video. A re-run also looks at what Bunny did with each tagged video: finished ones are skipped, ones still fetching or encoding are reported and left alone, and ones Bunny failed on are imported again (the failed copy stays in the library). A video Bunny holds from a run that died before tagging it is recognised from the saved state and tagged rather than fetched twice. `--folder` is rejected for Mux, Cloudflare Stream, and JW Player, which have no folder concept.
+Source folders (Vimeo and Wistia projects, Brightcove folders, the first level of S3 prefixes) become collections of the same name, created when missing. Every imported video carries a per-source metaTag (`vimeoId`, `s3Source`, `wistiaId`, `muxAssetId`, `cfStreamId`, `jwPlayerId`, `brightcoveId`), and that tag is how a re-run knows what to skip, so running the import twice never duplicates a video. A re-run also looks at what Bunny did with each tagged video: finished ones are skipped, ones still fetching or encoding are reported and left alone, and ones Bunny failed on are imported again (the failed copy stays in the library). A video Bunny holds from a run that died before tagging it is recognised from the saved state and tagged rather than fetched twice. `--folder` is rejected for Mux, Cloudflare Stream, and JW Player, which have no folder concept. The CLI also recognises videos imported by [vimeo2bunny](https://www.npmjs.com/package/vimeo2bunny), which writes the same `vimeoId` tag in the same format, so switching tools mid-migration imports nothing twice.
+
+**Large imports.** When bunny.net's fetch of a video fails with HTTP 422 or 503, the failure reads "Import failed, try slowing down the import using delay or concurrency", and the import widens the gap between videos by itself, from 15 seconds up to 2 minutes, once they start (a burst of failures counts once), and narrows it again after 10 videos in a row are handed over. An import of more than 500 Vimeo videos is paced up front: `--concurrency 2 --delay 10 --request-timeout 120`, at most 360 videos an hour. A `--resume` counts the videos already imported, so the rest of a large import keeps that pace. The CLI says so before you confirm, with an estimate of how long the hand-off takes; any of those flags you pass wins, with a warning when it is more aggressive than recommended. After such failures, the end-of-run summary suggests resuming with `--concurrency 1 --delay 30`, and the in-run retry offer uses that pace itself. `--processing-timeout` (default 3600) already covers long encodes and is not changed. `--output json` reports the settings used under `pacing`, in the same shape for a plan and a run.
 
 Source credentials come from environment variables, listed below and in `bunny stream import --help`. Interactively, the command prompts only for required values that no variable or flag sets (secrets masked; optional values fall back to their defaults without a prompt), then, once the source accepts them, offers to save what you typed for the active profile, so later runs and `--resume` skip the prompts. Saved values go to `$XDG_CONFIG_HOME/bunnynet/stream-import-credentials.json` (default `~/.config/...`), a file readable only by you and separate from the shared CLI config. They sit under the environment, which always wins, and are removed only when the source rejects them, so the next run prompts again; a timeout, rate limit, or outage keeps them. Decline, and it names the variables to set. Unattended runs (`--output json`, no TTY) fail naming the missing variables instead. With `--source` omitted, the command uses the one source whose credentials are all set; otherwise it prompts for a choice, or errors when unattended.
 
@@ -1357,12 +1361,13 @@ Progress is saved after every status change to `$XDG_STATE_HOME/bunnynet/stream-
 | `--resume`                          | Continue the saved import for this source and library                                                                          |
 | `--wait`                            | Stay until Bunny has encoded every video, with live progress; the default returns once they are queued                         |
 | `--force`, `-f`                     | Skip the confirmation prompt (required when there is no TTY)                                                                   |
-| `--concurrency`, `-c`               | Videos imported in parallel, 1 to 20 (default 3)                                                                               |
+| `--concurrency`, `-c`               | Videos imported in parallel, 1 to 20 (default 3; 2 for a large Vimeo import)                                                   |
+| `--delay`                           | Seconds between starting two videos, 0 to 600 (default 0; 10 for a large Vimeo import), to slow the import down                |
 | `--bucket`, `--prefix`, `--url-ttl` | S3 overrides for the bucket, key prefix, and pre-signed URL lifetime in seconds (3600 to 604800)                               |
 | `--include-ts`                      | S3: import `.ts` files too; off by default because HLS buckets hold thousands of `.ts` segments                                |
 | `--clean-failed`                    | Delete a video's failed Bunny copies before importing it again, and retry videos Bunny rejected or that failed 3 times         |
 | `--retry-stalled`                   | Delete and import again videos stuck at zero bytes on Bunny past the 30 minute stall threshold                                 |
-| `--request-timeout`                 | Seconds before one HTTP request gives up, 1 to 3600 (default 30)                                                               |
+| `--request-timeout`                 | Seconds before one HTTP request gives up, 1 to 3600 (default 30; 120 for a large Vimeo import)                                 |
 | `--video-timeout`                   | Seconds before one video's hand-off to Bunny, or its encode wait with `--wait`, gives up, 60 to 86400 (default 5400)           |
 | `--processing-timeout`              | With `--wait`, seconds to wait for Bunny to encode one video, 60 to 86400 (default 3600); raises `--video-timeout` when larger |
 
@@ -1384,6 +1389,8 @@ bunny apps deploy ghcr.io/myorg/api:v1.2   # deploy a pre-built image
 bunny apps deploy --dockerfile             # build the local Dockerfile, push, and deploy
 bunny apps scale --min 1 --max 3           # change scaling on the live app
 bunny apps regions set DE UK               # change where the app runs
+bunny apps console                         # open a shell in a running container
+bunny apps console -- whoami               # run one command in it
 bunny apps pull                            # write the live app's settings to bunny.jsonc
 ```
 

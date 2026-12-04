@@ -4,8 +4,10 @@ import {
   rereadRemoteState,
   writeRemoteState,
 } from "@/commands/sites/api.ts";
+import { loadSiteConfig } from "@/commands/sites/config.ts";
 import {
-  DEFAULT_KEEP_DEPLOYS,
+  AUTO_PRUNE_KEEP,
+  type DeployRecord,
   isValidDeployId,
   pruneVictims,
 } from "@/commands/sites/constants.ts";
@@ -14,6 +16,7 @@ import {
   selectSite,
   sitePositionalBuilder,
 } from "@/commands/sites/interactive.ts";
+import type { StorageZone } from "@/commands/storage/files-api.ts";
 import { resolveConfig } from "@/config/index.ts";
 import { clientOptions } from "@/core/client-options.ts";
 import { defineCommand } from "@/core/define-command.ts";
@@ -27,15 +30,86 @@ interface PruneArgs extends SiteSelectorArgs {
 }
 
 // yargs hands us NaN for `--keep abc`, which passes pruneVictims' `Math.max(0, keep)` untouched and marks every deploy but current/previous for deletion; the same goes for a negative count.
-export function resolveKeepCount(keep: number | undefined): number {
-  const value = keep ?? DEFAULT_KEEP_DEPLOYS;
-  if (!Number.isInteger(value) || value < 0) {
+export function resolveKeepCount(keep: number): number {
+  if (!Number.isInteger(keep) || keep < 0) {
     throw new UserError(
       "--keep must be a whole number of deploys to keep, 0 or more.",
-      `Omit it to keep the newest ${DEFAULT_KEEP_DEPLOYS}.`,
+      "Omit it to use sites.keep or the site's saved setting.",
     );
   }
-  return value;
+  return keep;
+}
+
+export interface PruneResult {
+  pruned: string[];
+  kept: string[];
+  failures: Array<{ id: string; error: string }>;
+}
+
+// Thrown when deploy files were deleted but the deploy list couldn't be updated and callers must surface it
+export class PruneStateWriteError extends UserError {}
+
+export async function pruneDeploys(
+  connection: StorageZone,
+  victims: DeployRecord[],
+  keep: number,
+  onProgress?: (text: string) => void,
+): Promise<PruneResult> {
+  const failures: PruneResult["failures"] = [];
+  const pruned = new Set<string>();
+  const kept: string[] = [];
+
+  const { state: latest, etag: latestEtag } = await rereadRemoteState(
+    connection,
+    "Retry the prune; nothing was deleted.",
+  );
+
+  const stillVictims = new Set(
+    pruneVictims(latest.deploys, keep, latest.current, latest.previous).map(
+      (d) => d.id,
+    ),
+  );
+
+  for (const [index, victim] of victims.entries()) {
+    onProgress?.(`Pruning ${victim.id} (${index + 1}/${victims.length})...`);
+
+    if (!stillVictims.has(victim.id)) {
+      // A deploy deleted concurrently is already gone
+      if (latest.deploys.some((d) => d.id === victim.id)) {
+        kept.push(victim.id);
+      }
+      continue;
+    }
+
+    try {
+      if (!isValidDeployId(victim.id)) {
+        failures.push({ id: victim.id, error: "Invalid deploy ID." });
+        continue;
+      }
+
+      await deleteDeployFiles(connection, victim.id);
+
+      pruned.add(victim.id);
+    } catch (err) {
+      failures.push({ id: victim.id, error: errorMessage(err) });
+    }
+  }
+  latest.deploys = latest.deploys.filter((d) => !pruned.has(d.id));
+
+  try {
+    await writeRemoteState(connection, latest, latestEtag, {
+      removedIds: [...pruned],
+    });
+  } catch (err) {
+    if (pruned.size === 0) throw err;
+
+    throw new PruneStateWriteError(
+      `Deleted ${[...pruned].join(", ")} but couldn't update the deploy list: ${errorMessage(err)}`,
+      "Re-run bunny sites deployments prune to finish; don't publish those deploys.",
+    );
+  }
+
+  return { pruned: [...pruned], kept, failures };
 }
 
 export const sitesDeploymentsPruneCommand = defineCommand<PruneArgs>({
@@ -44,7 +118,7 @@ export const sitesDeploymentsPruneCommand = defineCommand<PruneArgs>({
   examples: [
     [
       "$0 sites deployments prune",
-      `Keep the ${DEFAULT_KEEP_DEPLOYS} newest deploys`,
+      "Prune to sites.keep or the site's saved setting (default: live and previous)",
     ],
     ["$0 sites deployments prune --keep 10", "Keep the 10 newest deploys"],
     ["$0 sites deployments prune my-site", "Prune a specific site"],
@@ -55,9 +129,8 @@ export const sitesDeploymentsPruneCommand = defineCommand<PruneArgs>({
     sitePositionalBuilder(yargs)
       .option("keep", {
         type: "number",
-        default: DEFAULT_KEEP_DEPLOYS,
         describe:
-          "Number of recent deploys to keep (current and previous are always kept)",
+          "Number of recent deploys to keep (current and previous are always kept); defaults to sites.keep, then the site's saved setting",
       })
       .option("force", {
         alias: "f",
@@ -67,7 +140,8 @@ export const sitesDeploymentsPruneCommand = defineCommand<PruneArgs>({
 
   handler: async (args) => {
     const { profile, output, verbose, apiKey } = args;
-    const keep = resolveKeepCount(args.keep);
+    const flagKeep =
+      args.keep === undefined ? undefined : resolveKeepCount(args.keep);
 
     const config = resolveConfig(profile, apiKey, verbose);
     const client = createCoreClient(clientOptions(config, verbose));
@@ -79,6 +153,11 @@ export const sitesDeploymentsPruneCommand = defineCommand<PruneArgs>({
       force: args.force,
     });
     const { state, connection } = site;
+
+    // An explicit prune of a keep-everything site falls back to live and previous; the confirmation lists what goes.
+    const saved = loadSiteConfig()?.config.keep ?? state.keep;
+    const keep =
+      flagKeep ?? (typeof saved === "number" ? saved : AUTO_PRUNE_KEEP);
 
     const victims = pruneVictims(
       state.deploys,
@@ -112,49 +191,15 @@ export const sitesDeploymentsPruneCommand = defineCommand<PruneArgs>({
       return;
     }
 
-    const failures: Array<{ id: string; error: string }> = [];
-    const pruned = new Set<string>();
-    const kept: string[] = [];
-    await withSpinner("Pruning deploys...", async (spin) => {
-      // Revalidate right before deleting: the site pick and confirmation are long enough for a concurrent publish to make a victim live.
-      const { state: latest, etag: latestEtag } = await rereadRemoteState(
-        connection,
-        "Retry the prune; nothing was deleted.",
-      );
-      const stillVictims = new Set(
-        pruneVictims(latest.deploys, keep, latest.current, latest.previous).map(
-          (d) => d.id,
-        ),
-      );
-      for (const [index, victim] of victims.entries()) {
-        spin.text = `Pruning ${victim.id} (${index + 1}/${victims.length})...`;
-        if (!stillVictims.has(victim.id)) {
-          // A deploy deleted concurrently is already gone, not kept.
-          if (latest.deploys.some((d) => d.id === victim.id)) {
-            kept.push(victim.id);
-          }
-          continue;
-        }
-        try {
-          // Never interpolate an unvalidated ID into a storage path.
-          if (!isValidDeployId(victim.id)) {
-            failures.push({ id: victim.id, error: "Invalid deploy ID." });
-            continue;
-          }
-          await deleteDeployFiles(connection, victim.id);
-          pruned.add(victim.id);
-        } catch (err) {
-          failures.push({ id: victim.id, error: errorMessage(err) });
-        }
-      }
-      // Only forget deploys whose files are actually gone.
-      latest.deploys = latest.deploys.filter((d) => !pruned.has(d.id));
-      await writeRemoteState(connection, latest, latestEtag, {
-        removedIds: [...pruned],
-      });
-    });
+    const { pruned, kept, failures } = await withSpinner(
+      "Pruning deploys...",
+      (spin) =>
+        pruneDeploys(connection, victims, keep, (text) => {
+          spin.text = text;
+        }),
+    );
 
-    const prunedIds = [...pruned];
+    const prunedIds = pruned;
 
     if (output === "json") {
       logger.log(

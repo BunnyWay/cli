@@ -19,6 +19,8 @@ export interface StorageZoneManifest {
 export const ZONE_TIER_CHOICES = ["hdd", "ssd"] as const;
 
 export const SSD_PRIMARY_REGION = "DE";
+/** Main region highlighted first when `storage zones create` asks for one. */
+export const DEFAULT_MAIN_REGION = "DE";
 export type ZoneTierChoice = (typeof ZONE_TIER_CHOICES)[number];
 
 const ZONE_TIERS: Record<
@@ -122,6 +124,15 @@ export function replicationChoices(
   return REGION_CATALOG.filter(
     (region) => region.code !== primary && inScope(region, scope),
   ).map(({ code, name }) => ({ code, name }));
+}
+
+/** Replication regions preselected by `storage zones create`, minus any the zone can't use (MI has no S3). */
+export function suggestedReplicationRegions(scope: RegionScope = {}): string[] {
+  const preferred = scope.tier === "ssd" ? ["NY", "MI"] : ["NY", "LA"];
+  const available = new Set(
+    replicationChoices(undefined, scope).map((region) => region.code),
+  );
+  return preferred.filter((code) => available.has(code));
 }
 
 function scopeLabel(scope: RegionScope): string {

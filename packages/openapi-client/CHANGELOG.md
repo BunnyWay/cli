@@ -1,5 +1,11 @@
 # @bunny.net/openapi-client
 
+## 0.3.3
+
+### Patch Changes
+
+- [#310](https://github.com/BunnyWay/cli/pull/310) [`498da20`](https://github.com/BunnyWay/cli/commit/498da2047eae92de2e8e064c411f900989c38682) Thanks [@amir-at-bunny](https://github.com/amir-at-bunny)! - Export `NOT_FOUND_MESSAGE`, the message an `ApiError` carries for a 404 with no error body, so callers can tell a missing route from a missing resource without hard-coding the text.
+
 ## 0.3.2
 
 ### Patch Changes

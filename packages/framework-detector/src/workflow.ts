@@ -9,7 +9,7 @@ export const SITES_WORKFLOW_PATH = ".github/workflows/bunny-sites.yml";
 
 // Bump the tag when a new major of the action ships; the action wraps the CLI.
 export const DEPLOY_SITE_ACTION =
-  "BunnyWay/actions/deploy-site@deploy-site_0.1.0";
+  "BunnyWay/actions/deploy-site@deploy-site_0.1.2";
 
 // Toolchain setup + dependency install, without the build line. setup-node looks for the lockfile at the checkout root, so a nested project passes its own path.
 function jsSetup(
@@ -153,6 +153,8 @@ export function renderSitesWorkflow(opts: {
   installDeps?: boolean;
   /** The branch that goes live on push; main unless the repository's default branch differs. */
   branch?: string;
+  /** The `@bunny.net/cli` version the action runs; the action's own default predates deploy-time pruning. */
+  cliVersion?: string;
 }): string {
   const { site, preset, packageManager, workingDirectory } = opts;
   // Every `run` step builds from the project directory; `uses` inputs stay workflow-root-relative, so the deploy directory carries the prefix instead.
@@ -200,6 +202,9 @@ export function renderSitesWorkflow(opts: {
     `          site: ${JSON.stringify(site)}`,
     `          directory: ${JSON.stringify(workflowPath(workingDirectory, opts.dir ?? preset.dir))}`,
     "          api_key: ${{ secrets.BUNNYNET_API_KEY }}",
+    ...(opts.cliVersion
+      ? [`          cli_version: ${JSON.stringify(opts.cliVersion)}`]
+      : []),
   ];
   return `${lines.join("\n")}\n`;
 }

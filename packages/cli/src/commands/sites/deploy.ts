@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { createCoreClient } from "@bunny.net/openapi-client";
+import type { StorageZone } from "@/commands/storage/files-api.ts";
 import { resolveConfig } from "@/config/index.ts";
 import { clientOptions } from "@/core/client-options.ts";
 import { defineCommand } from "@/core/define-command.ts";
@@ -33,15 +34,25 @@ import {
 import { detectFramework } from "./ci/frameworks.ts";
 import { loadSiteConfig, saveSiteConfig } from "./config.ts";
 import {
+  AUTO_PRUNE_KEEP,
   type DeployRecord,
+  type DeployRetention,
   deployIdError,
   findDeploy,
   markCurrent,
   type NotFoundMode,
   productionUrl,
+  pruneVictims,
+  type RemoteSiteState,
 } from "./constants.ts";
 import { type DeployIdentity, resolveDeployIdentity } from "./deploy-id.ts";
 import { deleteBlocker } from "./deployments/delete.ts";
+import {
+  type PruneResult,
+  PruneStateWriteError,
+  pruneDeploys,
+  resolveKeepCount,
+} from "./deployments/prune.ts";
 import { setupSiteDomain } from "./domains/index.ts";
 import {
   type SiteSelectorArgs,
@@ -60,6 +71,7 @@ interface DeployArgs extends SiteSelectorArgs {
   force?: boolean;
   spa?: boolean;
   "deploy-id"?: string;
+  keep?: number;
 }
 
 export function resolveNotFoundMode(
@@ -227,6 +239,10 @@ export const sitesDeployCommand = defineCommand<DeployArgs>({
       "$0 sites deploy ./catalog --deploy-id 20260827-1433-r42",
       "Identify the deploy with your own release ID",
     ],
+    [
+      "$0 sites deploy ./dist --keep 3",
+      "Publish, then keep only the newest 3 deploys (this run only)",
+    ],
   ],
 
   builder: (yargs) =>
@@ -263,6 +279,11 @@ export const sitesDeployCommand = defineCommand<DeployArgs>({
           describe:
             "Identify this deploy yourself (e.g. a release or catalog ID) instead of using the git sha or content hash; used exactly as given",
         })
+        .option("keep", {
+          type: "number",
+          describe:
+            "After publishing, keep only the newest N deploys for this run (live and previous are always kept); overrides sites.keep",
+        })
         .option("spa", {
           type: "boolean",
           describe:
@@ -272,6 +293,8 @@ export const sitesDeployCommand = defineCommand<DeployArgs>({
 
   handler: async (args) => {
     const { profile, output, verbose, apiKey } = args;
+    const flagKeep =
+      args.keep === undefined ? undefined : resolveKeepCount(args.keep);
     const siteConfig = loadSiteConfig();
     const root = siteConfig?.root ?? process.cwd();
     const explicitDir = args.dir ?? siteConfig?.config.dir;
@@ -312,6 +335,10 @@ export const sitesDeployCommand = defineCommand<DeployArgs>({
     const firstDeploy = state.deploys.length === 0;
 
     let etag = site.etag;
+
+    // --keep applies to this run only; otherwise bunny.jsonc, then the site's recorded choice, decide what each deploy prunes.
+    const keep: DeployRetention | undefined =
+      flagKeep ?? siteConfig?.config.keep ?? state.keep;
 
     const preset = await detectFramework(root);
 
@@ -474,6 +501,9 @@ export const sitesDeployCommand = defineCommand<DeployArgs>({
         promoteDeploy({ coreClient, state, deployId }),
       );
       warnAfterPromote(promoted, deployId);
+
+      const pruneResult = await pruneWithKeep(connection, state, keep);
+
       if (output === "json") {
         logger.log(
           JSON.stringify(
@@ -483,6 +513,11 @@ export const sitesDeployCommand = defineCommand<DeployArgs>({
               unchanged: true,
               live: promoted.confirmed,
               production: production ?? null,
+              keep: keep ?? null,
+              ...(typeof keep === "number" && {
+                pruned: pruneResult?.pruned ?? [],
+                pruneFailures: pruneResult?.failures ?? [],
+              }),
             },
             null,
             2,
@@ -494,6 +529,14 @@ export const sitesDeployCommand = defineCommand<DeployArgs>({
         `No changes: deploy ${deployId} is already live. Use --force to redeploy.`,
       );
       if (production) logger.log(`  ${production}`);
+
+      etag = await reportOrAskPrune(pruneResult, keep, {
+        state,
+        connection,
+        etag,
+        output,
+      });
+
       // The common repeat path after declining the first-deploy domain offer still gets the hint.
       if (!state.domain) logger.dim(DOMAIN_HINT);
       return;
@@ -565,6 +608,8 @@ export const sitesDeployCommand = defineCommand<DeployArgs>({
     );
     warnAfterPromote(promoted, deployId);
 
+    const pruneResult = await pruneWithKeep(connection, state, keep);
+
     if (output === "json") {
       logger.log(
         JSON.stringify(
@@ -577,6 +622,11 @@ export const sitesDeployCommand = defineCommand<DeployArgs>({
             unchanged: skipUpload,
             live: promoted.confirmed,
             production: production ?? null,
+            keep: keep ?? null,
+            ...(typeof keep === "number" && {
+              pruned: pruneResult?.pruned ?? [],
+              pruneFailures: pruneResult?.failures ?? [],
+            }),
           },
           null,
           2,
@@ -598,6 +648,13 @@ export const sitesDeployCommand = defineCommand<DeployArgs>({
     }
     if (production) logger.info(`Production: ${production}`);
     if (notFoundNote) logger.info(notFoundNote);
+
+    etag = await reportOrAskPrune(pruneResult, keep, {
+      state,
+      connection,
+      etag,
+      output,
+    });
 
     // Domainless sites: the first deploy offers a custom production domain, later ones just hint.
     if (!state.domain) {
@@ -639,3 +696,142 @@ export const sitesDeployCommand = defineCommand<DeployArgs>({
     await offerLink();
   },
 });
+
+async function pruneWithKeep(
+  connection: StorageZone,
+  state: RemoteSiteState,
+  keep: DeployRetention | undefined,
+): Promise<PruneResult | undefined> {
+  if (typeof keep !== "number") return undefined;
+  const victims = pruneVictims(
+    state.deploys,
+    keep,
+    state.current,
+    state.previous,
+  );
+
+  if (victims.length === 0) return undefined;
+
+  return safePrune(connection, victims, keep);
+}
+
+// Returns the state etag, which moves when the site records its retention choice.
+async function reportOrAskPrune(
+  pruneResult: PruneResult | undefined,
+  keep: DeployRetention | undefined,
+  opts: {
+    state: RemoteSiteState;
+    connection: StorageZone;
+    etag: string;
+    output: string | undefined;
+  },
+): Promise<string> {
+  if (pruneResult) reportPrune(pruneResult);
+  if (keep === undefined) return askAutoPrune(opts);
+  warnStorage(opts.state, keep, pruneResult?.pruned ?? []);
+  return opts.etag;
+}
+
+// Every deploy, pruned or not, says that deploys are full copies billed as storage.
+function warnStorage(
+  state: RemoteSiteState,
+  keep: DeployRetention | undefined,
+  pruned: string[],
+): void {
+  const stored = state.deploys.filter((d) => !pruned.includes(d.id));
+  const bytes = stored.reduce((sum, d) => sum + d.bytes, 0);
+  const summary = `Each deploy uploads to a new folder in storage you're billed for; ${stored.length} stored for ${state.name} (${formatBytes(bytes)}).`;
+  if (typeof keep === "number") {
+    const kept =
+      keep === AUTO_PRUNE_KEEP
+        ? "the live and previous deploys"
+        : `the newest ${keep} (plus live and previous)`;
+    logger.dim(
+      `${summary} Older ones are pruned after each deploy, keeping ${kept}.`,
+    );
+    return;
+  }
+  logger.log();
+  logger.warn(
+    keep === "all"
+      ? `${summary} sites.keep is "all", so nothing is pruned and storage grows with every deploy.`
+      : `${summary} Nothing is pruned yet, so storage grows with every deploy.`,
+  );
+}
+
+async function safePrune(
+  connection: StorageZone,
+  victims: DeployRecord[],
+  keep: number,
+): Promise<PruneResult> {
+  try {
+    return await withSpinner("Pruning old deploys...", (spin) =>
+      pruneDeploys(connection, victims, keep, (text) => {
+        spin.text = text;
+      }),
+    );
+  } catch (err) {
+    if (err instanceof PruneStateWriteError) throw err;
+    return {
+      pruned: [],
+      kept: [],
+      failures: victims.map((v) => ({ id: v.id, error: errorMessage(err) })),
+    };
+  }
+}
+
+function reportPrune({ pruned, failures }: PruneResult): void {
+  if (pruned.length > 0) {
+    logger.info(`Pruned ${pruned.length} old deploy(s): ${pruned.join(", ")}.`);
+  }
+  for (const failure of failures) {
+    logger.warn(`Couldn't prune ${failure.id}: ${failure.error}`);
+  }
+}
+
+// Sites from before auto-prune choose once: an interactive deploy asks and records the answer; anything else prunes nothing and says how to choose.
+async function askAutoPrune(opts: {
+  state: RemoteSiteState;
+  connection: StorageZone;
+  etag: string;
+  output: string | undefined;
+}): Promise<string> {
+  const { state, connection } = opts;
+  warnStorage(state, undefined, []);
+  const victims = pruneVictims(
+    state.deploys,
+    AUTO_PRUNE_KEEP,
+    state.current,
+    state.previous,
+  );
+
+  if (!isInteractive(opts.output)) {
+    logger.dim(
+      `  Deploys now prune automatically to the live and previous ones, but ${state.name} needs to opt in first: run bunny sites deploy in a terminal once, or set sites.keep in bunny.jsonc (0 keeps live and previous, "all" keeps everything).`,
+    );
+    return opts.etag;
+  }
+
+  const bytes = victims.reduce((sum, d) => sum + d.bytes, 0);
+  const proceed = await confirm(
+    victims.length === 0
+      ? `Deploys now prune automatically, keeping only the live and previous ones. Turn this on for ${state.name}?`
+      : `Deploys now prune automatically, keeping only the live and previous ones. Delete ${victims.length} older deploy(s) (${formatBytes(bytes)}) now and after every deploy?`,
+    { optional: true },
+  );
+
+  state.keep = proceed ? AUTO_PRUNE_KEEP : "all";
+  const etag = await writeRemoteState(connection, state, opts.etag);
+
+  if (!proceed) {
+    logger.dim(
+      `  Keeping every deploy for ${state.name}. Set sites.keep in bunny.jsonc to change this, or prune by hand with bunny sites deployments prune.`,
+    );
+    return etag;
+  }
+
+  if (victims.length > 0) {
+    reportPrune(await safePrune(connection, victims, AUTO_PRUNE_KEEP));
+  }
+  return etag;
+}
