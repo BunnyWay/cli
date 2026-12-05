@@ -157,6 +157,7 @@ The S3 access key and secret are just the zone's existing name and password, so 
 ```bash
 bunny storage files list --zone my-zone
 bunny storage files list images/                    # linked zone
+bunny storage files list images/ --max-results 1000 # bounded listing; reports truncation
 bunny storage files upload ./photo.png --to images/
 bunny storage files upload ./photo.png --checksum --content-type image/png
 bunny storage files download images/photo.png --out ./local.png
@@ -164,11 +165,12 @@ bunny storage files remove images/photo.png
 bunny storage files remove images/ --force          # trailing slash removes a directory
 ```
 
-Paths are relative to the zone root. **A trailing slash means directory**: `files list images/` lists that directory, and `files remove images/` deletes it and its contents recursively.
+Paths are relative to the zone root. **A trailing slash means directory**: `files list images/` lists that directory, and `files remove images/` deletes it and its contents recursively. `files list --max-results N` requests a bounded listing of 1-500,000 entries and reports whether more entries exist. With `--output json`, capped listings return `{ files, truncated }`; `truncated: null` means the server may have ignored the cap. Uncapped JSON remains a bare array.
 
 | Flag             | Commands         | Description                                               |
 | ---------------- | ---------------- | --------------------------------------------------------- |
 | `--zone`, `-z`   | all `files`      | Zone name or ID (defaults to the linked zone)             |
+| `--max-results`  | `files list`     | Maximum entries to return (1-500,000); reports truncation |
 | `--to`           | `files upload`   | Remote path; a trailing slash uploads into that directory |
 | `--checksum`     | `files upload`   | Send a SHA256 checksum for server-side verification       |
 | `--content-type` | `files upload`   | Content type to store the file as                         |
