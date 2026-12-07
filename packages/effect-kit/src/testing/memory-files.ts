@@ -80,6 +80,30 @@ export class MemoryFiles {
     return false;
   }
 
+  /** The entries directly under the directory at `path` (links on the way followed), each by its own name: a link is a link, whatever it points at. In no order. */
+  entries(path: string): ReadonlyArray<{
+    readonly name: string;
+    readonly kind: "directory" | "link" | "file";
+  }> {
+    const prefix = `${this.resolve(path)}/`;
+    const found = new Map<string, "directory" | "link" | "file">();
+    for (const [held, kind] of [
+      [this.#files, "file"],
+      [this.#links, "link"],
+    ] as const) {
+      for (const key of held.keys()) {
+        if (!key.startsWith(prefix)) continue;
+        const rest = key.slice(prefix.length);
+        const cut = rest.indexOf("/");
+        if (cut === -1) found.set(rest, kind);
+        else if (!found.has(rest.slice(0, cut))) {
+          found.set(rest.slice(0, cut), "directory");
+        }
+      }
+    }
+    return [...found].map(([name, kind]) => ({ name, kind }));
+  }
+
   /** Whether a file stands where a directory on the way to `path` should be. */
   blockedByFile(path: string): boolean {
     let directory = posix.dirname(this.resolve(path));

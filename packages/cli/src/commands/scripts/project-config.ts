@@ -64,19 +64,32 @@ const KEY_LENGTH = 60;
  */
 export const printableKey = (key: string): string => {
   const characters = [...key];
-  const cut =
+  return escapedText(
     characters.length > KEY_LENGTH
       ? `${characters.slice(0, KEY_LENGTH).join("")}…`
-      : key;
+      : key,
+  );
+};
+
+/** Text quoted, with every character that is not seen or that changes how a line reads written as its code point. */
+const escapedText = (text: string): string =>
   // JSON's own escapes cover the quote, the backslash and everything below a space; the rest of what is not seen is written out here.
-  return [...JSON.stringify(cut)]
+  [...JSON.stringify(text)]
     .map((character) =>
       isInvisible(character)
         ? `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`
         : character,
     )
     .join("");
-};
+
+/**
+ * A path found in a project a template made, as it may be printed: the
+ * names of its directories are the template's. As it is when every
+ * character of it is seen; otherwise quoted and escaped as a key's name
+ * is, and never cut, so that it still names the file.
+ */
+export const printablePath = (path: string): string =>
+  [...path].some(isInvisible) ? escapedText(path) : path;
 
 /** Why a `main` is refused, as a sentence. */
 export const MAIN_REFUSED: Record<MainFileRefusal, string> = {

@@ -1,0 +1,11 @@
+scenario: init/refused-zones-twice
+
+--- stdout
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ Git was not initialized in my-script.
+✖ my-script/bunny.jsonc names 2 pull zones of the template's, which cannot be taken out (scripts.pullZones: written more than once).
+Remove every scripts.pullZones (the template's), then run `bunny scripts create --type standalone` in my-script.
+
+--- end

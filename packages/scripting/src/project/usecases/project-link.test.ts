@@ -7,16 +7,11 @@ import {
 } from "@bunny.net/effect-kit/testing";
 import { Effect, Option } from "effect";
 import { ScriptId, type ScriptSummary } from "../../script/domain/script.ts";
-import { rememberedKind } from "../domain/link.ts";
-import { fetchedProject } from "../domain/scaffold.ts";
-import { defaultTemplate } from "../domain/template.ts";
 import {
   linkDirectory,
-  linkDirectoryAt,
   linkedScript,
   linkFileText,
   nearestLinkFile,
-  rememberKindAt,
 } from "./project-link.ts";
 
 const ALPHA: ScriptSummary = {
@@ -109,69 +104,6 @@ effectTest(
       const failure = yield* Effect.flip(within(files)(linkDirectory(ALPHA)));
       expect(failure._tag).toBe("UnsafeProjectPath");
       expect(files.read("/elsewhere/script.json")).toBeUndefined();
-    }),
-);
-
-effectTest(
-  "a new project's link is written in the project, wherever the command runs: first the kind alone, then the script, each replacing the file whole",
-  () =>
-    Effect.gen(function* () {
-      // The command runs beside the project, in a directory that has a link of its own.
-      const files = new MemoryFiles("/work");
-      files.write("/work/.bunny/script.json", '{"id":5}');
-      files.write(
-        "/work/project/.bunny/script.json",
-        '{"id":4242,"name":"a-template\'s-own"}',
-      );
-      const project = fetchedProject(
-        "/work/project",
-        defaultTemplate("standalone"),
-      );
-      yield* within(files)(rememberKindAt(project, "middleware"));
-      expect(files.read("/work/project/.bunny/script.json")).toEqual({
-        content: '{\n  "scriptType": 2\n}\n',
-        mode: 0o600,
-      });
-      yield* within(files)(linkDirectoryAt(project, ALPHA));
-      expect(files.read("/work/project/.bunny/script.json")).toEqual({
-        content: LINK,
-        mode: 0o600,
-      });
-      // The caller's own link is not touched.
-      expect(files.read("/work/.bunny/script.json")?.content).toBe('{"id":5}');
-      // And what was written is what a command run in the project reads.
-      const inside = new MemoryFiles("/work/project");
-      yield* within(inside)(
-        rememberKindAt(
-          fetchedProject("/work/project", defaultTemplate("standalone")),
-          "middleware",
-        ),
-      );
-      expect(
-        Option.flatMap(yield* within(inside)(linkFileText), rememberedKind),
-      ).toEqual(Option.some("middleware"));
-    }),
-);
-
-effectTest(
-  "a project this package did not make is a defect for both writers of a new project's link: nothing is written",
-  () =>
-    Effect.gen(function* () {
-      const files = new MemoryFiles("/work");
-      const project = fetchedProject(
-        "/work/project",
-        defaultTemplate("standalone"),
-      );
-      // Type-checks without a cast: the compiler refuses a spread and not `Object.assign`.
-      const moved = Object.assign({}, project, { directory: "/elsewhere" });
-      for (const write of [
-        rememberKindAt(moved, "standalone"),
-        linkDirectoryAt(moved, ALPHA),
-      ]) {
-        const exit = yield* Effect.exit(within(files)(write));
-        expect(exit._tag === "Failure" && exit.cause._tag).toBe("Die");
-      }
-      expect(files.exists("/elsewhere")).toBe(false);
     }),
 );
 

@@ -1,26 +1,43 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { decodeScriptsConfig } from "@bunny.net/config";
 import {
   ProcessNotStarted,
   ProcessRunner,
   Progress,
+  ProjectConfig,
+  type ProjectConfigService,
   ProjectDirectory,
 } from "@bunny.net/effect-kit";
-import { ApiRejected } from "@bunny.net/effect-kit/api";
+import {
+  ApiDrift,
+  ApiGarbled,
+  ApiInputRejected,
+  ApiRejected,
+  ApiUnreachable,
+  NotLoggedIn,
+  ProfileNotFound,
+} from "@bunny.net/effect-kit/api";
 import {
   effectTest,
+  type MemoryConfigRefusals,
+  type MemoryDirectoryRefusals,
   MemoryFiles,
   memoryProcessRunner,
+  memoryProjectConfigOn,
   memoryProjectDirectory,
   type ProcessScript,
   recordingProgress,
 } from "@bunny.net/effect-kit/testing";
 import {
+  type CreatableKind,
   DirectoryExists,
+  type NewScriptNotRecorded,
   type PackageManager,
   PackageManagers,
   ProjectFiles,
+  type ProjectRecordHow,
   projectLayer,
   ScriptCreationUnread,
   ScriptRepository,
@@ -56,9 +73,10 @@ import {
 import { Browser } from "@/core/effect/browser.ts";
 import { ApiCredential } from "@/core/effect/credential.ts";
 import { DnsResolver } from "@/core/effect/dns-resolver.ts";
+import { liveProjectConfig } from "@/core/effect/host/project-config.ts";
 import { liveProjectDirectory } from "@/core/effect/host/project-directory.ts";
 import { Interactivity } from "@/core/effect/interactivity.ts";
-import { Output } from "@/core/effect/output.ts";
+import { Output, type OutputService } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
 import { capturedOutput } from "@/core/effect/testing/captured-output.ts";
 import {
@@ -68,6 +86,7 @@ import {
 } from "@/core/effect/testing/scripted-prompt.ts";
 import { temporaryDirectory } from "@/core/effect/testing/temporary-directory.ts";
 import { TlsProbe } from "@/core/effect/tls-probe.ts";
+import { runCreate } from "./create.ts";
 import {
   BunnyDns,
   BunnyDnsFailed,
@@ -75,14 +94,18 @@ import {
   type FoundDnsZone,
 } from "./domains/bunny-dns.ts";
 import {
+  type CreationStepFailure,
+  creationStepOutcome,
   DirectoryNameRequired,
   type InitArgs,
+  InitRefused,
   InitTypeRequired,
   initErrors,
   installQuestion,
   ProjectDirectoryTaken,
   runInit,
 } from "./init.ts";
+import { type ConfigUnusable, projectRecordHow } from "./project-text.ts";
 
 /**
  * `scripts init` as a whole, on in-memory ports and scripted services. The
@@ -96,7 +119,16 @@ const LINK = `${PROJECT}/.bunny/script.json`;
 const EMPTY_REPOSITORY = "https://github.com/BunnyWay/es-empty-script";
 const JSON_REPOSITORY = "https://github.com/BunnyWay/es-return-json";
 const CUSTOM_REPOSITORY = "https://github.com/example-org/custom";
+const CONFIG = `${PROJECT}/bunny.jsonc`;
 const MADE = 9001;
+const SCHEMA = "./node_modules/@bunny.net/config/generated/schema.json";
+
+/** The file `init` makes in a project whose template ships none. */
+const madeFile = (type: "standalone" | "middleware" = "standalone") =>
+  `{\n  "$schema": "${SCHEMA}",\n  "version": "2026-05-11",\n  "scripts": {\n    "name": "my-script",\n    "type": "${type}"\n  }\n}\n`;
+
+/** The same once step 9 has recorded the script it created, and its zone. */
+const RECORDED = `{\n  "$schema": "${SCHEMA}",\n  "version": "2026-05-11",\n  "scripts": {\n    "id": 9001,\n    "name": "my-script",\n    "type": "standalone",\n    "pullZones": [{ "id": 9002, "name": "my-script-zone" }]\n  }\n}\n`;
 const OWN = "https://my-script-zone.bunny-run.test";
 
 const TEMPLATE_FILES = {
@@ -133,8 +165,25 @@ interface Options {
     | "dies"
     | "hangs"
     | "with an empty address";
-  /** Done to the files right after the script is created, before the project is linked to it. */
+  /** Done to the files right after the script is created, before it is recorded. */
   readonly afterCreation?: (files: MemoryFiles) => void;
+  /** Done to the files when the install runs, as a template's install scripts would. */
+  readonly onInstall?: (files: MemoryFiles) => void;
+  /** Done to the files when `git init` runs, between step 7 and step 9. */
+  readonly onGit?: (files: MemoryFiles) => void;
+  /** What the system refuses of `bunny.jsonc`; the test may change it as it goes. */
+  readonly configRefusals?: MemoryConfigRefusals;
+  /** What the system refuses of the link file and its directory. */
+  readonly directoryRefusals?: MemoryDirectoryRefusals;
+  /** The configuration service as the command gets it: a test wraps it to count or to change the store before delegating. */
+  readonly config?: (
+    service: ProjectConfigService,
+    files: MemoryFiles,
+  ) => ProjectConfigService;
+  /** A creation that waits for this before it is made. */
+  readonly gate?: Deferred.Deferred<void>;
+  /** The output as the command gets it: a test wraps it to hold a line. */
+  readonly output?: (captured: OutputService) => OutputService;
 }
 
 const world = (options: Options = {}) => {
@@ -159,9 +208,14 @@ const world = (options: Options = {}) => {
           }),
       ),
   };
-  const processes = memoryProcessRunner(
-    options.script ?? (() => ({ exitCode: 0, stderr: "" })),
-  );
+  const processes = memoryProcessRunner((command, given) => {
+    if (command[0] === "git" && command[1] === "init") options.onGit?.(files);
+    if (command[1] === "install") options.onInstall?.(files);
+    return (options.script ?? (() => ({ exitCode: 0, stderr: "" })))(
+      command,
+      given,
+    );
+  });
   const store = memoryStore(seededAccount(), seededPullZones());
   const repository = memoryScriptRepository(store);
   const created: unknown[] = [];
@@ -172,6 +226,17 @@ const world = (options: Options = {}) => {
     create: (script) =>
       Effect.suspend(() => {
         created.push(script);
+        if (options.gate !== undefined) {
+          return Effect.zipRight(
+            Effect.zipRight(
+              Deferred.succeed(creating, undefined),
+              Deferred.await(options.gate),
+            ),
+            Effect.tap(repository.create(script), () =>
+              Effect.sync(() => options.afterCreation?.(files)),
+            ),
+          );
+        }
         if (options.creation === "hangs") {
           return Effect.zipRight(
             Deferred.succeed(creating, undefined),
@@ -236,9 +301,22 @@ const world = (options: Options = {}) => {
     Layer.succeed(ProcessRunner, processes.runner),
     Layer.succeed(ScriptRepository, scripts),
     Layer.succeed(PullZoneHostnames, zones.hostnames),
-    Layer.succeed(ProjectDirectory, memoryProjectDirectory(files)),
+    Layer.succeed(
+      ProjectDirectory,
+      memoryProjectDirectory(files, options.directoryRefusals),
+    ),
+    Layer.succeed(
+      ProjectConfig,
+      (options.config ?? ((service) => service))(
+        memoryProjectConfigOn(files, CWD, options.configRefusals),
+        files,
+      ),
+    ),
     Layer.succeed(Progress, progress.progress),
-    Layer.succeed(Output, captured.output),
+    Layer.succeed(
+      Output,
+      (options.output ?? ((given) => given))(captured.output),
+    ),
     Layer.succeed(Prompt, watched),
     Layer.succeed(Interactivity, {
       canPrompt: (output) =>
@@ -357,7 +435,7 @@ const GIT_INIT = `git init in ${PROJECT}`;
 
 describe("scripts init: a scripted run", () => {
   effectTest(
-    "with a name and a type nothing is asked: the Empty template, its CI and history removed, installed, the kind remembered, git initialised",
+    "with a name and a type nothing is asked: the Empty template, its CI and history removed, installed, the project recorded in bunny.jsonc and no link file, git initialised",
     () =>
       Effect.gen(function* () {
         const w = world();
@@ -378,10 +456,9 @@ describe("scripts init: a scripted run", () => {
             false,
           ]);
         }
-        expect(w.files.read(LINK)).toEqual({
-          content: '{\n  "scriptType": 1\n}\n',
-          mode: 0o600,
-        });
+        expect(w.files.exists(LINK)).toBe(false);
+        // A file made new is silent: no line says it was written.
+        expect(w.files.read(CONFIG)?.content).toBe(madeFile());
         expect(w.files.read(`${PROJECT}/.gitignore`)?.content).toBe(
           "node_modules\n.bunny/\n",
         );
@@ -398,7 +475,7 @@ describe("scripts init: a scripted run", () => {
   );
 
   effectTest(
-    "the middleware kind is remembered as the API's number, and a template is found by name without regard to case",
+    "the middleware kind is recorded as scripts.type, and a template is found by name without regard to case",
     () =>
       Effect.gen(function* () {
         const w = world();
@@ -411,7 +488,7 @@ describe("scripts init: a scripted run", () => {
           template: "Empty",
           dependenciesInstalled: false,
         });
-        expect(w.files.read(LINK)?.content).toBe('{\n  "scriptType": 2\n}\n');
+        expect(w.files.read(CONFIG)?.content).toBe(madeFile("middleware"));
         expect(commands(w)).toEqual([GIT_INIT]);
       }),
   );
@@ -1019,19 +1096,23 @@ describe("scripts init: consent to install", () => {
 
 describe("scripts init: a template that reaches out of the project", () => {
   effectTest(
-    "a .bunny that leads out fails the command when the kind is remembered: nothing is written outside, and the project stays",
+    "a .bunny the template ships as a link out of the project is removed as a link with the template's history: what it points at stays, and the command goes on",
     () =>
       Effect.gen(function* () {
         const w = world({
-          afterFetch: (files) => files.link(`${PROJECT}/.bunny`, "/elsewhere"),
+          afterFetch: (files) => {
+            files.write("/elsewhere/script.json", '{"id":4242}');
+            files.link(`${PROJECT}/.bunny`, "/elsewhere");
+          },
         });
-        expect(
-          failureOf(yield* ending({ "skip-install": true }, w)),
-        ).toMatchObject({ _tag: "UnsafeProjectPath", path: LINK });
-        expect(w.files.read("/elsewhere/script.json")).toBeUndefined();
-        expect(w.files.read(`${PROJECT}/src/main.ts`)).toBeDefined();
-        // Git is not reached: the link file comes first.
-        expect(commands(w)).toEqual([]);
+        const exit = yield* ending({ "skip-install": true }, w);
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(w.files.exists(`${PROJECT}/.bunny`)).toBe(false);
+        expect(w.files.read("/elsewhere/script.json")?.content).toBe(
+          '{"id":4242}',
+        );
+        expect(w.files.read(CONFIG)?.content).toBe(madeFile());
+        expect(commands(w)).toEqual([GIT_INIT]);
       }),
   );
 
@@ -1057,7 +1138,7 @@ describe("scripts init: a template that reaches out of the project", () => {
   );
 
   effectTest(
-    "an id a template ships in its own link file does not survive: the file is replaced whole",
+    "an id a template ships in its own link file does not survive: .bunny is removed with the template's history, and bunny.jsonc records the project",
     () =>
       Effect.gen(function* () {
         const w = world({
@@ -1067,7 +1148,8 @@ describe("scripts init: a template that reaches out of the project", () => {
           },
         });
         yield* ending({ "skip-install": true }, w);
-        expect(w.files.read(LINK)?.content).toBe('{\n  "scriptType": 1\n}\n');
+        expect(w.files.exists(`${PROJECT}/.bunny`)).toBe(false);
+        expect(w.files.read(CONFIG)?.content).toBe(madeFile());
       }),
   );
 });
@@ -1076,7 +1158,7 @@ describe("scripts init: creating the script", () => {
   const DEPLOY = { deploy: true, "skip-install": true };
 
   effectTest(
-    "--deploy creates the script named after the directory, with a pull zone, links the project to it and reports it",
+    "--deploy creates the script named after the directory, with a pull zone, records it in the project's bunny.jsonc and reports it",
     () =>
       Effect.gen(function* () {
         const w = world();
@@ -1096,15 +1178,13 @@ describe("scripts init: creating the script", () => {
           dependenciesInstalled: false,
           script: { id: MADE, name: "my-script", hostname: OWN },
         });
-        expect(w.files.read(LINK)).toEqual({
-          content:
-            '{\n  "id": 9001,\n  "name": "my-script",\n  "scriptType": 1\n}\n',
-          mode: 0o600,
-        });
+        expect(w.files.read(CONFIG)?.content).toBe(RECORDED);
+        expect(w.files.exists(LINK)).toBe(false);
         expect(texts(w)).toEqual([
           'Created project from "Empty" template.',
           "Initialized git repository.",
           'Created script "my-script" (ID: 9001).',
+          "Wrote the scripts section of my-script/bunny.jsonc (script 9001). Commit it: without it, deploy --force creates another script.",
           `  URL: ${OWN}`,
           "",
           "Project created in my-script",
@@ -1141,21 +1221,30 @@ describe("scripts init: creating the script", () => {
   );
 
   effectTest(
-    "an interrupt during the creation ends the command as interrupted: no warning, no step left running",
+    "an interrupt during the creation waits for it and for the write: the script is recorded and said, then the command ends as interrupted, with no warning and nothing after",
     () =>
       Effect.gen(function* () {
-        const w = world({ creation: "hangs" });
+        const gate = yield* Deferred.make<void>();
+        const w = world({ gate });
         const fiber = yield* Effect.fork(
           Effect.provide(Effect.exit(runInit(args(DEPLOY), CWD)), w.layer),
         );
         yield* Deferred.await(w.creating);
         expect(w.progress.running()).toBe(1);
-        // The inner exit is what the command ended with: interrupted, and nothing else.
-        const ended = yield* Fiber.interrupt(fiber);
+        // The interrupt is sent while the creation waits; it is let through only once the region ends.
+        const interrupting = yield* Effect.fork(Fiber.interrupt(fiber));
+        yield* Deferred.succeed(gate, undefined);
+        const ended = yield* Fiber.join(interrupting);
         expect(Exit.isInterrupted(ended)).toBe(true);
         expect(w.progress.running()).toBe(0);
-        expect(texts(w).join("\n")).not.toContain("Could not create script");
-        expect(texts(w).join("\n")).not.toContain("Project created");
+        expect(w.files.read(CONFIG)?.content).toBe(RECORDED);
+        const said = texts(w).join("\n");
+        expect(said).toContain('Created script "my-script" (ID: 9001).');
+        expect(said).toContain(
+          "Wrote the scripts section of my-script/bunny.jsonc (script 9001).",
+        );
+        expect(said).not.toContain("Could not create script");
+        expect(said).not.toContain("Project created");
       }),
   );
 
@@ -1165,7 +1254,7 @@ describe("scripts init: creating the script", () => {
       Effect.gen(function* () {
         const w = world();
         yield* ending({ ...DEPLOY, "github-actions": true }, w);
-        expect(texts(w).slice(3, 7)).toEqual([
+        expect(texts(w).slice(4, 8)).toEqual([
           `  URL: ${OWN}`,
           "",
           "Before pushing to GitHub, add this secret to your repo:",
@@ -1372,9 +1461,8 @@ describe("scripts init: creating the script", () => {
           "Could not create script on bunny.net: The script name is not valid.",
         );
         expect(refused.progress.running()).toBe(0);
-        expect(refused.files.read(LINK)?.content).toBe(
-          '{\n  "scriptType": 1\n}\n',
-        );
+        // The section as step 7 wrote it: no id.
+        expect(refused.files.read(CONFIG)?.content).toBe(madeFile());
       }),
   );
 
@@ -1395,27 +1483,34 @@ describe("scripts init: creating the script", () => {
   );
 
   effectTest(
-    "a link file that cannot be written once the script exists: a warning that names the script, never a hint to create it again; the script is still reported, and nothing more is asked",
+    "a script created and not recorded fails the command, exit 1: create's warning, then create's error, with the path as the person reads it; nothing more is asked, and no project line",
     () =>
       Effect.gen(function* () {
         // Someone is reading: were the step to go on, the custom-domain question would open with no answer scripted.
         const w = world({
           terminal: "both",
-          afterCreation: (files) => {
-            files.removeTree(`${PROJECT}/.bunny`);
-            files.link(`${PROJECT}/.bunny`, "/elsewhere");
-          },
+          afterCreation: (files) => files.removeTree(CONFIG),
         });
-        const exit = yield* ending(DEPLOY, w);
-        expect(documentOf(exit)).toMatchObject({
-          script: { id: MADE, name: "my-script" },
+        const failure = failureOf(yield* ending(DEPLOY, w));
+        expect(failure).toMatchObject({
+          _tag: "NewScriptNotRecorded",
+          id: MADE,
+          path: "my-script/bunny.jsonc",
+          reason: { kind: "gone" },
         });
-        expect(texts(w).slice(3, 5)).toEqual([
-          `Created script "my-script" (ID: 9001), but could not link the project to it: Refusing to write ${LINK}: it leads outside the project.`,
-          "  The script exists: do not create it again. Run `bunny scripts link --id 9001` from the project directory once it can be linked.",
+        expect(
+          failure?._tag === "NewScriptNotRecorded" &&
+            initErrors.NewScriptNotRecorded(failure),
+        ).toEqual({
+          message:
+            'Created script "my-script" (9001), but could not record it in my-script/bunny.jsonc.',
+          hint: "The script exists: do not create it again.",
+        });
+        expect(texts(w).slice(3)).toEqual([
+          'Script "my-script" (9001) was created, and my-script/bunny.jsonc was not written (the file is no longer there). Put my-script/bunny.jsonc back with "id": 9001, "pullZones": [{ "id": 9002, "name": "my-script-zone" }] in its scripts section.',
         ]);
         expect(texts(w).join("\n")).not.toContain("to retry");
-        expect(w.files.read("/elsewhere/script.json")).toBeUndefined();
+        expect(questions(w)).toEqual([]);
       }),
   );
 
@@ -1428,6 +1523,1440 @@ describe("scripts init: creating the script", () => {
         expect(Exit.isFailure(exit) && Cause.isDie(exit.cause)).toBe(true);
         expect(texts(w).join("\n")).not.toContain("Could not create script");
         expect(w.progress.running()).toBe(0);
+      }),
+  );
+});
+
+/** A `bunny.jsonc` with this CLI's version and the given `scripts` section, as text. */
+const sectionFile = (scripts: string): string =>
+  `{\n  "version": "2026-05-11",\n  "scripts": ${scripts}\n}\n`;
+
+/** A template's section holding the three keys of the account and a name that is not the project's. */
+const RECORDS =
+  '{\n    "id": 4101,\n    "name": "template-script",\n    "type": "standalone",\n    "pullZones": [{ "id": 4102 }],\n    "assets": { "directory": "public", "binding": "template-assets" }\n  }';
+
+/** The same, with a comment beside the id: the records cannot be taken out. */
+const recordsCommented = (type: string) =>
+  `{\n    "id": 4101, // the template's\n    "name": "template-script",${type}\n    "pullZones": [{ "id": 4102 }],\n    "assets": { "directory": "public", "binding": "template-assets" }\n  }`;
+
+/** What the template's records read as. */
+const HELD = 'script 4101, 1 pull zone and storage zone "template-assets"';
+const HELD_KEYS =
+  "scripts.id, scripts.pullZones and scripts.assets.binding (the template's)";
+
+/** A template that ships `bunny.jsonc` with `text`, and nothing to install. */
+const shipping = (text: string): Options => ({
+  templateFiles: { "src/main.ts": "", "bunny.jsonc": text },
+});
+
+const REMOVED_LINES = [
+  "Removed scripts.id (4101) from my-script/bunny.jsonc: it named the template's script.",
+  "Removed scripts.pullZones from my-script/bunny.jsonc: it listed 1 pull zone of the template's.",
+  "Removed scripts.assets.binding (\"template-assets\") from my-script/bunny.jsonc: it named the template's storage zone; `bunny scripts deploy` derives one from the script's name.",
+];
+
+const NOT_INITIALIZED = "Git was not initialized in my-script.";
+
+/** The refusal the command ended with, as a person reads it; nothing when it ended otherwise. */
+const refusalSaid = <A, E extends { readonly _tag: string }>(
+  exit: Exit.Exit<A, E | InitRefused>,
+) => {
+  const failure = failureOf(exit);
+  return failure !== undefined && failure instanceof InitRefused
+    ? initErrors.InitRefused(failure)
+    : undefined;
+};
+
+/** The decoded section of the project's file: what any later command reads. */
+const sectionOf = (w: World) => {
+  const decoded = decodeScriptsConfig(w.files.read(CONFIG)?.content ?? "");
+  return decoded.kind === "config" ? decoded.value : decoded.kind;
+};
+
+/** The configuration service, counting the rewrites it is asked for. */
+const counting =
+  (count: { rewrites: number; creates: number }) =>
+  (service: ProjectConfigService): ProjectConfigService => ({
+    ...service,
+    rewrite: (file, change) => {
+      count.rewrites += 1;
+      return service.rewrite(file, change);
+    },
+    createIn: (directory, text) => {
+      count.creates += 1;
+      return service.createIn(directory, text);
+    },
+  });
+
+describe("scripts init: the record in bunny.jsonc (step 7)", () => {
+  effectTest(
+    "a template's id, zones and binding are removed and its name replaced, each with a warning, in one write; git runs after",
+    () =>
+      Effect.gen(function* () {
+        const count = { rewrites: 0, creates: 0 };
+        const w = world({
+          ...shipping(sectionFile(RECORDS)),
+          config: counting(count),
+        });
+        const exit = yield* ending({}, w);
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(w.captured.stderr()).toEqual([
+          'success: Created project from "Empty" template.',
+          ...REMOVED_LINES.map((line) => `warn: ${line}`),
+          'warn: Replaced scripts.name in my-script/bunny.jsonc with "my-script" (the template\'s was "template-script").',
+          "success: Initialized git repository.",
+          "success: Project created in my-script",
+          "dim:   cd my-script",
+        ]);
+        expect(count).toEqual({ rewrites: 1, creates: 0 });
+        expect(sectionOf(w)).toEqual({
+          name: "my-script",
+          type: "standalone",
+          assets: { directory: "public" },
+        });
+        expect(commands(w)).toEqual([GIT_INIT]);
+      }),
+  );
+
+  effectTest(
+    "an id or a binding that cannot be printed: the line names the key alone, with nothing in brackets",
+    () =>
+      Effect.gen(function* () {
+        const rows: ReadonlyArray<readonly [string, string]> = [
+          ["1.5", "7"],
+          ['"5"', "null"],
+          ["9007199254740993", '{ "zone": 1 }'],
+        ];
+        for (const [id, binding] of rows) {
+          const w = world(
+            shipping(
+              sectionFile(
+                `{\n    "id": ${id},\n    "name": "my-script",\n    "type": "standalone",\n    "assets": { "directory": "public", "binding": ${binding} }\n  }`,
+              ),
+            ),
+          );
+          const exit = yield* ending({}, w);
+          expect(Exit.isSuccess(exit)).toBe(true);
+          expect([id, texts(w).slice(1, 3)]).toEqual([
+            id,
+            [
+              "Removed scripts.id from my-script/bunny.jsonc: it named the template's script.",
+              "Removed scripts.assets.binding from my-script/bunny.jsonc: it named the template's storage zone; `bunny scripts deploy` derives one from the script's name.",
+            ],
+          ]);
+          expect(sectionOf(w)).toEqual({
+            name: "my-script",
+            type: "standalone",
+            assets: { directory: "public" },
+          });
+        }
+      }),
+  );
+
+  effectTest(
+    "a name equal to the directory's, a type and no record: nothing is written and nothing said",
+    () =>
+      Effect.gen(function* () {
+        const text = sectionFile(
+          '{ "name": "my-script", "type": "standalone" }',
+        );
+        const count = { rewrites: 0, creates: 0 };
+        const w = world({ ...shipping(text), config: counting(count) });
+        yield* ending({}, w);
+        expect(count).toEqual({ rewrites: 0, creates: 0 });
+        expect(w.files.read(CONFIG)?.content).toBe(text);
+        expect(texts(w)).toEqual([
+          'Created project from "Empty" template.',
+          "Initialized git repository.",
+          "",
+          "Project created in my-script",
+          "  cd my-script",
+        ]);
+      }),
+  );
+
+  effectTest(
+    "an empty pullZones names no zone of the template's: it is removed with the rest, and no line says it listed 0 pull zones",
+    () =>
+      Effect.gen(function* () {
+        const w = world(
+          shipping(
+            sectionFile(
+              '{\n    "name": "my-script",\n    "type": "standalone",\n    "pullZones": []\n  }',
+            ),
+          ),
+        );
+        yield* ending({}, w);
+        expect(sectionOf(w)).toEqual({ name: "my-script", type: "standalone" });
+        expect(texts(w).join("\n")).not.toContain("pullZones");
+      }),
+  );
+
+  effectTest(
+    "a bunny.jsonc above a project made with no file of its own: the project's file is made, and one line says the one above is no longer used in it",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          afterFetch: (files) =>
+            files.write(
+              `${CWD}/bunny.jsonc`,
+              sectionFile('{ "name": "outer" }'),
+            ),
+        });
+        yield* ending({ "skip-install": true }, w);
+        expect(w.captured.stderr()).toContain(
+          "warn: bunny.jsonc is not used in my-script: my-script now has its own bunny.jsonc.",
+        );
+        expect(w.files.read(CONFIG)?.content).toBe(madeFile());
+      }),
+  );
+
+  effectTest(
+    "a directory's name the section cannot hold: the template's name is removed, with the line that says so, and none written",
+    () =>
+      Effect.gen(function* () {
+        const w = world(
+          shipping(
+            sectionFile('{ "name": "template-script", "type": "standalone" }'),
+          ),
+        );
+        const exit = yield* ending({ name: "my​script" }, w);
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(texts(w)).toContain(
+          'Removed scripts.name ("template-script") from my​script/bunny.jsonc: the directory\'s name ("my\\u{200b}script") is not one bunny.jsonc can hold; left there, the template\'s would name the script.',
+        );
+        const decoded = decodeScriptsConfig(
+          w.files.read(`${CWD}/my​script/bunny.jsonc`)?.content ?? "",
+        );
+        expect(decoded.kind === "config" && decoded.value).toEqual({
+          type: "standalone",
+        });
+      }),
+  );
+
+  effectTest(
+    "a template's type that is not the kind asked for is kept, and said once, after step 9, in its two forms",
+    () =>
+      Effect.gen(function* () {
+        const text = sectionFile(
+          '{ "name": "my-script", "type": "middleware" }',
+        );
+        const plain = world(shipping(text));
+        const exit = yield* ending({}, plain);
+        expect(documentOf(exit)).toMatchObject({ type: "standalone" });
+        const line =
+          'my-script/bunny.jsonc keeps "type": "middleware" from the template: `bunny scripts create` and `bunny scripts deploy --force` create a middleware script from it. Set "type": "standalone" there to create a standalone one.';
+        expect(texts(plain).filter((said) => said === line)).toHaveLength(1);
+        expect(texts(plain).slice(-4)).toEqual([
+          line,
+          "",
+          "Project created in my-script",
+          "  cd my-script",
+        ]);
+
+        const deployed = world(shipping(text));
+        yield* ending({ deploy: true }, deployed);
+        expect(deployed.created).toMatchObject([{ kind: "standalone" }]);
+        const said = texts(deployed);
+        expect(said.slice(-4)).toEqual([
+          'my-script/bunny.jsonc keeps "type": "middleware" from the template, though script 9001 was created as standalone. Set "type": "standalone" there so that the file says what the script is.',
+          "",
+          "Project created in my-script",
+          "  cd my-script",
+        ]);
+        // `create`'s own lines of a kept type are not `init`'s.
+        expect(said.join("\n")).not.toContain("the script was created as");
+      }),
+  );
+
+  effectTest(
+    "a custom repository without --type takes the section's type: the document, the creation and the file agree, and nothing is said of the type",
+    () =>
+      Effect.gen(function* () {
+        const w = world(
+          shipping(
+            sectionFile('{ "name": "my-script", "type": "middleware" }'),
+          ),
+        );
+        const exit = yield* ending(
+          {
+            "template-repo": "example-org/custom",
+            type: undefined,
+            deploy: true,
+          },
+          w,
+        );
+        expect(documentOf(exit)).toMatchObject({ type: "middleware" });
+        expect(w.created).toMatchObject([{ kind: "middleware" }]);
+        expect(texts(w).join("\n")).not.toContain('keeps "type"');
+      }),
+  );
+
+  effectTest(
+    "a type-only link the install wrote is removed once the project is recorded, with its line; one that cannot be removed is create's warning, exit 0",
+    () =>
+      Effect.gen(function* () {
+        const writeLink = (files: MemoryFiles) =>
+          files.write(LINK, '{\n  "scriptType": 1\n}\n');
+        const w = world({ onInstall: writeLink });
+        yield* ending({}, w);
+        expect(w.files.exists(LINK)).toBe(false);
+        expect(w.captured.stderr()).toContain(
+          "success: Removed my-script/.bunny/script.json: it named no script, and my-script/bunny.jsonc now records the project.",
+        );
+
+        const kept = world({
+          onInstall: writeLink,
+          directoryRefusals: { remove: "EACCES" },
+        });
+        const exit = yield* ending({}, kept);
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(kept.captured.stderr()).toContain(
+          "warn: Could not remove my-script/.bunny/script.json (EACCES). It is no longer read: remove it.",
+        );
+      }),
+  );
+
+  effectTest(
+    "the same link beside a template's file that needs no change: no rewrite, and still the link removed and its line",
+    () =>
+      Effect.gen(function* () {
+        const count = { rewrites: 0, creates: 0 };
+        const w = world({
+          templateFiles: {
+            ...TEMPLATE_FILES,
+            "bunny.jsonc": sectionFile(
+              '{ "name": "my-script", "type": "standalone" }',
+            ),
+          },
+          onInstall: (files) => files.write(LINK, '{"scriptType":1}'),
+          config: counting(count),
+        });
+        yield* ending({}, w);
+        expect(count.rewrites).toBe(0);
+        expect(w.files.exists(LINK)).toBe(false);
+        expect(texts(w)).toContain(
+          "Removed my-script/.bunny/script.json: it named no script, and my-script/bunny.jsonc now records the project.",
+        );
+      }),
+  );
+
+  effectTest(
+    "the record's region: an interrupt that arrives while its first line is printed waits for the rest of its lines; the file is written",
+    () =>
+      Effect.gen(function* () {
+        const reached = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let held = false;
+        const w = world({
+          ...shipping(sectionFile(RECORDS)),
+          output: (given) => ({
+            ...given,
+            warn: (text) =>
+              held
+                ? given.warn(text)
+                : Effect.zipRight(
+                    Effect.zipRight(
+                      Effect.sync(() => {
+                        held = true;
+                      }),
+                      Effect.zipRight(
+                        Deferred.succeed(reached, undefined),
+                        Deferred.await(release),
+                      ),
+                    ),
+                    given.warn(text),
+                  ),
+          }),
+        });
+        const fiber = yield* Effect.fork(
+          Effect.provide(Effect.exit(runInit(args(), CWD)), w.layer),
+        );
+        yield* Deferred.await(reached);
+        const interrupting = yield* Effect.fork(Fiber.interrupt(fiber));
+        yield* Deferred.succeed(release, undefined);
+        expect(Exit.isInterrupted(yield* Fiber.join(interrupting))).toBe(true);
+        expect(texts(w).slice(1)).toEqual([
+          ...REMOVED_LINES,
+          'Replaced scripts.name in my-script/bunny.jsonc with "my-script" (the template\'s was "template-script").',
+        ]);
+        expect(sectionOf(w)).toMatchObject({ name: "my-script" });
+        expect(commands(w)).toEqual([]);
+      }),
+  );
+
+  effectTest(
+    "a template's name that already is the directory's, with a comment beside it: recorded, exit 0, the comment kept",
+    () =>
+      Effect.gen(function* () {
+        const text = sectionFile(
+          '{\n    "id": 4101,\n    "name": "my-script", // the project\n    "type": "standalone"\n  }',
+        );
+        const w = world(shipping(text));
+        const exit = yield* ending({}, w);
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(w.files.read(CONFIG)?.content).toContain(
+          '"name": "my-script", // the project',
+        );
+        expect(sectionOf(w)).toEqual({ name: "my-script", type: "standalone" });
+        expect(commands(w)).toContain(GIT_INIT);
+      }),
+  );
+
+  effectTest(
+    "the record's region, refused: an interrupt that arrives while the first removal line of a refusal is printed waits for the rest of its lines; the removals stay written",
+    () =>
+      Effect.gen(function* () {
+        const reached = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        let held = false;
+        const w = world({
+          templateFiles: {
+            ...TEMPLATE_FILES,
+            "bunny.jsonc": sectionFile(RECORDS),
+          },
+          onInstall: (files) => files.write(LINK, '{"id":77}'),
+          output: (given) => ({
+            ...given,
+            warn: (text) =>
+              held || !text.startsWith("Removed scripts.id")
+                ? given.warn(text)
+                : Effect.zipRight(
+                    Effect.zipRight(
+                      Effect.sync(() => {
+                        held = true;
+                      }),
+                      Effect.zipRight(
+                        Deferred.succeed(reached, undefined),
+                        Deferred.await(release),
+                      ),
+                    ),
+                    given.warn(text),
+                  ),
+          }),
+        });
+        const fiber = yield* Effect.fork(
+          Effect.provide(Effect.exit(runInit(args(), CWD)), w.layer),
+        );
+        yield* Deferred.await(reached);
+        const interrupting = yield* Effect.fork(Fiber.interrupt(fiber));
+        yield* Deferred.succeed(release, undefined);
+        expect(Exit.isInterrupted(yield* Fiber.join(interrupting))).toBe(true);
+        expect(texts(w).slice(-5)).toEqual([
+          ...REMOVED_LINES,
+          'Removed scripts.name ("template-script") from my-script/bunny.jsonc: left there, the template\'s would name the script.',
+          NOT_INITIALIZED,
+        ]);
+        expect(sectionOf(w)).toEqual({
+          type: "standalone",
+          assets: { directory: "public" },
+        });
+        expect(commands(w)).not.toContain(GIT_INIT);
+      }),
+  );
+
+  effectTest(
+    "an Output that dies on the first line of the record: the line is dropped, the record stands, and init goes on to exit 0",
+    () =>
+      Effect.gen(function* () {
+        let died = false;
+        const w = world({
+          ...shipping(sectionFile(RECORDS)),
+          output: (given) => ({
+            ...given,
+            warn: (text) =>
+              died
+                ? given.warn(text)
+                : Effect.zipRight(
+                    Effect.sync(() => {
+                      died = true;
+                    }),
+                    Effect.die(new Error("the output broke")),
+                  ),
+          }),
+        });
+        const exit = yield* ending({}, w);
+        expect(died).toBe(true);
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(sectionOf(w)).toMatchObject({ name: "my-script" });
+        expect(sectionOf(w)).not.toHaveProperty("id");
+        expect(commands(w)).toContain(GIT_INIT);
+      }),
+  );
+
+  effectTest(
+    "an Output that dies on the first line of a refusal: the line is dropped, and the refusal is still the command's, exit 1 and no defect",
+    () =>
+      Effect.gen(function* () {
+        let died = false;
+        const text = sectionFile(recordsCommented(""));
+        const w = world({
+          ...shipping(text),
+          output: (given) => ({
+            ...given,
+            warn: (line) =>
+              died
+                ? given.warn(line)
+                : Effect.zipRight(
+                    Effect.sync(() => {
+                      died = true;
+                    }),
+                    Effect.die(new Error("the output broke")),
+                  ),
+          }),
+        });
+        const exit = yield* ending({}, w);
+        expect(died).toBe(true);
+        expect(failureOf(exit)).toMatchObject({ _tag: "InitRefused" });
+        expect(Exit.isFailure(exit) && Cause.isDie(exit.cause)).toBe(false);
+        expect(w.files.read(CONFIG)?.content).toBe(text);
+      }),
+  );
+
+  effectTest(
+    "the text at the write is the one taken out of, and its lines say what it held then",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          ...shipping(sectionFile(RECORDS)),
+          config: (service, files) => ({
+            ...service,
+            rewrite: (file, change) =>
+              Effect.zipRight(
+                Effect.sync(() =>
+                  files.write(
+                    CONFIG,
+                    (files.read(CONFIG)?.content ?? "").replace("4101", "4106"),
+                  ),
+                ),
+                service.rewrite(file, change),
+              ),
+          }),
+        });
+        yield* ending({}, w);
+        expect(texts(w)).toContain(
+          "Removed scripts.id (4106) from my-script/bunny.jsonc: it named the template's script.",
+        );
+        expect(sectionOf(w)).not.toHaveProperty("id");
+      }),
+  );
+
+  effectTest(
+    "a file gone, or a link put at its name, between the gather and the write is `changed`, exit 1, with the suffix that names the template's records; nothing is written through the link",
+    () =>
+      Effect.gen(function* () {
+        const swaps: ReadonlyArray<
+          readonly [string, (files: MemoryFiles) => void]
+        > = [
+          ["gone", (files) => files.removeTree(CONFIG)],
+          [
+            "a link",
+            (files) => {
+              files.write("/elsewhere/bunny.jsonc", sectionFile(RECORDS));
+              files.removeTree(CONFIG);
+              files.link(CONFIG, "/elsewhere/bunny.jsonc");
+            },
+          ],
+        ];
+        for (const [name, swap] of swaps) {
+          const w = world({
+            ...shipping(sectionFile(RECORDS)),
+            config: (service, files) => ({
+              ...service,
+              rewrite: (file, change) =>
+                Effect.zipRight(
+                  Effect.sync(() => swap(files)),
+                  service.rewrite(file, change),
+                ),
+            }),
+          });
+          const exit = yield* ending({}, w);
+          expect([name, refusalSaid(exit)]).toEqual([
+            name,
+            {
+              message: `my-script/bunny.jsonc changed while init was recording in it. It names ${HELD} of the template's.`,
+              hint: `Check it, remove every ${HELD_KEYS} and set scripts.name to "my-script", then run \`bunny scripts create\` in my-script.`,
+            },
+          ]);
+          expect(commands(w)).toEqual([]);
+          expect(
+            w.files.read("/elsewhere/bunny.jsonc")?.content ?? "",
+          ).not.toContain("my-script");
+        }
+      }),
+  );
+});
+
+describe("scripts init: a record refused at step 7", () => {
+  /** A refusal's run: exit 1, the project kept, git not run, the line saying so before the error. */
+  const refusedRun = (
+    options: Options,
+    given: Parameters<typeof args>[0] = {},
+  ) =>
+    Effect.gen(function* () {
+      const w = world(options);
+      const exit = yield* ending(given, w);
+      expect(failureOf(exit)).toMatchObject({ _tag: "InitRefused" });
+      expect(commands(w).filter((run) => run === GIT_INIT)).toEqual([]);
+      expect(w.files.exists(`${PROJECT}/src/main.ts`)).toBe(true);
+      expect(texts(w).join("\n")).not.toContain("Project created");
+      return { w, said: refusalSaid(exit) };
+    });
+
+  effectTest(
+    "a comment beside an account key: records-held, nothing written, no suffix, and the run hint's --type by the section's type: differing, absent and equal",
+    () =>
+      Effect.gen(function* () {
+        const rows: ReadonlyArray<
+          readonly [string, string, CreatableKind, string]
+        > = [
+          [
+            "differs",
+            '\n    "type": "middleware",',
+            "standalone",
+            "bunny scripts create --type standalone",
+          ],
+          [
+            "absent",
+            "",
+            "middleware",
+            "bunny scripts create --type middleware",
+          ],
+          [
+            "equal",
+            '\n    "type": "standalone",',
+            "standalone",
+            "bunny scripts create",
+          ],
+        ];
+        for (const [name, type, kind, command] of rows) {
+          const text = sectionFile(recordsCommented(type));
+          const { w, said } = yield* refusedRun(shipping(text), { type: kind });
+          expect([name, said]).toEqual([
+            name,
+            {
+              message: `my-script/bunny.jsonc names ${HELD} of the template's, which cannot be taken out (a comment is beside a key to remove).`,
+              hint: `Remove every ${HELD_KEYS} and set scripts.name to "my-script", then run \`${command}\` in my-script.`,
+            },
+          ]);
+          expect(w.files.read(CONFIG)?.content).toBe(text);
+          expect(texts(w).slice(1)).toEqual([NOT_INITIALIZED]);
+        }
+      }),
+  );
+
+  effectTest(
+    "a file with no section and no version: the hint names the kind, the section having none",
+    () =>
+      Effect.gen(function* () {
+        const { said } = yield* refusedRun(shipping('{ "app": {} }\n'), {
+          type: "middleware",
+        });
+        expect(said).toEqual({
+          message:
+            "my-script/bunny.jsonc has no version this CLI can add a scripts section under (none).",
+          hint: 'Set "version": "2026-05-11" in it, then run `bunny scripts create --type middleware` in my-script.',
+        });
+      }),
+  );
+
+  effectTest(
+    "a key written twice beside a name and no account key is the file's invalid sentence, not records-held; its name clause too",
+    () =>
+      Effect.gen(function* () {
+        const { said } = yield* refusedRun(
+          shipping(
+            sectionFile(
+              '{ "name": "template-script", "main": "a.js", "main": "b.js" }',
+            ),
+          ),
+        );
+        expect(said).toEqual({
+          message:
+            "my-script/bunny.jsonc is not a valid scripts configuration (1 issue).",
+          hint: '- scripts.main: written more than once\nFix it and set scripts.name to "my-script", then run `bunny scripts create --type standalone` in my-script.',
+        });
+      }),
+  );
+
+  effectTest(
+    "read-only: the suffix that names the template's records where the file names a key of the account, with the name clause; with only another name, the name clause alone",
+    () =>
+      Effect.gen(function* () {
+        const { said, w } = yield* refusedRun({
+          ...shipping(sectionFile(RECORDS)),
+          configRefusals: { write: { [CONFIG]: "EACCES" } },
+        });
+        expect(said).toEqual({
+          message: `my-script/bunny.jsonc cannot take the project's script (the file is read-only). It names ${HELD} of the template's.`,
+          hint: `Make the file writable, remove every ${HELD_KEYS} and set scripts.name to "my-script", then run \`bunny scripts create\` in my-script.`,
+        });
+        expect(w.files.read(CONFIG)?.content).toBe(sectionFile(RECORDS));
+
+        const named = yield* refusedRun({
+          ...shipping(
+            sectionFile('{ "name": "template-script", "type": "standalone" }'),
+          ),
+          configRefusals: { write: { [CONFIG]: "EROFS" } },
+        });
+        expect(named.said).toEqual({
+          message:
+            "my-script/bunny.jsonc cannot take the project's script (the file is read-only).",
+          hint: 'Make the file writable and set scripts.name to "my-script", then run `bunny scripts create` in my-script.',
+        });
+      }),
+  );
+
+  effectTest(
+    "no file can be made, and a file that cannot be read: each with its remedy, and the kind named",
+    () =>
+      Effect.gen(function* () {
+        const created = yield* refusedRun({
+          configRefusals: { create: { [PROJECT]: "EACCES" } },
+        });
+        expect(created.said).toEqual({
+          message: "bunny.jsonc cannot be created in my-script (EACCES).",
+          hint: "Make my-script writable, then run `bunny scripts create --type standalone` in my-script.",
+        });
+        const unreadable = yield* refusedRun({
+          ...shipping(sectionFile(RECORDS)),
+          configRefusals: { read: { [CONFIG]: "EACCES" } },
+        });
+        expect(unreadable.said).toEqual({
+          message: "Could not read my-script/bunny.jsonc (EACCES).",
+          hint: 'Make my-script/bunny.jsonc readable, remove any scripts.id, scripts.pullZones or scripts.assets.binding of the template\'s and set scripts.name to "my-script" if it has another, then run `bunny scripts create --type standalone` in my-script.',
+        });
+      }),
+  );
+
+  effectTest(
+    "a remedy that removes or replaces the file adds no name clause: a file create makes again takes the directory's name (blank, a directory, not an object); a file only fixed keeps it",
+    () =>
+      Effect.gen(function* () {
+        const rows: ReadonlyArray<
+          readonly [
+            string,
+            Options,
+            { readonly message: string; readonly hint: string },
+          ]
+        > = [
+          [
+            "blank",
+            shipping("// nothing yet\n"),
+            {
+              message: "my-script/bunny.jsonc holds no configuration.",
+              hint: "Remove it, then run `bunny scripts create --type standalone` in my-script.",
+            },
+          ],
+          [
+            "a directory",
+            {
+              templateFiles: {
+                "src/main.ts": "",
+                "bunny.jsonc/keep": "",
+              },
+            },
+            {
+              message: "Could not read my-script/bunny.jsonc (EISDIR).",
+              hint: "Remove my-script/bunny.jsonc, then run `bunny scripts create --type standalone` in my-script.",
+            },
+          ],
+          [
+            "not an object",
+            shipping("[]\n"),
+            {
+              message: "my-script/bunny.jsonc cannot be used (1 issue).",
+              hint: "- the file must hold an object\nFix it, then run `bunny scripts create --type standalone` in my-script.",
+            },
+          ],
+          [
+            "a syntax error, fixed in place",
+            shipping('{ "version": "2026-05-11", '),
+            {
+              message: "my-script/bunny.jsonc cannot be used (1 issue).",
+              hint: '- line 1, column 28: not valid JSONC\nFix it, remove any scripts.id, scripts.pullZones or scripts.assets.binding of the template\'s and set scripts.name to "my-script" if it has another, then run `bunny scripts create --type standalone` in my-script.',
+            },
+          ],
+        ];
+        for (const [name, options, expected] of rows) {
+          const { said } = yield* refusedRun(options);
+          expect([name, said]).toEqual([name, expected]);
+        }
+      }),
+  );
+
+  effectTest(
+    "a custom repository without --type whose file is a link: the kind is standalone, not named by any file, so the hint says --type standalone",
+    () =>
+      Effect.gen(function* () {
+        const { said, w } = yield* refusedRun(
+          {
+            templateFiles: { "src/main.ts": "" },
+            afterFetch: (files) => {
+              files.write("/elsewhere/base.jsonc", sectionFile(RECORDS));
+              files.link(CONFIG, "/elsewhere/base.jsonc");
+            },
+          },
+          { "template-repo": "example-org/custom", type: undefined },
+        );
+        expect(said).toEqual({
+          message:
+            "my-script/bunny.jsonc is a symbolic link: init records only in a plain file.",
+          hint: 'Remove it, or replace it with a plain file that holds no scripts.id, scripts.pullZones or scripts.assets.binding of the template\'s and whose scripts.name, if it has one, is "my-script", then run `bunny scripts create --type standalone` in my-script.',
+        });
+        expect(w.files.read("/elsewhere/base.jsonc")?.content).toBe(
+          sectionFile(RECORDS),
+        );
+      }),
+  );
+
+  effectTest(
+    "a link the install wrote: one that cannot be read, and one that names a script, write the removals first, then refuse",
+    () =>
+      Effect.gen(function* () {
+        const withRecords = {
+          templateFiles: {
+            ...TEMPLATE_FILES,
+            "bunny.jsonc": sectionFile(RECORDS),
+          },
+        };
+        const unusable = yield* refusedRun({
+          ...withRecords,
+          onInstall: (files) => files.write(`${LINK}/inside`, ""),
+        });
+        expect(unusable.said).toEqual({
+          message:
+            "my-script/.bunny/script.json cannot be used: it is not a file.",
+          hint: "Remove my-script/.bunny/script.json, then run `bunny scripts create` in my-script.",
+        });
+        expect(texts(unusable.w).slice(2)).toEqual([
+          ...REMOVED_LINES,
+          'Removed scripts.name ("template-script") from my-script/bunny.jsonc: left there, the template\'s would name the script.',
+          NOT_INITIALIZED,
+        ]);
+        expect(sectionOf(unusable.w)).toEqual({
+          type: "standalone",
+          assets: { directory: "public" },
+        });
+
+        const elsewhere = yield* refusedRun({
+          ...withRecords,
+          onInstall: (files) => files.write(LINK, '{"id":77}'),
+        });
+        expect(elsewhere.said).toEqual({
+          message:
+            "my-script is linked to script 77 (my-script/.bunny/script.json): the next `bunny scripts` command that needs a script writes that id into bunny.jsonc.",
+          hint: "Remove my-script/.bunny/script.json, then run `bunny scripts create` in my-script.",
+        });
+        expect(elsewhere.w.files.read(LINK)?.content).toBe('{"id":77}');
+      }),
+  );
+
+  effectTest(
+    "a failed write of the removals: the refusal keeps its reason, and the suffix says to make the file writable first",
+    () =>
+      Effect.gen(function* () {
+        const { said, w } = yield* refusedRun({
+          templateFiles: {
+            ...TEMPLATE_FILES,
+            "bunny.jsonc": sectionFile(RECORDS),
+          },
+          onInstall: (files) => files.write(LINK, '{"id":77}'),
+          configRefusals: { write: { [CONFIG]: "EACCES" } },
+        });
+        expect(said).toEqual({
+          message: `my-script is linked to script 77 (my-script/.bunny/script.json): the next \`bunny scripts\` command that needs a script writes that id into bunny.jsonc. It names ${HELD} of the template's.`,
+          hint: `Make my-script/bunny.jsonc writable (EACCES), remove my-script/.bunny/script.json, remove every ${HELD_KEYS} and set scripts.name to "my-script", then run \`bunny scripts create\` in my-script.`,
+        });
+        expect(w.files.read(CONFIG)?.content).toBe(sectionFile(RECORDS));
+        expect(texts(w).slice(2)).toEqual([NOT_INITIALIZED]);
+      }),
+  );
+
+  effectTest(
+    "--skip-git: no line about git; under JSON the error document replaces init's, the lines on stderr",
+    () =>
+      Effect.gen(function* () {
+        const { w } = yield* refusedRun(
+          shipping(sectionFile(recordsCommented(""))),
+          { "skip-git": true, output: "json" },
+        );
+        expect(texts(w).join("\n")).not.toContain("Git was not");
+        expect(w.captured.stdout()).toEqual([]);
+      }),
+  );
+
+  effectTest(
+    "a defect of the edit: the hint does not blame the file, and only --verbose names what happened",
+    () =>
+      Effect.gen(function* () {
+        const throwing = (file: string): ProjectRecordHow<ConfigUnusable> => ({
+          ...projectRecordHow(file),
+          strip: () => {
+            throw new TypeError("a bug in the edit");
+          },
+        });
+        const text = sectionFile(
+          '{ "name": "my-script", "type": "standalone" }',
+        );
+        for (const verbose of [false, true]) {
+          const w = world(shipping(text));
+          const exit = yield* Effect.provide(
+            Effect.exit(runInit(args({ verbose }), CWD, throwing)),
+            w.layer,
+          );
+          expect(refusalSaid(exit)).toEqual({
+            message: "init could not change my-script/bunny.jsonc.",
+            hint: "Run `bunny scripts create` in my-script.",
+          });
+          const line =
+            "debug: init: the edit of my-script/bunny.jsonc threw TypeError";
+          expect(w.captured.stderr().includes(line)).toBe(verbose);
+        }
+        // With an account key held: the keys are named, and the remedy removes them.
+        const held = world(shipping(sectionFile(RECORDS)));
+        const exit = yield* Effect.provide(
+          Effect.exit(runInit(args(), CWD, throwing)),
+          held.layer,
+        );
+        expect(refusalSaid(exit)).toEqual({
+          message: `my-script/bunny.jsonc names ${HELD} of the template's, which init could not take out.`,
+          hint: `Remove every ${HELD_KEYS} and set scripts.name to "my-script", then run \`bunny scripts create\` in my-script.`,
+        });
+      }),
+  );
+});
+
+describe("scripts init: refusals worded from the model's facts alone", () => {
+  const refusal = (
+    reason: ConstructorParameters<typeof InitRefused>[0]["reason"],
+    held: ConstructorParameters<typeof InitRefused>[0]["held"],
+  ) =>
+    initErrors.InitRefused(
+      new InitRefused({
+        step: "record",
+        directory: "my-script",
+        name: Option.some("my-script"),
+        reason,
+        strip: Option.none(),
+        held,
+        removed: { kind: "none" },
+        projectKind: { chosen: "standalone", names: true },
+        nameStays: Option.some(false),
+      }),
+    );
+  const records = {
+    section: "object",
+    ids: [],
+    zoneLists: 0,
+    zones: 0,
+    bindings: [],
+    name: Option.none(),
+    blocked: Option.none(),
+    nameCommented: false,
+  } as const;
+
+  test("a key twice inside a pull zone's entry: the remedy removes the zones, and asks for no key written once", () => {
+    expect(
+      refusal(
+        {
+          kind: "records-held",
+          cause: {
+            kind: "key-twice",
+            path: "scripts.pullZones[0].id",
+            key: Option.none(),
+          },
+        },
+        Option.some({ ...records, zoneLists: 1, zones: 1 }),
+      ),
+    ).toEqual({
+      message:
+        "my-script/bunny.jsonc names 1 pull zone of the template's, which cannot be taken out (scripts.pullZones[0].id: written more than once).",
+      hint: "Remove every scripts.pullZones (the template's), then run `bunny scripts create` in my-script.",
+    });
+  });
+
+  test("records-held where no account key is held, a file changed since the gather: said by its cause alone", () => {
+    expect(
+      refusal(
+        { kind: "records-held", cause: { kind: "comment" } },
+        Option.some(records),
+      ),
+    ).toEqual({
+      message:
+        "my-script/bunny.jsonc cannot be changed by init (a comment is beside a key to remove).",
+      hint: "Check it, then run `bunny scripts create` in my-script.",
+    });
+  });
+});
+
+describe("scripts init: a name the directory cannot give, held by a comment", () => {
+  effectTest(
+    "the template's name cannot be removed: the hint says to move the comment and remove scripts.name, or the template's would name the script",
+    () =>
+      Effect.gen(function* () {
+        const name = "my\u200bscript";
+        const w = world(
+          shipping(
+            sectionFile(
+              '{\n    "name": "template-script", // the template\'s\n    "type": "standalone"\n  }',
+            ),
+          ),
+        );
+        const exit = yield* ending({ name }, w);
+        expect(refusalSaid(exit)).toEqual({
+          message: `scripts.name ("template-script") in ${name}/bunny.jsonc cannot be removed: a comment is beside it.`,
+          hint: `Move the comment and remove scripts.name, then run \`bunny scripts create\` in ${name}.`,
+        });
+      }),
+  );
+});
+
+describe("scripts init: a template's bunny.jsonc that is a link, in a directory whose name the section cannot hold", () => {
+  effectTest(
+    "the remedy asks for a plain file with no scripts.name, and adds no name clause",
+    () =>
+      Effect.gen(function* () {
+        const name = "my\u200bscript";
+        const w = world({
+          templateFiles: { "src/main.ts": "" },
+          afterFetch: (files) => {
+            files.write("/elsewhere/base.jsonc", sectionFile(RECORDS));
+            files.link(`${CWD}/${name}/bunny.jsonc`, "/elsewhere/base.jsonc");
+          },
+        });
+        const exit = yield* ending({ name }, w);
+        expect(refusalSaid(exit)).toEqual({
+          message: `${name}/bunny.jsonc is a symbolic link: init records only in a plain file.`,
+          hint: `Remove it, or replace it with a plain file that holds no scripts.id, scripts.pullZones or scripts.assets.binding of the template's and no scripts.name, then run \`bunny scripts create --type standalone\` in ${name}.`,
+        });
+      }),
+  );
+});
+
+describe("scripts init: files below the project that name something of an account", () => {
+  const WORKER = sectionFile(
+    '{\n    "id": 4101,\n    "pullZones": [{ "id": 4102 }]\n  }',
+  );
+  const WORKER_LINK =
+    '{ "id": 4101, "name": "template-script", "scriptType": 1 }';
+  const CONFIG_LINE =
+    "my-script/worker/bunny.jsonc names script 4101 and 1 pull zone of the template's, and init did not change it: remove scripts.id and scripts.pullZones from it, and run `bunny scripts` commands from my-script, not from inside my-script/worker.";
+  const LINK_LINE =
+    "my-script/worker/.bunny/script.json names script 4101 of the template's, and init did not change it: remove it, and run `bunny scripts` commands from my-script, not from inside my-script/worker.";
+
+  effectTest(
+    "each one is named in a warning of its own and left as the template wrote it; one that names nothing, and node_modules, are not; exit 0",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          templateFiles: {
+            "src/main.ts": "",
+            "bunny.jsonc": sectionFile(
+              '{\n    "id": 4101,\n    "name": "template-script"\n  }',
+            ),
+            "worker/bunny.jsonc": WORKER,
+            "worker/.bunny/script.json": WORKER_LINK,
+            "worker/node_modules/dep/bunny.jsonc": WORKER,
+            "named/bunny.jsonc": sectionFile('{\n    "name": "named"\n  }'),
+            "kind-only/.bunny/script.json": '{ "scriptType": 1 }',
+          },
+        });
+        const exit = yield* ending({}, w);
+        expect(Exit.isSuccess(exit)).toBe(true);
+        const warned = w.captured
+          .lines()
+          .filter((line) => line.channel === "warn")
+          .map((line) => line.text);
+        expect(
+          warned.filter((line) =>
+            line.includes("of the template's, and init did not change it"),
+          ),
+        ).toEqual([CONFIG_LINE, LINK_LINE]);
+        // After step 7's own lines, before git.
+        const all = texts(w);
+        expect(all.indexOf(CONFIG_LINE)).toBeGreaterThan(
+          all.findIndex((line) => line.startsWith("Removed scripts.id (4101)")),
+        );
+        expect(commands(w)).toContain(GIT_INIT);
+        expect(w.files.read(`${PROJECT}/worker/bunny.jsonc`)?.content).toBe(
+          WORKER,
+        );
+        expect(
+          w.files.read(`${PROJECT}/worker/.bunny/script.json`)?.content,
+        ).toBe(WORKER_LINK);
+      }),
+  );
+
+  effectTest(
+    "they are named on a refusal at step 7 too, before the failure, and the exit stays 1",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          templateFiles: {
+            "src/main.ts": "",
+            "bunny.jsonc": "// nothing yet\n",
+            "worker/bunny.jsonc": WORKER,
+          },
+        });
+        const exit = yield* ending({}, w);
+        expect(failureOf(exit)).toMatchObject({ _tag: "InitRefused" });
+        expect(texts(w)).toContain(CONFIG_LINE);
+      }),
+  );
+
+  effectTest(
+    "a directory name of the template's that holds a character not seen is printed escaped",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          templateFiles: {
+            "src/main.ts": "",
+            "w\u001b[2Jx/bunny.jsonc": WORKER,
+          },
+        });
+        const exit = yield* ending({}, w);
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(texts(w)).toContain(
+          '"my-script/w\\u001b[2Jx/bunny.jsonc" names script 4101 and 1 pull zone of the template\'s, and init did not change it: remove scripts.id and scripts.pullZones from it, and run `bunny scripts` commands from my-script, not from inside "my-script/w\\u001b[2Jx".',
+        );
+        expect(texts(w).join("\n")).not.toContain("\u001b");
+      }),
+  );
+
+  effectTest(
+    "past 8 MiB read the walk stops: the files read are named, then one line says the rest were not all checked; exit 0",
+    () =>
+      Effect.gen(function* () {
+        // Nine files of 1,000,000 bytes: eight fit in 8 MiB (8,388,608 bytes), the ninth does not.
+        const head = sectionFile('{\n    "id": 4101\n  }');
+        const big = `${head}//${"x".repeat(1_000_000 - head.length - 3)}\n`;
+        expect(new TextEncoder().encode(big).length).toBe(1_000_000);
+        const w = world({
+          templateFiles: Object.fromEntries([
+            ["src/main.ts", ""],
+            ...Array.from(
+              { length: 9 },
+              (_, index) => [`d${index + 1}/bunny.jsonc`, big] as const,
+            ),
+          ]),
+        });
+        const exit = yield* ending({ "skip-git": true }, w);
+        expect(Exit.isSuccess(exit)).toBe(true);
+        const warned = w.captured
+          .lines()
+          .filter((line) => line.channel === "warn")
+          .map((line) => line.text);
+        const named = warned.filter((line) =>
+          line.includes("and init did not change it"),
+        );
+        expect(named.map((line) => line.split(" ")[0])).toEqual(
+          Array.from(
+            { length: 8 },
+            (_, index) => `my-script/d${index + 1}/bunny.jsonc`,
+          ),
+        );
+        expect(warned.at(-1)).toBe(
+          "Files below my-script were not all checked: init reads at most 8 MiB of them. Before running `bunny scripts` commands from inside a subdirectory, check that its bunny.jsonc and .bunny/script.json name nothing of the template's.",
+        );
+      }),
+  );
+
+  effectTest(
+    "under the budget no such line is printed; a file naming exactly ten things lists all ten, and one naming more lists ten and counts the rest",
+    () =>
+      Effect.gen(function* () {
+        const sections = (count: number): string =>
+          `{\n  "version": "2026-05-11",\n  ${Array.from(
+            { length: count },
+            (_, index) => `"scripts": { "id": ${index + 1} }`,
+          ).join(",\n  ")}\n}\n`;
+        const w = world({
+          templateFiles: {
+            "src/main.ts": "",
+            "many/bunny.jsonc": sections(13),
+            "ten/bunny.jsonc": sections(10),
+          },
+        });
+        const exit = yield* ending({ "skip-git": true }, w);
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(texts(w)).toContain(
+          "my-script/many/bunny.jsonc names script 1, script 2, script 3, script 4, script 5, script 6, script 7, script 8, script 9, script 10 and 3 more of the template's, and init did not change it: remove scripts.id from it, and run `bunny scripts` commands from my-script, not from inside my-script/many.",
+        );
+        expect(texts(w)).toContain(
+          "my-script/ten/bunny.jsonc names script 1, script 2, script 3, script 4, script 5, script 6, script 7, script 8, script 9 and script 10 of the template's, and init did not change it: remove scripts.id from it, and run `bunny scripts` commands from my-script, not from inside my-script/ten.",
+        );
+        expect(
+          texts(w).filter((line) => line.startsWith("Files below")),
+        ).toEqual([]);
+      }),
+  );
+});
+
+describe("scripts init: step 9 in the project", () => {
+  const DEPLOY = { deploy: true, "skip-install": true };
+
+  effectTest(
+    "every refusal of step 9 is judged before the login, exit 1, nothing created, and worded with the new script and the run hint",
+    () =>
+      Effect.gen(function* () {
+        const rows: ReadonlyArray<
+          readonly [
+            string,
+            (files: MemoryFiles, refusals: MemoryConfigRefusals) => void,
+            { readonly message: string; readonly hint: string },
+          ]
+        > = [
+          [
+            "names a script",
+            (files) =>
+              files.write(
+                CONFIG,
+                sectionFile('{ "id": 4242, "name": "my-script" }'),
+              ),
+            {
+              message:
+                "my-script/bunny.jsonc names script 4242 already (scripts.id).",
+              hint: "If script 4242 is not the project's, remove scripts.id from my-script/bunny.jsonc, then run `bunny scripts create` in my-script.",
+            },
+          ],
+          [
+            "linked elsewhere",
+            (files) => files.write(LINK, '{"id":77}'),
+            {
+              message:
+                "my-script is linked to script 77 (my-script/.bunny/script.json): the next `bunny scripts` command that needs a script writes that id into bunny.jsonc.",
+              hint: "Remove my-script/.bunny/script.json, then run `bunny scripts create` in my-script.",
+            },
+          ],
+          [
+            "read-only",
+            (_files, refusals) => {
+              refusals.write = { [CONFIG]: "EACCES" };
+            },
+            {
+              message:
+                "my-script/bunny.jsonc cannot take the new script (the file is read-only).",
+              hint: "Make the file writable, then run `bunny scripts create` in my-script.",
+            },
+          ],
+          [
+            "a link",
+            (files) => {
+              files.removeTree(CONFIG);
+              files.link(CONFIG, "/elsewhere/bunny.jsonc");
+            },
+            {
+              message:
+                "my-script/bunny.jsonc is a symbolic link: init records only in a plain file.",
+              hint: 'Remove it, or replace it with a plain file that holds no scripts.id, scripts.pullZones or scripts.assets.binding of the template\'s and whose scripts.name, if it has one, is "my-script", then run `bunny scripts create` in my-script.',
+            },
+          ],
+          [
+            // The file changed after step 7 wrote a section that decoded: nothing of it is known, so the name clause asks.
+            "a section that does not decode",
+            (files) => files.write(CONFIG, sectionFile('{ "id": "x" }')),
+            {
+              message:
+                "my-script/bunny.jsonc is not a valid scripts configuration (1 issue).",
+              hint: '- scripts.id: expected a positive whole number\nFix it, remove any scripts.id, scripts.pullZones or scripts.assets.binding of the template\'s and set scripts.name to "my-script" if it has another, then run `bunny scripts create` in my-script.',
+            },
+          ],
+          [
+            "no version",
+            (files) => files.write(CONFIG, "{}\n"),
+            {
+              message:
+                "my-script/bunny.jsonc has no version this CLI can add a scripts section under (none).",
+              hint: 'Set "version": "2026-05-11" in it, then run `bunny scripts create` in my-script.',
+            },
+          ],
+          [
+            "blank",
+            (files) => files.write(CONFIG, "// nothing\n"),
+            {
+              message: "my-script/bunny.jsonc holds no configuration.",
+              hint: "Remove it, then run `bunny scripts create` in my-script.",
+            },
+          ],
+          [
+            "gone, and none can be made",
+            (files, refusals) => {
+              files.removeTree(CONFIG);
+              refusals.create = { [PROJECT]: "EROFS" };
+            },
+            {
+              message: "bunny.jsonc cannot be created in my-script (EROFS).",
+              hint: "Make my-script writable, then run `bunny scripts create` in my-script.",
+            },
+          ],
+        ];
+        for (const [name, change, expected] of rows) {
+          const refusals: MemoryConfigRefusals = {};
+          for (const loggedIn of [true, false]) {
+            const w = world({
+              configRefusals: refusals,
+              onGit: (files) => change(files, refusals),
+              loggedIn,
+            });
+            const exit = yield* ending(DEPLOY, w);
+            expect([name, loggedIn, refusalSaid(exit)]).toEqual([
+              name,
+              loggedIn,
+              expected,
+            ]);
+            expect(w.created).toEqual([]);
+            expect(texts(w).join("\n")).not.toContain("Git was not");
+            refusals.write = {};
+            refusals.create = {};
+          }
+        }
+      }),
+  );
+
+  effectTest(
+    "a step-9 refusal after step 7 kept a template's type of another kind: the run hint names --type, from the kind the model answered",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          templateFiles: {
+            "src/main.ts": "",
+            "bunny.jsonc": sectionFile('{ "type": "middleware" }'),
+          },
+          onGit: (files) => files.write(LINK, '{"id":77}'),
+        });
+        const exit = yield* ending({ ...DEPLOY, type: "standalone" }, w);
+        expect(refusalSaid(exit)).toEqual({
+          message:
+            "my-script is linked to script 77 (my-script/.bunny/script.json): the next `bunny scripts` command that needs a script writes that id into bunny.jsonc.",
+          hint: "Remove my-script/.bunny/script.json, then run `bunny scripts create --type standalone` in my-script.",
+        });
+        expect(w.created).toEqual([]);
+      }),
+  );
+
+  effectTest(
+    "a script not recorded because the write is refused: create's warning by its reason, in text and under JSON, exit 1, no document",
+    () =>
+      Effect.gen(function* () {
+        for (const output of ["text", "json"] as const) {
+          const refusals: MemoryConfigRefusals = {};
+          const w = world({
+            configRefusals: refusals,
+            afterCreation: () => {
+              refusals.write = { [CONFIG]: "EACCES" };
+            },
+          });
+          const exit = yield* ending({ ...DEPLOY, output }, w);
+          expect([output, failureOf(exit)]).toMatchObject([
+            output,
+            {
+              _tag: "NewScriptNotRecorded",
+              path: "my-script/bunny.jsonc",
+              reason: { kind: "unavailable", code: "EACCES" },
+            },
+          ]);
+          expect(documentOf(exit)).toBeUndefined();
+          expect(w.captured.stdout()).toEqual([]);
+          expect(w.captured.stderr()).toContain(
+            'warn: Script "my-script" (9001) was created, and my-script/bunny.jsonc was not written (EACCES). Add to its scripts section: "id": 9001, "pullZones": [{ "id": 9002, "name": "my-script-zone" }]',
+          );
+          expect(w.files.read(CONFIG)?.content).toBe(madeFile());
+        }
+      }),
+  );
+
+  effectTest(
+    "an answer that cannot be read: a warning, exit 0, and the section as step 7 wrote it",
+    () =>
+      Effect.gen(function* () {
+        const w = world({ creation: "unread" });
+        const exit = yield* ending(DEPLOY, w);
+        expect(Exit.isSuccess(exit)).toBe(true);
+        expect(w.files.read(CONFIG)?.content).toBe(madeFile());
+      }),
+  );
+
+  test("step 9: every failure of the request and of the login is a warning; a refusal and a script not recorded fail the command", () => {
+    const warned: Record<
+      Exclude<CreationStepFailure, InitRefused | NewScriptNotRecorded>["_tag"],
+      CreationStepFailure
+    > = {
+      NotLoggedIn: new NotLoggedIn(),
+      ProfileNotFound: new ProfileNotFound({ profile: "work" }),
+      ApiRejected: new ApiRejected({
+        operation: "createScript",
+        status: 400,
+        message: "No.",
+      }),
+      ApiDrift: new ApiDrift({
+        operation: "createScript",
+        status: 200,
+        cause: "drift",
+      }),
+      ApiGarbled: new ApiGarbled({
+        operation: "createScript",
+        status: 200,
+        contentType: "application/json",
+        excerpt: "{",
+      }),
+      ApiUnreachable: new ApiUnreachable({
+        operation: "createScript",
+        code: "ECONNREFUSED",
+      }),
+      ApiInputRejected: new ApiInputRejected({
+        operation: "createScript",
+        paths: ["Name"],
+      }),
+      ScriptCreationUnread: new ScriptCreationUnread({ name: "my-script" }),
+    };
+    for (const [tag, failure] of Object.entries(warned)) {
+      expect([tag, creationStepOutcome(failure).kind]).toEqual([
+        tag,
+        "warning",
+      ]);
+    }
+    expect(creationStepOutcome(warned.ScriptCreationUnread)).toEqual({
+      kind: "warning",
+      message:
+        'Could not confirm the script on bunny.net: bunny.net answered the creation of "my-script" with success, in a form this version of the CLI cannot read: the script may exist.',
+      hint: "  Run `bunny scripts list` before creating it again: a second script of that name may be made.",
+    });
+    const refused = new InitRefused({
+      step: "creation",
+      directory: "my-script",
+      name: Option.some("my-script"),
+      reason: { kind: "changed" },
+      strip: Option.none(),
+      held: Option.none(),
+      removed: { kind: "none" },
+      projectKind: { chosen: "standalone", names: true },
+      nameStays: Option.some(false),
+    });
+    expect(creationStepOutcome(refused)).toEqual({
+      kind: "fails",
+      failure: refused,
+    });
+  });
+
+  effectTest(
+    "init then create, in the project: create names the script after the directory, from the section init wrote",
+    () =>
+      Effect.gen(function* () {
+        const w = world();
+        yield* ending({ "skip-install": true }, w);
+        const inProject = Layer.merge(
+          w.layer,
+          Layer.succeed(ProjectConfig, memoryProjectConfigOn(w.files, PROJECT)),
+        );
+        yield* Effect.provide(
+          runCreate({ output: "text", verbose: false }, "my-script"),
+          inProject,
+        );
+        expect(w.created).toMatchObject([
+          { name: "my-script", kind: "standalone" },
+        ]);
+        expect(w.files.read(CONFIG)?.content).toBe(RECORDED);
       }),
   );
 });
@@ -1446,7 +2975,7 @@ describe("scripts init: the processes, on the real adapters", () => {
       const cwd = yield* temporaryDirectory("init-processes");
       const runner = memoryProcessRunner(script(cwd));
       const captured = capturedOutput();
-      // The in-memory world's services, with the project's ports, the processes and the link file replaced by the real ones.
+      // The in-memory world's services, with the project's ports, the processes, the link file and `bunny.jsonc` replaced by the real ones.
       const layer: World["layer"] = Layer.mergeAll(
         world().layer,
         Layer.provide(
@@ -1458,6 +2987,7 @@ describe("scripts init: the processes, on the real adapters", () => {
           ProjectDirectory,
           liveProjectDirectory(() => cwd),
         ),
+        Layer.succeed(ProjectConfig, liveProjectConfig({ cwd: () => cwd })),
         Layer.succeed(Output, captured.output),
       );
       return { cwd, runner, captured, layer };
@@ -1510,9 +3040,45 @@ describe("scripts init: the processes, on the real adapters", () => {
         expect(readFileSync(join(project, ".gitignore"), "utf-8")).toBe(
           ".bunny/\n",
         );
-        expect(
-          readFileSync(join(project, ".bunny", "script.json"), "utf-8"),
-        ).toBe('{\n  "scriptType": 1\n}\n');
+        expect(readFileSync(join(project, "bunny.jsonc"), "utf-8")).toBe(
+          madeFile(),
+        );
+      }),
+  );
+
+  effectTest(
+    "on disk, the record is written before git init: the order in the runner's list",
+    () =>
+      Effect.gen(function* () {
+        const seen: string[] = [];
+        const w = yield* onDisk((cwd) => {
+          const clone = cloning({
+            "package.json": "{}",
+            "bunny.jsonc": sectionFile(RECORDS),
+          })();
+          return (command) => {
+            const project = join(cwd, "my-script");
+            if (command[0] === "git" && command[1] === "init") {
+              const text = readFileSync(join(project, "bunny.jsonc"), "utf-8");
+              seen.push(
+                text.includes("4101")
+                  ? "git init, records there"
+                  : "git init, recorded",
+              );
+            }
+            return clone(command);
+          };
+        });
+        yield* run({}, w);
+        expect(seen).toEqual(["git init, recorded"]);
+        const decoded = decodeScriptsConfig(
+          readFileSync(join(w.cwd, "my-script", "bunny.jsonc"), "utf-8"),
+        );
+        expect(decoded.kind === "config" && decoded.value).toEqual({
+          name: "my-script",
+          type: "standalone",
+          assets: { directory: "public" },
+        });
       }),
   );
 

@@ -1,12 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
 import { ScriptId } from "../../script/domain/script.ts";
-import {
-  linkedScriptId,
-  linkFileFor,
-  linkFileForKind,
-  rememberedKind,
-} from "./link.ts";
+import { linkedScriptId, linkFileFor, rememberedKind } from "./link.ts";
 
 describe("reading a link file", () => {
   test("the id of the script it names", () => {
@@ -106,11 +101,11 @@ describe("the kind a link file remembers", () => {
 });
 
 describe("a link file before a script exists", () => {
-  test("holds the kind alone, as the API's number, and reads back as that kind and as no script", () => {
-    expect(linkFileForKind("standalone")).toBe('{\n  "scriptType": 1\n}\n');
-    expect(linkFileForKind("middleware")).toBe('{\n  "scriptType": 2\n}\n');
-    for (const kind of ["standalone", "middleware"] as const) {
-      const text = linkFileForKind(kind);
+  test("an older init wrote the kind alone, as the API's number: it reads back as that kind and as no script", () => {
+    for (const [text, kind] of [
+      ['{\n  "scriptType": 1\n}\n', "standalone"],
+      ['{\n  "scriptType": 2\n}\n', "middleware"],
+    ] as const) {
       expect(rememberedKind(text)).toEqual(Option.some(kind));
       expect(linkedScriptId(text)).toEqual(Option.none());
     }

@@ -1051,14 +1051,19 @@ export function recordPullZoneId(
 }
 
 /**
- * A script that was just created, as `withCreatedScript` writes it: the id,
- * and of the name, the type and the linked pull zone those that are to be
- * written. `schema` is the `$schema` of a file made new, and is not read
- * for a file that exists.
+ * What `withCreatedScript` writes: the id of a script that was just
+ * created, and of the name, the type and the linked pull zone those that
+ * are to be written. `schema` is the `$schema` of a file made new, and is
+ * not read for a file that exists.
+ *
+ * The id is optional: a project recorded before any script exists (`bunny
+ * scripts init`) is written with its name and its type alone. At least one
+ * key is handed in, and a zone only with an id: a zone is a created
+ * script's.
  */
 export interface CreatedScript {
   readonly schema: string;
-  readonly id: number;
+  readonly id?: number;
   readonly name?: string;
   readonly type?: NonNullable<ScriptsConfig["type"]>;
   readonly zone?: RecordedPullZone;
@@ -1072,7 +1077,16 @@ const CREATED_TYPES: Readonly<
 /** Whether what was handed in is something the edit writes: checked on the values, since a caller's types are not here at run time. */
 function isCreated(created: CreatedScript): boolean {
   const { schema, id, name, type, zone } = created;
-  if (typeof schema !== "string" || !isId(id)) return false;
+  if (typeof schema !== "string") return false;
+  if (id !== undefined && !isId(id)) return false;
+  if (
+    id === undefined &&
+    name === undefined &&
+    type === undefined &&
+    zone === undefined
+  ) {
+    return false;
+  }
   if (name !== undefined && typeof name !== "string") return false;
   if (
     type !== undefined &&
@@ -1081,13 +1095,14 @@ function isCreated(created: CreatedScript): boolean {
     return false;
   }
   if (zone === undefined) return true;
+  if (id === undefined) return false;
   if (!isRecord(zone) || !isId(zone.id)) return false;
   return zone.name === undefined || typeof zone.name === "string";
 }
 
-/** The keys that go first in the section, each with its value, in the order they are written: the id, the name, the type. Strings as JSON writes them. */
+/** The keys that go first in the section, each with its value, in the order they are written: the id, the name, the type, each when handed in. Strings as JSON writes them. */
 const headKeys = (created: CreatedScript): string[] => [
-  `"id": ${created.id}`,
+  ...(created.id === undefined ? [] : [`"id": ${created.id}`]),
   ...(created.name === undefined
     ? []
     : [`"name": ${JSON.stringify(created.name)}`]),
@@ -1101,7 +1116,7 @@ const zoneKey = (zone: RecordedPullZone): string =>
 
 /** The section as a file made new holds it, and as the law expects it of every form: exactly the keys handed in. */
 const createdSection = (created: CreatedScript): Record<string, unknown> => ({
-  id: created.id,
+  ...(created.id === undefined ? {} : { id: created.id }),
   ...(created.name === undefined ? {} : { name: created.name }),
   ...(created.type === undefined ? {} : { type: created.type }),
   ...(created.zone === undefined
@@ -1230,8 +1245,9 @@ function isNewFileOf(edited: string, created: CreatedScript): boolean {
 /**
  * Whether `edited` is `original` with a created script recorded in it and
  * nothing else done. The law of `withCreatedScript`, held against edits
- * that function never makes. With `created` being the id and, of the name,
- * the type and the zone, those handed in:
+ * that function never makes. With `created` being, of the id, the name,
+ * the type and the zone, those handed in (the id may be absent: a project
+ * recorded with its name and type alone):
  *
  * - **A file made new** (`original` is nothing): `edited` is strict JSON
  *   whose root holds `$schema`, `version` and `scripts`, in that order and
@@ -1250,8 +1266,9 @@ function isNewFileOf(edited: string, created: CreatedScript): boolean {
  *   and with none of the keys handed in; an empty `pullZones` counts as
  *   none): `edited` decodes; its whole value is `original`'s with exactly
  *   the keys handed in added to the section; and `edited` is `original`
- *   with one run inserted that holds the id, the name and the type in that
- *   order, and, when a zone is handed in, a second run after it:
+ *   with one run inserted that holds those of the id, the name and the
+ *   type handed in, in that order, and, when a zone is handed in, a second
+ *   run after it:
  *   `"pullZones": [<entry>]`, or the entry alone inside the list that was
  *   there and empty.
  *
@@ -1394,7 +1411,8 @@ function withSectionFilled(
 /**
  * A `bunny.jsonc` with a script that was just created recorded in it: the
  * id, and of the name, the type and the linked pull zone those handed in.
- * One of three edits, by what `text` is:
+ * With no id, the name and the type alone: a project recorded before its
+ * script exists. One of three edits, by what `text` is:
  *
  * - **nothing** (no file): the whole text of a new file, `$schema` then
  *   `version` then `scripts`, two-space indented, with a line break at the
@@ -1411,7 +1429,8 @@ function withSectionFilled(
  * Nothing when that cannot be done: the text is blank or does not decode;
  * the section has an `id`, or one of the keys handed in (a `pullZones`
  * with entries, for a zone); what was handed in is not something a section
- * can hold; or a place an insertion would go cannot be used (a comment
+ * can hold (no key at all, or a zone without an id among them); or a place
+ * an insertion would go cannot be used (a comment
  * after the last key on its line, a comment an insertion would land in).
  * Whether it can be done does not depend on the values handed in, and
  * where it can be done for some keys it can for every part of them that
@@ -1452,6 +1471,577 @@ export function withCreatedScript(
     return edited !== undefined &&
       isCreatedScriptInsertionOf(text, edited, created)
       ? edited
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The kinds of the scanner's tokens the walks over a template's records
+ * look for. The parser declares them in a `const enum`, which a build that
+ * compiles each file alone cannot read: these are its values.
+ */
+const COMMA_TOKEN = 5;
+const LINE_COMMENT = 12;
+const BLOCK_COMMENT = 13;
+const END_OF_FILE = 17;
+
+/** One token of a text, with where it starts and ends. */
+interface Token {
+  readonly kind: number;
+  readonly offset: number;
+  readonly end: number;
+}
+
+/** Every token of a text, white space, line breaks, commas and comments among them. One pass of the scanner, which never recurses. */
+function tokensOf(text: string): ReadonlyArray<Token> {
+  const scanner = createScanner(text, false);
+  const tokens: Token[] = [];
+  let kind: number = scanner.scan();
+  while (kind !== END_OF_FILE) {
+    const offset = scanner.getTokenOffset();
+    tokens.push({ kind, offset, end: offset + scanner.getTokenLength() });
+    kind = scanner.scan();
+  }
+  return tokens;
+}
+
+const isComment = (token: Token): boolean =>
+  token.kind === LINE_COMMENT || token.kind === BLOCK_COMMENT;
+
+/** The texts of a text's comments, in order. */
+const commentsOf = (text: string): ReadonlyArray<string> =>
+  tokensOf(text)
+    .filter(isComment)
+    .map((token) => text.slice(token.offset, token.end));
+
+/** Whether a line break is anywhere in `text` between `from` and `to`. */
+const breakBetween = (text: string, from: number, to: number): boolean =>
+  hasBreak(text.slice(Math.min(from, to), Math.max(from, to)));
+
+/**
+ * Whether a comment is beside a key of `object`, so that taking the key
+ * out would take the comment with it or leave it saying something of a key
+ * that is gone. A comment is beside the key when it is:
+ *
+ * - inside the key or its value;
+ * - after the value and before the comma that follows it, or after that
+ *   comma on its line; for the last key, after the value on its line;
+ * - before the key and after the comma before it (the opening brace, for
+ *   the first key), on a line of its own or on the key's line: a comment on
+ *   the line of that comma or brace is the key's before it.
+ */
+function hasCommentBeside(
+  text: string,
+  tokens: ReadonlyArray<Token>,
+  object: Node,
+  key: Node,
+): boolean {
+  const siblings = object.children ?? [];
+  const index = siblings.indexOf(key);
+  const start = key.offset;
+  const end = key.offset + key.length;
+  const previous = siblings[index - 1];
+  const next = siblings[index + 1];
+  const from =
+    previous === undefined
+      ? object.offset + 1
+      : previous.offset + previous.length;
+  const until =
+    next === undefined ? object.offset + object.length - 1 : next.offset;
+  const near = tokens.filter(
+    (token) => token.offset >= from && token.offset < until,
+  );
+  const commaBefore = near.find(
+    (token) => token.kind === COMMA_TOKEN && token.offset < start,
+  );
+  const anchor = commaBefore?.offset ?? object.offset;
+  const commaAfter = near.find(
+    (token) => token.kind === COMMA_TOKEN && token.offset >= end,
+  );
+  return near.filter(isComment).some((comment) => {
+    if (comment.offset >= start && comment.offset < end) return true;
+    if (comment.offset < start) {
+      return breakBetween(text, anchor, comment.offset);
+    }
+    if (commaAfter !== undefined && comment.offset < commaAfter.offset) {
+      return true;
+    }
+    const after = commaAfter?.offset ?? end;
+    return !breakBetween(text, after, comment.offset);
+  });
+}
+
+/** Where a key of a template's records is in a text's root, found again on every text an edit makes: the object that holds it and the key's node. */
+type Locate = (
+  root: Node,
+) => { readonly object: Node; readonly key: Node } | undefined;
+
+/** The one `scripts` section of a root, when it is an object. */
+const sectionNode = (root: Node): Node | undefined => {
+  const section = property(root, "scripts")[0]?.children?.[1];
+  return section?.type === "object" ? section : undefined;
+};
+
+/** A key of the section itself, found by its decoded name, as `property` finds every key. */
+const sectionKey =
+  (name: string): Locate =>
+  (root) => {
+    const object = sectionNode(root);
+    const key = object === undefined ? undefined : property(object, name)[0];
+    return object === undefined || key === undefined
+      ? undefined
+      : { object, key };
+  };
+
+/** `scripts.assets.binding`, when `assets` is an object. */
+const assetsBinding: Locate = (root) => {
+  const section = sectionNode(root);
+  const assets =
+    section === undefined
+      ? undefined
+      : property(section, "assets")[0]?.children?.[1];
+  if (assets?.type !== "object") return undefined;
+  const key = property(assets, "binding")[0];
+  return key === undefined ? undefined : { object: assets, key };
+};
+
+/** A run of characters taken out of a text: from `from` up to `to`, which is not taken. Offsets of the whole text, a byte-order mark included. */
+export interface TextSpan {
+  readonly from: number;
+  readonly to: number;
+}
+
+/** The offset in the first text of the character at `offset` of a text made of it by taking out `removed` (offsets of the first text, in order). */
+const offsetBefore = (
+  offset: number,
+  removed: ReadonlyArray<TextSpan>,
+): number => {
+  let at = offset;
+  for (const span of removed) {
+    if (span.from > at) break;
+    at += span.to - span.from;
+  }
+  return at;
+};
+
+/** `spans` with `span` among them, in order, those that meet or touch made one. */
+const withSpan = (
+  spans: ReadonlyArray<TextSpan>,
+  span: TextSpan,
+): ReadonlyArray<TextSpan> => {
+  const sorted = [...spans, span].sort((a, b) => a.from - b.from);
+  const merged: TextSpan[] = [];
+  for (const each of sorted) {
+    const last = merged.at(-1);
+    if (last !== undefined && each.from <= last.to) {
+      merged[merged.length - 1] = {
+        from: last.from,
+        to: Math.max(last.to, each.to),
+      };
+    } else {
+      merged.push(each);
+    }
+  }
+  return merged;
+};
+
+/**
+ * `body` (a text with no byte-order mark whose root is an object with one
+ * `scripts` section, an object with no key written twice) with the keys
+ * of a template's records taken out: `scripts.id`, `scripts.pullZones`,
+ * `scripts.assets.binding`, and `scripts.name` when `withName`. Each goes
+ * as `removeScriptId` takes an id out: the property, the comma that goes
+ * with it, and its line when it has one to itself. The keys are taken out
+ * last first, each found again on the text the one before left.
+ *
+ * `comment` when a comment is beside one of them, or sits where its comma
+ * would go: nothing is taken out then.
+ */
+function strippedBody(
+  body: string,
+  withName: boolean,
+):
+  | { readonly body: string; readonly spans: ReadonlyArray<TextSpan> }
+  | "comment"
+  | undefined {
+  const root = parseTree(body, [], { allowTrailingComma: true });
+  if (root === undefined) return undefined;
+  const locators = [
+    sectionKey("id"),
+    sectionKey("pullZones"),
+    assetsBinding,
+    ...(withName ? [sectionKey("name")] : []),
+  ];
+  const tokens = tokensOf(body);
+  const found = locators.flatMap((locate) => {
+    const at = locate(root);
+    return at === undefined ? [] : [{ locate, at }];
+  });
+  if (
+    found.some(({ at }) => hasCommentBeside(body, tokens, at.object, at.key))
+  ) {
+    return "comment";
+  }
+  found.sort((a, b) => b.at.key.offset - a.at.key.offset);
+  let text = body;
+  let spans: ReadonlyArray<TextSpan> = [];
+  for (const { locate } of found) {
+    const current = parseTree(text, [], { allowTrailingComma: true });
+    const at = current === undefined ? undefined : locate(current);
+    if (at === undefined) return undefined;
+    const span = removalOf(text, at.object, at.key);
+    if (span === undefined) return "comment";
+    spans = withSpan(spans, {
+      from: offsetBefore(span.from, spans),
+      to: offsetBefore(span.to - 1, spans) + 1,
+    });
+    text = `${text.slice(0, span.from)}${text.slice(span.to)}`;
+  }
+  return { body: text, spans };
+}
+
+/** Why the records of a template cannot be taken out of a text. */
+export type TemplateRecordsBlock =
+  /** A comment is beside one of the keys, or where its comma would go. */
+  | { readonly kind: "comment" }
+  /** A key of the section, or of an object or a list element in it, is written twice: the decoder's own issue for it. */
+  | {
+      readonly kind: "key-twice";
+      readonly issue: Extract<ScriptsConfigIssue, { code: "duplicate-key" }>;
+    }
+  /** The file has `scripts` twice. */
+  | { readonly kind: "scripts-twice" }
+  /** A value of the records is nested deeper than it can be walked. */
+  | { readonly kind: "too-deep" };
+
+/**
+ * The records a template's `bunny.jsonc` holds of its own account, read
+ * leniently: from every `scripts` section the file writes, whether or not
+ * it decodes, and from every time a key is written. Each value is the
+ * file's own, as written: escape it before printing.
+ */
+export interface TemplateRecords {
+  /** What the last `scripts` key holds: none, an object, or something else. */
+  readonly section: "absent" | "object" | "not-object";
+  /** Every `scripts.id`. */
+  readonly ids: ReadonlyArray<unknown>;
+  /** How many `scripts.pullZones` keys there are. */
+  readonly zoneLists: number;
+  /** How many zones they list, together: the elements of each list, and one for a value that is not a list. */
+  readonly zones: number;
+  /** Every `scripts.assets.binding`, in every `assets` that is an object. */
+  readonly bindings: ReadonlyArray<unknown>;
+  /** Every `scripts.name`. */
+  readonly names: ReadonlyArray<unknown>;
+  /** Why the records cannot be taken out, when they cannot. */
+  readonly blocked?: TemplateRecordsBlock;
+  /** Whether a comment is beside `scripts.name`, so that the name cannot be taken out though the records can. False when the records cannot be, or there is no name. */
+  readonly nameCommented: boolean;
+}
+
+/**
+ * The records a template's `bunny.jsonc` holds of its account, and what
+ * blocks taking them out, or nothing when the text is not a JSONC object
+ * (blank, broken, or another value).
+ *
+ * The keys are reached by the section's fixed paths alone, through
+ * `property` at each level, so a key is matched by its decoded name: an
+ * escaped `"id"` is `id`. A value is read only through `walked`; a key
+ * written twice is found by the decoder's own check. Nothing here recurses
+ * over the file's nodes. A stack that overflows is `too-deep`; nothing
+ * else is caught.
+ */
+export function templateRecordsOf(text: string): TemplateRecords | undefined {
+  const empty = {
+    ids: [],
+    zoneLists: 0,
+    zones: 0,
+    bindings: [],
+    names: [],
+    nameCommented: false,
+  };
+  try {
+    const read = rootOf(text);
+    if (read.kind !== "object") return undefined;
+    const sections = property(read.root, "scripts");
+    const last = sections.at(-1)?.children?.[1];
+    const section =
+      last === undefined
+        ? "absent"
+        : last.type === "object"
+          ? "object"
+          : "not-object";
+    let deep = false;
+    const walkedValue = (node: Node | undefined): unknown => {
+      if (node === undefined) return undefined;
+      const held = walked(node);
+      if (held === undefined) deep = true;
+      return held?.value;
+    };
+    const ids: unknown[] = [];
+    const bindings: unknown[] = [];
+    const names: unknown[] = [];
+    let zoneLists = 0;
+    let zones = 0;
+    for (const each of sections) {
+      const object = each.children?.[1];
+      if (object?.type !== "object") continue;
+      // A section nested deeper than its value can be walked: what blocks it, as the decoder finds it.
+      if (walked(object) === undefined) deep = true;
+      for (const key of property(object, "id"))
+        ids.push(walkedValue(key.children?.[1]));
+      for (const key of property(object, "name")) {
+        names.push(walkedValue(key.children?.[1]));
+      }
+      for (const key of property(object, "pullZones")) {
+        const list = key.children?.[1];
+        zoneLists += 1;
+        zones += list?.type === "array" ? (list.children ?? []).length : 1;
+      }
+      for (const key of property(object, "assets")) {
+        const assets = key.children?.[1];
+        if (assets?.type !== "object") continue;
+        for (const binding of property(assets, "binding")) {
+          bindings.push(walkedValue(binding.children?.[1]));
+        }
+      }
+    }
+    const held = { section, ids, zoneLists, zones, bindings, names } as const;
+    if (sections.length > 1) {
+      return {
+        ...held,
+        blocked: { kind: "scripts-twice" },
+        nameCommented: false,
+      };
+    }
+    const twice =
+      last?.type === "object"
+        ? duplicates(last, "scripts", knownByTable)[0]
+        : undefined;
+    if (twice !== undefined && twice.code === "duplicate-key") {
+      return {
+        ...held,
+        blocked: { kind: "key-twice", issue: twice },
+        nameCommented: false,
+      };
+    }
+    if (deep) {
+      return { ...held, blocked: { kind: "too-deep" }, nameCommented: false };
+    }
+    if (section !== "object") return { ...held, nameCommented: false };
+    const body = withoutMark(text);
+    if (strippedBody(body, false) === "comment") {
+      return { ...held, blocked: { kind: "comment" }, nameCommented: false };
+    }
+    return {
+      ...held,
+      nameCommented: names.length > 0 && strippedBody(body, true) === "comment",
+    };
+  } catch (cause) {
+    if (cause instanceof RangeError) {
+      return { ...empty, section: "object", blocked: { kind: "too-deep" } };
+    }
+    throw cause;
+  }
+}
+
+/** A text with a template's records taken out, and the runs that were taken out of it, in order. */
+export interface TemplateRecordsRemoved {
+  readonly text: string;
+  readonly spans: ReadonlyArray<TextSpan>;
+}
+
+/** A section's value with a template's records taken out: `id`, `pullZones`, `assets.binding`, and `name` unless it is the text `keep.name`. */
+function apartFromRecords(
+  value: unknown,
+  keep: { readonly name?: string },
+): unknown {
+  if (!isRecord(value)) return value;
+  const { id: _id, pullZones: _pullZones, name, ...rest } = value;
+  const section: Record<string, unknown> = { ...rest };
+  if (
+    Object.hasOwn(value, "name") &&
+    typeof name === "string" &&
+    name === keep.name
+  ) {
+    section.name = name;
+  }
+  if (isRecord(section.assets)) {
+    const { binding: _binding, ...assets } = section.assets;
+    section.assets = assets;
+  }
+  return section;
+}
+
+/** Whether a text names no record of an account in any `scripts` it writes, by the lenient reader, and none where the decoder reads its section. */
+const namesNoRecord = (text: string): boolean => {
+  const read = templateRecordsOf(text);
+  if (
+    read === undefined ||
+    read.ids.length > 0 ||
+    read.zoneLists > 0 ||
+    read.bindings.length > 0
+  ) {
+    return false;
+  }
+  const decoded = decodeScriptsConfig(text);
+  return (
+    decoded.kind !== "config" ||
+    (decoded.value.id === undefined &&
+      decoded.value.pullZones === undefined &&
+      decoded.value.assets?.binding === undefined)
+  );
+};
+
+/**
+ * Whether `removed` is `original` with a template's records taken out and
+ * nothing else done. The law of `withoutTemplateRecords`, held against
+ * edits that function never makes:
+ *
+ * - `original` is a JSONC object with at most one `scripts`, which, when
+ *   there, is an object in which no key is written twice;
+ * - `removed.text` is `original` with exactly the runs `removed.spans`
+ *   says taken out (in order, apart, none empty, each inside the section:
+ *   none at all when there is no section), and every comment of
+ *   `original` is in it, in order;
+ * - its section's value is `original`'s without `id`, `pullZones` and
+ *   `assets.binding`, and without `name` unless that is the text
+ *   `keep.name`. Only the section is walked: a value nested deep elsewhere
+ *   in the file is neither read nor compared, and is kept by the spans;
+ * - it names no record of an account: none in any `scripts` it writes, by
+ *   the lenient reader, and none where the decoder reads its section.
+ */
+export function isTemplateRecordsRemovalOf(
+  original: string,
+  removed: TemplateRecordsRemoved,
+  keep: { readonly name?: string },
+): boolean {
+  try {
+    const read = rootOf(original);
+    if (read.kind !== "object") return false;
+    const sections = property(read.root, "scripts");
+    if (sections.length > 1) return false;
+    const section = sections[0]?.children?.[1];
+    if (
+      section !== undefined &&
+      (section.type !== "object" ||
+        duplicates(section, "scripts", knownByTable).length > 0)
+    ) {
+      return false;
+    }
+    const mark = original.length - withoutMark(original).length;
+    // Where the section's value is in `original`; nothing may be taken out of the file outside it.
+    const inside =
+      section === undefined
+        ? undefined
+        : {
+            from: mark + section.offset,
+            to: mark + section.offset + section.length,
+          };
+    let at = 0;
+    let edited = "";
+    for (const span of removed.spans) {
+      if (
+        inside === undefined ||
+        !Number.isSafeInteger(span.from) ||
+        !Number.isSafeInteger(span.to) ||
+        span.from < at ||
+        span.to <= span.from ||
+        span.from < inside.from ||
+        span.to > inside.to
+      ) {
+        return false;
+      }
+      edited += original.slice(at, span.from);
+      at = span.to;
+    }
+    edited += original.slice(at);
+    if (edited !== removed.text) return false;
+    if (
+      !sameList(
+        commentsOf(withoutMark(original)),
+        commentsOf(withoutMark(edited)),
+      )
+    ) {
+      return false;
+    }
+    if (section !== undefined) {
+      const root = parseTree(withoutMark(edited), [], {
+        allowTrailingComma: true,
+      });
+      const after = root === undefined ? undefined : sectionNode(root);
+      const before = walked(section);
+      const now = after === undefined ? undefined : walked(after);
+      if (
+        before === undefined ||
+        now === undefined ||
+        !sameValue(now.value, apartFromRecords(before.value, keep))
+      ) {
+        return false;
+      }
+    }
+    return namesNoRecord(edited);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `text` with a template's records of its account taken out: every
+ * `scripts.id`, `scripts.pullZones` and `scripts.assets.binding`, and
+ * `scripts.name` unless it is the text `keep.name`. A new project keeps
+ * nothing that names the template's script or zones, and is named after
+ * its own directory.
+ *
+ * It works on a root and one `scripts`, both objects, whether or not the
+ * section decodes. Each key goes in one deletion, with its comma and, when
+ * it has one to itself, its line; every other byte stays. A text with no
+ * section is answered as it is, with no span.
+ *
+ * Nothing when that cannot be done: the text is not a JSONC object;
+ * `scripts` is written twice or is not an object; a key of the section is
+ * written twice, as the decoder reports it, in `assets` and in the
+ * `pullZones` elements too; a comment is beside a key to take out, or
+ * where its comma would go; the name is nested too deep to compare. What
+ * it answers always satisfies `isTemplateRecordsRemovalOf`: it checks, so
+ * no caller has to. Never throws.
+ */
+export function withoutTemplateRecords(
+  text: string,
+  keep: { readonly name?: string },
+): TemplateRecordsRemoved | undefined {
+  try {
+    const read = rootOf(text);
+    if (read.kind !== "object") return undefined;
+    const sections = property(read.root, "scripts");
+    if (sections.length > 1) return undefined;
+    const section = sections[0]?.children?.[1];
+    if (section === undefined) return { text, spans: [] };
+    if (section.type !== "object") return undefined;
+    if (duplicates(section, "scripts", knownByTable).length > 0) {
+      return undefined;
+    }
+    const name = property(section, "name")[0]?.children?.[1];
+    let withName = false;
+    if (name !== undefined) {
+      const held = walked(name);
+      if (held === undefined) return undefined;
+      withName = !(typeof held.value === "string" && held.value === keep.name);
+    }
+    const mark = text.length - withoutMark(text).length;
+    const stripped = strippedBody(withoutMark(text), withName);
+    if (stripped === undefined || stripped === "comment") return undefined;
+    const removed = {
+      text: `${text.slice(0, mark)}${stripped.body}`,
+      spans: stripped.spans.map((span) => ({
+        from: span.from + mark,
+        to: span.to + mark,
+      })),
+    };
+    return isTemplateRecordsRemovalOf(text, removed, keep)
+      ? removed
       : undefined;
   } catch {
     return undefined;

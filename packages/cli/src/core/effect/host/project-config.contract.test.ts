@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import {
+  appendFileSync,
   chmodSync,
+  constants,
   fstatSync,
   linkSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
+  readSync,
   renameSync,
   rmSync,
   statSync,
@@ -15,8 +20,12 @@ import {
   writeFileSync,
   writeSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { PROJECT_CONFIG_FILE } from "@bunny.net/effect-kit";
+import {
+  PROJECT_CONFIG_FILE,
+  PROJECT_CONFIG_READ_LIMIT,
+} from "@bunny.net/effect-kit";
 import {
   type ProjectConfigSubject,
   projectConfigContract,
@@ -25,7 +34,7 @@ import {
 } from "@bunny.net/effect-kit/testing";
 import { Effect, Either, Exit, Option, type Scope } from "effect";
 import { temporaryDirectory } from "@/core/effect/testing/temporary-directory.ts";
-import { liveProjectConfig } from "./project-config.ts";
+import { liveProjectConfig, type ProjectConfigHost } from "./project-config.ts";
 
 const ME = process.getuid?.() ?? 0;
 
@@ -67,6 +76,11 @@ const onDisk: Effect.Effect<ProjectConfigSubject, never, Scope.Scope> =
         Effect.sync(() => {
           chmodSync(nested, 0o555);
           return "EACCES";
+        }),
+      plantLink: (path, target) =>
+        Effect.sync(() => {
+          rmSync(path, { recursive: true, force: true });
+          symlinkSync(target, path);
         }),
     };
   });
@@ -865,4 +879,268 @@ describe("liveProjectConfig: createHere and creatableHere, on the system's own f
         expect(statSync(file).mode).toBe(mode);
       }),
     ));
+});
+
+describe("liveProjectConfig: readPlainIn and readAbove, on the system's own files", () => {
+  /** A project directory with its `bunny.jsonc`, and the service on it with the host's seams handed in. */
+  const plainProject = (
+    host: Partial<ProjectConfigHost> = {},
+    text = '{ "scripts": {} }',
+  ) =>
+    Effect.gen(function* () {
+      const project = yield* temporaryDirectory("project-config-plain");
+      const file = join(project, PROJECT_CONFIG_FILE);
+      writeFileSync(file, text);
+      return {
+        project,
+        file,
+        config: liveProjectConfig({ cwd: () => project, ...host }),
+      };
+    });
+
+  /** Whether a descriptor is closed: the system no longer knows it. */
+  const closed = (descriptor: number): boolean => {
+    try {
+      fstatSync(descriptor);
+      return false;
+    } catch (cause) {
+      return (
+        typeof cause === "object" &&
+        cause !== null &&
+        "code" in cause &&
+        cause.code === "EBADF"
+      );
+    }
+  };
+
+  test("a link put at the name between the look and the open: refused as a link, from the open's own refusal, and the file it leads to is not read", () =>
+    scoped(
+      Effect.gen(function* () {
+        let swapped = false;
+        const opened: string[] = [];
+        const { project, file, config } = yield* plainProject({
+          open: (path, flags, mode) => {
+            if (!swapped && path.endsWith(PROJECT_CONFIG_FILE)) {
+              swapped = true;
+              const target = join(dirname(path), "theirs.jsonc");
+              writeFileSync(target, '{ "scripts": { "id": 1 } }');
+              unlinkSync(path);
+              symlinkSync(target, path);
+            }
+            opened.push(path);
+            return openSync(path, flags, mode);
+          },
+        });
+        expect(yield* Effect.flip(config.readPlainIn(project))).toMatchObject({
+          _tag: "ProjectFileNotPlain",
+          path: file,
+          why: "link",
+        });
+        // The control: the open was reached, so the refusal is the open's, not the look's.
+        expect(opened).toEqual([file]);
+      }),
+    ));
+
+  test("a named pipe put at the name between the look and the open: refused as not a file, without waiting (in a process of its own, under a timer)", async () => {
+    const project = mkdtempSync(join(tmpdir(), "bunny-project-config-fifo-"));
+    try {
+      writeFileSync(join(project, PROJECT_CONFIG_FILE), "{}");
+      const probe = `
+        import { openSync, unlinkSync } from "node:fs";
+        import { Effect } from "effect";
+        import { liveProjectConfig } from ${JSON.stringify(join(import.meta.dir, "project-config.ts"))};
+        let swapped = false;
+        const config = liveProjectConfig({
+          cwd: () => ${JSON.stringify(project)},
+          open: (path, flags, mode) => {
+            if (!swapped) {
+              swapped = true;
+              unlinkSync(path);
+              if (Bun.spawnSync(["mkfifo", path]).exitCode !== 0) throw new Error("mkfifo");
+            }
+            return openSync(path, flags, mode);
+          },
+        });
+        const failure = await Effect.runPromise(Effect.flip(config.readPlainIn(${JSON.stringify(project)})));
+        console.log(JSON.stringify({ tag: failure._tag, code: failure.code }));
+      `;
+      const child = Bun.spawn([process.execPath, "--no-install", "-e", probe], {
+        cwd: import.meta.dir,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const timer = setTimeout(() => child.kill(), 10_000);
+      const code = await child.exited;
+      clearTimeout(timer);
+      expect([code, await new Response(child.stderr).text()]).toEqual([0, ""]);
+      expect(JSON.parse(await new Response(child.stdout).text())).toEqual({
+        tag: "ProjectFileUnavailable",
+        code: "EINVAL",
+      });
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+    }
+  });
+
+  test("a file that grows past the bound after it was asked how long it is: refused, at most one byte more than the bound read", () =>
+    scoped(
+      Effect.gen(function* () {
+        const asked: number[] = [];
+        let grown = false;
+        const { project, file, config } = yield* plainProject({
+          read: (descriptor, bytes, offset, length, position) => {
+            if (!grown) {
+              grown = true;
+              appendFileSync(file, "x".repeat(PROJECT_CONFIG_READ_LIMIT));
+            }
+            asked.push(length);
+            return readSync(descriptor, bytes, offset, length, position);
+          },
+        });
+        expect(yield* Effect.flip(config.readPlainIn(project))).toMatchObject({
+          _tag: "ProjectFileNotPlain",
+          why: "too-long",
+        });
+        expect(asked[0]).toBe(PROJECT_CONFIG_READ_LIMIT + 1);
+      }),
+    ));
+
+  test("the descriptor is closed on each refusal: the fstat's, the bound's, a failed read's, and after a read that is made", () =>
+    scoped(
+      Effect.gen(function* () {
+        const cases: ReadonlyArray<
+          readonly [string, Partial<ProjectConfigHost>, string, unknown]
+        > = [
+          [
+            "what was opened is a directory",
+            {
+              open: (path, _flags, mode) =>
+                openSync(dirname(path), constants.O_RDONLY, mode),
+            },
+            '{ "scripts": {} }',
+            { _tag: "ProjectFileUnavailable", code: "EISDIR" },
+          ],
+          [
+            "the bound",
+            {},
+            "x".repeat(PROJECT_CONFIG_READ_LIMIT + 1),
+            { _tag: "ProjectFileNotPlain", why: "too-long" },
+          ],
+          [
+            "a read the system refuses",
+            {
+              read: () => {
+                throw Object.assign(new Error("io"), { code: "EIO" });
+              },
+            },
+            '{ "scripts": {} }',
+            { _tag: "ProjectFileUnavailable", code: "EIO" },
+          ],
+          ["a read that is made", {}, '{ "scripts": {} }', "read"],
+        ];
+        for (const [name, seams, text, expected] of cases) {
+          const descriptors: number[] = [];
+          const { project, config } = yield* plainProject(
+            {
+              ...seams,
+              open: (path, flags, mode) => {
+                const descriptor = (seams.open ?? openSync)(path, flags, mode);
+                descriptors.push(descriptor);
+                return descriptor;
+              },
+            },
+            text,
+          );
+          // Run and looked at in one turn: nothing else of this process opens a file between the two and is handed the same number.
+          const exit = Effect.runSyncExit(
+            Effect.either(config.readPlainIn(project)),
+          );
+          const [descriptor] = descriptors;
+          if (descriptor === undefined)
+            throw new Error(`${name}: nothing was opened`);
+          expect([name, closed(descriptor)]).toEqual([name, true]);
+          if (!Exit.isSuccess(exit)) throw new Error(`${name}: a defect`);
+          const answer = exit.value;
+          expect([
+            name,
+            Either.isRight(answer) ? "read" : answer.left,
+          ]).toMatchObject([name, expected]);
+        }
+      }),
+    ));
+
+  test("readAbove reads nothing above: a named pipe is answered by its name without waiting (in a process of its own, under a timer)", async () => {
+    const root = mkdtempSync(join(tmpdir(), "bunny-project-config-above-"));
+    try {
+      const project = join(root, "project");
+      mkdirSync(project);
+      const above = join(root, PROJECT_CONFIG_FILE);
+      if (Bun.spawnSync(["mkfifo", above]).exitCode !== 0) {
+        throw new Error("mkfifo failed");
+      }
+      const probe = `
+        import { Effect, Option } from "effect";
+        import { liveProjectConfig } from ${JSON.stringify(join(import.meta.dir, "project-config.ts"))};
+        const found = await Effect.runPromise(liveProjectConfig().readAbove(${JSON.stringify(project)}));
+        console.log(JSON.stringify(Option.getOrNull(found)));
+      `;
+      const child = Bun.spawn([process.execPath, "--no-install", "-e", probe], {
+        cwd: import.meta.dir,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const timer = setTimeout(() => child.kill(), 10_000);
+      const code = await child.exited;
+      clearTimeout(timer);
+      expect([code, await new Response(child.stderr).text()]).toEqual([0, ""]);
+      expect(JSON.parse(await new Response(child.stdout).text())).toBe(above);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // Root reads and enters what it may not: these two rows cannot fail there.
+  test.skipIf(ME === 0)(
+    "readAbove: a file nobody may read above is answered by its name",
+    () =>
+      scoped(
+        Effect.gen(function* () {
+          const root = yield* temporaryDirectory("project-config-above");
+          const project = join(root, "project");
+          mkdirSync(project);
+          const above = join(root, PROJECT_CONFIG_FILE);
+          writeFileSync(above, "{}");
+          chmodSync(above, 0o000);
+          expect(yield* liveProjectConfig().readAbove(project)).toEqual(
+            Option.some(above),
+          );
+        }),
+      ),
+  );
+
+  test.skipIf(ME === 0)(
+    "readAbove: a directory on the way that may not be entered ends the search with none, though a file is further up",
+    () =>
+      scoped(
+        Effect.gen(function* () {
+          const root = yield* temporaryDirectory("project-config-above");
+          const closedDirectory = join(root, "closed");
+          const project = join(closedDirectory, "project");
+          mkdirSync(project, { recursive: true });
+          writeFileSync(join(root, PROJECT_CONFIG_FILE), "{}");
+          chmodSync(closedDirectory, 0o000);
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => chmodSync(closedDirectory, 0o755)),
+          );
+          expect(yield* liveProjectConfig().readAbove(project)).toEqual(
+            Option.none(),
+          );
+          // The control: entered again, the one above is found.
+          chmodSync(closedDirectory, 0o755);
+          expect(yield* liveProjectConfig().readAbove(project)).toEqual(
+            Option.some(join(root, PROJECT_CONFIG_FILE)),
+          );
+        }),
+      ),
+  );
 });

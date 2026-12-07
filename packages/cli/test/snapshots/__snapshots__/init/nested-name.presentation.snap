@@ -1,0 +1,13 @@
+scenario: init/nested-name
+
+--- stdout
+
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ a/bunny.jsonc is not used in a/b: a/b now has its own bunny.jsonc.
+✓ Initialized git repository.
+✓ Project created in a/b
+  cd a/b
+
+--- end

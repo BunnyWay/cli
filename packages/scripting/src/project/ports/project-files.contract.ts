@@ -1,6 +1,11 @@
 import { expect } from "bun:test";
+import {
+  PLAIN_FILE_LIMIT,
+  PROJECT_CONFIG_READ_LIMIT,
+} from "@bunny.net/effect-kit";
 import { defineContract } from "@bunny.net/effect-kit/testing";
 import { Effect, Option } from "effect";
+import { NESTED_BUDGET, type NestedFile } from "../domain/nested.ts";
 import type { FetchedProject } from "../domain/scaffold.ts";
 import type { ProjectFilesService } from "./project-files.ts";
 
@@ -115,20 +120,30 @@ export const projectFilesContract = defineContract<ProjectFilesSubject>(
           );
         }),
 
-    "a project this package did not make is a defect for strip, discard and ignore: nothing is removed or written":
+    "a project this package did not make is a defect for strip, discard, ignore and filesBelow: nothing is removed, written or read":
       (s) =>
         Effect.gen(function* () {
           yield* s.plantFile(s.join(s.outside, "keep"), "untouched");
+          yield* s.plantFile(
+            s.join(s.outside, "below", "bunny.jsonc"),
+            '{ "scripts": { "id": 1 } }',
+          );
           // Type-checks without a cast: the compiler refuses a spread and not `Object.assign`.
           const moved = Object.assign({}, s.project, { directory: s.outside });
+          const judged: string[] = [];
           for (const act of [
             s.files.strip(moved, ["keep"]),
             s.files.discard(moved),
             s.files.ignore(moved, ".bunny/"),
+            s.files.filesBelow(moved, (file) => {
+              judged.push(file.path);
+              return Option.some(file.path);
+            }),
           ]) {
             const exit = yield* Effect.exit(act);
             expect(exit._tag === "Failure" && exit.cause._tag).toBe("Die");
           }
+          expect(judged).toEqual([]);
           expect(yield* s.read(s.join(s.outside, "keep"))).toEqual(
             Option.some("untouched"),
           );
@@ -207,6 +222,178 @@ export const projectFilesContract = defineContract<ProjectFilesSubject>(
             Option.some("untouched"),
           );
           expect(yield* s.present(s.join(s.outside, "not-yet"))).toBe(false);
+        }),
+
+    "filesBelow answers the bunny.jsonc and the link file of each directory below, nearest first, with their text; not the project's own":
+      (s) =>
+        Effect.gen(function* () {
+          const root = s.project.directory;
+          yield* s.plantFile(s.join(root, "bunny.jsonc"), "root");
+          yield* s.plantFile(s.join(root, ".bunny", "script.json"), "root");
+          yield* s.plantFile(s.join(root, "worker", "bunny.jsonc"), "worker");
+          yield* s.plantFile(
+            s.join(root, "worker", ".bunny", "script.json"),
+            "worker link",
+          );
+          yield* s.plantFile(
+            s.join(root, "apps", "edge", "bunny.jsonc"),
+            "edge",
+          );
+          const shown = (file: NestedFile) => [
+            file.kind,
+            file.path,
+            file.directory,
+            file.text,
+          ];
+          const walk = yield* s.files.filesBelow(s.project, (file) =>
+            Option.some(shown(file)),
+          );
+          expect(walk.cut).toBe(false);
+          expect(walk.found).toEqual([
+            [
+              "config",
+              s.join(root, "worker", "bunny.jsonc"),
+              s.join(root, "worker"),
+              "worker",
+            ],
+            [
+              "link",
+              s.join(root, "worker", ".bunny", "script.json"),
+              s.join(root, "worker"),
+              "worker link",
+            ],
+            [
+              "config",
+              s.join(root, "apps", "edge", "bunny.jsonc"),
+              s.join(root, "apps", "edge"),
+              "edge",
+            ],
+          ]);
+        }),
+
+    "filesBelow does not enter node_modules or .git, follows no link, and reads no file over its bound":
+      (s) =>
+        Effect.gen(function* () {
+          const root = s.project.directory;
+          yield* s.plantFile(
+            s.join(root, "node_modules", "dep", "bunny.jsonc"),
+            "dep",
+          );
+          yield* s.plantFile(s.join(root, "a", ".git", "bunny.jsonc"), "git");
+          yield* s.plantFile(s.join(s.outside, "far", "bunny.jsonc"), "far");
+          yield* s.plantFile(
+            s.join(s.outside, "far", ".bunny", "script.json"),
+            "far link",
+          );
+          // A directory that is a link, a file that is a link, and a .bunny that is a link.
+          yield* s.plantLink(s.join(root, "linked"), s.join(s.outside, "far"));
+          yield* s.plantLink(
+            s.join(root, "b", "bunny.jsonc"),
+            s.join(s.outside, "far", "bunny.jsonc"),
+          );
+          yield* s.plantLink(
+            s.join(root, "b", ".bunny"),
+            s.join(s.outside, "far", ".bunny"),
+          );
+          yield* s.plantLink(
+            s.join(root, "c", ".bunny", "script.json"),
+            s.join(s.outside, "far", ".bunny", "script.json"),
+          );
+          // One byte over each bound, and each bound exactly.
+          yield* s.plantFile(
+            s.join(root, "d", "bunny.jsonc"),
+            "x".repeat(PROJECT_CONFIG_READ_LIMIT + 1),
+          );
+          yield* s.plantFile(
+            s.join(root, "d", ".bunny", "script.json"),
+            "x".repeat(PLAIN_FILE_LIMIT + 1),
+          );
+          yield* s.plantFile(
+            s.join(root, "e", "bunny.jsonc"),
+            "x".repeat(PROJECT_CONFIG_READ_LIMIT),
+          );
+          yield* s.plantFile(
+            s.join(root, "e", ".bunny", "script.json"),
+            "x".repeat(PLAIN_FILE_LIMIT),
+          );
+          const walk = yield* s.files.filesBelow(s.project, (file) =>
+            Option.some([file.kind, file.path, file.text.length]),
+          );
+          expect(walk.cut).toBe(false);
+          expect(walk.found).toEqual([
+            [
+              "config",
+              s.join(root, "e", "bunny.jsonc"),
+              PROJECT_CONFIG_READ_LIMIT,
+            ],
+            [
+              "link",
+              s.join(root, "e", ".bunny", "script.json"),
+              PLAIN_FILE_LIMIT,
+            ],
+          ]);
+        }),
+
+    "filesBelow hands each file to its judge as it is read and keeps what the judge answers; past NESTED_BUDGET bytes read it stops and answers cut":
+      (s) =>
+        Effect.gen(function* () {
+          const root = s.project.directory;
+          // Over its own bound: passed over, and not counted.
+          yield* s.plantFile(
+            s.join(root, "0", "bunny.jsonc"),
+            "x".repeat(PROJECT_CONFIG_READ_LIMIT + 1),
+          );
+          // Eight files at the bound make the budget exactly: all are read.
+          const full = ["a", "b", "c", "d", "e", "f", "g", "h"];
+          expect(full.length * PROJECT_CONFIG_READ_LIMIT).toBe(NESTED_BUDGET);
+          for (const name of full) {
+            yield* s.plantFile(
+              s.join(root, name, "bunny.jsonc"),
+              "x".repeat(PROJECT_CONFIG_READ_LIMIT),
+            );
+          }
+          // One byte more than what remains: the walk stops here.
+          yield* s.plantFile(s.join(root, "i", "bunny.jsonc"), "y");
+          yield* s.plantFile(s.join(root, "j", "bunny.jsonc"), "z");
+          const at = (name: string) => s.join(root, name, "bunny.jsonc");
+          const judged: string[] = [];
+          const walk = yield* s.files.filesBelow(s.project, (file) => {
+            judged.push(file.path);
+            return file.path === at("c")
+              ? Option.none()
+              : Option.some(file.text.length);
+          });
+          expect(judged).toEqual(full.map(at));
+          expect(walk.found).toEqual(
+            Array.from(
+              { length: full.length - 1 },
+              () => PROJECT_CONFIG_READ_LIMIT,
+            ),
+          );
+          expect(walk.cut).toBe(true);
+        }),
+
+    "filesBelow counts NESTED_BUDGET in bytes, not characters: eight files of two-byte text at the bound spend it, and the ninth is not read":
+      (s) =>
+        Effect.gen(function* () {
+          const root = s.project.directory;
+          // "é" is two bytes in UTF-8: each file is at its bound in bytes, and holds half as many characters.
+          const text = "é".repeat(PROJECT_CONFIG_READ_LIMIT / 2);
+          expect(new TextEncoder().encode(text).length).toBe(
+            PROJECT_CONFIG_READ_LIMIT,
+          );
+          const full = ["a", "b", "c", "d", "e", "f", "g", "h"];
+          for (const name of full) {
+            yield* s.plantFile(s.join(root, name, "bunny.jsonc"), text);
+          }
+          yield* s.plantFile(s.join(root, "i", "bunny.jsonc"), "y");
+          const walk = yield* s.files.filesBelow(s.project, (file) =>
+            Option.some(file.text.length),
+          );
+          expect(walk.found).toEqual(
+            full.map(() => PROJECT_CONFIG_READ_LIMIT / 2),
+          );
+          expect(walk.cut).toBe(true);
         }),
 
     "ignore follows a .gitignore that is a link inside the project": (s) =>

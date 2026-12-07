@@ -3,6 +3,7 @@ import {
   atTerminal,
   creation,
   fault,
+  INIT_DEFAULTS_CONFIG,
   LINKED_GAMMA,
   spawned,
 } from "./helpers.ts";
@@ -58,6 +59,18 @@ const APPS_ONLY = {
 };
 
 export const createScenarios = [
+  spawned(
+    "create/after-init",
+    "scripts create",
+    "In a project `init` made (seeded with the `bunny.jsonc` `init/defaults` records): the script is named after the directory `init` was given, with its type, and the section gains the id and the zone.",
+    { files: { "bunny.jsonc": INIT_DEFAULTS_CONFIG } },
+  ),
+  spawned(
+    "create/after-init-json",
+    "scripts create --output json",
+    "The same under JSON.",
+    { files: { "bunny.jsonc": INIT_DEFAULTS_CONFIG } },
+  ),
   spawned(
     "create/standalone",
     "scripts create my-script --type standalone",

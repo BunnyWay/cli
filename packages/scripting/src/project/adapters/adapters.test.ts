@@ -1,11 +1,19 @@
 import { describe, expect } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { effectTest, memoryProcessRunner } from "@bunny.net/effect-kit/testing";
-import { Effect, Option } from "effect";
-import type { PackageManager } from "../domain/scaffold.ts";
-import { customTemplate } from "../domain/template.ts";
+import { Effect, Exit, Option } from "effect";
+import { fetchedProject, type PackageManager } from "../domain/scaffold.ts";
+import { customTemplate, defaultTemplate } from "../domain/template.ts";
+import { fsProjectFiles } from "./fs-project-files.ts";
 import { gitTemplateSource } from "./git-template-source.ts";
 import {
   lockfileManager,
@@ -194,3 +202,79 @@ describe("gitTemplateSource: what git is asked", () => {
       }),
   );
 });
+
+/**
+ * What the contract cannot hold, since an in-memory tree has no
+ * permissions and no FIFO: `filesBelow` on a real disk passes over what it
+ * cannot list or read, and never fails. A FIFO at each name is
+ * passed over by its look before the open, so nothing waits on one.
+ */
+describe.skipIf(process.getuid?.() === 0)(
+  "fsProjectFiles.filesBelow: a hostile tree on disk",
+  () => {
+    const fifo = (path: string) => {
+      if (Bun.spawnSync(["mkfifo", path]).exitCode !== 0) {
+        throw new Error("mkfifo failed");
+      }
+    };
+    effectTest(
+      "a directory that cannot be listed and a FIFO at each name are passed over; the plain file beside them is found",
+      () =>
+        Effect.gen(function* () {
+          const root = join(yield* temporary, "project");
+          const locked = join(root, "locked");
+          // Unlocked again before the sandbox is removed.
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => chmodSync(locked, 0o700)),
+          );
+          mkdirSync(locked, { recursive: true });
+          writeFileSync(join(locked, "bunny.jsonc"), "{}");
+          chmodSync(locked, 0o000);
+          mkdirSync(join(root, "x"), { recursive: true });
+          fifo(join(root, "x", "bunny.jsonc"));
+          mkdirSync(join(root, "y", ".bunny"), { recursive: true });
+          fifo(join(root, "y", ".bunny", "script.json"));
+          mkdirSync(join(root, "ok"), { recursive: true });
+          writeFileSync(join(root, "ok", "bunny.jsonc"), "{}");
+          const walk = yield* fsProjectFiles.filesBelow(
+            fetchedProject(root, defaultTemplate("standalone")),
+            (file) => Option.some([file.kind, file.path, file.text]),
+          );
+          expect(walk).toEqual({
+            found: [["config", join(root, "ok", "bunny.jsonc"), "{}"]],
+            cut: false,
+          });
+        }),
+    );
+
+    // Ctrl-C's handler is JavaScript: it runs only when the walk gives the event loop a turn. The abort is queued as the handler would be, behind the walk's own work.
+    effectTest(
+      "an interrupt sent while a file is judged ends the walk before the next directory",
+      () =>
+        Effect.gen(function* () {
+          const root = join(yield* temporary, "project");
+          for (const name of ["a", "b", "c"]) {
+            mkdirSync(join(root, name), { recursive: true });
+            writeFileSync(join(root, name, "bunny.jsonc"), "{}");
+          }
+          const interrupt = new AbortController();
+          const judged: string[] = [];
+          const exit = yield* Effect.promise(() =>
+            Effect.runPromiseExit(
+              fsProjectFiles.filesBelow(
+                fetchedProject(root, defaultTemplate("standalone")),
+                (file) => {
+                  judged.push(file.path);
+                  setImmediate(() => interrupt.abort());
+                  return Option.some(file.path);
+                },
+              ),
+              { signal: interrupt.signal },
+            ),
+          );
+          expect(Exit.isInterrupted(exit)).toBe(true);
+          expect(judged).toEqual([join(root, "a", "bunny.jsonc")]);
+        }),
+    );
+  },
+);

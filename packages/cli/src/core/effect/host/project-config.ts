@@ -7,15 +7,18 @@ import {
   lstatSync,
   openSync,
   readFileSync,
+  readSync,
   statSync,
   writeSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import {
   handedOut,
   PROJECT_CONFIG_FILE,
+  PROJECT_CONFIG_READ_LIMIT,
   type ProjectConfigFile,
   type ProjectConfigService,
+  ProjectFileNotPlain,
   ProjectFileUnavailable,
 } from "@bunny.net/effect-kit";
 import { Effect, Either, Option } from "effect";
@@ -35,11 +38,32 @@ export interface ProjectConfigHost {
     length: number,
     position: number,
   ) => number;
+  /**
+   * Opens a path and answers its descriptor. `openSync`. Every open of the
+   * service goes through it, so that a test can put something else at the
+   * name between a look and the open, and see what the open's flags make
+   * of it.
+   */
+  readonly open: (path: string, flags: number, mode?: number) => number;
+  /**
+   * Reads bytes from an open file at a position and answers how many it
+   * read. `readSync`. `readPlainIn` reads through it, so that a test can
+   * grow a file after it was asked how long it is, or fail the read.
+   */
+  readonly read: (
+    descriptor: number,
+    bytes: Uint8Array,
+    offset: number,
+    length: number,
+    position: number,
+  ) => number;
 }
 
 const HOST: ProjectConfigHost = {
   cwd: () => process.cwd(),
   write: writeSync,
+  open: (path, flags, mode) => openSync(path, flags, mode),
+  read: readSync,
 };
 
 /**
@@ -50,6 +74,24 @@ const HOST: ProjectConfigHost = {
  */
 const REWRITE =
   constants.O_RDWR | (constants.O_NONBLOCK ?? 0) | (constants.O_NOCTTY ?? 0);
+
+/**
+ * How a file that no link may lead to is opened to be rewritten (one from
+ * `readPlainIn`, `createIn` or `createHere`): as `REWRITE`, and with no
+ * link followed, so a link put at the name since is the open's `ELOOP`.
+ * `O_NONBLOCK` is held here by reading only: `O_RDWR` opens a pipe without
+ * waiting, with the flag or without it (measured on macOS, 2026-12-04).
+ * `O_NOCTTY` is held by reading only on every open: no test can put a
+ * terminal at the name.
+ */
+const REWRITE_NO_LINK = REWRITE | (constants.O_NOFOLLOW ?? 0);
+
+/** How `readPlainIn` opens: read-only, with no link followed, without waiting on something that is not a file, and without taking a terminal as the process's own, where the system has the flags. */
+const READ_NO_LINK =
+  constants.O_RDONLY |
+  (constants.O_NOFOLLOW ?? 0) |
+  (constants.O_NONBLOCK ?? 0) |
+  (constants.O_NOCTTY ?? 0);
 
 /**
  * What the name is, without opening it: nothing has it; it cannot be used
@@ -71,12 +113,25 @@ const nameAt = (
   return target.facts.isFile() ? { is: "file" } : { refused: "EINVAL" };
 };
 
-/** Why the file a read answered cannot be written now, as a code, or nothing when it can be tried. Nothing under the name any more is a refusal here. */
-const refusalOf = (path: string): string | undefined => {
-  const name = nameAt(path);
+/** Why the file a read answered cannot be written now, as a code, or nothing when it can be tried. Nothing under the name any more is a refusal here. For a file no link may lead to, the name itself is asked, and a link there is `ELOOP`, as the open would say. */
+const refusalOf = (known: Remembered): string | undefined => {
+  if (known.nofollow) {
+    const name = look(() => lstatSync(known.path));
+    if ("code" in name) return ABSENT.has(name.code) ? "ENOENT" : name.code;
+    if (name.facts.isSymbolicLink()) return "ELOOP";
+    if (name.facts.isDirectory()) return "EISDIR";
+    return name.facts.isFile() ? undefined : "EINVAL";
+  }
+  const name = nameAt(known.path);
   if ("refused" in name) return name.refused;
   return name.is === "absent" ? "ENOENT" : undefined;
 };
+
+/** What the service remembers of a file it handed out: where its name is, and whether a link may lead from that name to the file. */
+interface Remembered {
+  readonly path: string;
+  readonly nofollow: boolean;
+}
 
 /**
  * Write `bytes` to an open file from its start, each write at the place
@@ -102,9 +157,14 @@ const writeWhole = (
 /**
  * How a new file is opened: made and opened for writing in one step, which
  * fails when anything has the name (`O_WRONLY | O_CREAT | O_EXCL`). A
- * symbolic link of that name is not followed: it has the name.
+ * symbolic link of that name is not followed: it has the name. And without
+ * taking a terminal as the process's own, where the system has the flag.
  */
-const CREATE = "wx";
+const CREATE =
+  constants.O_WRONLY |
+  constants.O_CREAT |
+  constants.O_EXCL |
+  (constants.O_NOCTTY ?? 0);
 
 /** The mode a new `bunny.jsonc` is asked for; the process's umask takes its part of it. */
 const CREATE_MODE = 0o666;
@@ -144,16 +204,43 @@ const CREATE_MODE = 0o666;
  * whether anything has the name, and makes nothing. Both read the working
  * directory inside `look`: `process.cwd()` throws when the directory is
  * gone, and that is a failure of the file, not a defect.
+ *
+ * `readPlainIn` reads `<directory>/bunny.jsonc` and nothing else: it asks
+ * the name itself (`lstat`) and refuses a link, then opens it once with
+ * no link followed (`O_NOFOLLOW`), without waiting (`O_NONBLOCK`) and
+ * without taking a terminal (`O_NOCTTY`), asks the descriptor again
+ * (`fstat`), and reads at most one byte more than the bound, closing the
+ * descriptor on every path. `createIn` is `createHere` in a directory
+ * handed in; `createHere` is `createIn` of the working directory. Both
+ * remember their file, as `readPlainIn` does, as one no link may lead to:
+ * `rewrite` then looks at nothing first and opens it with `O_NOFOLLOW`, so
+ * a link put there since is its `ELOOP`. `readAbove` asks each name above
+ * with `lstat` alone and reads nothing. These use `node:fs`'s descriptors,
+ * under `CLAUDE.md`'s "where applicable": `Bun.file` has no open that
+ * refuses a link, no `fstat` and no bounded read.
+ *
+ * Held by reading only, as no test can stage them: `O_NONBLOCK` on the
+ * rewrite of a file no link may lead to (`O_RDWR` opens a pipe without
+ * waiting either way), and `O_NOCTTY` on every open.
  */
 export const liveProjectConfig = (
   host: Partial<ProjectConfigHost> = {},
 ): ProjectConfigService => {
-  const { cwd, write } = { ...HOST, ...host };
-  const handed = handedOut<ProjectConfigFile, string>();
+  const { cwd, write, open, read } = { ...HOST, ...host };
+  const handed = handedOut<ProjectConfigFile, Remembered>();
   const refused = (path: string, code: string) =>
     Effect.fail(new ProjectFileUnavailable({ path, operation: "write", code }));
   const unavailable = (path: string, code: string) =>
     Effect.fail(new ProjectFileUnavailable({ path, operation: "read", code }));
+  const notPlain = (path: string, why: ProjectFileNotPlain["why"]) =>
+    Effect.fail(new ProjectFileNotPlain({ path, why }));
+  /** A directory handed in must be absolute: a relative one would be taken from wherever the process is, which is the caller's bug. */
+  const absolute = (directory: string, method: string) =>
+    isAbsolute(directory)
+      ? Effect.void
+      : Effect.dieMessage(
+          `ProjectConfig.${method} was handed a relative directory.`,
+        );
   /** The file of that name in `directory`, looked at and then read, and handed out; a failure when it is there and cannot be read; nothing when nothing there has the name. */
   const fileIn = (
     directory: string,
@@ -167,11 +254,64 @@ export const liveProjectConfig = (
     try {
       const text = readFileSync(path, "utf8");
       return Effect.succeed(
-        Option.some(handed.remember(Object.freeze({ text, path }), path)),
+        Option.some(
+          handed.remember(Object.freeze({ text, path }), {
+            path,
+            nofollow: false,
+          }),
+        ),
       );
     } catch (cause) {
       return unavailable(path, codeOf(cause));
     }
+  };
+  /** Whether a file can be made in `directory` as `bunny.jsonc`, asked of the system now. */
+  const creatable = (directory: string) => {
+    const path = join(directory, PROJECT_CONFIG_FILE);
+    const asked = look(() =>
+      accessSync(directory, constants.W_OK | constants.X_OK),
+    );
+    if ("code" in asked) return refused(path, asked.code);
+    // The name itself, never where it leads: a link to nothing has the name.
+    const name = look(() => lstatSync(path));
+    if (!("code" in name)) return refused(path, "EEXIST");
+    return ABSENT.has(name.code) ? Effect.void : refused(path, name.code);
+  };
+  /** Make `bunny.jsonc` in `directory` with `text`, in one exclusive opening, and hand it out as a file no link may lead to. */
+  const created = (
+    directory: string,
+    text: string,
+  ): Effect.Effect<ProjectConfigFile, ProjectFileUnavailable> => {
+    const path = join(directory, PROJECT_CONFIG_FILE);
+    // One open that makes the name or fails: nothing is looked at first, so nothing can take the name between a look and this.
+    const opened = look(() => open(path, CREATE, CREATE_MODE));
+    if ("code" in opened) return refused(path, opened.code);
+    const descriptor = opened.facts;
+    try {
+      const bytes = Buffer.from(text, "utf8");
+      const written = look(() => writeWhole(write, descriptor, bytes));
+      // The file stays as far as it was written: removing is by name, and the name may be another file's by now.
+      if ("code" in written) return refused(path, written.code);
+      return Effect.succeed(
+        handed.remember(Object.freeze({ text, path }), {
+          path,
+          nofollow: true,
+        }),
+      );
+    } finally {
+      look(() => closeSync(descriptor));
+    }
+  };
+  /** Read at most `limit` bytes of an open file, from its start. */
+  const readBounded = (descriptor: number, limit: number): Buffer => {
+    const bytes = Buffer.alloc(limit);
+    let done = 0;
+    while (done < limit) {
+      const count = read(descriptor, bytes, done, limit - done, done);
+      if (!(count > 0)) break;
+      done += count;
+    }
+    return bytes.subarray(0, done);
   };
   return {
     directory: () => Effect.sync(() => resolve(cwd())),
@@ -196,54 +336,119 @@ export const liveProjectConfig = (
       Effect.suspend(
         () => fileIn(resolve(cwd())) ?? Effect.succeed(Option.none()),
       ),
-    directoryOf: (file) => Effect.sync(() => dirname(handed.known(file))),
+    directoryOf: (file) => Effect.sync(() => dirname(handed.known(file).path)),
     writable: (file) =>
       Effect.suspend(() => {
-        const path = handed.known(file);
-        const refusal = refusalOf(path);
-        if (refusal !== undefined) return refused(path, refusal);
+        const known = handed.known(file);
+        const refusal = refusalOf(known);
+        if (refusal !== undefined) return refused(known.path, refusal);
         // Reading too: a rewrite opens for both, and a file that may be written and not read would pass here and fail there.
         const asked = look(() =>
-          accessSync(path, constants.R_OK | constants.W_OK),
+          accessSync(known.path, constants.R_OK | constants.W_OK),
         );
-        return "code" in asked ? refused(path, asked.code) : Effect.void;
+        return "code" in asked ? refused(known.path, asked.code) : Effect.void;
       }),
     creatableHere: () =>
       Effect.suspend(() => {
         const where = look(() => resolve(cwd()));
         if ("code" in where) return refused(PROJECT_CONFIG_FILE, where.code);
-        const path = join(where.facts, PROJECT_CONFIG_FILE);
-        const asked = look(() =>
-          accessSync(where.facts, constants.W_OK | constants.X_OK),
-        );
-        if ("code" in asked) return refused(path, asked.code);
-        // The name itself, never where it leads: a link to nothing has the name.
-        const name = look(() => lstatSync(path));
-        if (!("code" in name)) return refused(path, "EEXIST");
-        return ABSENT.has(name.code) ? Effect.void : refused(path, name.code);
+        return creatable(where.facts);
       }),
     createHere: (text) =>
       Effect.suspend(
         (): Effect.Effect<ProjectConfigFile, ProjectFileUnavailable> => {
           const where = look(() => resolve(cwd()));
           if ("code" in where) return refused(PROJECT_CONFIG_FILE, where.code);
-          const path = join(where.facts, PROJECT_CONFIG_FILE);
-          // One open that makes the name or fails: nothing is looked at first, so nothing can take the name between a look and this.
-          const opened = look(() => openSync(path, CREATE, CREATE_MODE));
-          if ("code" in opened) return refused(path, opened.code);
-          const descriptor = opened.facts;
-          try {
-            const bytes = Buffer.from(text, "utf8");
-            const written = look(() => writeWhole(write, descriptor, bytes));
-            // The file stays as far as it was written: removing is by name, and the name may be another file's by now.
-            if ("code" in written) return refused(path, written.code);
-            return Effect.succeed(
-              handed.remember(Object.freeze({ text, path }), path),
-            );
-          } finally {
-            look(() => closeSync(descriptor));
-          }
+          return created(where.facts, text);
         },
+      ),
+    creatableIn: (directory) =>
+      Effect.zipRight(
+        absolute(directory, "creatableIn"),
+        Effect.suspend(() => creatable(directory)),
+      ),
+    createIn: (directory, text) =>
+      Effect.zipRight(
+        absolute(directory, "createIn"),
+        Effect.suspend(() => created(directory, text)),
+      ),
+    readPlainIn: (directory) =>
+      Effect.zipRight(
+        absolute(directory, "readPlainIn"),
+        Effect.suspend(
+          (): Effect.Effect<
+            Option.Option<ProjectConfigFile>,
+            ProjectFileUnavailable | ProjectFileNotPlain
+          > => {
+            const path = join(directory, PROJECT_CONFIG_FILE);
+            const name = look(() => lstatSync(path));
+            if ("code" in name) {
+              return ABSENT.has(name.code)
+                ? Effect.succeed(Option.none())
+                : unavailable(path, name.code);
+            }
+            if (name.facts.isSymbolicLink()) return notPlain(path, "link");
+            if (name.facts.isDirectory()) return unavailable(path, "EISDIR");
+            // Not a file and not a directory: never opened.
+            if (!name.facts.isFile()) return unavailable(path, "EINVAL");
+            const opened = look(() => open(path, READ_NO_LINK));
+            if ("code" in opened) {
+              // A link put there since the look: what the look would have said.
+              if (opened.code === "ELOOP") return notPlain(path, "link");
+              return ABSENT.has(opened.code)
+                ? Effect.succeed(Option.none())
+                : unavailable(path, opened.code);
+            }
+            const descriptor = opened.facts;
+            try {
+              // What was opened, not what the name leads to by now.
+              const facts = look(() => fstatSync(descriptor));
+              if ("code" in facts) return unavailable(path, facts.code);
+              if (facts.facts.isDirectory()) return unavailable(path, "EISDIR");
+              if (!facts.facts.isFile()) return unavailable(path, "EINVAL");
+              if (facts.facts.size > PROJECT_CONFIG_READ_LIMIT) {
+                return notPlain(path, "too-long");
+              }
+              // One byte more than the bound: a file that grew since it was asked is refused all the same.
+              const bytes = look(() =>
+                readBounded(descriptor, PROJECT_CONFIG_READ_LIMIT + 1),
+              );
+              if ("code" in bytes) return unavailable(path, bytes.code);
+              if (bytes.facts.length > PROJECT_CONFIG_READ_LIMIT) {
+                return notPlain(path, "too-long");
+              }
+              const text = bytes.facts.toString("utf8");
+              return Effect.succeed(
+                Option.some(
+                  handed.remember(Object.freeze({ text, path }), {
+                    path,
+                    nofollow: true,
+                  }),
+                ),
+              );
+            } finally {
+              look(() => closeSync(descriptor));
+            }
+          },
+        ),
+      ),
+    readAbove: (directory) =>
+      Effect.zipRight(
+        absolute(directory, "readAbove"),
+        Effect.sync((): Option.Option<string> => {
+          // The parent is computed here, never by the caller: the directory handed in is not looked in.
+          let current = dirname(directory);
+          let previous = directory;
+          while (current !== previous) {
+            const path = join(current, PROJECT_CONFIG_FILE);
+            const name = look(() => lstatSync(path));
+            if (!("code" in name)) return Option.some(path);
+            if (!ABSENT.has(name.code)) return Option.none();
+            previous = current;
+            current = dirname(current);
+          }
+          return Option.none();
+        }),
       ),
     rewrite: <Refusal>(
       file: ProjectConfigFile,
@@ -251,10 +456,16 @@ export const liveProjectConfig = (
     ) =>
       Effect.suspend(
         (): Effect.Effect<Option.Option<Refusal>, ProjectFileUnavailable> => {
-          const path = handed.known(file);
-          const refusal = refusalOf(path);
-          if (refusal !== undefined) return refused(path, refusal);
-          const opened = look(() => openSync(path, REWRITE));
+          const known = handed.known(file);
+          const { path } = known;
+          // A file no link may lead to is opened with nothing looked at first: the open's `O_NOFOLLOW` is the look.
+          if (!known.nofollow) {
+            const refusal = refusalOf(known);
+            if (refusal !== undefined) return refused(path, refusal);
+          }
+          const opened = look(() =>
+            open(path, known.nofollow ? REWRITE_NO_LINK : REWRITE),
+          );
           if ("code" in opened) return refused(path, opened.code);
           const descriptor = opened.facts;
           try {

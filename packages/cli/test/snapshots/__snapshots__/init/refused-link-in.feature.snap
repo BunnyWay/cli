@@ -1,0 +1,29 @@
+scenario: init/refused-link-in
+harness: spawned
+argv: scripts init --name my-script --type standalone
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  my-script/bunny.jsonc -> config/base.jsonc
+  my-script/config/base.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 4101,
+      |     "name": "template-script",
+      |     "type": "standalone",
+      |     "pullZones": [{ "id": 4102 }],
+      |     "assets": { "directory": "public", "binding": "template-assets" }
+      |   }
+      | }
+      | 
+  my-script/src/main.ts 644
+      | export default {};
+      | 

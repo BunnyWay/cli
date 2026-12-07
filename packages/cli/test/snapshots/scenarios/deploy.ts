@@ -4,6 +4,7 @@ import {
   creation,
   fault,
   GAMMA,
+  INIT_DEFAULTS_CONFIG,
   LINKED_ALPHA,
   linkedTo,
   MISSING,
@@ -737,6 +738,12 @@ const scenarios = [
     "scripts deploy --force",
     "With `--force` the script is created with a pull zone, its id is written first in the section of `bunny.jsonc` (the file after the run shows it), and the code is deployed to it.",
     { files: { ...BUILD, ...NAMED } },
+  ),
+  spawned(
+    "deploy/after-init",
+    "scripts deploy dist/index.js --force",
+    "In a project `init` made (seeded with the `bunny.jsonc` `init/defaults` records) and a file to deploy: `--force` creates the script from the section, named after the directory `init` was given, writes its id and zone, and deploys the file.",
+    { files: { ...BUILD, "bunny.jsonc": INIT_DEFAULTS_CONFIG } },
   ),
   spawned(
     "deploy/create-forced-json",

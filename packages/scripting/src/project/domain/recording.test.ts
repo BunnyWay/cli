@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { Either, Option } from "effect";
 import { type CreatableKind, ScriptId } from "../../script/domain/script.ts";
+import {
+  configured,
+  type FormatWhy,
+  PROJECT_FORMAT,
+} from "../../testing/project-format.ts";
 import { type ConfiguredName, configuredNameFrom } from "./deploy-target.ts";
 import type { LinkRefusal } from "./link.ts";
 import {
@@ -14,14 +19,23 @@ import {
   creationRecord,
   creationRecordChange,
   type FileHere,
+  type KindGiven,
   type LinkThatCounts,
   type ListedZone,
+  type ProjectChangeRefusal,
+  type ProjectFacts,
+  type ProjectRefusal,
+  projectKind,
+  projectRecord,
+  projectRecordChange,
   type RecordCreated,
   RecordedZoneId,
   type RecordZoneEntry,
   type RecordZoneId,
   recordableZoneName,
   recordedZoneIdFrom,
+  refusalAtWrite,
+  type TemplateRecords,
   type VersionHere,
   type ZoneRecording,
   type ZoneRecordingRefusal,
@@ -586,14 +600,14 @@ describe("creationRecord: whether and how create records here", () => {
         expected: CreationPlan<File>["kind"],
       ]
     > = [
-      [F, S, 1, Option.some({ value: "standalone", from: "flag" })],
-      [F, S, undefined, Option.some({ value: "standalone", from: "flag" })],
-      [F, undefined, 2, Option.some({ value: "standalone", from: "flag" })],
+      [F, S, 1, Option.some({ value: "standalone", from: "given" })],
+      [F, S, undefined, Option.some({ value: "standalone", from: "given" })],
+      [F, undefined, 2, Option.some({ value: "standalone", from: "given" })],
       [
         F,
         undefined,
         undefined,
-        Option.some({ value: "standalone", from: "flag" }),
+        Option.some({ value: "standalone", from: "given" }),
       ],
       [undefined, S, 1, Option.some({ value: "middleware", from: "section" })],
       [
@@ -641,7 +655,7 @@ describe("creationRecord: whether and how create records here", () => {
           ),
         ).kind;
       expect(kindOf(KIND_ONLY, "standalone")).toEqual(
-        Option.some({ value: "standalone", from: "flag" }),
+        Option.some({ value: "standalone", from: "given" }),
       );
       expect(kindOf(KIND_ONLY)).toEqual(
         Option.some({ value: "middleware", from: "link" }),
@@ -670,8 +684,8 @@ describe("creationRecord: whether and how create records here", () => {
         expected: CreationPlan<File>["name"],
       ]
     > = [
-      ["flagged", "sectioned", { value: "flagged", from: "flag" }],
-      ["flagged", undefined, { value: "flagged", from: "flag" }],
+      ["flagged", "sectioned", { value: "flagged", from: "given" }],
+      ["flagged", undefined, { value: "flagged", from: "given" }],
       [undefined, "sectioned", { value: "sectioned", from: "section" }],
       [undefined, undefined, { value: "the-directory", from: "directory" }],
     ];
@@ -694,7 +708,7 @@ describe("creationRecord: whether and how create records here", () => {
               facts(file, NO_LINK, name === undefined ? {} : { name }),
             ),
           ).name;
-        expect(nameOf("flagged")).toEqual({ value: "flagged", from: "flag" });
+        expect(nameOf("flagged")).toEqual({ value: "flagged", from: "given" });
         expect(nameOf()).toEqual({ value: "the-directory", from: "directory" });
       }
     });
@@ -1016,5 +1030,830 @@ describe("creationRecordChange: the one write to a file that exists", () => {
       );
       expect(creationFileText(FULL, { edit: boom })).toEqual(Option.none());
     });
+  });
+});
+
+describe("creationRecord: init's form", () => {
+  test("a file that is a link or over the bound is refused before anything else, the link's rows included", () => {
+    for (const why of ["link", "too-long"] as const) {
+      expect(
+        creationRecord({
+          file: { kind: "not-plain", why },
+          link: { kind: "read", text: `{"id":9}`, beside: true },
+          given: { name: Option.some("my-script"), kind: Option.none() },
+          directoryName: "my-script",
+        }),
+      ).toEqual(Either.left({ kind: "not-plain", why }));
+    }
+  });
+});
+
+describe("projectKind: the kind of a new project", () => {
+  const S = "standalone" as const;
+  const M = "middleware" as const;
+  const unread = { read: false } as const;
+  const read = (type?: CreatableKind) =>
+    ({ read: true, type: Option.fromNullable(type) }) as const;
+  // Every origin crossed with the section's `type`: absent, equal, different, and not read.
+  const rows: ReadonlyArray<
+    readonly [
+      string,
+      KindGiven,
+      ReturnType<typeof read> | typeof unread,
+      CreatableKind,
+      boolean,
+    ]
+  > = [
+    ["catalogue, no type", { origin: "catalogue", kind: S }, read(), S, false],
+    [
+      "catalogue, the same type",
+      { origin: "catalogue", kind: S },
+      read(S),
+      S,
+      true,
+    ],
+    [
+      "catalogue, another type",
+      { origin: "catalogue", kind: S },
+      read(M),
+      S,
+      false,
+    ],
+    ["catalogue, not read", { origin: "catalogue", kind: M }, unread, M, false],
+    [
+      "--type, no type",
+      { origin: "custom", kind: Option.some(M) },
+      read(),
+      M,
+      false,
+    ],
+    [
+      "--type, the same",
+      { origin: "custom", kind: Option.some(M) },
+      read(M),
+      M,
+      true,
+    ],
+    [
+      "--type, another",
+      { origin: "custom", kind: Option.some(S) },
+      read(M),
+      S,
+      false,
+    ],
+    [
+      "--type, not read",
+      { origin: "custom", kind: Option.some(M) },
+      unread,
+      M,
+      false,
+    ],
+    [
+      "no --type, no type: standalone",
+      { origin: "custom", kind: Option.none() },
+      read(),
+      S,
+      false,
+    ],
+    [
+      "no --type, the section's",
+      { origin: "custom", kind: Option.none() },
+      read(M),
+      M,
+      true,
+    ],
+    [
+      "no --type, not read: standalone, and not named",
+      { origin: "custom", kind: Option.none() },
+      unread,
+      S,
+      false,
+    ],
+  ];
+  test.each(rows)("%s", (_name, given, section, chosen, names) => {
+    expect(projectKind(given, section)).toEqual({ chosen, names });
+  });
+});
+
+describe("projectRecord: the rule of step 7, once", () => {
+  const CATALOGUE: KindGiven = { origin: "catalogue", kind: "standalone" };
+  const facts = (
+    file: ProjectFacts["file"],
+    rest: Partial<Omit<ProjectFacts, "file">> = {},
+  ): ProjectFacts => ({
+    file,
+    link: { kind: "none" },
+    given: CATALOGUE,
+    directoryName: "demo",
+    ...rest,
+  });
+  const text = (...lines: ReadonlyArray<string>) =>
+    ({ kind: "text", text: lines.join("\n") }) as const;
+  const RECORDS = [
+    "[scripts]",
+    "id=5",
+    "zone=7",
+    "binding=z",
+    "type=standalone",
+  ];
+  const refusal = (answer: ReturnType<typeof projectRecord<FormatWhy>>) =>
+    Either.getOrThrowWith(Either.flip(answer), () => new Error("not refused"));
+  const plan = (answer: ReturnType<typeof projectRecord<FormatWhy>>) =>
+    Either.getOrThrowWith(answer, () => new Error("refused"));
+  const shape = (refused: ProjectRefusal<FormatWhy>) => ({
+    reason: refused.reason.kind,
+    yes: Option.isSome(refused.strip),
+    held: Option.isSome(refused.held),
+    nameStays: refused.nameStays,
+  });
+
+  // The literal table: each row, the answer, whether the removals are written first, and whether `held` is known.
+  const ROWS: ReadonlyArray<
+    readonly [string, ProjectFacts, ReturnType<typeof shape>]
+  > = [
+    [
+      "a symbolic link",
+      facts({ kind: "not-plain", why: "link" }),
+      {
+        reason: "not-plain",
+        yes: false,
+        held: false,
+        nameStays: Option.none(),
+      },
+    ],
+    [
+      "over 1 MiB",
+      facts({ kind: "not-plain", why: "too-long" }),
+      {
+        reason: "not-plain",
+        yes: false,
+        held: false,
+        nameStays: Option.none(),
+      },
+    ],
+    [
+      "unreadable",
+      facts({ kind: "unreadable", code: "EACCES" }),
+      { reason: "unusable", yes: false, held: false, nameStays: Option.none() },
+    ],
+    [
+      "cannot say",
+      facts(text("broken")),
+      { reason: "unusable", yes: false, held: false, nameStays: Option.none() },
+    ],
+    [
+      "scripts not an object",
+      facts(text("[scripts]", "not-object")),
+      {
+        reason: "unusable",
+        yes: false,
+        held: true,
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "a key twice, an account key held",
+      facts(text(...RECORDS, "twice")),
+      {
+        reason: "records-held",
+        yes: false,
+        held: true,
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "scripts twice, an account key held",
+      facts(text(...RECORDS, "scripts-twice")),
+      {
+        reason: "records-held",
+        yes: false,
+        held: true,
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "a key twice, none held, beside a name",
+      facts(text("[scripts]", "name=template", "twice")),
+      {
+        reason: "unusable",
+        yes: false,
+        held: true,
+        nameStays: Option.some(true),
+      },
+    ],
+    [
+      "a comment beside an account key, a differing name",
+      facts(text(...RECORDS, "name=template", "comment")),
+      {
+        reason: "records-held",
+        yes: false,
+        held: true,
+        nameStays: Option.some(true),
+      },
+    ],
+    [
+      "too deep to walk",
+      facts(text(...RECORDS, "deep")),
+      {
+        reason: "records-held",
+        yes: false,
+        held: false,
+        nameStays: Option.none(),
+      },
+    ],
+    [
+      "a defect: the strip answers nothing, an account key held",
+      facts(text(...RECORDS, "strip-refuses")),
+      {
+        reason: "records-not-taken",
+        yes: false,
+        held: true,
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "a defect: the strip answers nothing, none held",
+      facts(text("[scripts]", "strip-refuses")),
+      {
+        reason: "unchangeable",
+        yes: false,
+        held: true,
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "the link beside cannot be read",
+      facts(text(...RECORDS), {
+        link: {
+          kind: "unusable",
+          reason: { kind: "unavailable", code: "EACCES" },
+        },
+      }),
+      {
+        reason: "link-unusable",
+        yes: true,
+        held: true,
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "the link beside names a script",
+      facts(text(...RECORDS), { link: { kind: "read", text: `{"id":9}` } }),
+      {
+        reason: "linked-elsewhere",
+        yes: true,
+        held: true,
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "no file, the link beside cannot be read: no file to hold another name",
+      facts(
+        { kind: "absent" },
+        {
+          link: {
+            kind: "unusable",
+            reason: { kind: "unavailable", code: "EACCES" },
+          },
+        },
+      ),
+      {
+        reason: "link-unusable",
+        yes: false,
+        held: false,
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "no file, the link beside names a script: no file to hold another name",
+      facts({ kind: "absent" }, { link: { kind: "read", text: `{"id":9}` } }),
+      {
+        reason: "linked-elsewhere",
+        yes: false,
+        held: false,
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "a comment beside the template's name",
+      facts(text(...RECORDS, "name=template", "noted-name")),
+      {
+        reason: "name-held",
+        yes: true,
+        held: true,
+        nameStays: Option.some(true),
+      },
+    ],
+    [
+      "the stripped section does not decode",
+      facts(text(...RECORDS, "invalid")),
+      {
+        reason: "unusable",
+        yes: true,
+        held: true,
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "no section, no version: the empty set",
+      facts(text("version=missing")),
+      {
+        reason: "version",
+        yes: false,
+        held: true,
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "no section, an unknown version",
+      facts(text("version=2099-01-01")),
+      {
+        reason: "version",
+        yes: false,
+        held: true,
+        nameStays: Option.some(false),
+      },
+    ],
+  ];
+  test.each(ROWS)("refused: %s", (_name, given, expected) => {
+    expect(shape(refusal(projectRecord(given, PROJECT_FORMAT)))).toEqual(
+      expected,
+    );
+  });
+
+  test("two answers true at once: the first row answers (a link and a comment: records-held, nothing written; a duplicate and a link: records-held)", () => {
+    const link = { kind: "read", text: `{"id":9}` } as const;
+    expect(
+      refusal(
+        projectRecord(
+          facts(text(...RECORDS, "comment"), { link }),
+          PROJECT_FORMAT,
+        ),
+      ).reason.kind,
+    ).toBe("records-held");
+    expect(
+      refusal(
+        projectRecord(
+          facts(text(...RECORDS, "twice"), { link }),
+          PROJECT_FORMAT,
+        ),
+      ).reason.kind,
+    ).toBe("records-held");
+    // A link and a stripped section that does not decode: the link's row, and the removals are written first.
+    expect(
+      shape(
+        refusal(
+          projectRecord(
+            facts(text(...RECORDS, "invalid"), { link }),
+            PROJECT_FORMAT,
+          ),
+        ),
+      ),
+    ).toMatchObject({ reason: "linked-elsewhere", yes: true });
+  });
+
+  test("the planned removals name what the strip takes out, the name only when it goes", () => {
+    const answer = plan(
+      projectRecord(facts(text(...RECORDS, "name=template")), PROJECT_FORMAT),
+    );
+    expect(answer.row).toBe("fill-section");
+    expect(answer.removals).toEqual({
+      ids: [5],
+      zoneLists: 1,
+      zones: 1,
+      bindings: ["z"],
+      name: Option.some("template"),
+    });
+    expect(answer.name).toEqual({
+      kind: "replaced",
+      value: configured("demo"),
+      old: "template",
+    });
+    expect(answer.type).toEqual({
+      kind: "kept",
+      value: "standalone",
+      differs: false,
+    });
+    expect(answer.record).toEqual({
+      name: Option.some(configured("demo")),
+      type: Option.none(),
+    });
+  });
+
+  test("add-section, fill-section and new-file write the name and the type", () => {
+    for (const [file, row] of [
+      [text("app"), "add-section"],
+      [{ kind: "absent" } as const, "new-file"],
+      [text("[scripts]"), "fill-section"],
+    ] as const) {
+      const answer = plan(projectRecord(facts(file), PROJECT_FORMAT));
+      expect([row, answer.row, answer.record]).toEqual([
+        row,
+        row,
+        {
+          name: Option.some(configured("demo")),
+          type: Option.some("standalone"),
+        },
+      ]);
+    }
+  });
+
+  test("the name: kept when equal, removed when the directory's cannot be held, left out when there was none", () => {
+    expect(
+      plan(projectRecord(facts(text("[scripts]", "name=demo")), PROJECT_FORMAT))
+        .name,
+    ).toEqual({
+      kind: "kept",
+      value: configured("demo"),
+    });
+    const invisible = "de​mo";
+    expect(
+      plan(
+        projectRecord(
+          facts(text("[scripts]", "name=template"), {
+            directoryName: invisible,
+          }),
+          PROJECT_FORMAT,
+        ),
+      ).name,
+    ).toEqual({ kind: "removed", old: "template", asked: invisible });
+    expect(
+      plan(
+        projectRecord(
+          facts({ kind: "absent" }, { directoryName: invisible }),
+          PROJECT_FORMAT,
+        ),
+      ).name,
+    ).toEqual({ kind: "left-out", asked: invisible });
+  });
+
+  test("a template's name that already is the directory's, with a comment beside it: recorded, the name kept and not refused", () => {
+    const answer = plan(
+      projectRecord(
+        facts(text(...RECORDS, "name=demo", "noted-name")),
+        PROJECT_FORMAT,
+      ),
+    );
+    expect(answer.row).toBe("fill-section");
+    expect(answer.name).toEqual({ kind: "kept", value: configured("demo") });
+    expect(answer.keep).toEqual({ name: Option.some(configured("demo")) });
+    expect(answer.removals.name).toEqual(Option.none());
+  });
+
+  test("the plan's kind is the kind as the file will say it once written; kindAsFound as it says it before", () => {
+    const kinds = (file: ProjectFacts["file"]) => {
+      const answer = plan(projectRecord(facts(file), PROJECT_FORMAT));
+      return { kind: answer.kind, kindAsFound: answer.kindAsFound };
+    };
+    // A section with no type: the type is written, so the file names the kind.
+    expect(kinds(text("[scripts]"))).toEqual({
+      kind: { chosen: "standalone", names: true },
+      kindAsFound: { chosen: "standalone", names: false },
+    });
+    // No file, and no section: likewise.
+    expect(kinds({ kind: "absent" })).toEqual({
+      kind: { chosen: "standalone", names: true },
+      kindAsFound: { chosen: "standalone", names: false },
+    });
+    expect(kinds(text("app"))).toEqual({
+      kind: { chosen: "standalone", names: true },
+      kindAsFound: { chosen: "standalone", names: false },
+    });
+    // A type kept that is the kind: named before and after.
+    expect(kinds(text("[scripts]", "type=standalone"))).toEqual({
+      kind: { chosen: "standalone", names: true },
+      kindAsFound: { chosen: "standalone", names: true },
+    });
+    // A type kept that is another kind: named neither before nor after.
+    expect(kinds(text("[scripts]", "type=middleware"))).toEqual({
+      kind: { chosen: "standalone", names: false },
+      kindAsFound: { chosen: "standalone", names: false },
+    });
+  });
+
+  test("the type the template wrote is kept, and differs from the chosen kind or not", () => {
+    expect(
+      plan(
+        projectRecord(
+          facts(text("[scripts]", "type=middleware")),
+          PROJECT_FORMAT,
+        ),
+      ).type,
+    ).toEqual({ kind: "kept", value: "middleware", differs: true });
+  });
+
+  test("a type-only link beside a fill-section that plans nothing: linkBeside, though nothing is to be written", () => {
+    const answer = plan(
+      projectRecord(
+        facts(text("[scripts]", "name=demo", "type=standalone"), {
+          link: { kind: "read", text: `{"scriptType":1}` },
+        }),
+        PROJECT_FORMAT,
+      ),
+    );
+    expect(answer.linkBeside).toBe(true);
+    expect(answer.record).toEqual({ name: Option.none(), type: Option.none() });
+    expect(answer.removals.ids).toEqual([]);
+  });
+
+  test("the kind carried when no fact was gathered: a custom repository without --type is standalone, and not named", () => {
+    const custom: KindGiven = { origin: "custom", kind: Option.none() };
+    expect(
+      refusal(
+        projectRecord(
+          facts({ kind: "not-plain", why: "link" }, { given: custom }),
+          PROJECT_FORMAT,
+        ),
+      ).projectKind,
+    ).toEqual({ chosen: "standalone", names: false });
+    // With a section that says middleware, read: its kind, named.
+    expect(
+      plan(
+        projectRecord(
+          facts(text("[scripts]", "type=middleware"), { given: custom }),
+          PROJECT_FORMAT,
+        ),
+      ).kind,
+    ).toEqual({ chosen: "middleware", names: true });
+  });
+
+  test("a reader that throws is the defect row, never a throw", () => {
+    const answer = projectRecord(facts(text("[scripts]")), {
+      ...PROJECT_FORMAT,
+      recordsIn: () => {
+        throw new TypeError("a defect");
+      },
+    });
+    expect(refusal(answer).reason).toEqual({
+      kind: "unchangeable",
+      defect: { kind: "threw", name: "TypeError" },
+    });
+  });
+});
+
+describe("projectRecordChange: the one write of step 7", () => {
+  const change = (removalsOnly = false) =>
+    projectRecordChange(
+      {
+        keep: { name: Option.some("demo") },
+        record: {
+          name: Option.some(configured("demo")),
+          type: Option.some("standalone"),
+        },
+        removalsOnly,
+      },
+      PROJECT_FORMAT,
+    );
+
+  test("the removals, then the insertion, on the text as it is at the write", () => {
+    expect(change()("[scripts]\nid=6\nname=template")).toEqual(
+      Either.right("[scripts]\nname=demo\ntype=standalone"),
+    );
+    expect(change(true)("[scripts]\nid=6\nname=template")).toEqual(
+      Either.right("[scripts]"),
+    );
+  });
+
+  test("what the text at the write holds is what `seen` is told: an id written since the gather", () => {
+    const seen: unknown[] = [];
+    projectRecordChange(
+      {
+        keep: { name: Option.none() },
+        record: { name: Option.none(), type: Option.none() },
+        removalsOnly: true,
+      },
+      PROJECT_FORMAT,
+      (held) => seen.push(Option.map(held, (records) => records.ids)),
+    )("[scripts]\nid=6");
+    expect(seen).toEqual([Option.some([6])]);
+  });
+
+  test("a removal refused at the write: records-held, with what blocks it at the write", () => {
+    const answer = change()("[scripts]\nid=6\ncomment");
+    expect(answer).toMatchObject(Either.left({ kind: "records-held" }));
+  });
+
+  test("an insertion refused: insertion", () => {
+    expect(change()("[scripts]\nid=6\nno-room")).toEqual(
+      Either.left({ kind: "insertion" }),
+    );
+  });
+
+  test("it never throws: a RangeError is too-deep, a TypeError the defect, claiming nothing about why", () => {
+    expect(change()("[scripts]\ndeep-throw")).toEqual(
+      Either.left({ kind: "too-deep" }),
+    );
+    const answer = projectRecordChange(
+      {
+        keep: { name: Option.none() },
+        record: { name: Option.none(), type: Option.none() },
+        removalsOnly: false,
+      },
+      {
+        ...PROJECT_FORMAT,
+        strip: () => {
+          throw new TypeError("a defect");
+        },
+      },
+    )("[scripts]\nid=6");
+    expect(answer).toMatchObject(
+      Either.left({
+        kind: "defect",
+        defect: { kind: "threw", name: "TypeError" },
+      }),
+    );
+  });
+
+  test("its post-condition is held by a forged edit that leaves one occurrence, and one that leaves another spelling, both seen by the reader", () => {
+    for (const left of ["id=6", "zone=7"]) {
+      const forged = projectRecordChange(
+        {
+          keep: { name: Option.none() },
+          record: { name: Option.none(), type: Option.none() },
+          removalsOnly: true,
+        },
+        { ...PROJECT_FORMAT, strip: (text) => Option.some(`${text}\n${left}`) },
+      );
+      expect(forged("[scripts]")).toEqual(Either.left({ kind: "changed" }));
+    }
+    // By the reader's half alone: a binding, which this format's decoder does not read, as the real decoder does not read an escaped key in a section that does not decode.
+    const readerOnly = projectRecordChange(
+      {
+        keep: { name: Option.none() },
+        record: { name: Option.none(), type: Option.none() },
+        removalsOnly: true,
+      },
+      { ...PROJECT_FORMAT, strip: (text) => Option.some(`${text}\nbinding=z`) },
+    );
+    expect(readerOnly("[scripts]")).toEqual(Either.left({ kind: "changed" }));
+    // By the reader's zone lists alone: a pull zone left that the decoder does not see.
+    const zonesOnly = projectRecordChange(
+      {
+        keep: { name: Option.none() },
+        record: { name: Option.none(), type: Option.none() },
+        removalsOnly: true,
+      },
+      {
+        ...PROJECT_FORMAT,
+        strip: (text) => Option.some(`${text}\nzone=7`),
+        recordsDecoded: () => false,
+      },
+    );
+    expect(zonesOnly("[scripts]")).toEqual(Either.left({ kind: "changed" }));
+    // And by the decoder's half alone: a reader that sees nothing, a decoder that sees a record.
+    const decoderOnly = projectRecordChange(
+      {
+        keep: { name: Option.none() },
+        record: { name: Option.none(), type: Option.none() },
+        removalsOnly: true,
+      },
+      { ...PROJECT_FORMAT, recordsDecoded: () => true },
+    );
+    expect(decoderOnly("[scripts]")).toEqual(Either.left({ kind: "changed" }));
+  });
+});
+
+describe("refusalAtWrite: a refusal of the text at the write, as init's", () => {
+  const records = (rest: Partial<TemplateRecords> = {}): TemplateRecords => ({
+    section: "object",
+    ids: [],
+    zoneLists: 0,
+    zones: 0,
+    bindings: [],
+    name: Option.none(),
+    blocked: Option.none(),
+    nameCommented: false,
+    ...rest,
+  });
+  const THREW = { kind: "threw", name: "TypeError" } as const;
+  const OTHER_NAME = records({ ids: [6], name: Option.some("template") });
+  const rows: ReadonlyArray<
+    readonly [
+      string,
+      Exclude<ProjectChangeRefusal, { readonly kind: "insertion" }>,
+      Option.Option<TemplateRecords>,
+      ReturnType<typeof refusalAtWrite<FormatWhy>>,
+    ]
+  > = [
+    [
+      "records-held, with a comment: records-held(comment)",
+      {
+        kind: "records-held",
+        held: Option.some(
+          records({ ids: [6], blocked: Option.some({ kind: "comment" }) }),
+        ),
+      },
+      Option.none(),
+      {
+        reason: { kind: "records-held", cause: { kind: "comment" } },
+        held: Option.some(
+          records({ ids: [6], blocked: Option.some({ kind: "comment" }) }),
+        ),
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "records-held, no cause: records-not-taken(nothing)",
+      { kind: "records-held", held: Option.some(OTHER_NAME) },
+      Option.none(),
+      {
+        reason: { kind: "records-not-taken", defect: { kind: "nothing" } },
+        held: Option.some(OTHER_NAME),
+        nameStays: Option.some(true),
+      },
+    ],
+    [
+      "changed: the records seen at the write",
+      { kind: "changed" },
+      Option.some(OTHER_NAME),
+      {
+        reason: { kind: "changed" },
+        held: Option.some(OTHER_NAME),
+        nameStays: Option.some(true),
+      },
+    ],
+    [
+      "too-deep: nothing known",
+      { kind: "too-deep" },
+      Option.some(OTHER_NAME),
+      {
+        reason: { kind: "records-held", cause: { kind: "too-deep" } },
+        held: Option.none(),
+        nameStays: Option.none(),
+      },
+    ],
+    [
+      "a defect, an id held: records-not-taken",
+      {
+        kind: "defect",
+        defect: THREW,
+        held: Option.some(records({ ids: [6], name: Option.some("demo") })),
+      },
+      Option.none(),
+      {
+        reason: { kind: "records-not-taken", defect: THREW },
+        held: Option.some(records({ ids: [6], name: Option.some("demo") })),
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "a defect, a pull zone alone held: records-not-taken",
+      {
+        kind: "defect",
+        defect: THREW,
+        held: Option.some(records({ zoneLists: 1, zones: 1 })),
+      },
+      Option.none(),
+      {
+        reason: { kind: "records-not-taken", defect: THREW },
+        held: Option.some(records({ zoneLists: 1, zones: 1 })),
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "a defect, a binding alone held: records-not-taken",
+      {
+        kind: "defect",
+        defect: THREW,
+        held: Option.some(records({ bindings: ["z"] })),
+      },
+      Option.none(),
+      {
+        reason: { kind: "records-not-taken", defect: THREW },
+        held: Option.some(records({ bindings: ["z"] })),
+        nameStays: Option.some(false),
+      },
+    ],
+    [
+      "a defect, an empty pull zone list and a name alone: unchangeable",
+      {
+        kind: "defect",
+        defect: THREW,
+        held: Option.some(
+          records({ zoneLists: 1, name: Option.some("template") }),
+        ),
+      },
+      Option.none(),
+      {
+        reason: { kind: "unchangeable", defect: THREW },
+        held: Option.some(
+          records({ zoneLists: 1, name: Option.some("template") }),
+        ),
+        nameStays: Option.some(true),
+      },
+    ],
+    [
+      "a defect, nothing read: unchangeable, whether a name stays not known",
+      { kind: "defect", defect: { kind: "nothing" }, held: Option.none() },
+      Option.none(),
+      {
+        reason: { kind: "unchangeable", defect: { kind: "nothing" } },
+        held: Option.none(),
+        nameStays: Option.none(),
+      },
+    ],
+  ];
+  test.each(rows)("%s", (_name, refusal, seen, expected) => {
+    expect(refusalAtWrite<FormatWhy>(refusal, seen, "demo")).toEqual(expected);
   });
 });

@@ -1,0 +1,11 @@
+scenario: init/refused-directory
+
+--- stdout
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ Git was not initialized in my-script.
+✖ Could not read my-script/bunny.jsonc (EISDIR).
+Remove my-script/bunny.jsonc, then run `bunny scripts create --type standalone` in my-script.
+
+--- end

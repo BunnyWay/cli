@@ -1,3 +1,4 @@
+import type { TemplateSpec } from "../harness/sandbox.ts";
 import { CANCEL } from "../harness/scenario.ts";
 import {
   atTerminal,
@@ -12,6 +13,55 @@ const CUSTOM = { "custom-template": TEMPLATE };
 const base = { templates: CATALOGUE, clones: true } as const;
 const custom = { templates: CUSTOM, clones: true } as const;
 
+/** A `bunny.jsonc` with this CLI's version and the given `scripts` section, as text. */
+const sectionFile = (scripts: string): string =>
+  `{\n  "version": "2026-05-11",\n  "scripts": ${scripts}\n}\n`;
+
+/** A template with no `package.json` (so nothing is installed) and the given files beside its source. */
+const templateWith = (
+  files: Record<string, string>,
+  links?: Record<string, string>,
+): TemplateSpec => ({
+  files: { ...TEMPLATE_WITHOUT_PACKAGE.files, ...files },
+  ...(links === undefined ? {} : { links }),
+});
+
+/** The Empty catalogue template, shipping `files` and `links`. */
+const catalogueWith = (
+  files: Record<string, string>,
+  links?: Record<string, string>,
+) =>
+  ({
+    templates: { "es-empty-script": templateWith(files, links) },
+    clones: true,
+  }) as const;
+
+/** A custom repository shipping `files`. */
+const customWith = (files: Record<string, string>) =>
+  ({
+    templates: { "custom-template": templateWith(files) },
+    clones: true,
+  }) as const;
+
+/** A template's section holding the three keys of the account (an id, a pull zone, a storage zone's binding) and a name that is not the project's. */
+const TEMPLATE_RECORDS =
+  '{\n    "id": 4101,\n    "name": "template-script",\n    "type": "standalone",\n    "pullZones": [{ "id": 4102 }],\n    "assets": { "directory": "public", "binding": "template-assets" }\n  }';
+
+/** The same, with a comment beside the id: the id cannot be taken out. */
+const RECORDS_COMMENT_BESIDE_ID =
+  '{\n    "id": 4101, // the template\'s script\n    "name": "template-script",\n    "type": "standalone",\n    "pullZones": [{ "id": 4102 }],\n    "assets": { "directory": "public", "binding": "template-assets" }\n  }';
+
+/** A file with an `app` block, no `scripts` section and no `version`. */
+const APP_ONLY_NO_VERSION =
+  '{\n  "app": {\n    "name": "shop",\n    "containers": {}\n  }\n}\n';
+
+/** The run every refusal scenario makes unless it says otherwise: git runs, so the line saying it did not is printed. */
+const RUN = "scripts init --name my-script --type standalone";
+
+/** Said by every scenario below: they were recorded first on the command that neither read nor wrote `bunny.jsonc`. */
+const FIRST =
+  "Recorded on the old command first, which left `bunny.jsonc` as cloned and wrote `.bunny/script.json`, exit 0.";
+
 /**
  * Every scenario that starts a package manager declares D12: before the
  * move the process inherited the CLI's API key, and the process log said so.
@@ -23,6 +73,12 @@ const custom = { templates: CUSTOM, clones: true } as const;
  * `init.test.ts` holds it on a scripted runner); the `./tpl` shorthand,
  * which becomes a GitHub URL (the same test, and the template's own); a
  * wait for DNS that is accepted (it queries real resolvers).
+ *
+ * A template's `bunny.jsonc` that is read-only, a project directory in
+ * which the file cannot be created, and a file that cannot be read
+ * (`EACCES`) cannot be staged from a template: a template spec carries no
+ * mode, git keeps only 644 and 755, and the stub install writes nothing.
+ * Those rows are held in process, in `init.test.ts`.
  */
 export const initScenarios = [
   spawned(
@@ -348,7 +404,7 @@ export const initScenarios = [
   spawned(
     "init/template-links-bunny-outside",
     "scripts init --name my-script --type standalone --skip-install --skip-git",
-    "A template shipping `.bunny` as a link out of the project: the link file is refused, the command fails, nothing is written outside (D13). Before the move it was written through the link.",
+    "A template shipping `.bunny` as a link out of the project: the link is removed as a link with the template's history, and what it pointed at is untouched.",
     {
       templates: {
         "es-empty-script": {
@@ -358,7 +414,10 @@ export const initScenarios = [
       },
       clones: true,
       outside: true,
-      declared: ["D13"],
+      files: {
+        "../outside/script.json":
+          '{\n  "id": 4107,\n  "name": "outside-script",\n  "scriptType": 1\n}\n',
+      },
     },
   ),
   spawned(
@@ -418,5 +477,359 @@ export const initScenarios = [
     "scripts init --name my-script --output json",
     "A name without a type under JSON: the error names --type (D4).",
     { ...base, declared: ["D4"] },
+  ),
+  // A template's `bunny.jsonc`: what is recorded, removed and kept.
+  spawned(
+    "init/template-records",
+    RUN,
+    `A template whose section names its own script, pull zone and storage zone, under a name of its own: the three are removed from \`bunny.jsonc\` and the name replaced by the directory's, each with one line; \`type\` is kept. No link file. ${FIRST}`,
+    catalogueWith({ "bunny.jsonc": sectionFile(TEMPLATE_RECORDS) }),
+  ),
+  spawned(
+    "init/template-records-json",
+    `${RUN} --output json`,
+    `The same under JSON: \`init\`'s document, keys unchanged; the lines on stderr. ${FIRST}`,
+    catalogueWith({ "bunny.jsonc": sectionFile(TEMPLATE_RECORDS) }),
+  ),
+  spawned(
+    "init/template-records-deploy",
+    `${RUN} --deploy`,
+    `The same with \`--deploy\`: the template's records are removed at the record, then the new script's id and its pull zone are written into the section. Recorded on the old command first, where the template's id stayed in \`bunny.jsonc\` beside the link file's new id.`,
+    catalogueWith({ "bunny.jsonc": sectionFile(TEMPLATE_RECORDS) }),
+  ),
+  spawned(
+    "init/template-section-middleware",
+    "scripts init --name my-script --template-repo example-org/custom-template",
+    `A custom repository without \`--type\` whose section says \`"type": "middleware"\`: the project is a middleware one, and the section gains the directory's name. Recorded on the old command first, where a custom repository was always standalone.`,
+    customWith({
+      "bunny.jsonc": sectionFile('{\n    "type": "middleware"\n  }'),
+    }),
+  ),
+  spawned(
+    "init/template-section-middleware-json",
+    "scripts init --name my-script --template-repo example-org/custom-template --output json",
+    `The same under JSON: the document's \`Type\` is the section's. Recorded on the old command first, where it was \`standalone\`.`,
+    customWith({
+      "bunny.jsonc": sectionFile('{\n    "type": "middleware"\n  }'),
+    }),
+  ),
+  spawned(
+    "init/template-section-middleware-type-standalone",
+    "scripts init --name my-script --template-repo example-org/custom-template --type standalone",
+    `The same with \`--type standalone\`: the file keeps the template's \`"type": "middleware"\`, and one warning, once, says what later creations make. ${FIRST}`,
+    customWith({
+      "bunny.jsonc": sectionFile('{\n    "type": "middleware"\n  }'),
+    }),
+  ),
+  spawned(
+    "init/template-section-middleware-deploy",
+    "scripts init --name my-script --template-repo example-org/custom-template --type standalone --deploy",
+    `The same with \`--deploy\`: a standalone script is created and recorded, and the warning takes its form for a script that was created. ${FIRST}`,
+    customWith({
+      "bunny.jsonc": sectionFile('{\n    "type": "middleware"\n  }'),
+    }),
+  ),
+  spawned(
+    "init/template-app-only",
+    RUN,
+    `A template's \`bunny.jsonc\` with an \`app\` block and no section: the section is added, and the \`app\` block is kept byte for byte. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc":
+        '{\n  // the app this template deploys\n  "version": "2026-05-11",\n  "app": {\n    "name": "shop",\n    "containers": {}\n  }\n}\n',
+    }),
+  ),
+  spawned(
+    "init/template-main-assets",
+    RUN,
+    `A template's section with \`main\` and \`assets.directory\`: both kept, the name and the type added. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{\n    "main": "dist/index.js",\n    "assets": { "directory": "public" }\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/template-ships-link",
+    RUN,
+    `A template shipping \`.bunny/script.json\` that names a script: \`.bunny\` is removed with the template's history, and \`bunny.jsonc\` is made. Recorded on the old command first, where the link file was replaced whole by one holding the kind alone.`,
+    catalogueWith({
+      ".bunny/script.json":
+        '{\n  "id": 4103,\n  "name": "template-script",\n  "scriptType": 1\n}\n',
+    }),
+  ),
+  spawned(
+    "init/template-nested-records",
+    RUN,
+    "A template whose `bunny.jsonc` names its own script, pull zone and storage zone, and whose `worker/bunny.jsonc` and `worker/.bunny/script.json` name the script too: the project's own file loses the three, and each file below is named in one line and left as the template wrote it, exit 0. Recorded after the move only.",
+    catalogueWith({
+      "bunny.jsonc": sectionFile(TEMPLATE_RECORDS),
+      "worker/bunny.jsonc": sectionFile(
+        '{\n    "id": 4101,\n    "pullZones": [{ "id": 4102 }]\n  }',
+      ),
+      "worker/.bunny/script.json":
+        '{\n  "id": 4101,\n  "name": "template-script",\n  "scriptType": 1\n}\n',
+    }),
+  ),
+  spawned(
+    "init/nested-name",
+    "scripts init --name a/b --type standalone",
+    `\`--name a/b\` under a directory \`a\` that has a \`bunny.jsonc\`: the project gets its own file, named \`b\`, and one line says the one above is not used in it. ${FIRST}`,
+    {
+      ...catalogueWith({}),
+      files: {
+        "a/bunny.jsonc": sectionFile('{\n    "name": "outer"\n  }'),
+      },
+    },
+  ),
+  spawned(
+    "init/name-not-configurable",
+    ["scripts", "init", "--name", "my​script", "--type", "standalone"],
+    `A directory whose name holds a character that is not seen, which \`bunny.jsonc\` cannot hold as \`scripts.name\`: the template's name is removed and none written, with one line. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{\n    "name": "template-script",\n    "type": "standalone"\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/template-section-without-type",
+    "scripts init --name my-script --type middleware",
+    `A template's section with the directory's name and no \`type\`, run with \`--type middleware\`: \`"type": "middleware"\` is inserted, and nothing else of the file moves. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile('{\n    "name": "my-script"\n  }'),
+    }),
+  ),
+  // A template's `bunny.jsonc` that cannot take the record: exit 1, the project kept, git not run.
+  spawned(
+    "init/refused-no-version",
+    RUN,
+    `A template's \`bunny.jsonc\` with no section and no \`version\`: refused, nothing written, git not run, exit 1; the hint gives the version to set. ${FIRST}`,
+    catalogueWith({ "bunny.jsonc": APP_ONLY_NO_VERSION }),
+  ),
+  spawned(
+    "init/refused-newer-version",
+    RUN,
+    `No section and a \`version\` from a newer CLI: refused, the hint says to update the CLI. ${FIRST}`,
+    catalogueWith({ "bunny.jsonc": '{\n  "version": "2099-01-01"\n}\n' }),
+  ),
+  spawned(
+    "init/refused-not-object",
+    RUN,
+    `A \`bunny.jsonc\` that is a list: refused as invalid, the file as cloned. ${FIRST}`,
+    catalogueWith({ "bunny.jsonc": "[]\n" }),
+  ),
+  spawned(
+    "init/refused-directory",
+    RUN,
+    `\`bunny.jsonc\` is a directory: refused as unreadable (\`EISDIR\`), the hint says to remove it. ${FIRST}`,
+    catalogueWith({ "bunny.jsonc/keep": "" }),
+  ),
+  spawned(
+    "init/refused-blank",
+    RUN,
+    `A \`bunny.jsonc\` holding a comment only: refused, it holds no configuration. ${FIRST}`,
+    catalogueWith({ "bunny.jsonc": "// nothing yet\n" }),
+  ),
+  spawned(
+    "init/refused-undecodable",
+    RUN,
+    `A section with the three account keys and a \`type\` that is not a kind: the three are removed, each with its line, then the section is refused as invalid. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        TEMPLATE_RECORDS.replace('"type": "standalone"', '"type": "bogus"'),
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-comment-beside-id",
+    RUN,
+    `A comment beside the template's id: nothing can be taken out, so nothing is written; the refusal names the held records, with no suffix, and the hint ends with the name to set. ${FIRST}`,
+    catalogueWith({ "bunny.jsonc": sectionFile(RECORDS_COMMENT_BESIDE_ID) }),
+  ),
+  spawned(
+    "init/refused-comment-beside-name",
+    RUN,
+    `A comment beside the template's \`scripts.name\`: the three account keys are removed, then the name cannot be replaced and the record is refused. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        TEMPLATE_RECORDS.replace(
+          '"name": "template-script",',
+          '"name": "template-script", // the template\'s name',
+        ),
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-comment-at-insertion",
+    RUN,
+    `The three account keys and no \`name\`, with a comment that opens on the section's brace line and closes on the next, where the name would go: the three are removed, then the insertion is refused. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{ /* the template\'s\n    records */\n    "id": 4101,\n    "pullZones": [{ "id": 4102 }],\n    "assets": { "directory": "public", "binding": "template-assets" }\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-link-in",
+    RUN,
+    `\`bunny.jsonc\` is a link to \`config/base.jsonc\` in the project, which holds the three account keys: refused before anything is read, both files untouched. ${FIRST}`,
+    catalogueWith(
+      { "config/base.jsonc": sectionFile(TEMPLATE_RECORDS) },
+      { "bunny.jsonc": "config/base.jsonc" },
+    ),
+  ),
+  spawned(
+    "init/template-config-links-out",
+    RUN,
+    `A template shipping \`bunny.jsonc\` as a link to a file outside the project that holds the three account keys: refused before anything is read, and the file outside is untouched (D13). ${FIRST}`,
+    {
+      ...catalogueWith({}, { "bunny.jsonc": "{SANDBOX}/outside/bunny.jsonc" }),
+      outside: true,
+      files: { "../outside/bunny.jsonc": sectionFile(TEMPLATE_RECORDS) },
+      declared: ["D13"],
+    },
+  ),
+  spawned(
+    "init/refused-dangling-link",
+    RUN,
+    `\`bunny.jsonc\` is a link to nothing: refused as a link. ${FIRST}`,
+    catalogueWith({}, { "bunny.jsonc": "missing.jsonc" }),
+  ),
+  spawned(
+    "init/refused-link-to-directory",
+    RUN,
+    `\`bunny.jsonc\` is a link to the project's \`src\` directory: refused as a link. ${FIRST}`,
+    catalogueWith({}, { "bunny.jsonc": "src" }),
+  ),
+  spawned(
+    "init/refused-id-twice",
+    RUN,
+    `\`scripts.id\` written twice: nothing is taken out and nothing written; the refusal names the id and the decoder's duplicate. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{\n    "id": 4101,\n    "name": "my-script",\n    "id": 4101\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-zones-twice",
+    RUN,
+    `\`scripts.pullZones\` written twice: refused likewise, the zones counted across both. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{\n    "name": "my-script",\n    "pullZones": [{ "id": 4102 }],\n    "pullZones": [{ "id": 4105 }]\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-scripts-twice",
+    RUN,
+    `Two \`scripts\` sections, the id in the last: refused likewise. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc":
+        '{\n  "version": "2026-05-11",\n  "scripts": { "name": "my-script" },\n  "scripts": { "id": 4101, "name": "my-script" }\n}\n',
+    }),
+  ),
+  spawned(
+    "init/refused-assets-twice",
+    RUN,
+    `\`scripts.assets\` written twice, the binding in the last: refused likewise. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{\n    "name": "my-script",\n    "assets": { "directory": "public" },\n    "assets": { "directory": "public", "binding": "template-assets" }\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-assets-directory-twice",
+    RUN,
+    `\`scripts.assets.directory\` written twice beside an id: refused likewise, the hint saying to write it once. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{\n    "id": 4101,\n    "name": "my-script",\n    "assets": { "directory": "public", "directory": "static" }\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-main-twice-with-id",
+    RUN,
+    `\`scripts.main\` written twice beside an id: refused likewise, the hint saying to write it once. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{\n    "id": 4101,\n    "name": "my-script",\n    "main": "a.js",\n    "main": "b.js"\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-main-twice",
+    RUN,
+    `\`scripts.main\` written twice beside a \`scripts.name\` and no account key: the file is invalid, worded as \`create\` and \`deploy\` word it; the name is not a held record. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{\n    "name": "template-script",\n    "main": "a.js",\n    "main": "b.js"\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-escaped-id",
+    RUN,
+    `An \`id\` written with escapes beside a plain one: the same key twice, refused likewise. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{\n    "\\u0069\\u0064": 4101,\n    "name": "my-script",\n    "id": 4106\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-unknown-key-twice",
+    RUN,
+    `An id, and a key the section does not know, holding ESC and U+202E, written twice: refused likewise, the key printed escaped. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{\n    "id": 4101,\n    "name": "my-script",\n    "x\\u001b\\u202ey": 1,\n    "x\\u001b\\u202ey": 2\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-kind-differs",
+    RUN,
+    `A section saying \`"type": "middleware"\` with a comment beside its id, run with \`--type standalone\`: refused, and the hint names \`--type standalone\`. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{\n    "id": 4101, // the template\'s script\n    "name": "my-script",\n    "type": "middleware"\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-kind-absent",
+    "scripts init --name my-script --type middleware",
+    `A section with no \`type\` and a comment beside its id, run with \`--type middleware\`: refused, and the hint names \`--type middleware\`. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{\n    "id": 4101, // the template\'s script\n    "name": "my-script"\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-kind-equal",
+    RUN,
+    `A section saying \`"type": "standalone"\` with a comment beside its id, run with \`--type standalone\`: refused, and the hint names no \`--type\`. ${FIRST}`,
+    catalogueWith({
+      "bunny.jsonc": sectionFile(
+        '{\n    "id": 4101, // the template\'s script\n    "name": "my-script",\n    "type": "standalone"\n  }',
+      ),
+    }),
+  ),
+  spawned(
+    "init/refused-no-version-kind",
+    "scripts init --name my-script --type middleware",
+    `No section and no \`version\`, run with \`--type middleware\`: refused, and the hint names \`--type middleware\`, since there is no section to say the kind. ${FIRST}`,
+    catalogueWith({ "bunny.jsonc": APP_ONLY_NO_VERSION }),
+  ),
+  spawned(
+    "init/refused-comment-beside-id-json",
+    `${RUN} --output json`,
+    `As \`init/refused-comment-beside-id\`, under JSON: the error document on stdout, the lines on stderr. ${FIRST}`,
+    catalogueWith({ "bunny.jsonc": sectionFile(RECORDS_COMMENT_BESIDE_ID) }),
   ),
 ];

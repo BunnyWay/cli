@@ -37,6 +37,8 @@ const world = (
     readonly installed?: ReadonlyArray<PackageManager>;
     readonly script?: ProcessScript;
     readonly duringStrip?: Effect.Effect<void, UnsafeProjectPath>;
+    /** Done to the files right after the clone, as a template's own content would be there. */
+    readonly shipped?: (files: MemoryFiles) => void;
   } = {},
 ) => {
   const files = new MemoryFiles("/work");
@@ -49,14 +51,17 @@ const world = (
     ".github/workflows/ci.yml": "on: push",
     "src/main.ts": "export default {};\n",
   };
+  const source = memoryTemplateSource(files, {
+    [EMPTY.repository]: held,
+    [CUSTOM.repository]: held,
+  });
   const layer = Layer.succeedContext(
-    Context.make(
-      TemplateSource,
-      memoryTemplateSource(files, {
-        [EMPTY.repository]: held,
-        [CUSTOM.repository]: held,
-      }),
-    ).pipe(
+    Context.make(TemplateSource, {
+      fetch: (template, directory) =>
+        Effect.tap(source.fetch(template, directory), () =>
+          Effect.sync(() => options.shipped?.(files)),
+        ),
+    }).pipe(
       Context.add(
         ProjectFiles,
         memoryProjectFiles(
@@ -77,6 +82,63 @@ const world = (
 };
 
 describe("fetchTemplate", () => {
+  effectTest(
+    "a template's .bunny is removed with its history: as a directory, and as a link to a directory or to a file, removed as a link with what it points at untouched",
+    () =>
+      Effect.gen(function* () {
+        const shipped: ReadonlyArray<
+          readonly [string, (files: MemoryFiles) => void]
+        > = [
+          [
+            "a directory",
+            (files) =>
+              files.write(`${DIRECTORY}/.bunny/script.json`, '{"id":4242}'),
+          ],
+          [
+            "a link to a directory",
+            (files) => {
+              files.write("/outside/script.json", '{"id":4242}');
+              files.link(`${DIRECTORY}/.bunny`, "/outside");
+            },
+          ],
+          [
+            "a link to a file",
+            (files) => {
+              files.write("/outside/state", "kept");
+              files.link(`${DIRECTORY}/.bunny`, "/outside/state");
+            },
+          ],
+        ];
+        for (const [name, ship] of shipped) {
+          const w = world({ shipped: ship });
+          yield* Effect.provide(
+            fetchTemplate(EMPTY, DIRECTORY, false),
+            w.layer,
+          );
+          expect([name, w.files.exists(`${DIRECTORY}/.bunny`)]).toEqual([
+            name,
+            false,
+          ]);
+          expect(w.files.read(`${DIRECTORY}/src/main.ts`)).toBeDefined();
+        }
+        // What the links pointed at is not the project's, and stays.
+        const linked = world({ shipped: shipped[1]?.[1] });
+        yield* Effect.provide(
+          fetchTemplate(EMPTY, DIRECTORY, false),
+          linked.layer,
+        );
+        expect(linked.files.read("/outside/script.json")?.content).toBe(
+          '{"id":4242}',
+        );
+        const file = world({ shipped: shipped[2]?.[1] });
+        yield* Effect.provide(
+          fetchTemplate(EMPTY, DIRECTORY, false),
+          file.layer,
+        );
+        expect(file.files.read("/outside/state")?.content).toBe("kept");
+      }),
+  );
+
   effectTest(
     "the template's files are there, without its history and release notes, and without its CI unless kept",
     () =>

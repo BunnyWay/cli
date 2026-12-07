@@ -21,6 +21,7 @@ export {
 } from "./host/progress.ts";
 export {
   PROJECT_CONFIG_FILE,
+  PROJECT_CONFIG_READ_LIMIT,
   ProjectConfig,
   type ProjectConfigFile,
   type ProjectConfigService,

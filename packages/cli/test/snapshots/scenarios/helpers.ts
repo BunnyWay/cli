@@ -71,6 +71,15 @@ export const pick = (id: number, name: string) => ({ Id: id, Name: name });
 export const PICK_ALPHA = pick(IDS.alpha, "alpha-standalone");
 export const PICK_GAMMA = pick(IDS.gamma, "gamma-bare");
 
+/**
+ * The `bunny.jsonc` `bunny scripts init --name my-script --type standalone`
+ * writes, as `init/defaults` records it: the seed of the scenarios that run
+ * a command in a project `init` made. `harness.test.ts` holds it to that
+ * snapshot, so it cannot go stale.
+ */
+export const INIT_DEFAULTS_CONFIG =
+  '{\n  "$schema": "./node_modules/@bunny.net/config/generated/schema.json",\n  "version": "2026-05-11",\n  "scripts": {\n    "name": "my-script",\n    "type": "standalone"\n  }\n}\n';
+
 export const TEMPLATE: TemplateSpec = {
   files: {
     "package.json": '{ "name": "template", "scripts": {} }\n',

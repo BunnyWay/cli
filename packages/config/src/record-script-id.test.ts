@@ -8,11 +8,15 @@ import {
   isPullZoneRecordingOf,
   isRecordingOf,
   isRemovalOf,
+  isTemplateRecordsRemovalOf,
   recordPullZone,
   recordPullZoneId,
   recordScriptId,
   removeScriptId,
+  type TemplateRecordsRemoved,
+  templateRecordsOf,
   withCreatedScript,
+  withoutTemplateRecords,
 } from "./scripts-config.ts";
 
 const V = `"version": "${CURRENT_VERSION}"`;
@@ -2689,5 +2693,937 @@ describe("withCreatedScript: fuzz", () => {
     expect(
       Math.min(seen.made, seen.added, seen.filled, seen.refused),
     ).toBeGreaterThan(40);
+  });
+});
+
+describe("withCreatedScript: a project recorded with its name and type, and no id", () => {
+  const PROJECT: CreatedScript = {
+    schema: SCHEMA,
+    name: "my-script",
+    type: "middleware",
+  };
+
+  test("a file made new holds the name and the type alone", () => {
+    expect(withCreatedScript(undefined, PROJECT)).toBe(
+      `{\n  "$schema": "${SCHEMA}",\n  ${V},\n  "scripts": {\n    "name": "my-script",\n    "type": "middleware"\n  }\n}\n`,
+    );
+  });
+
+  test("a section added to a root that has none", () => {
+    expect(withCreatedScript(`{ ${V} }`, PROJECT)).toBe(
+      `{ ${V}, "scripts": { "name": "my-script", "type": "middleware" } }`,
+    );
+  });
+
+  test("a section filled with the name alone, before the keys it has, which stay", () => {
+    const text = `{\n  ${V},\n  "scripts": {\n    "type": "standalone",\n    "main": "x.js"\n  }\n}\n`;
+    const edited = withCreatedScript(text, {
+      schema: SCHEMA,
+      name: "my-script",
+    });
+    expect(edited).toBe(
+      `{\n  ${V},\n  "scripts": {\n    "name": "my-script",\n    "type": "standalone",\n    "main": "x.js"\n  }\n}\n`,
+    );
+    expect(
+      isCreatedScriptInsertionOf(text, edited ?? "", {
+        schema: SCHEMA,
+        name: "my-script",
+      }),
+    ).toBe(true);
+  });
+
+  test("a section filled with the type alone", () => {
+    const text = `{ ${V}, "scripts": { "name": "my-script" } }`;
+    expect(
+      withCreatedScript(text, { schema: SCHEMA, type: "middleware" }),
+    ).toBe(
+      `{ ${V}, "scripts": { "type": "middleware", "name": "my-script" } }`,
+    );
+  });
+
+  test("nothing to write, or a zone with no id, is nothing a section can hold: refused, in every form", () => {
+    const nothing: CreatedScript = { schema: SCHEMA };
+    const zoneAlone: CreatedScript = { schema: SCHEMA, zone: { id: 678 } };
+    for (const created of [nothing, zoneAlone]) {
+      expect(withCreatedScript(undefined, created)).toBeUndefined();
+      expect(withCreatedScript(`{ ${V} }`, created)).toBeUndefined();
+      expect(
+        withCreatedScript(`{ ${V}, "scripts": { "main": "x.js" } }`, created),
+      ).toBeUndefined();
+    }
+  });
+
+  test("the law refuses an id written where none was handed in", () => {
+    const text = `{ ${V}, "scripts": { "main": "x.js" } }`;
+    expect(
+      isCreatedScriptInsertionOf(
+        text,
+        `{ ${V}, "scripts": { "id": 1, "name": "my-script", "main": "x.js" } }`,
+        { schema: SCHEMA, name: "my-script" },
+      ),
+    ).toBe(false);
+  });
+});
+
+/** A section whose three records of an account are there, beside a name and a type, as a template ships it. */
+const RECORDS_SECTION = `{\n    "id": 4101,\n    "name": "template-script",\n    "type": "standalone",\n    "pullZones": [{ "id": 4102 }],\n    "assets": { "directory": "public", "binding": "template-assets" }\n  }`;
+const withSection = (section: string, before = "") =>
+  `{\n  ${V},${before}\n  "scripts": ${section}\n}\n`;
+
+/** The text with the spans taken out, as the law reads them. */
+const takenOut = (text: string, removed: TemplateRecordsRemoved): string => {
+  let at = 0;
+  let kept = "";
+  for (const span of removed.spans) {
+    kept += text.slice(at, span.from);
+    at = span.to;
+  }
+  return kept + text.slice(at);
+};
+
+describe("withoutTemplateRecords: the records of the template's account taken out, and nothing else", () => {
+  test("the three keys and a name that is not the directory's: four deletions, each with its line", () => {
+    const text = withSection(RECORDS_SECTION);
+    const removed = withoutTemplateRecords(text, { name: "my-script" });
+    expect(removed?.text).toBe(
+      `{\n  ${V},\n  "scripts": {\n    "type": "standalone",\n    "assets": { "directory": "public" }\n  }\n}\n`,
+    );
+    expect(takenOut(text, removed ?? { text: "", spans: [] })).toBe(
+      removed?.text ?? "",
+    );
+    expect(decodeScriptsConfig(removed?.text ?? "")).toEqual({
+      kind: "config",
+      value: { type: "standalone", assets: { directory: "public" } },
+    });
+  });
+
+  test("the name that is the directory's stays", () => {
+    const text = withSection(RECORDS_SECTION);
+    expect(
+      withoutTemplateRecords(text, { name: "template-script" })?.text,
+    ).toBe(
+      `{\n  ${V},\n  "scripts": {\n    "name": "template-script",\n    "type": "standalone",\n    "assets": { "directory": "public" }\n  }\n}\n`,
+    );
+  });
+
+  test("no name to keep: the template's goes, whatever it is", () => {
+    const text = withSection(`{ "name": "x", "main": "a.js" }`);
+    expect(withoutTemplateRecords(text, {})?.text).toBe(
+      withSection(`{ "main": "a.js" }`),
+    );
+  });
+
+  test("a name that is not text is taken out, also when its text would be the one kept", () => {
+    const text = withSection(`{ "name": ["my-script"], "main": "a.js" }`);
+    expect(withoutTemplateRecords(text, { name: "my-script" })?.text).toBe(
+      withSection(`{ "main": "a.js" }`),
+    );
+  });
+
+  // Every subset of the three keys and the name, on one line and over lines: each answer holds no record, and keeps every other key.
+  const KEYS = [
+    ["id", `"id": 4101`],
+    ["pullZones", `"pullZones": [{ "id": 4102 }]`],
+    ["binding", `"assets": { "directory": "public", "binding": "zone-x" }`],
+    ["name", `"name": "template-script"`],
+  ] as const;
+  const subsets = Array.from({ length: 16 }, (_, mask) =>
+    KEYS.filter((_key, index) => (mask & (1 << index)) !== 0),
+  );
+  for (const multiline of [false, true]) {
+    test.each(
+      subsets.map(
+        (keys) =>
+          [keys.map(([name]) => name).join(" ") || "none", keys] as const,
+      ),
+    )(`every subset of the keys (${multiline ? "over lines" : "on one line"}): %s`, (_name, keys) => {
+      const members = [
+        `"main": "a.js"`,
+        ...keys.map(([, text]) => text),
+        `"type": "standalone"`,
+      ];
+      const section = multiline
+        ? `{\n    ${members.join(",\n    ")}\n  }`
+        : `{ ${members.join(", ")} }`;
+      const text = withSection(section);
+      const removed = withoutTemplateRecords(text, { name: "my-script" });
+      if (removed === undefined) throw new Error("refused");
+      expect(takenOut(text, removed)).toBe(removed.text);
+      const decoded = decodeScriptsConfig(removed.text);
+      expect(decoded).toEqual({
+        kind: "config",
+        value: {
+          main: "a.js",
+          type: "standalone",
+          ...(keys.some(([name]) => name === "binding")
+            ? { assets: { directory: "public" } }
+            : {}),
+        },
+      });
+      expect(templateRecordsOf(removed.text)).toMatchObject({
+        ids: [],
+        zoneLists: 0,
+        bindings: [],
+        names: [],
+      });
+    });
+  }
+
+  test("a text with no section is answered as it is, with no span", () => {
+    const text = `{ ${V}, "app": { "id": 1 } }`;
+    expect(withoutTemplateRecords(text, {})).toEqual({ text, spans: [] });
+  });
+
+  test("a byte-order mark stays, and the spans count it", () => {
+    const text = `${MARK}{ ${V}, "scripts": { "id": 1, "main": "a.js" } }`;
+    const removed = withoutTemplateRecords(text, {});
+    expect(removed?.text).toBe(
+      `${MARK}{ ${V}, "scripts": { "main": "a.js" } }`,
+    );
+    expect(takenOut(text, removed ?? { text: "", spans: [] })).toBe(
+      removed?.text ?? "",
+    );
+  });
+
+  test("comments away from the keys taken out stay where they were", () => {
+    const text = `{\n  ${V},\n  // the script\n  "scripts": { // its keys\n    "main": "a.js", // built\n\n    "id": 4101,\n    "type": "standalone"\n  } // end\n}\n`;
+    expect(withoutTemplateRecords(text, {})?.text).toBe(
+      `{\n  ${V},\n  // the script\n  "scripts": { // its keys\n    "main": "a.js", // built\n\n    "type": "standalone"\n  } // end\n}\n`,
+    );
+  });
+
+  // Each refused: nothing is taken out, and the reader says what blocks it.
+  const REFUSED: ReadonlyArray<readonly [string, string, unknown]> = [
+    [
+      "`id` twice",
+      withSection(`{ "id": 5, "id": 5, "name": "a" }`),
+      {
+        kind: "key-twice",
+        issue: { code: "duplicate-key", path: "scripts.id" },
+      },
+    ],
+    [
+      "`pullZones` twice",
+      withSection(`{ "pullZones": [{ "id": 7 }], "pullZones": [{ "id": 8 }] }`),
+      {
+        kind: "key-twice",
+        issue: { code: "duplicate-key", path: "scripts.pullZones" },
+      },
+    ],
+    [
+      "`scripts` twice",
+      `{ ${V}, "scripts": { "name": "a" }, "scripts": { "id": 5, "name": "a" } }`,
+      { kind: "scripts-twice" },
+    ],
+    [
+      "`assets` twice, the binding in the last",
+      withSection(
+        `{ "assets": { "directory": "p" }, "assets": { "directory": "p", "binding": "z" } }`,
+      ),
+      {
+        kind: "key-twice",
+        issue: { code: "duplicate-key", path: "scripts.assets" },
+      },
+    ],
+    [
+      "`assets.directory` twice",
+      withSection(
+        `{ "id": 1, "assets": { "directory": "p", "directory": "q" } }`,
+      ),
+      {
+        kind: "key-twice",
+        issue: { code: "duplicate-key", path: "scripts.assets.directory" },
+      },
+    ],
+    [
+      "a key twice in one `pullZones` entry",
+      withSection(`{ "pullZones": [{ "id": 7, "id": 8 }] }`),
+      {
+        kind: "key-twice",
+        issue: { code: "duplicate-key", path: "scripts.pullZones[0].id" },
+      },
+    ],
+    [
+      "`main` twice beside an id",
+      withSection(`{ "id": 5, "main": "a.js", "main": "b.js" }`),
+      {
+        kind: "key-twice",
+        issue: { code: "duplicate-key", path: "scripts.main" },
+      },
+    ],
+    [
+      "`main` twice with no account key",
+      withSection(`{ "name": "a", "main": "a.js", "main": "b.js" }`),
+      {
+        kind: "key-twice",
+        issue: { code: "duplicate-key", path: "scripts.main" },
+      },
+    ],
+    [
+      "an escaped `id` beside a plain one",
+      withSection(`{ "\\u0069\\u0064": 5, "id": 6 }`),
+      {
+        kind: "key-twice",
+        issue: { code: "duplicate-key", path: "scripts.id" },
+      },
+    ],
+    [
+      "an escaped `pullZones` beside a plain one",
+      withSection(`{ "pullZones": [], "\\u0070ullZones": [{ "id": 7 }] }`),
+      {
+        kind: "key-twice",
+        issue: { code: "duplicate-key", path: "scripts.pullZones" },
+      },
+    ],
+    [
+      "an escaped `binding` beside a plain one",
+      withSection(
+        `{ "assets": { "directory": "p", "binding": "a", "\\u0062inding": "z" } }`,
+      ),
+      {
+        kind: "key-twice",
+        issue: { code: "duplicate-key", path: "scripts.assets.binding" },
+      },
+    ],
+    [
+      "an escaped `scripts` beside a plain one",
+      `{ ${V}, "scripts": { "name": "a" }, "\\u0073cripts": { "id": 5 } }`,
+      { kind: "scripts-twice" },
+    ],
+    [
+      "a comment after the id on its line",
+      withSection(`{\n    "id": 5, // the template's\n    "main": "a.js"\n  }`),
+      { kind: "comment" },
+    ],
+    [
+      "a comment on a line of its own above the id",
+      withSection(
+        `{\n    "main": "a.js",\n    // the template's\n    "id": 5\n  }`,
+      ),
+      { kind: "comment" },
+    ],
+    [
+      "a comment inside the pull zones",
+      withSection(`{ "pullZones": [/* the template's */ { "id": 7 }] }`),
+      { kind: "comment" },
+    ],
+    [
+      "a comment before the binding's comma",
+      withSection(`{ "assets": { "binding": "z" /* x */, "directory": "p" } }`),
+      { kind: "comment" },
+    ],
+    [
+      "a comment where the comma before the last key would go",
+      withSection(`{\n    "main": "a.js", // built\n    "id": 5\n  }`),
+      { kind: "comment" },
+    ],
+  ];
+  test.each(REFUSED)("refused: %s", (_name, text, blocked) => {
+    expect(withoutTemplateRecords(text, { name: "a" })).toBeUndefined();
+    const read: unknown = templateRecordsOf(text)?.blocked;
+    expect(read).toEqual(blocked);
+  });
+
+  test("a `scripts` that is not an object, and a text that is not an object: refused", () => {
+    expect(
+      withoutTemplateRecords(`{ ${V}, "scripts": 5 }`, {}),
+    ).toBeUndefined();
+    expect(
+      withoutTemplateRecords(`{ ${V}, "scripts": [] }`, {}),
+    ).toBeUndefined();
+    expect(withoutTemplateRecords("[]", {})).toBeUndefined();
+    expect(withoutTemplateRecords("", {})).toBeUndefined();
+    expect(withoutTemplateRecords("{", {})).toBeUndefined();
+  });
+
+  test("a comment beside the name: the records can be taken out without it, and the name cannot", () => {
+    const text = withSection(
+      `{\n    "id": 5,\n    "name": "template-script", // the template's\n    "main": "a.js"\n  }`,
+    );
+    expect(templateRecordsOf(text)).toMatchObject({ nameCommented: true });
+    expect(templateRecordsOf(text)?.blocked).toBeUndefined();
+    expect(withoutTemplateRecords(text, { name: "my-script" })).toBeUndefined();
+    expect(
+      withoutTemplateRecords(text, { name: "template-script" })?.text,
+    ).toBe(
+      withSection(
+        `{\n    "name": "template-script", // the template's\n    "main": "a.js"\n  }`,
+      ),
+    );
+  });
+
+  // Each escaped key is that key: taken out alone, and the decoder then reads none.
+  test.each([
+    ["id", `"\\u0069\\u0064": 5`],
+    ["id, half escaped", `"i\\u0064": 5`],
+    [
+      "pullZones",
+      `"\\u0070\\u0075\\u006c\\u006c\\u005a\\u006f\\u006e\\u0065\\u0073": [{ "id": 7 }]`,
+    ],
+    [
+      "binding",
+      `"assets": { "directory": "p", "\\u0062\\u0069\\u006e\\u0064\\u0069\\u006e\\u0067": "z" }`,
+    ],
+  ])("an escaped %s alone is taken out", (_name, member) => {
+    const text = withSection(`{ "main": "a.js", ${member} }`);
+    const before = decodeScriptsConfig(text);
+    expect(before.kind).toBe("config");
+    const removed = withoutTemplateRecords(text, {});
+    expect(removed).toBeDefined();
+    const after = decodeScriptsConfig(removed?.text ?? "");
+    expect(after.kind).toBe("config");
+    if (after.kind === "config") {
+      expect(after.value.id).toBeUndefined();
+      expect(after.value.pullZones).toBeUndefined();
+      expect(after.value.assets?.binding).toBeUndefined();
+    }
+  });
+
+  test("an escaped `scripts` is the section", () => {
+    const text = `{ ${V}, "\\u0073cripts": { "id": 5, "main": "a.js" } }`;
+    expect(withoutTemplateRecords(text, {})?.text).toBe(
+      `{ ${V}, "\\u0073cripts": { "main": "a.js" } }`,
+    );
+  });
+
+  test("a section that does not decode is worked on all the same", () => {
+    const text = withSection(`{ "id": 5, "type": "bogus", "unknown": 1 }`);
+    const removed = withoutTemplateRecords(text, {});
+    expect(removed?.text).toBe(
+      withSection(`{ "type": "bogus", "unknown": 1 }`),
+    );
+    expect(decodeScriptsConfig(removed?.text ?? "").kind).toBe("invalid");
+  });
+
+  test("controls kept byte for byte: keys that are not the records, and records that are not the section's", () => {
+    const text = `{\n  ${V},\n  "id": 1,\n  "app": { "id": 2 },\n  "scripts": {\n    "Id": 3,\n    "ids": 4,\n    "id ": 5,\n    "bindings": "b",\n    "binding": "direct",\n    "assets": { "directory": "p", "id": 6 },\n    "pullZones": [{ "id": 7 }]\n  }\n}\n`;
+    expect(withoutTemplateRecords(text, {})?.text).toBe(
+      `{\n  ${V},\n  "id": 1,\n  "app": { "id": 2 },\n  "scripts": {\n    "Id": 3,\n    "ids": 4,\n    "id ": 5,\n    "bindings": "b",\n    "binding": "direct",\n    "assets": { "directory": "p", "id": 6 }\n  }\n}\n`,
+    );
+  });
+});
+
+describe("isTemplateRecordsRemovalOf: the law, held against edits withoutTemplateRecords never makes", () => {
+  const text = withSection(
+    `{ "id": 5, "main": "a.js", "pullZones": [{ "id": 7 }] }`,
+  );
+  const good = withoutTemplateRecords(text, {});
+  if (good === undefined) throw new Error("the edit refused its own row");
+
+  test("the edit's own answer holds", () => {
+    expect(isTemplateRecordsRemovalOf(text, good, {})).toBe(true);
+  });
+
+  test.each<readonly [string, TemplateRecordsRemoved]>([
+    [
+      "one occurrence left: the zones not taken out",
+      {
+        text: withSection(`{ "main": "a.js", "pullZones": [{ "id": 7 }] }`),
+        spans: [{ from: text.indexOf(`"id": 5`), to: text.indexOf(`"main"`) }],
+      },
+    ],
+    [
+      "an escaped occurrence left in place of the plain one",
+      {
+        text: withSection(`{ "\\u0069d": 5, "main": "a.js" }`),
+        spans: good.spans,
+      },
+    ],
+    ["spans that do not give the text", { text: good.text, spans: [] }],
+    [
+      "a span out of order",
+      { text: good.text, spans: [...good.spans].reverse() },
+    ],
+    [
+      "a key that is not a record taken out too",
+      {
+        text: withSection(`{ }`),
+        spans: [{ from: text.indexOf(`"id": 5`), to: text.indexOf(" }\n}") }],
+      },
+    ],
+    [
+      "the name taken out where it is the one kept",
+      { text: withSection(`{ "main": "a.js" }`), spans: [] },
+    ],
+  ])("refused: %s", (_name, removed) => {
+    const original =
+      _name === "the name taken out where it is the one kept"
+        ? withSection(`{ "name": "a", "main": "a.js" }`)
+        : text;
+    const forged =
+      _name === "the name taken out where it is the one kept"
+        ? {
+            text: removed.text,
+            spans: [
+              {
+                from: original.indexOf(`"name"`),
+                to: original.indexOf(`"main"`),
+              },
+            ],
+          }
+        : removed;
+    expect(isTemplateRecordsRemovalOf(original, forged, { name: "a" })).toBe(
+      false,
+    );
+  });
+
+  test("a root key outside the section taken out with the records: refused", () => {
+    const outside = withSection(`{ "id": 5, "main": "a.js" }`, `\n  "app": 1,`);
+    const own = withoutTemplateRecords(outside, {});
+    if (own === undefined) throw new Error("the edit refused its own row");
+    const spans = [
+      {
+        from: outside.indexOf(`"app"`),
+        to: outside.indexOf(`"scripts"`),
+      },
+      ...own.spans,
+    ];
+    const forged = { text: takenOut(outside, { text: "", spans }), spans };
+    expect(isTemplateRecordsRemovalOf(outside, forged, {})).toBe(false);
+  });
+
+  test("a comment taken out with a key: refused", () => {
+    const commented = withSection(`{ "id": 5 /* x */, "main": "a.js" }`);
+    const from = commented.indexOf(`"id"`);
+    const to = commented.indexOf(`"main"`);
+    expect(
+      isTemplateRecordsRemovalOf(
+        commented,
+        {
+          text: commented.slice(0, from) + commented.slice(to),
+          spans: [{ from, to }],
+        },
+        {},
+      ),
+    ).toBe(false);
+  });
+
+  test("an original with `scripts` twice or a key twice: refused, whatever was done", () => {
+    const twice = `{ ${V}, "scripts": { "id": 5 }, "scripts": { "main": "a" } }`;
+    expect(
+      isTemplateRecordsRemovalOf(twice, { text: twice, spans: [] }, {}),
+    ).toBe(false);
+  });
+});
+
+/**
+ * The fuzz of `withoutTemplateRecords`. The oracle is not the package's
+ * parser: every text is read by a reader written here, which keeps every
+ * key of every object, a key written twice too, and decodes each key's
+ * name as JSON reads it, so an escaped key is that key.
+ *
+ * For an answer it asserts that the text is the case's with exactly the
+ * reported spans taken out; that the case's comments are all there, in
+ * order; that no `scripts` the answer writes holds an `id`, a `pullZones`
+ * or an `assets.binding`, nor a `name` other than the one kept; and that
+ * everything else is the case's, member by member, in order.
+ *
+ * Whether the edit must answer is known from how the case was built: a
+ * key twice in the section, `scripts` twice or not an object, or a comment
+ * beside a key to take out, must be refused; a case with no comment in the
+ * section and none of those must be answered. A comment elsewhere in the
+ * section may go either way, and an answer is held as any answer is.
+ *
+ * Three wrong edits it kills, each checked by hand on 2026-12-04 (applied
+ * to `scripts-config.ts`, this fuzz run alone, restored), with the
+ * sentence it failed on:
+ *
+ * 1. In `strippedBody`, the check for a comment beside a key taken out:
+ *    case 18, "answered, and the case must be refused".
+ * 2. In `sectionKey`, a key matched by its text as written instead of its
+ *    decoded name: an escaped `id` is left, the edit's own check refuses
+ *    what it wrote; case 9, "refused, and the case must answer".
+ * 3. In `assetsBinding`, the `binding` looked for under `scripts` itself:
+ *    the binding in `assets` is left, likewise; case 0, "refused, and the
+ *    case must answer".
+ *
+ * Taking the keys out first to last instead of last to first is not a
+ * wrong edit: each is found again on the text the one before left, and
+ * its span is counted back to the case's text, so it survives, rightly.
+ */
+describe("withoutTemplateRecords: fuzz", () => {
+  const SEED = 0x2b7f_a11d;
+  const CASES = 1500;
+  const KEEP = "keep-me";
+
+  const random = (() => {
+    let state = SEED >>> 0;
+    const next = () => {
+      state = (state + 0x6d2b79f5) >>> 0;
+      let t = state;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const below = (limit: number) => Math.floor(next() * limit);
+    return {
+      below,
+      chance: (probability: number) => next() < probability,
+      pick: <Item>(items: ReadonlyArray<Item>): Item => {
+        const item = items[below(items.length)];
+        if (item === undefined) throw new Error("nothing to pick from");
+        return item;
+      },
+    };
+  })();
+
+  /** A JSONC value as this reader keeps it: every member of an object, in order, a key twice too. */
+  type Tree =
+    | { readonly object: ReadonlyArray<readonly [string, Tree]> }
+    | { readonly array: ReadonlyArray<Tree> }
+    | { readonly scalar: unknown };
+
+  /** The reader of this fuzz, written here: comments are kept aside, trailing commas allowed. Throws on anything else. */
+  const readJsonc = (
+    source: string,
+  ): { readonly tree: Tree; readonly comments: ReadonlyArray<string> } => {
+    const text = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
+    const comments: string[] = [];
+    let at = 0;
+    const skip = () => {
+      while (at < text.length) {
+        const character = text[at] ?? "";
+        if (" \t\r\n".includes(character)) {
+          at += 1;
+        } else if (text.startsWith("//", at)) {
+          const end = text.slice(at).search(/[\r\n]/);
+          const stop = end < 0 ? text.length : at + end;
+          comments.push(text.slice(at, stop));
+          at = stop;
+        } else if (text.startsWith("/*", at)) {
+          const end = text.indexOf("*/", at + 2);
+          if (end < 0) throw new Error("a comment left open");
+          comments.push(text.slice(at, end + 2));
+          at = end + 2;
+        } else {
+          return;
+        }
+      }
+    };
+    const string = (): string => {
+      // A control character in a string is refused by `JSON.parse` below, not by the pattern.
+      const found = /^"(?:[^"\\]|\\.)*"/.exec(text.slice(at));
+      if (found === null) throw new Error(`no string at ${at}`);
+      at += found[0].length;
+      const read: unknown = JSON.parse(found[0]);
+      if (typeof read !== "string") throw new Error("not a string");
+      return read;
+    };
+    const value = (): Tree => {
+      skip();
+      const character = text[at];
+      if (character === "{" || character === "[") {
+        at += 1;
+        const close = character === "{" ? "}" : "]";
+        const members: Array<readonly [string, Tree]> = [];
+        const items: Tree[] = [];
+        while (true) {
+          skip();
+          if (text[at] === close) {
+            at += 1;
+            return close === "}" ? { object: members } : { array: items };
+          }
+          if (close === "}") {
+            const key = string();
+            skip();
+            if (text[at] !== ":") throw new Error(`no colon at ${at}`);
+            at += 1;
+            members.push([key, value()]);
+          } else {
+            items.push(value());
+          }
+          skip();
+          if (text[at] === ",") at += 1;
+          else if (text[at] !== close) throw new Error(`no comma at ${at}`);
+        }
+      }
+      if (character === '"') return { scalar: string() };
+      const found =
+        /^(?:-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(
+          text.slice(at),
+        );
+      if (found === null) throw new Error(`no value at ${at}`);
+      at += found[0].length;
+      return { scalar: JSON.parse(found[0]) };
+    };
+    const tree = value();
+    skip();
+    if (at !== text.length) throw new Error("text after the value");
+    return { tree, comments };
+  };
+
+  /** What the answer must be, member by member: the case's, without the records. */
+  const withoutRecords = (tree: Tree): Tree => {
+    if (!("object" in tree)) return tree;
+    return {
+      object: tree.object.map(([key, value]): readonly [string, Tree] => {
+        if (key !== "scripts" || !("object" in value)) return [key, value];
+        return [
+          key,
+          {
+            object: value.object
+              .filter(
+                ([inner, held]) =>
+                  inner !== "id" &&
+                  inner !== "pullZones" &&
+                  !(
+                    inner === "name" &&
+                    !("scalar" in held && held.scalar === KEEP)
+                  ),
+              )
+              .map(([inner, held]): readonly [string, Tree] =>
+                inner === "assets" && "object" in held
+                  ? [
+                      inner,
+                      {
+                        object: held.object.filter(
+                          ([assetKey]) => assetKey !== "binding",
+                        ),
+                      },
+                    ]
+                  : [inner, held],
+              ),
+          },
+        ];
+      }),
+    };
+  };
+
+  /** A record still in a `scripts` the answer writes, or nothing. */
+  const recordLeft = (tree: Tree): string | undefined => {
+    if (!("object" in tree)) return undefined;
+    for (const [key, value] of tree.object) {
+      if (key !== "scripts" || !("object" in value)) continue;
+      for (const [inner, held] of value.object) {
+        if (inner === "id" || inner === "pullZones") return inner;
+        if (inner === "name" && !("scalar" in held && held.scalar === KEEP)) {
+          return inner;
+        }
+        if (inner === "assets" && "object" in held) {
+          if (held.object.some(([assetKey]) => assetKey === "binding")) {
+            return "assets.binding";
+          }
+        }
+      }
+    }
+    return undefined;
+  };
+
+  /** A key as the case writes it: plain, every character escaped, or some. */
+  const spelled = (name: string): string => {
+    const roll = random.below(10);
+    if (roll === 0) {
+      return `"${[...name].map((c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`).join("")}"`;
+    }
+    if (roll === 1 && name.length > 1) {
+      const at = random.below(name.length);
+      return `"${name.slice(0, at)}\\u${name.charCodeAt(at).toString(16).padStart(4, "0")}${name.slice(at + 1)}"`;
+    }
+    return JSON.stringify(name);
+  };
+
+  interface Built {
+    readonly text: string;
+    readonly refuse: boolean;
+    readonly answer: boolean;
+  }
+
+  /** One member of an object: its text, whether it is a record to take out, and whether a comment is inside it. */
+  interface Member {
+    readonly text: string;
+    readonly record: boolean;
+    readonly commented: boolean;
+  }
+
+  const object = (
+    members: ReadonlyArray<Member>,
+    multiline: boolean,
+    indent: string,
+  ): { text: string; beside: boolean; commented: boolean } => {
+    if (members.length === 0)
+      return { text: "{}", beside: false, commented: false };
+    let beside = members.some((member) => member.record && member.commented);
+    let commented = members.some((member) => member.commented);
+    if (!multiline) {
+      return {
+        text: `{ ${members.map((member) => member.text).join(", ")}${random.chance(0.2) ? "," : ""} }`,
+        beside,
+        commented,
+      };
+    }
+    const lines = members.map((member, index) => {
+      let line = `${indent}  ${member.text}`;
+      const last = index === members.length - 1;
+      if (!last || random.chance(0.2)) line += ",";
+      if (random.chance(0.1)) {
+        line += " // after";
+        commented = true;
+        if (member.record) beside = true;
+      }
+      if (random.chance(0.08)) {
+        line = `${indent}  // above\n${line}`;
+        commented = true;
+        if (member.record) beside = true;
+      }
+      return line;
+    });
+    return { text: `{\n${lines.join("\n")}\n${indent}}`, beside, commented };
+  };
+
+  const build = (): Built => {
+    const multiline = random.chance(0.6);
+    let refuse = false;
+    const members: Member[] = [];
+    const plain = (
+      text: string,
+      record = false,
+      commented = false,
+    ): Member => ({
+      text,
+      record,
+      commented,
+    });
+    if (random.chance(0.6))
+      members.push(
+        plain(
+          `${spelled("id")}: ${random.pick(["4101", '"abc"', "1.5", "[1]"])}`,
+          true,
+        ),
+      );
+    if (random.chance(0.5)) {
+      const inner = random.chance(0.15);
+      const list = random.pick([
+        "[]",
+        '[{ "id": 7 }]',
+        '[{ "id": 7, "name": "z" }, { "name": "y" }]',
+      ]);
+      members.push(
+        plain(
+          `${spelled("pullZones")}: ${inner ? `[/* zones */ ${list.slice(1)}` : list}`,
+          true,
+          inner,
+        ),
+      );
+    }
+    if (random.chance(0.5)) {
+      const assets: Member[] = [plain(`"directory": "public"`)];
+      if (random.chance(0.6))
+        assets.push(plain(`${spelled("binding")}: "zone-x"`, true));
+      if (random.chance(0.2)) assets.push(plain(`"id": 6`));
+      if (random.chance(0.05)) {
+        assets.push(plain(`"directory": "again"`));
+        refuse = true;
+      }
+      const shuffled = [...assets].sort(() => random.below(3) - 1);
+      const built = object(shuffled, false, "    ");
+      members.push({
+        text: `"assets": ${built.text}`,
+        record: false,
+        commented: built.commented,
+      });
+      if (random.chance(0.04)) {
+        members.push(plain(`"assets": { "directory": "p" }`));
+        refuse = true;
+      }
+    }
+    if (random.chance(0.5)) {
+      members.push(
+        plain(
+          `${spelled("name")}: ${random.pick([`"${KEEP}"`, '"template-script"', "5"])}`,
+        ),
+      );
+    }
+    for (const control of [
+      '"Id": 3',
+      '"ids": 4',
+      '"id ": 5',
+      '"bindings": "b"',
+      '"binding": "direct"',
+      '"type": "standalone"',
+      '"main": "a.js"',
+    ]) {
+      if (random.chance(0.25)) members.push(plain(control));
+    }
+    if (members.length > 0 && random.chance(0.06)) {
+      members.push(random.pick(members));
+      refuse = true;
+    }
+    // A name that is not the one kept is a record to take out.
+    const marked = members.map((member) =>
+      member.text.includes(KEEP) ||
+      !/^"(?:name|\\u006e[^"]*|n\\u0061me|na\\u006de|nam\\u0065)"/.test(
+        member.text,
+      )
+        ? member
+        : { ...member, record: true },
+    );
+    const shuffled = [...marked].sort(() => random.below(3) - 1);
+    const section = object(shuffled, multiline, "  ");
+    refuse ||= section.beside;
+    let scripts = `"scripts": ${section.text}`;
+    const shape = random.below(25);
+    if (shape === 0) {
+      scripts = `"scripts": ${random.pick(["5", "[]", "null"])}`;
+      refuse = true;
+    } else if (shape === 1) {
+      scripts = `"scripts": { "main": "x" },\n  ${scripts}`;
+      refuse = true;
+    }
+    const before = random.pick([
+      "",
+      `\n  "id": 1,`,
+      `\n  "app": { "id": 2, "name": "a" },`,
+      "\n  // the file\n",
+    ]);
+    const text = `{\n  ${V},${before}\n  ${scripts}\n}\n`;
+    return {
+      text,
+      refuse,
+      answer: !refuse && !section.commented,
+    };
+  };
+
+  test("every answer is the case with the reported spans taken out, holds no record, and keeps everything else; refusals are where they must be", () => {
+    const seen = { answered: 0, refused: 0, mustRefuse: 0, mustAnswer: 0 };
+    for (let index = 0; index < CASES; index += 1) {
+      const built = build();
+      const removed = withoutTemplateRecords(built.text, { name: KEEP });
+      const where = `seed ${SEED}, case ${index}:\n${built.text}`;
+      if (built.refuse) {
+        seen.mustRefuse += 1;
+        if (removed !== undefined)
+          throw new Error(`answered, and the case must be refused. ${where}`);
+      }
+      if (built.answer) {
+        seen.mustAnswer += 1;
+        if (removed === undefined)
+          throw new Error(`refused, and the case must answer. ${where}`);
+      }
+      if (removed === undefined) {
+        seen.refused += 1;
+        continue;
+      }
+      seen.answered += 1;
+      if (takenOut(built.text, removed) !== removed.text) {
+        throw new Error(
+          `the text is not the case with the spans taken out. ${where}`,
+        );
+      }
+      const before = readJsonc(built.text);
+      const after = readJsonc(removed.text);
+      expect([index, after.comments]).toEqual([index, before.comments]);
+      const left = recordLeft(after.tree);
+      if (left !== undefined)
+        throw new Error(`a record is left: ${left}. ${where}`);
+      expect([index, after.tree]).toEqual([index, withoutRecords(before.tree)]);
+    }
+    expect(seen.answered).toBeGreaterThan(300);
+    expect(seen.refused).toBeGreaterThan(100);
+    expect(seen.mustRefuse).toBeGreaterThan(100);
+    expect(seen.mustAnswer).toBeGreaterThan(300);
+    console.log(
+      `withoutTemplateRecords fuzz: seed ${SEED}, ${CASES} cases`,
+      seen,
+    );
   });
 });

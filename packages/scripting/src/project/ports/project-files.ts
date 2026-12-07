@@ -1,5 +1,6 @@
 import type { UnsafeProjectPath } from "@bunny.net/effect-kit";
-import { Context, type Effect } from "effect";
+import { Context, type Effect, type Option } from "effect";
+import type { NestedFile, NestedWalk } from "../domain/nested.ts";
 import type { FetchedProject } from "../domain/scaffold.ts";
 
 export interface ProjectFilesService {
@@ -29,6 +30,30 @@ export interface ProjectFilesService {
     project: FetchedProject,
     entry: string,
   ) => Effect.Effect<void, UnsafeProjectPath>;
+  /**
+   * The `bunny.jsonc` and `.bunny/script.json` of every directory below
+   * the project's, with their text, in the order of `directoriesBelow`
+   * (which bounds the walk), a directory's `bunny.jsonc` before its link
+   * file. Not the project's own two. Nothing is written, and nothing is
+   * read through a symbolic link: a link at either name, or a `.bunny`
+   * that is one, is passed over, and so is anything that is not a plain
+   * file, a `bunny.jsonc` over `PROJECT_CONFIG_READ_LIMIT` bytes and a
+   * link file over `PLAIN_FILE_LIMIT`. What cannot be listed or read is
+   * passed over too: this never fails.
+   *
+   * Each file is handed to `judge` as it is read, and only what the judge
+   * answers is kept, so no more than one file's text is held at a time.
+   * The reads add up to at most `NESTED_BUDGET` bytes, by the domain's
+   * `nestedRead`: at the first file that would pass it the walk stops and
+   * answers `cut`. An adapter that runs on an event loop lets it turn
+   * between two directories, so an interrupt (Ctrl-C) ends the walk there.
+   * A project this package did not make is a defect, before anything is
+   * read.
+   */
+  readonly filesBelow: <A>(
+    project: FetchedProject,
+    judge: (file: NestedFile) => Option.Option<A>,
+  ) => Effect.Effect<NestedWalk<A>>;
 }
 
 /**

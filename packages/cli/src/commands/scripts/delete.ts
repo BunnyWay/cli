@@ -122,7 +122,8 @@ export const prepareDelete = (args: DeleteArgs & Pick<GlobalArgs, "output">) =>
     // A link beside the configuration is used and not written into it: the script is about to be deleted, and the link is removed after.
     const resolved = yield* resolveProjectScript(asked, { merge: false });
     if (resolved.script._tag === "unnamed") {
-      return yield* Effect.fail(noScript(resolved.script, "positional"));
+      // Nothing is offered to create: a script that does not exist is not one to delete.
+      return yield* Effect.fail(noScript(resolved.script, "positional", false));
     }
     const id = resolved.script.id;
     yield* requireLogin;

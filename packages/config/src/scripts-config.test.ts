@@ -7,6 +7,7 @@ import {
   SCRIPTS_EXPECTED,
   type ScriptsRoot,
   scriptsRootOf,
+  templateRecordsOf,
 } from "./scripts-config.ts";
 
 const file = (scripts: string, version = `"version": "${CURRENT_VERSION}",`) =>
@@ -878,5 +879,192 @@ describe("scriptsRootOf: the root, judged whether or not there is a section", ()
         expected.version === "known",
       ]);
     }
+  });
+});
+
+describe("templateRecordsOf: a template's records, read from every section and every key", () => {
+  const V = `"version": "${CURRENT_VERSION}"`;
+
+  test("the three keys and the name, each as written", () => {
+    expect(
+      templateRecordsOf(
+        `{ ${V}, "scripts": { "id": 4101, "name": "t", "pullZones": [{ "id": 1 }, { "name": "z" }], "assets": { "directory": "p", "binding": "zone-x" } } }`,
+      ),
+    ).toEqual({
+      section: "object",
+      ids: [4101],
+      zoneLists: 1,
+      zones: 2,
+      bindings: ["zone-x"],
+      names: ["t"],
+      nameCommented: false,
+    });
+  });
+
+  test("values that are not what the schema takes are read as written: the reader is lenient", () => {
+    expect(
+      templateRecordsOf(
+        `{ "scripts": { "id": "abc", "pullZones": {}, "assets": { "binding": 5 }, "name": [] } }`,
+      ),
+    ).toMatchObject({
+      ids: ["abc"],
+      zoneLists: 1,
+      zones: 1,
+      bindings: [5],
+      names: [[]],
+    });
+  });
+
+  test("from every section and every key written twice, with what blocks the strip", () => {
+    expect(
+      templateRecordsOf(
+        `{ ${V}, "scripts": { "id": 1 }, "scripts": { "id": 2, "id": 3, "pullZones": [{ "id": 7 }] } }`,
+      ),
+    ).toMatchObject({
+      ids: [1, 2, 3],
+      zoneLists: 1,
+      zones: 1,
+      blocked: { kind: "scripts-twice" },
+    });
+  });
+
+  test("a binding in the second of two assets, the first not an object: read", () => {
+    expect(
+      templateRecordsOf(
+        `{ ${V}, "scripts": { "assets": 1, "assets": { "binding": "x" } } }`,
+      ),
+    ).toMatchObject({ bindings: ["x"] });
+  });
+
+  test("a comment on a line of its own inside the value of the last key to take out: the comment blocks it", () => {
+    expect(
+      templateRecordsOf(
+        `{ ${V}, "scripts": { "main": "a.js", "pullZones": [\n  // the template's\n  { "id": 7 }\n] } }`,
+      )?.blocked,
+    ).toEqual({ kind: "comment" });
+  });
+
+  test("an escaped key is that key", () => {
+    expect(
+      templateRecordsOf(
+        `{ "\\u0073cripts": { "\\u0069d": 5, "assets": { "\\u0062inding": "z" } } }`,
+      ),
+    ).toMatchObject({ ids: [5], bindings: ["z"] });
+  });
+
+  test("an unknown key written twice is the decoder's own issue, with its key", () => {
+    expect(
+      templateRecordsOf(
+        `{ ${V}, "scripts": { "id": 1, "x\\u001b": 1, "x\\u001b": 2 } }`,
+      )?.blocked,
+    ).toEqual({
+      kind: "key-twice",
+      issue: { code: "duplicate-key", path: "scripts", key: "x\u001b" },
+    });
+  });
+
+  test("a section that is not an object holds no records, and says so", () => {
+    expect(templateRecordsOf(`{ ${V}, "scripts": 5 }`)).toEqual({
+      section: "not-object",
+      ids: [],
+      zoneLists: 0,
+      zones: 0,
+      bindings: [],
+      names: [],
+      nameCommented: false,
+    });
+  });
+
+  test("records outside the section are not the template's records: at the root, under app, under assets, in a zone", () => {
+    expect(
+      templateRecordsOf(
+        `{ "id": 1, "app": { "id": 2, "binding": "a" }, "scripts": { "binding": "direct", "assets": { "id": 3 }, "Id": 4, "ids": 5, "id ": 6, "bindings": "b" } }`,
+      ),
+    ).toMatchObject({ ids: [], zoneLists: 0, bindings: [] });
+  });
+
+  test("a text that is not a JSONC object: nothing", () => {
+    for (const text of ["", "// only\n", "[]", "{", "5"]) {
+      expect(templateRecordsOf(text)).toBeUndefined();
+    }
+  });
+});
+
+/**
+ * The walks over a template's records, at depths the parser takes and a
+ * walk may not: one row per place the nesting enters, each in a process of
+ * its own, as the rows above. **So these rows hold the catch only where the
+ * runtime overflows at the depths tried**, as the sentence above the rows
+ * above says. Each row names the two answers it accepts: the parser's
+ * refusal (nothing from the reader, which the record then calls
+ * `unusable(too-deep)`), or the walk's (`too-deep`, which it calls
+ * `records-held(too-deep)`). Nesting outside the section is never walked,
+ * but the strip parses the text again from deeper in the stack, and that
+ * parse overflows where the first did not: measured on 2026-12-04 (Bun
+ * 1.4.4, macOS) at all four depths, so that row takes the walk's answer
+ * too. On a runtime with a deeper stack every row can take a third answer,
+ * the records read and taken out, and fails: these rows are then to be
+ * measured again, not widened in silence.
+ */
+describe("templateRecordsOf and withoutTemplateRecords: a nesting too deep to walk, in a process of its own", () => {
+  const cold = (where: string, depth: number): unknown => {
+    const probe = `
+      import { templateRecordsOf, withoutTemplateRecords } from ${JSON.stringify(join(import.meta.dir, "scripts-config.ts"))};
+      const nest = "[".repeat(${depth}) + "]".repeat(${depth});
+      const text = ${JSON.stringify(`{ "version": "${CURRENT_VERSION}", `)} + ${where} + " }";
+      const read = templateRecordsOf(text);
+      const removed = withoutTemplateRecords(text, {});
+      console.log(JSON.stringify({
+        read: read === undefined ? "none" : read.blocked?.kind ?? "read",
+        removed: removed === undefined ? "none" : "answered",
+      }));
+    `;
+    const child = Bun.spawnSync(
+      [process.execPath, "--no-install", "-e", probe],
+      { cwd: import.meta.dir, stdout: "pipe", stderr: "pipe", timeout: 20_000 },
+    );
+    expect([child.exitCode, child.stderr.toString()]).toEqual([0, ""]);
+    const answer: unknown = JSON.parse(child.stdout.toString());
+    return answer;
+  };
+  const DEPTHS = [16_000, 18_000, 20_000, 22_000];
+  const PARSER = { read: "none", removed: "none" };
+  const WALK = { read: "too-deep", removed: "none" };
+  const PLACES: ReadonlyArray<readonly [string, string, unknown]> = [
+    [
+      "under scripts.assets",
+      `'"scripts": { "id": 1, "assets": { "directory": ' + nest + ' } }'`,
+      WALK,
+    ],
+    [
+      "inside a pullZones element",
+      `'"scripts": { "pullZones": [{ "id": ' + nest + ' }] }'`,
+      WALK,
+    ],
+    ["as the value of id", `'"scripts": { "id": ' + nest + ' }'`, WALK],
+    [
+      "under a key of the section beside the records",
+      `'"scripts": { "id": 1, "main": ' + nest + ' }'`,
+      WALK,
+    ],
+    [
+      "outside scripts, under a sibling key",
+      `'"app": ' + nest + ', "scripts": { "id": 1 }'`,
+      WALK,
+    ],
+  ];
+  for (const [place, where, walk] of PLACES) {
+    test.each(
+      DEPTHS,
+    )(`${place}, %d deep: the parser's refusal or the walk's answer`, (depth) => {
+      expect([PARSER, walk]).toContainEqual(cold(where, depth));
+    });
+  }
+
+  test("control: the same process answers a text that is not deep", () => {
+    expect(cold(`'"scripts": { "id": 1, "main": [[]] }'`, 1)).toEqual({
+      read: "read",
+      removed: "answered",
+    });
   });
 });

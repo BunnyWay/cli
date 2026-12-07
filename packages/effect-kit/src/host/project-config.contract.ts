@@ -3,6 +3,7 @@ import { Effect, Either, Exit, Option } from "effect";
 import { defineContract } from "../testing/contract.ts";
 import {
   PROJECT_CONFIG_FILE,
+  PROJECT_CONFIG_READ_LIMIT,
   type ProjectConfigService,
 } from "./project-config.ts";
 
@@ -32,6 +33,8 @@ export interface ProjectConfigSubject {
   readonly listing: (directory: string) => Effect.Effect<ReadonlyArray<string>>;
   /** Make the working directory one in which the process may make no file; resolves with the system's code for that. */
   readonly refuseCreation: () => Effect.Effect<string>;
+  /** Put a symbolic link at `path` leading to `target` (absolute, or relative to the link's directory), in place of whatever was there. */
+  readonly plantLink: (path: string, target: string) => Effect.Effect<void>;
 }
 
 /** The file a `read` answers, which must be there. */
@@ -41,6 +44,7 @@ const found = (s: ProjectConfigSubject) =>
 const keep = (text: string) => Either.right(text);
 
 // Not held by these clauses, and said so that nobody reads them as held: that the file keeps its owner; what becomes of bytes that are not valid UTF-8; and, in memory, "the code a rewrite gives", which there is the fake agreeing with itself. The live rows hold the mode, the names and the link.
+// Of `readPlainIn`, `createIn` and `readAbove`, the live rows hold besides: a link or a pipe put at the name between the look and the open, a file that grows after it was asked, each descriptor closed, and that `readAbove` reads nothing (a pipe above, a file nobody may read, a directory nobody may enter).
 // Of `createHere` and `creatableHere`, the in-memory run cannot hold, and the live rows do: that the name is made in one exclusive opening (in memory there is no opening, only a map looked at and then set); what is refused for a symbolic link, wherever it leads; the mode of the new file under the process's umask; what a write the system cuts short leaves; a working directory that is gone. In memory the code of a directory that takes no file is the fake's own, given back to it.
 export const projectConfigContract = defineContract<ProjectConfigSubject>(
   "ProjectConfig",
@@ -582,5 +586,273 @@ export const projectConfigContract = defineContract<ProjectConfigSubject>(
         yield* s.config.rewrite(second, () => keep("c"));
         expect(yield* s.textAt(path)).toBe("c");
       }),
+
+    "readPlainIn answers the bunny.jsonc of the directory handed in, another than the working one, and nothing of the working one":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.root, PROJECT_CONFIG_FILE);
+          yield* s.plant(s.join(s.nested, PROJECT_CONFIG_FILE), "here");
+          yield* s.plant(path, "there");
+          const file = yield* s.config.readPlainIn(s.root);
+          expect(file).toEqual(Option.some({ text: "there", path }));
+          expect(Object.isFrozen(Option.getOrThrow(file))).toBe(true);
+        }),
+
+    "readPlainIn has nothing when nothing in the directory has the name, though one is above":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plant(s.join(s.root, PROJECT_CONFIG_FILE), "above");
+          expect(yield* s.config.readPlainIn(s.nested)).toEqual(Option.none());
+        }),
+
+    "what readPlainIn hands out is the service's own: writable, rewrite and directoryOf take it, and directoryOf is the directory handed in":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.root, PROJECT_CONFIG_FILE);
+          yield* s.plant(path, "kept");
+          const file = Option.getOrThrow(yield* s.config.readPlainIn(s.root));
+          yield* s.config.writable(file);
+          expect(yield* s.config.directoryOf(file)).toBe(s.root);
+          expect(
+            yield* s.config.rewrite(file, (text) => keep(`${text}, rewritten`)),
+          ).toEqual(Option.none());
+          expect(yield* s.textAt(path)).toBe("kept, rewritten");
+        }),
+
+    "readPlainIn refuses a symbolic link, one to a file, one that leads nowhere and one to a directory, and reads nothing through it":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          const target = s.join(s.root, "base.jsonc");
+          yield* s.plant(target, "theirs");
+          for (const leads of [target, s.join(s.root, "absent"), s.root]) {
+            yield* s.plantLink(path, leads);
+            expect(
+              yield* Effect.flip(s.config.readPlainIn(s.nested)),
+            ).toMatchObject({ _tag: "ProjectFileNotPlain", path, why: "link" });
+          }
+          expect(yield* s.textAt(target)).toBe("theirs");
+        }),
+
+    "read and readHere follow a link at the name, and a rewrite of what they handed out goes to what it leads to":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          const target = s.join(s.root, "base.jsonc");
+          yield* s.plant(target, "theirs");
+          yield* s.plantLink(path, target);
+          const here = Option.getOrThrow(yield* s.config.readHere());
+          expect(here).toEqual({ text: "theirs", path });
+          expect(yield* s.config.read()).toEqual(Option.some(here));
+          yield* s.config.rewrite(here, (text) => keep(`${text}, rewritten`));
+          expect(yield* s.textAt(target)).toBe("theirs, rewritten");
+        }),
+
+    "a link that leads nowhere: read fails with ENOENT, and is not passed over":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          yield* s.plant(s.join(s.root, PROJECT_CONFIG_FILE), "above");
+          yield* s.plantLink(path, s.join(s.root, "absent"));
+          expect(yield* Effect.flip(s.config.read())).toMatchObject({
+            path,
+            operation: "read",
+            code: "ENOENT",
+          });
+        }),
+
+    "a link put at the name after readPlainIn: rewrite fails with ELOOP and writes nothing, here or where it leads":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          const target = s.join(s.root, "base.jsonc");
+          yield* s.plant(path, "plain");
+          yield* s.plant(target, "theirs");
+          const file = Option.getOrThrow(yield* s.config.readPlainIn(s.nested));
+          yield* s.plantLink(path, target);
+          const called: string[] = [];
+          expect(
+            yield* Effect.flip(
+              s.config.rewrite(file, (text) => {
+                called.push(text);
+                return keep("written");
+              }),
+            ),
+          ).toMatchObject({ path, operation: "write", code: "ELOOP" });
+          expect(called).toEqual([]);
+          expect(yield* s.textAt(target)).toBe("theirs");
+          expect(yield* Effect.flip(s.config.writable(file))).toMatchObject({
+            code: "ELOOP",
+          });
+        }),
+
+    "control: the same link put at the name after readHere is followed, as a file read through a link is":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          const target = s.join(s.root, "base.jsonc");
+          yield* s.plant(path, "plain");
+          yield* s.plant(target, "theirs");
+          const file = Option.getOrThrow(yield* s.config.readHere());
+          yield* s.plantLink(path, target);
+          yield* s.config.rewrite(file, () => keep("written"));
+          expect(yield* s.textAt(target)).toBe("written");
+        }),
+
+    "readPlainIn reads a file of exactly the bound, counted in bytes, and refuses one byte more":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          // Two bytes a character: the bound falls between characters only when it is counted in bytes.
+          const edge = `${"é".repeat((PROJECT_CONFIG_READ_LIMIT - 2) / 2)}ab`;
+          yield* s.plant(path, edge);
+          expect(
+            Option.getOrThrow(yield* s.config.readPlainIn(s.nested)).text,
+          ).toBe(edge);
+          yield* s.plant(path, `${edge}c`);
+          expect(
+            yield* Effect.flip(s.config.readPlainIn(s.nested)),
+          ).toMatchObject({
+            _tag: "ProjectFileNotPlain",
+            path,
+            why: "too-long",
+          });
+          // A character of two bytes over the bound in characters' count is under it in nothing.
+          yield* s.plant(path, `${"é".repeat(PROJECT_CONFIG_READ_LIMIT / 2)}`);
+          expect(
+            Option.getOrThrow(yield* s.config.readPlainIn(s.nested)).text
+              .length,
+          ).toBe(PROJECT_CONFIG_READ_LIMIT / 2);
+        }),
+
+    "readPlainIn: something there that cannot be read is a failure with the system's code":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          const code = yield* s.plantUnreadable(path);
+          expect(
+            yield* Effect.flip(s.config.readPlainIn(s.nested)),
+          ).toMatchObject({
+            _tag: "ProjectFileUnavailable",
+            path,
+            operation: "read",
+            code,
+          });
+        }),
+
+    "a relative directory is a defect, for readPlainIn, creatableIn, createIn and readAbove":
+      (s) =>
+        Effect.gen(function* () {
+          const runs: ReadonlyArray<Effect.Effect<unknown, unknown>> = [
+            s.config.readPlainIn("relative"),
+            s.config.creatableIn("relative"),
+            s.config.createIn("relative", "text"),
+            s.config.readAbove("relative"),
+          ];
+          for (const run of runs) {
+            const exit = yield* Effect.exit(run);
+            expect(Exit.isFailure(exit) && exit.cause._tag).toBe("Die");
+          }
+          expect(yield* s.listing(s.nested)).toEqual([]);
+        }),
+
+    "createIn makes the bunny.jsonc of the directory handed in, and directoryOf answers that directory":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.root, PROJECT_CONFIG_FILE);
+          yield* s.config.creatableIn(s.root);
+          const made = yield* s.config.createIn(s.root, "made");
+          expect(made).toEqual({ text: "made", path });
+          expect(Object.isFrozen(made)).toBe(true);
+          expect(yield* s.textAt(path)).toBe("made");
+          expect(yield* s.config.directoryOf(made)).toBe(s.root);
+          expect(yield* s.listing(s.nested)).toEqual([]);
+          yield* s.config.rewrite(made, (text) => keep(`${text}, rewritten`));
+          expect(yield* s.textAt(path)).toBe("made, rewritten");
+        }),
+
+    "createIn and creatableIn fail with EEXIST for a file, for something that is not a file, and for a link that leads nowhere, and what is there stays":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.root, PROJECT_CONFIG_FILE);
+          const absent = s.join(s.root, "absent");
+          const expected = { path, operation: "write", code: "EEXIST" };
+          yield* s.plant(path, "theirs");
+          expect(
+            yield* Effect.flip(s.config.creatableIn(s.root)),
+          ).toMatchObject(expected);
+          expect(
+            yield* Effect.flip(s.config.createIn(s.root, "ours")),
+          ).toMatchObject(expected);
+          expect(yield* s.textAt(path)).toBe("theirs");
+          yield* s.remove(path);
+          yield* s.plantUnreadable(path);
+          expect(
+            yield* Effect.flip(s.config.createIn(s.root, "ours")),
+          ).toMatchObject(expected);
+          yield* s.plantLink(path, absent);
+          expect(
+            yield* Effect.flip(s.config.createIn(s.root, "ours")),
+          ).toMatchObject(expected);
+          expect(yield* s.listing(s.root)).not.toContain("absent");
+        }),
+
+    "a directory in which no file can be made: creatableIn and createIn fail with the system's code":
+      (s) =>
+        Effect.gen(function* () {
+          if (!s.refusalsHold) return;
+          const code = yield* s.refuseCreation();
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          const expected = { path, operation: "write", code };
+          expect(
+            yield* Effect.flip(s.config.creatableIn(s.nested)),
+          ).toMatchObject(expected);
+          expect(
+            yield* Effect.flip(s.config.createIn(s.nested, "ours")),
+          ).toMatchObject(expected);
+          expect(yield* s.listing(s.nested)).toEqual([]);
+        }),
+
+    "a link put at the name of a file createIn made: rewrite fails with ELOOP, as for readPlainIn's":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.root, PROJECT_CONFIG_FILE);
+          const target = s.join(s.root, "base.jsonc");
+          yield* s.plant(target, "theirs");
+          const made = yield* s.config.createIn(s.root, "made");
+          yield* s.remove(path);
+          yield* s.plantLink(path, target);
+          expect(
+            yield* Effect.flip(s.config.rewrite(made, () => keep("written"))),
+          ).toMatchObject({ code: "ELOOP" });
+          expect(yield* s.textAt(target)).toBe("theirs");
+        }),
+
+    "readAbove starts at the parent: a bunny.jsonc in the directory handed in is not answered, one in its parent is":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plant(s.join(s.nested, PROJECT_CONFIG_FILE), "here");
+          expect(yield* s.config.readAbove(s.nested)).toEqual(Option.none());
+          const above = s.join(s.root, PROJECT_CONFIG_FILE);
+          yield* s.plant(above, "above");
+          expect(yield* s.config.readAbove(s.nested)).toEqual(
+            Option.some(above),
+          );
+        }),
+
+    "readAbove answers the nearest, by its name alone: a link that leads nowhere and something that cannot be read are found":
+      (s) =>
+        Effect.gen(function* () {
+          const above = s.join(s.root, PROJECT_CONFIG_FILE);
+          yield* s.plantLink(above, s.join(s.root, "absent"));
+          expect(yield* s.config.readAbove(s.nested)).toEqual(
+            Option.some(above),
+          );
+          yield* s.remove(above);
+          yield* s.plantUnreadable(above);
+          expect(yield* s.config.readAbove(s.nested)).toEqual(
+            Option.some(above),
+          );
+        }),
   },
 );

@@ -10,6 +10,7 @@
  * one that prints one and is not listed.
  */
 export const PASCAL_DOCUMENTS: ReadonlySet<string> = new Set([
+  "create/after-init-json",
   "create/answer-200-json",
   "create/config-defaults-json",
   "create/config-no-id-json",
@@ -148,6 +149,8 @@ export const PASCAL_DOCUMENTS: ReadonlySet<string> = new Set([
   "init/install-flag-no-package-json",
   "init/install-flag-no-package-manager",
   "init/middleware-template",
+  "init/template-records-json",
+  "init/template-section-middleware-json",
   "link/by-id-json",
   "list/alias-ls",
   "list/json",

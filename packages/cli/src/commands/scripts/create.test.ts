@@ -321,10 +321,11 @@ const world = (options: Options = {}) => {
           order.push("rewrite");
           return config.rewrite(file, change);
         }),
-      createHere: (text) =>
+      // The file is made in the directory the gather read once: `createIn`, never a second read of the working directory.
+      createIn: (where, text) =>
         Effect.suspend(() => {
-          order.push("createHere");
-          return config.createHere(text);
+          order.push("createIn");
+          return config.createIn(where, text);
         }),
     }),
     Layer.succeed(Progress, progress.progress),
@@ -2220,7 +2221,7 @@ describe("scripts create: the record in bunny.jsonc, by what the directory holds
           exitCode: 0,
         });
         expect(configText(w)).toBe(newFile(MADE_SECTION));
-        expect(w.order).toEqual(["readHere", "read", "createHere"]);
+        expect(w.order).toEqual(["readHere", "read", "createIn"]);
         expect(w.captured.lines().slice(0, 3)).toEqual([
           { channel: "success", text: CREATED },
           { channel: "success", text: WROTE_FILE },
@@ -2600,7 +2601,7 @@ describe("scripts create: the link file beside the written file", () => {
         expect(w.order).toEqual([
           "readHere",
           "read",
-          "createHere",
+          "createIn",
           "remove script.json",
         ]);
         expect(warnings(w)).toEqual([]);
@@ -2731,7 +2732,7 @@ describe("scripts create: the link file beside the written file", () => {
           newFile({ ...MADE_SECTION, type: "middleware" }),
         );
         // The link that was read is not beside the written file: no removal is attempted here.
-        expect(changes(above)).toEqual(["createHere"]);
+        expect(changes(above)).toEqual(["createIn"]);
         expect(warnings(above)).toEqual([]);
       }),
   );
@@ -2775,7 +2776,7 @@ describe("scripts create: the link file beside the written file", () => {
         expect(resultOf(second)?.exitCode).toBe(0);
         expect(out.files.exists("/elsewhere")).toBe(false);
         // No link file was read there, so no removal is attempted and no warning names a file that is not there.
-        expect(changes(out)).toEqual(["createHere"]);
+        expect(changes(out)).toEqual(["createIn"]);
         expect(warnings(out)).toEqual([]);
       }),
   );
@@ -2794,7 +2795,7 @@ describe("scripts create: a bunny.jsonc in a directory above", () => {
         yield* ending({}, made);
         expect(configText(made, ABOVE)).toBe(NAMED);
         expect(configText(made)).toBe(newFile(MADE_SECTION));
-        expect(made.order).toEqual(["readHere", "read", "createHere"]);
+        expect(made.order).toEqual(["readHere", "read", "createIn"]);
         expect(warnings(made)).toEqual([
           "../bunny.jsonc is not used here: this directory now has its own bunny.jsonc.",
         ]);

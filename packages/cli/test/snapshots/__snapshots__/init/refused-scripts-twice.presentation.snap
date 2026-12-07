@@ -1,0 +1,11 @@
+scenario: init/refused-scripts-twice
+
+--- stdout
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ Git was not initialized in my-script.
+✖ my-script/bunny.jsonc names script 4101 of the template's, which cannot be taken out (scripts: written more than once).
+Remove every scripts.id (the template's), write scripts once, then run `bunny scripts create --type standalone` in my-script.
+
+--- end

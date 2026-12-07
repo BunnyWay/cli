@@ -120,6 +120,26 @@ export const linkRefusal = (
   }
 };
 
+/**
+ * `readPlainIn`'s refusal, as the model reads a project's file: on the
+ * right, why it is not plain, a link of either kind being a link; on the
+ * left, the code of a name that is not a file, which the port answers as
+ * `EINVAL` and not as this refusal.
+ */
+export const plainFileRefusal = (
+  why: ProjectFileNotPlain["why"],
+): Either.Either<"link" | "too-long", string> => {
+  switch (why) {
+    case "link":
+    case "directory-link":
+      return Either.right("link");
+    case "too-long":
+      return Either.right("too-long");
+    case "not-file":
+      return Either.left("EINVAL");
+  }
+};
+
 /** Where the link beside a configuration's file is, whether one is there or not. */
 export const linkPathBeside = (
   file: ProjectConfigFile,

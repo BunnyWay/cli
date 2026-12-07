@@ -21,13 +21,18 @@ credentials seen by the API: (none)
 network refused: (none)
 processes started: (none)
 files:
-  wizard-script/.bunny/script.json 600
-      | {
-      |   "scriptType": 2
-      | }
-      | 
   wizard-script/.gitignore 644
       | node_modules
+      | 
+  wizard-script/bunny.jsonc 644
+      | {
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "name": "wizard-script",
+      |     "type": "middleware"
+      |   }
+      | }
       | 
   wizard-script/package.json 644
       | { "name": "template", "scripts": {} }

@@ -66,13 +66,6 @@ export const linkFileFor = (script: ScriptSummary): string =>
     2,
   )}\n`;
 
-/**
- * The link file of a project whose script does not exist yet: the kind
- * alone, as the API's number, which is what `rememberedKind` reads back.
- */
-export const linkFileForKind = (kind: CreatableKind): string =>
-  `${JSON.stringify({ scriptType: codeOfKind(kind) }, null, 2)}\n`;
-
 /** A link file as loosely as the commands that run before a script exists read it: any JSON object, else nothing. */
 const fieldsOf = (text: string): Readonly<Record<string, unknown>> => {
   try {
@@ -85,8 +78,8 @@ const fieldsOf = (text: string): Readonly<Record<string, unknown>> => {
 
 /**
  * The kind a link file remembers for a script that does not exist yet:
- * `init` writes it before anything is created, and `create` takes it as
- * the default. None unless the file holds the API's number for one of the
+ * an older `init` wrote it before anything was created, and `create` takes
+ * it as the default where no section gives one. None unless the file holds the API's number for one of the
  * two kinds this family creates, as a number.
  */
 export const rememberedKind = (text: string): Option.Option<CreatableKind> => {

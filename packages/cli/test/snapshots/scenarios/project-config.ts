@@ -202,6 +202,18 @@ const shared = (group: Group): Scenario[] => {
       { files: NO_ID },
     ),
     spawned(
+      `${prefix}/config-named-no-id`,
+      bare,
+      "A section with a `name` and no id, no link, no id typed: where the command does not open the picker, the file names no script and the sentence says it has a `scripts.name`, with this command's hint. Recorded after the change only.",
+      { files: NAMED },
+    ),
+    spawned(
+      `${prefix}/config-named-no-id-json`,
+      `${bare} --output json`,
+      "The same under JSON, where nothing is picked. Recorded after the change only.",
+      { files: NAMED },
+    ),
+    spawned(
       `${prefix}/config-broken`,
       bare,
       "A `bunny.jsonc` that cannot be read as one, with no id typed: the command fails on the file, since whether it names a script cannot be known.",
@@ -466,6 +478,12 @@ const deployScenarios: Scenario[] = [
     { files: { ...BUILD, ...NO_ID, ...link(ALPHA) } },
   ),
   spawned(
+    "deploy/config-named-no-id",
+    DEPLOY,
+    "A section with a `name`, no id and no link, without `--force`: `deploy` keeps its own sentence, which says to pass `--force` to have the script created. Recorded after the change only.",
+    { files: { ...BUILD, ...NAMED } },
+  ),
+  spawned(
     "deploy/configured-link-merged-json",
     `${DEPLOY} --output json`,
     "The same under JSON.",
@@ -571,6 +589,18 @@ const flagScenarios: Scenario[] = [
     "scripts env remove GREETING --force --output json",
     "The same for `env remove`.",
     { files: NO_ID },
+  ),
+  spawned(
+    "env-push/config-named-no-id-json",
+    "scripts env push --all --output json",
+    "A section with a `name` and no id, no link and no `--id`, under JSON: the sentence says it has a `scripts.name`, and the hint offers `bunny scripts create`, then `--id`. Recorded after the change only.",
+    { files: { ...NAMED, ".env": "A=b\n" } },
+  ),
+  spawned(
+    "env-remove/config-named-no-id-json",
+    "scripts env remove GREETING --force --output json",
+    "The same for `env remove`. Recorded after the change only.",
+    { files: NAMED },
   ),
 ];
 

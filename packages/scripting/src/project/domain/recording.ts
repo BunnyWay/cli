@@ -2,11 +2,13 @@ import { Either, Option, Schema } from "effect";
 import type { CreatableKind, ScriptId } from "../../script/domain/script.ts";
 import {
   type ConfiguredName,
+  configuredNameFrom,
   type LinkedInFile,
   zonesOfRun,
 } from "./deploy-target.ts";
 import { isInvisible } from "./invisible.ts";
 import { type LinkRefusal, linkedScriptId, rememberedKind } from "./link.ts";
+import { CUSTOM_TEMPLATE_KIND } from "./template.ts";
 
 /** How a script's id is put into a configuration's text, handed in by whoever knows the file's format: the new text, or nothing when it cannot be done. */
 export type RecordId = (text: string, id: ScriptId) => Option.Option<string>;
@@ -224,15 +226,18 @@ export const zoneRecordingChange =
 export type VersionHere = "known" | "missing" | { readonly unknown: unknown };
 
 /**
- * The working directory's own configuration file, as `create` found it
- * before anything else was done. Plain facts: nothing here reads a file.
- * `Why` is the caller's reason for a file it cannot use, carried through
- * to the refusal; `File` is the caller's handle on a file that is there,
- * carried through to the answer.
+ * The project's own configuration file, as it was found before anything
+ * else was done: the working directory's for `create`, a new project's
+ * for `init`. Plain facts: nothing here reads a file. `Why` is the
+ * caller's reason for a file it cannot use, carried through to the
+ * refusal; `File` is the handle on a file that is there, carried through
+ * to the answer.
  */
 export type FileHere<Why, File> =
-  /** Nothing has the name in the working directory. */
+  /** Nothing has the name in the directory. */
   | { readonly kind: "absent" }
+  /** Something is at the name that is not read: a symbolic link, dangling or not, or a file over the bound. Only a new project's file is gathered so (`init`): the working directory's is read through a link, as every command reads it. */
+  | { readonly kind: "not-plain"; readonly why: "link" | "too-long" }
   /** It is there and cannot say whether it has a `scripts` section: it cannot be read, is blank, or is not an object. */
   | { readonly kind: "unusable"; readonly why: Why }
   /** It has a section, and the section, or the `version` beside it, does not decode. */
@@ -267,11 +272,11 @@ export type LinkThatCounts =
   /** `beside` is whether it is the working directory's own link file, which sits beside the configuration that is there or is about to be made; false for one found in a directory above. */
   | { readonly kind: "read"; readonly text: string; readonly beside: boolean };
 
-/** What `creationRecord` is asked with. */
+/** What `creationRecord` is asked with. Gathered by `prepareCreationRecord` itself, never by a command: the package's entry does not export it. */
 export interface CreationFacts<Why, File> {
   readonly file: FileHere<Why, File>;
   readonly link: LinkThatCounts;
-  /** What the command's flags gave; none for a flag that was not given. */
+  /** What the command was given; none for what it was not given. */
   readonly given: {
     readonly name: Option.Option<string>;
     readonly kind: Option.Option<CreatableKind>;
@@ -282,6 +287,8 @@ export interface CreationFacts<Why, File> {
 
 /** Why `create` records nothing here, and so creates nothing. A reason, not a sentence. */
 export type CreationRefusal<Why> =
+  /** The project's file is a symbolic link, or over the bound: nothing is read through it, so whether it names a script is not known. */
+  | { readonly kind: "not-plain"; readonly why: "link" | "too-long" }
   /** The link that counts is there and cannot be read: whether it names a script is not known. */
   | { readonly kind: "link-unusable"; readonly reason: LinkRefusal }
   /** The link that counts names a script: the directory is that script's. */
@@ -302,15 +309,15 @@ export type CreationTarget<File> =
 /** How `create` records a new script here, decided before anything is created. */
 export interface CreationPlan<File> {
   readonly target: CreationTarget<File>;
-  /** The name to create under, and what gave it: the flag, else the section's `name`, else the directory's name. */
+  /** The name to create under, and what gave it: what the command was given (a flag, or for `init` the directory's name), else the section's `name`, else the directory's name. */
   readonly name: {
     readonly value: string;
-    readonly from: "flag" | "section" | "directory";
+    readonly from: "given" | "section" | "directory";
   };
-  /** The kind to create, and what gave it: the flag, else the section's `type`, else the kind the link that counts remembers. None when nothing gives one: the command asks, or fails. */
+  /** The kind to create, and what gave it: what the command was given, else the section's `type`, else the kind the link that counts remembers. None when nothing gives one: the command asks, or fails. */
   readonly kind: Option.Option<{
     readonly value: CreatableKind;
-    readonly from: "flag" | "section" | "link";
+    readonly from: "given" | "section" | "link";
   }>;
   /** Which of the two keys beside the id are to be written: one the section has is left as it is. An upper bound: a name the section cannot hold is dropped once the script exists. */
   readonly keys: { readonly name: boolean; readonly type: boolean };
@@ -361,6 +368,7 @@ const linkSettled = (
  *
  * | the working directory                                         | answer                        |
  * | ------------------------------------------------------------- | ----------------------------- |
+ * | the file here is a link or over the bound (`init` only)       | refused: `not-plain(why)`     |
  * | the file here cannot say whether it has a section             | refused: `unusable(why)`      |
  * | the link that counts cannot be read                           | refused: `link-unusable(why)` |
  * | the link that counts names a script                           | refused: `linked-elsewhere`   |
@@ -392,6 +400,9 @@ export const creationRecord = <Why, File>(
   facts: CreationFacts<Why, File>,
 ): Either.Either<CreationPlan<File>, CreationRefusal<Why>> => {
   const { file, link, given } = facts;
+  if (file.kind === "not-plain") {
+    return Either.left({ kind: "not-plain", why: file.why });
+  }
   if (file.kind === "unusable") {
     return Either.left({ kind: "unusable", why: file.why });
   }
@@ -408,7 +419,7 @@ export const creationRecord = <Why, File>(
   ): CreationPlan<File> => ({
     target,
     name: Option.match(given.name, {
-      onSome: (value) => ({ value, from: "flag" }) as const,
+      onSome: (value) => ({ value, from: "given" }) as const,
       onNone: () =>
         Option.match(section.name, {
           onSome: (value) => ({ value, from: "section" }) as const,
@@ -417,7 +428,7 @@ export const creationRecord = <Why, File>(
         }),
     }),
     kind: Option.orElse(
-      Option.map(given.kind, (value) => ({ value, from: "flag" }) as const),
+      Option.map(given.kind, (value) => ({ value, from: "given" }) as const),
       () =>
         Option.orElse(
           Option.map(
@@ -584,5 +595,883 @@ export const creationFileText = (
     return how.edit(Option.none(), written);
   } catch {
     return Option.none();
+  }
+};
+
+/**
+ * What a template's configuration holds of the account it came from, read
+ * from every `scripts` the text writes and every time a key is written,
+ * whether or not the section decodes. Handed in by whoever knows the
+ * file's format (`TemplateRecordsIn`). Each value is the file's own, as
+ * written: escape it before printing.
+ */
+export interface TemplateRecords {
+  /** What the section is: none, an object, or another value. */
+  readonly section: "absent" | "object" | "not-object";
+  /** Every `scripts.id`. */
+  readonly ids: ReadonlyArray<unknown>;
+  /** How many `scripts.pullZones` keys there are. */
+  readonly zoneLists: number;
+  /** How many zones they list, together. */
+  readonly zones: number;
+  /** Every `scripts.assets.binding`. */
+  readonly bindings: ReadonlyArray<unknown>;
+  /** The template's `scripts.name`, the last one written. */
+  readonly name: Option.Option<unknown>;
+  /** What blocks taking the records out, when something does. */
+  readonly blocked: Option.Option<TemplateRecordsBlock>;
+  /** Whether a comment is beside `scripts.name`, so that it cannot be taken out though the records can. */
+  readonly nameCommented: boolean;
+}
+
+/** Why a template's records cannot be taken out of its configuration. A reason, not a sentence. */
+export type TemplateRecordsBlock =
+  /** A comment is beside a key to take out, or where its comma would go. */
+  | { readonly kind: "comment" }
+  /** A key of the section, or of an object or list element in it, is written twice: the decoder's own issue, its path, and the key's name when the schema does not know it (escape it before printing). */
+  | {
+      readonly kind: "key-twice";
+      readonly path: string;
+      readonly key: Option.Option<string>;
+    }
+  /** The file writes `scripts` twice. */
+  | { readonly kind: "scripts-twice" }
+  /** The section is nested deeper than it can be walked. */
+  | { readonly kind: "too-deep" };
+
+/** The records of a configuration's text, handed in by whoever knows the file's format: none when the text is not an object at all. */
+export type TemplateRecordsIn = (
+  text: string,
+) => Option.Option<TemplateRecords>;
+
+/** Whether the records name a key of the account: an id, a pull zone, or a storage zone's binding. The template's name is never one. */
+export const namesAccountKey = (held: TemplateRecords): boolean =>
+  held.ids.length > 0 || held.zones > 0 || held.bindings.length > 0;
+
+/**
+ * How a template's records are taken out of a configuration's text,
+ * handed in likewise: every `id`, `pullZones` and `assets.binding` of the
+ * section, and its `name` unless it is the text `keep.name`. Nothing when
+ * that cannot be done.
+ */
+export type StripRecords = (
+  text: string,
+  keep: { readonly name: Option.Option<string> },
+) => Option.Option<string>;
+
+/** What a project is recorded with before any script exists: its name and its kind, those that are written. */
+export interface ProjectRecord {
+  readonly name: Option.Option<ConfiguredName>;
+  readonly type: Option.Option<CreatableKind>;
+}
+
+/**
+ * How a project is put into a configuration's text, handed in by whoever
+ * knows the file's format: with no text, the whole text of a file made
+ * new; with a text that has no section, the section added; with one whose
+ * section names no script, the keys put into it. Nothing when it cannot be
+ * done.
+ */
+export type RecordProject = (
+  text: Option.Option<string>,
+  record: ProjectRecord,
+) => Option.Option<string>;
+
+/** What a configuration's text is, as whoever knows its format judges it: the facts of `FileHere`, without the handle on the file. */
+export type TextJudged<Why> =
+  | { readonly kind: "unusable"; readonly why: Why }
+  | { readonly kind: "section-invalid"; readonly why: Why }
+  | { readonly kind: "no-section"; readonly version: VersionHere }
+  | {
+      readonly kind: "section";
+      readonly id: Option.Option<ScriptId>;
+      readonly name: Option.Option<ConfiguredName>;
+      readonly type: Option.Option<CreatableKind>;
+      readonly listed: ReadonlyArray<unknown>;
+    };
+
+/** How a text is judged, handed in likewise. Never throws. */
+export type JudgeText<Why> = (text: string) => TextJudged<Why>;
+
+/** The kind a new project was given: a catalogue template is always given one; a custom repository is given one by `--type` alone. */
+export type KindGiven =
+  | { readonly origin: "catalogue"; readonly kind: CreatableKind }
+  | { readonly origin: "custom"; readonly kind: Option.Option<CreatableKind> };
+
+/** What the section says of the kind: read, with its `type` or none, or not read (no section could be read). */
+export type SectionKind =
+  | { readonly read: false }
+  | { readonly read: true; readonly type: Option.Option<CreatableKind> };
+
+/** The kind a project is made: `chosen`; and whether the section's `type` names it, so that a later creation from the file makes it. */
+export interface ProjectKind {
+  readonly chosen: CreatableKind;
+  readonly names: boolean;
+}
+
+/**
+ * The kind of a new project. The given kind, when there is one; for a
+ * custom repository without `--type`, the section's `type`, else
+ * `standalone` (`CUSTOM_TEMPLATE_KIND`). `names` is whether the section's
+ * `type` is that kind: false when it is another, is absent, or could not
+ * be read.
+ */
+export const projectKind = (
+  given: KindGiven,
+  section: SectionKind,
+): ProjectKind => {
+  const sectionType = section.read ? section.type : Option.none();
+  const chosen: CreatableKind = (() => {
+    switch (given.origin) {
+      case "catalogue":
+        return given.kind;
+      case "custom":
+        return Option.getOrElse(
+          Option.orElse(given.kind, () => sectionType),
+          () => CUSTOM_TEMPLATE_KIND,
+        );
+    }
+  })();
+  return { chosen, names: Option.contains(sectionType, chosen) };
+};
+
+/** The link beside a new project's file, read once: none, unusable, or its text. Always the project's own: no link above is looked for. */
+export type LinkBesideProject =
+  | { readonly kind: "none" }
+  | { readonly kind: "unusable"; readonly reason: LinkRefusal }
+  | { readonly kind: "read"; readonly text: string };
+
+/** What `projectRecord` is asked with: the project's file, the link beside it, the kind given, and the directory's name. */
+export interface ProjectFacts {
+  readonly file:
+    | { readonly kind: "absent" }
+    | { readonly kind: "not-plain"; readonly why: "link" | "too-long" }
+    /** The system refused the read, with its code. */
+    | { readonly kind: "unreadable"; readonly code: string }
+    | { readonly kind: "text"; readonly text: string };
+  readonly link: LinkBesideProject;
+  readonly given: KindGiven;
+  /** The project directory's name: the name it is recorded under, when the section can hold it. */
+  readonly directoryName: string;
+}
+
+/** How `projectRecord` reads and changes a text: each handed in by whoever knows the file's format. */
+export interface ProjectRecordHow<Why> {
+  readonly judge: JudgeText<Why>;
+  /** The caller's reason for a file the system would not read. */
+  readonly unreadable: (code: string) => Why;
+  readonly recordsIn: TemplateRecordsIn;
+  readonly strip: StripRecords;
+  readonly edit: RecordProject;
+  /** Whether the decoder reads a record of an account in the text's section: an `id`, a `pullZones` or an `assets.binding`. The second half of the post-condition. */
+  readonly recordsDecoded: (text: string) => boolean;
+}
+
+/** The records a write takes out of a template's file, as they were read. */
+export interface ProjectRemovals {
+  readonly ids: ReadonlyArray<unknown>;
+  readonly zoneLists: number;
+  readonly zones: number;
+  readonly bindings: ReadonlyArray<unknown>;
+  /** The template's name, when it is taken out: it is not the directory's. */
+  readonly name: Option.Option<unknown>;
+}
+
+/** Whether a set of removals takes anything out. An empty one calls no write. */
+export const removesAnything = (removals: ProjectRemovals): boolean =>
+  removals.ids.length > 0 ||
+  removals.zoneLists > 0 ||
+  removals.bindings.length > 0 ||
+  Option.isSome(removals.name);
+
+/** What becomes of `scripts.name`. */
+export type ProjectNameFate =
+  /** The section had none: the directory's is written. */
+  | { readonly kind: "written"; readonly value: ConfiguredName }
+  /** The template's is the directory's: kept, nothing said. */
+  | { readonly kind: "kept"; readonly value: ConfiguredName }
+  /** The template's is another: replaced by the directory's. */
+  | {
+      readonly kind: "replaced";
+      readonly value: ConfiguredName;
+      readonly old: unknown;
+    }
+  /** The directory's is not one the section can hold: the template's is taken out and none is written. */
+  | { readonly kind: "removed"; readonly old: unknown; readonly asked: string }
+  /** The directory's is not one the section can hold and there was none: nothing is written. */
+  | { readonly kind: "left-out"; readonly asked: string };
+
+/** What becomes of `scripts.type`: written as the chosen kind, or kept as the template wrote it, `differs` saying whether that is another kind. */
+export type ProjectTypeFate =
+  | { readonly kind: "written"; readonly value: CreatableKind }
+  | {
+      readonly kind: "kept";
+      readonly value: CreatableKind;
+      readonly differs: boolean;
+    };
+
+/** Whether the template's name is taken out: replaced by the directory's, or removed with none written. */
+export const nameTakenOut = (name: ProjectNameFate): boolean => {
+  switch (name.kind) {
+    case "replaced":
+    case "removed":
+      return true;
+    case "written":
+    case "kept":
+    case "left-out":
+      return false;
+  }
+};
+
+/** The name put in the section: the directory's, where the section had none or had another. */
+const nameWritten = (name: ProjectNameFate): Option.Option<ConfiguredName> => {
+  switch (name.kind) {
+    case "written":
+    case "replaced":
+      return Option.some(name.value);
+    case "kept":
+    case "removed":
+    case "left-out":
+      return Option.none();
+  }
+};
+
+/** The kind put in the section: the chosen one, where the template wrote none. */
+const typeWritten = (type: ProjectTypeFate): Option.Option<CreatableKind> => {
+  switch (type.kind) {
+    case "written":
+      return Option.some(type.value);
+    case "kept":
+      return Option.none();
+  }
+};
+
+/** The template's kind, when the file keeps a `type` that is not the kind made. */
+export const keptOfAnother = (
+  type: ProjectTypeFate,
+): Option.Option<CreatableKind> => {
+  switch (type.kind) {
+    case "written":
+      return Option.none();
+    case "kept":
+      return type.differs ? Option.some(type.value) : Option.none();
+  }
+};
+
+/** How `init` records its project, decided before anything is written. */
+export interface ProjectPlan {
+  readonly row: "new-file" | "add-section" | "fill-section";
+  /** What the write takes out of the template's file, as read at the gather; the write takes out what is there then. */
+  readonly removals: ProjectRemovals;
+  /** The name the strip keeps: the directory's, when the section can hold it. */
+  readonly keep: { readonly name: Option.Option<string> };
+  /** What is put in. */
+  readonly record: ProjectRecord;
+  readonly name: ProjectNameFate;
+  readonly type: ProjectTypeFate;
+  /** The kind as the file will say it once written: a `type` written is the chosen kind, and a kept one names it unless it differs. What step 9 creates, and its refusals word. */
+  readonly kind: ProjectKind;
+  /** The kind as the file says it before the write: what a refusal of the preparation or the write words, since the file is left without the `type` the plan would write. */
+  readonly kindAsFound: ProjectKind;
+  /** Whether a link file that names no script was read beside the file: only then is one removed after the write. */
+  readonly linkBeside: boolean;
+}
+
+/** What an edit handed in did that no row names: a defect, worded without blaming the file. */
+export type EditDefect =
+  | { readonly kind: "threw"; readonly name: string }
+  | { readonly kind: "nothing" };
+
+/** Why `init` records nothing, or nothing more than the removals. A reason, not a sentence. */
+export type ProjectRefusalReason<Why> =
+  | { readonly kind: "not-plain"; readonly why: "link" | "too-long" }
+  | { readonly kind: "unusable"; readonly why: Why }
+  /** The template's records cannot be taken out, for the cause the reader found. */
+  | { readonly kind: "records-held"; readonly cause: TemplateRecordsBlock }
+  /** An account key is held, and the edit took nothing out for no reason a row names: a defect. */
+  | { readonly kind: "records-not-taken"; readonly defect: EditDefect }
+  /** No account key is held, and the edit could not change the file for no reason a row names: a defect. */
+  | { readonly kind: "unchangeable"; readonly defect: EditDefect }
+  | { readonly kind: "link-unusable"; readonly reason: LinkRefusal }
+  | { readonly kind: "linked-elsewhere"; readonly id: ScriptId }
+  /** A comment beside the template's `scripts.name` keeps it from being replaced with `name`. */
+  | {
+      readonly kind: "name-held";
+      readonly old: unknown;
+      readonly name: Option.Option<ConfiguredName>;
+    }
+  | { readonly kind: "version"; readonly found: Option.Option<unknown> }
+  /** The file cannot take the write: the system refuses it, or the insertion cannot be placed. */
+  | {
+      readonly kind: "cannot-take";
+      readonly why:
+        | { readonly kind: "unavailable"; readonly code: string }
+        | { readonly kind: "edit" };
+    }
+  /** No file, and none can be made, with the system's code. */
+  | { readonly kind: "cannot-create"; readonly code: string }
+  /** The file changed between the gather and the write: it appeared, went, became a link, or the post-condition failed. */
+  | { readonly kind: "changed" };
+
+/**
+ * A refusal of `init`'s record, with every fact its sentence needs, each
+ * decided here: the command compares nothing.
+ */
+export interface ProjectRefusal<Why> {
+  readonly reason: ProjectRefusalReason<Why>;
+  /** The removals written before the refusal is answered (the "yes" column), when there are any. */
+  readonly strip: Option.Option<ProjectRemovals>;
+  /** The template's records as read; none when the file was not read (a link, too long, too deep to walk). */
+  readonly held: Option.Option<TemplateRecords>;
+  /** The kind, as the file the refusal leaves says it. */
+  readonly projectKind: ProjectKind;
+  /** Whether the file as left holds a `scripts.name` other than the directory's; none when that cannot be known. */
+  readonly nameStays: Option.Option<boolean>;
+  readonly linkBeside: boolean;
+}
+
+/** The records of a text as `TemplateRecords` holds them, as removals: everything, the name only when it goes. */
+const removalsOf = (
+  held: TemplateRecords,
+  name: Option.Option<unknown>,
+): ProjectRemovals => ({
+  ids: held.ids,
+  zoneLists: held.zoneLists,
+  zones: held.zones,
+  bindings: held.bindings,
+  name,
+});
+
+/** Whether a name as written is the text `name`. */
+const isName = (written: unknown, name: Option.Option<string>): boolean =>
+  typeof written === "string" && Option.contains(name, written);
+
+/** Whether the records hold a `scripts.name` that is not the directory's, as the section holds that name: the one rule of a template's name that differs, for the plan and for the file a refusal leaves. */
+export const templateNameDiffers = (
+  held: TemplateRecords,
+  directoryName: string,
+): boolean =>
+  Option.exists(
+    held.name,
+    (old) => !isName(old, Option.getRight(configuredNameFrom(directoryName))),
+  );
+
+/**
+ * Whether and how `init` records its project in the project's
+ * configuration, decided before anything is written (step 7). Pure: the
+ * template's records are planned out first, and the rows below are asked
+ * of the text with every account key taken out and the name settled.
+ * The first row that is true answers. The column says whether the
+ * removals are written before the refusal is answered: yes, no, or
+ * n/a when nothing can be taken out or known.
+ *
+ * | the project's directory                                                  | answer                                            | removals written first |
+ * | ------------------------------------------------------------------------ | ------------------------------------------------- | ---------------------- |
+ * | a symbolic link, dangling or not, or one that won the race to the open | `not-plain(link)`                                 | no; `held` none        |
+ * | over 1 MiB                                                               | `not-plain(too-long)`                             | no; `held` none        |
+ * | cannot say: unreadable, blank, not an object, a parse too deep          | `unusable(why)`                                   | n/a                    |
+ * | `scripts` is not an object                                               | `unusable(why)`                                   | n/a                    |
+ * | a duplicate in `scripts`, or `scripts` twice, an account key held        | `records-held(key-twice \| scripts-twice)`        | no                     |
+ * | a duplicate in `scripts`, or `scripts` twice, no account key held        | `unusable(why)`: the decoder's duplicate issue    | n/a                    |
+ * | a comment beside an account key                                          | `records-held(comment)`                           | no                     |
+ * | a section too deep to walk                                               | `records-held(too-deep)`                          | no; `held` none        |
+ * | a defect: the edit answers nothing for a reason no row names             | `records-not-taken`, or `unchangeable` with none held | no                 |
+ * | the link beside cannot be read                                           | `link-unusable`                                   | yes                    |
+ * | the link beside names a script                                           | `linked-elsewhere(id)`                            | yes                    |
+ * | a comment beside the template's `scripts.name`, which is to change       | `name-held`                                       | yes (the account keys) |
+ * | the stripped section does not decode                                     | `unusable(why)`                                   | yes                    |
+ * | no section, `version` missing or unknown                                 | `version(found)`                                  | empty set: no write    |
+ * | no section, known `version`                                              | `add-section { name, type }`                      | —                      |
+ * | a section                                                                | `fill-section`                                    | —                      |
+ * | no file                                                                  | `new-file { name, type }`                         | —                      |
+ *
+ * The rows it shares with `creationRecord` (the file cannot say, the link
+ * beside, the version) are asked of the same facts.
+ *
+ * Three refusals are not this table's, since nothing of the gather shows
+ * them; `recordProject` decides them at the preparation and the write,
+ * from the plan this answers:
+ *
+ * | at the preparation or the write                                  | answer                       | removals written first |
+ * | ---------------------------------------------------------------- | ---------------------------- | ---------------------- |
+ * | the insertion cannot be placed in the stripped text (a dry run)  | `cannot-take(edit)`          | yes                    |
+ * | no file, and none can be made                                    | `cannot-create(code)`        | n/a                    |
+ * | the file appeared, went or became a link, or the post-condition fails | `changed`               | no                     |
+ *
+ * Every answer carries the kind (`projectKind`): from the section of the
+ * stripped text where there is one, from the gathered text before the
+ * strip, and as "not read" where the file was not read or cannot say. A
+ * plan carries it twice: `kindAsFound`, as the file says it now, and
+ * `kind`, as the file will say it once written, the `type` it writes
+ * included.
+ * Every refusal carries `nameStays`: whether the file, as the refusal
+ * leaves it, holds a `scripts.name` other than the directory's; none where
+ * that cannot be known (`not-plain`, `unusable` before the strip, and
+ * `too-deep`). A throw of what was handed in is the defect row.
+ */
+export const projectRecord = <Why>(
+  facts: ProjectFacts,
+  how: ProjectRecordHow<Why>,
+): Either.Either<ProjectPlan, ProjectRefusal<Why>> => {
+  const { file, link, given, directoryName } = facts;
+  const configured = Option.getRight(configuredNameFrom(directoryName));
+  const kindOf = (section: SectionKind) => projectKind(given, section);
+  const linkBeside =
+    link.kind === "read" && Option.isNone(linkedScriptId(link.text));
+  const refuse = (
+    reason: ProjectRefusalReason<Why>,
+    rest: {
+      readonly strip?: Option.Option<ProjectRemovals>;
+      readonly held?: Option.Option<TemplateRecords>;
+      readonly section: SectionKind;
+      readonly nameStays: Option.Option<boolean>;
+    },
+  ): Either.Either<ProjectPlan, ProjectRefusal<Why>> =>
+    Either.left({
+      reason,
+      strip: Option.filter(rest.strip ?? Option.none(), removesAnything),
+      held: rest.held ?? Option.none(),
+      projectKind: kindOf(rest.section),
+      nameStays: rest.nameStays,
+      linkBeside,
+    });
+  const unread: SectionKind = { read: false };
+  const sectionKindOf = (judged: TextJudged<Why>): SectionKind => {
+    switch (judged.kind) {
+      case "section":
+        return { read: true, type: judged.type };
+      case "no-section":
+        return { read: true, type: Option.none() };
+      case "unusable":
+      case "section-invalid":
+        return unread;
+    }
+  };
+  /** The link rows, asked once the removals are planned: they write the removals first. */
+  const linkRefusal = (): Option.Option<ProjectRefusalReason<Why>> => {
+    switch (link.kind) {
+      case "none":
+        return Option.none();
+      case "unusable":
+        return Option.some({ kind: "link-unusable", reason: link.reason });
+      case "read":
+        return Option.map(linkedScriptId(link.text), (id) => ({
+          kind: "linked-elsewhere" as const,
+          id,
+        }));
+    }
+  };
+  /** The plan for a file made new, a section added, or a section filled. */
+  const planned = (
+    row: ProjectPlan["row"],
+    removals: ProjectRemovals,
+    section: {
+      readonly name: Option.Option<unknown>;
+      readonly type: Option.Option<CreatableKind>;
+    },
+    kind: ProjectKind,
+  ): ProjectPlan => {
+    const templateName = section.name;
+    const name: ProjectNameFate = Option.match(templateName, {
+      onNone: () =>
+        Option.match(configured, {
+          onSome: (value) => ({ kind: "written", value }) as const,
+          onNone: () => ({ kind: "left-out", asked: directoryName }) as const,
+        }),
+      onSome: (old) =>
+        Option.match(configured, {
+          onSome: (value) =>
+            isName(old, configured)
+              ? ({ kind: "kept", value } as const)
+              : ({ kind: "replaced", value, old } as const),
+          onNone: () =>
+            ({ kind: "removed", old, asked: directoryName }) as const,
+        }),
+    });
+    const type: ProjectTypeFate = Option.match(section.type, {
+      onSome: (value) =>
+        ({ kind: "kept", value, differs: value !== kind.chosen }) as const,
+      onNone: () => ({ kind: "written", value: kind.chosen }) as const,
+    });
+    // The file once written names the kind unless it keeps a `type` of another.
+    const written: ProjectKind = {
+      chosen: kind.chosen,
+      names: Option.isNone(keptOfAnother(type)),
+    };
+    return {
+      row,
+      removals,
+      keep: { name: configured },
+      record: {
+        name: nameWritten(name),
+        type: typeWritten(type),
+      },
+      name,
+      type,
+      kind: written,
+      kindAsFound: kind,
+      linkBeside,
+    };
+  };
+  const nothing: ProjectRemovals = {
+    ids: [],
+    zoneLists: 0,
+    zones: 0,
+    bindings: [],
+    name: Option.none(),
+  };
+
+  switch (file.kind) {
+    case "not-plain":
+      return refuse(
+        { kind: "not-plain", why: file.why },
+        { section: unread, nameStays: Option.none() },
+      );
+    case "unreadable":
+      return refuse(
+        { kind: "unusable", why: how.unreadable(file.code) },
+        { section: unread, nameStays: Option.none() },
+      );
+    case "absent":
+      return Option.match(linkRefusal(), {
+        onSome: (reason) =>
+          refuse(reason, { section: unread, nameStays: Option.some(false) }),
+        onNone: () =>
+          Either.right(
+            planned(
+              "new-file",
+              nothing,
+              { name: Option.none(), type: Option.none() },
+              kindOf({ read: true, type: Option.none() }),
+            ),
+          ),
+      });
+    case "text":
+      break;
+  }
+
+  const { text } = file;
+  let judged: TextJudged<Why>;
+  let held: TemplateRecords;
+  try {
+    judged = how.judge(text);
+    if (judged.kind === "unusable") {
+      return refuse(
+        { kind: "unusable", why: judged.why },
+        { section: unread, nameStays: Option.none() },
+      );
+    }
+    const read = how.recordsIn(text);
+    if (Option.isNone(read)) {
+      return refuse(
+        { kind: "unchangeable", defect: { kind: "nothing" } },
+        { section: sectionKindOf(judged), nameStays: Option.none() },
+      );
+    }
+    held = read.value;
+  } catch (cause) {
+    return refuse(
+      { kind: "unchangeable", defect: defectOf(cause) },
+      { section: unread, nameStays: Option.none() },
+    );
+  }
+  const before = sectionKindOf(judged);
+  const nameDiffers = templateNameDiffers(held, directoryName);
+  const asRead = { held: Option.some(held), section: before } as const;
+  const stays = Option.some(nameDiffers);
+  if (held.section === "not-object" && judged.kind === "section-invalid") {
+    return refuse(
+      { kind: "unusable", why: judged.why },
+      { ...asRead, nameStays: stays },
+    );
+  }
+  if (Option.isSome(held.blocked)) {
+    const cause = held.blocked.value;
+    switch (cause.kind) {
+      case "key-twice":
+      case "scripts-twice":
+        if (!namesAccountKey(held) && judged.kind === "section-invalid") {
+          return refuse(
+            { kind: "unusable", why: judged.why },
+            { ...asRead, nameStays: stays },
+          );
+        }
+        return refuse(
+          { kind: "records-held", cause },
+          { ...asRead, nameStays: stays },
+        );
+      case "comment":
+        return refuse(
+          { kind: "records-held", cause },
+          { ...asRead, nameStays: stays },
+        );
+      case "too-deep":
+        return refuse(
+          { kind: "records-held", cause },
+          { held: Option.none(), section: unread, nameStays: Option.none() },
+        );
+    }
+    // Every block above is refused here, so a block with no case would go on to the strip, and it does not compile.
+    cause satisfies never;
+  }
+
+  // A comment beside a name that is to change: the account keys are taken out, and the name stays.
+  const nameHeld = nameDiffers && held.nameCommented;
+  const keep: { readonly name: Option.Option<string> } = nameHeld
+    ? {
+        name: Option.filter(
+          held.name,
+          (old): old is string => typeof old === "string",
+        ),
+      }
+    : { name: configured };
+  const removals = removalsOf(
+    held,
+    nameDiffers && !nameHeld ? held.name : Option.none(),
+  );
+  const defect = (what: EditDefect) =>
+    refuse(
+      namesAccountKey(held)
+        ? { kind: "records-not-taken", defect: what }
+        : { kind: "unchangeable", defect: what },
+      { ...asRead, nameStays: stays },
+    );
+  let stripped: string;
+  let after: TextJudged<Why>;
+  try {
+    const answer = how.strip(text, keep);
+    if (Option.isNone(answer)) return defect({ kind: "nothing" });
+    stripped = answer.value;
+    after = how.judge(stripped);
+  } catch (cause) {
+    return defect(defectOf(cause));
+  }
+  const yes = {
+    held: Option.some(held),
+    strip: Option.some(removals),
+    section: sectionKindOf(after),
+  } as const;
+  const linked = linkRefusal();
+  if (Option.isSome(linked)) {
+    return refuse(linked.value, { ...yes, nameStays: Option.some(nameHeld) });
+  }
+  if (nameHeld) {
+    return refuse(
+      {
+        kind: "name-held",
+        old: Option.getOrUndefined(held.name),
+        name: configured,
+      },
+      { ...yes, nameStays: Option.some(true) },
+    );
+  }
+  const kind = kindOf(sectionKindOf(after));
+  switch (after.kind) {
+    case "unusable":
+    case "section-invalid":
+      return refuse(
+        { kind: "unusable", why: after.why },
+        { ...yes, nameStays: Option.some(false) },
+      );
+    case "no-section":
+      if (after.version === "known") {
+        return Either.right(
+          planned(
+            "add-section",
+            removals,
+            { name: Option.none(), type: Option.none() },
+            kind,
+          ),
+        );
+      }
+      return refuse(
+        {
+          kind: "version",
+          found:
+            after.version === "missing"
+              ? Option.none()
+              : Option.some(after.version.unknown),
+        },
+        { ...yes, nameStays: Option.some(false) },
+      );
+    case "section":
+      return Either.right(
+        planned(
+          "fill-section",
+          removals,
+          { name: held.name, type: after.type },
+          kind,
+        ),
+      );
+  }
+};
+
+/** What a throw of an edit handed in was, by its class's name alone: nothing of its message, which may quote the file. */
+const defectOf = (cause: unknown): EditDefect => ({
+  kind: "threw",
+  name:
+    cause instanceof Error
+      ? cause.constructor.name
+      : typeof cause === "object" && cause !== null
+        ? "object"
+        : typeof cause,
+});
+
+/** Why the text at the write did not take step 7's one write. */
+export type ProjectChangeRefusal =
+  /** The removals were refused on the text at the write: `held` is what the reader found there (with the cause that appeared since the gather), none when it found nothing. */
+  | {
+      readonly kind: "records-held";
+      readonly held: Option.Option<TemplateRecords>;
+    }
+  /** The removals were made and the insertion was refused. */
+  | { readonly kind: "insertion" }
+  /** The edited text still names a record: an edit that is not what it says. */
+  | { readonly kind: "changed" }
+  /** The change overflowed the stack. */
+  | { readonly kind: "too-deep" }
+  /** The change threw something else, or an edit answered nothing for no reason the reader names. */
+  | {
+      readonly kind: "defect";
+      readonly defect: EditDefect;
+      readonly held: Option.Option<TemplateRecords>;
+    };
+
+/**
+ * The one write of step 7, as the change a rewrite is handed:
+ * the removals, then, unless `removalsOnly`, the insertion of `record`,
+ * on the text as it is at the write.
+ *
+ * - The text at the write is read again for its records: the removals take
+ *   out what is there then, and `seen` is told what that was, which is
+ *   what a success's lines come from.
+ * - Every write passes its post-condition two ways: no record in any
+ *   `scripts` the text writes, by the lenient reader, and none where the
+ *   decoder reads the section. A text that fails it is `changed`.
+ * - It never throws: a `RangeError` is `too-deep`, anything else the
+ *   defect, which claims nothing about why.
+ */
+export const projectRecordChange =
+  <Why>(
+    planned: {
+      readonly keep: { readonly name: Option.Option<string> };
+      readonly record: ProjectRecord;
+      readonly removalsOnly: boolean;
+    },
+    how: Pick<
+      ProjectRecordHow<Why>,
+      "recordsIn" | "strip" | "edit" | "recordsDecoded"
+    >,
+    seen: (held: Option.Option<TemplateRecords>) => void = () => undefined,
+  ) =>
+  (text: string): Either.Either<string, ProjectChangeRefusal> => {
+    let held = Option.none<TemplateRecords>();
+    try {
+      held = how.recordsIn(text);
+      seen(held);
+      const stripped = how.strip(text, planned.keep);
+      if (Option.isNone(stripped)) {
+        return Option.exists(held, (records) => Option.isSome(records.blocked))
+          ? Either.left({ kind: "records-held", held })
+          : Either.left({
+              kind: "defect",
+              defect: { kind: "nothing" },
+              held,
+            });
+      }
+      const inserts =
+        !planned.removalsOnly &&
+        (Option.isSome(planned.record.name) ||
+          Option.isSome(planned.record.type));
+      const edited = inserts
+        ? how.edit(Option.some(stripped.value), planned.record)
+        : Option.some(stripped.value);
+      if (Option.isNone(edited)) return Either.left({ kind: "insertion" });
+      const left = how.recordsIn(edited.value);
+      if (
+        Option.isNone(left) ||
+        left.value.ids.length > 0 ||
+        left.value.zoneLists > 0 ||
+        left.value.bindings.length > 0 ||
+        how.recordsDecoded(edited.value)
+      ) {
+        return Either.left({ kind: "changed" });
+      }
+      return Either.right(edited.value);
+    } catch (cause) {
+      if (cause instanceof RangeError) return Either.left({ kind: "too-deep" });
+      return Either.left({ kind: "defect", defect: defectOf(cause), held });
+    }
+  };
+
+/** A refusal of `init`'s record made at the write: its reason, the records the text at the write held, and whether a name other than the directory's stays. */
+export interface RefusalAtWrite<Why> {
+  readonly reason: ProjectRefusalReason<Why>;
+  readonly held: Option.Option<TemplateRecords>;
+  readonly nameStays: Option.Option<boolean>;
+}
+
+/**
+ * What the text at the write refused, as `init`'s refusal.
+ * Pure: the one mapping of a `ProjectChangeRefusal`, but for `insertion`,
+ * whose removals the use case writes first. `seen` is what the reader
+ * found in the text at the write, which `changed` does not carry. The file
+ * is left as it was, so `nameStays` is read from `held`.
+ *
+ * | at the write                        | reason                       | held       | nameStays     |
+ * | ----------------------------------- | ---------------------------- | ---------- | ------------- |
+ * | `records-held`, with a cause        | `records-held(cause)`        | as read    | from `held`   |
+ * | `records-held`, with none           | `records-not-taken(nothing)` | as read    | from `held`   |
+ * | `changed`                           | `changed`                    | `seen`     | from `held`   |
+ * | `too-deep`                          | `records-held(too-deep)`     | none       | none          |
+ * | `defect`, an account key held       | `records-not-taken(defect)`  | as read    | from `held`   |
+ * | `defect`, none held                 | `unchangeable(defect)`       | as read    | from `held`   |
+ */
+export const refusalAtWrite = <Why>(
+  refusal: Exclude<ProjectChangeRefusal, { readonly kind: "insertion" }>,
+  seen: Option.Option<TemplateRecords>,
+  directoryName: string,
+): RefusalAtWrite<Why> => {
+  const read = (
+    reason: ProjectRefusalReason<Why>,
+    held: Option.Option<TemplateRecords>,
+  ): RefusalAtWrite<Why> => ({
+    reason,
+    held,
+    nameStays: Option.map(held, (records) =>
+      templateNameDiffers(records, directoryName),
+    ),
+  });
+  switch (refusal.kind) {
+    case "records-held":
+      return read(
+        Option.match(
+          Option.flatMap(refusal.held, (held) => held.blocked),
+          {
+            onSome: (cause) => ({ kind: "records-held", cause }),
+            onNone: () => ({
+              kind: "records-not-taken",
+              defect: { kind: "nothing" },
+            }),
+          },
+        ),
+        refusal.held,
+      );
+    case "changed":
+      return read({ kind: "changed" }, seen);
+    case "too-deep":
+      // Nothing could be read of the file at the write: whether a name stays is not known.
+      return {
+        reason: { kind: "records-held", cause: { kind: "too-deep" } },
+        held: Option.none(),
+        nameStays: Option.none(),
+      };
+    case "defect":
+      return read(
+        Option.exists(refusal.held, namesAccountKey)
+          ? { kind: "records-not-taken", defect: refusal.defect }
+          : { kind: "unchangeable", defect: refusal.defect },
+        refusal.held,
+      );
   }
 };

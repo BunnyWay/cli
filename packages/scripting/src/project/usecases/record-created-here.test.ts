@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   ProjectConfig,
-  type ProjectConfigFile,
   type ProjectConfigService,
   ProjectDirectory,
 } from "@bunny.net/effect-kit";
@@ -40,16 +39,17 @@ import { memoryScriptRepository } from "../../testing/memory/script-repository.t
 import { configuredNameFrom } from "../domain/deploy-target.ts";
 import type {
   CreatedKeysIn,
-  CreationFacts,
   CreationWritten,
-  FileHere,
-  LinkThatCounts,
   RecordCreated,
+  TextJudged,
 } from "../domain/recording.ts";
+import { fetchedProject } from "../domain/scaffold.ts";
+import { customTemplate } from "../domain/template.ts";
 import { removeLinkBeside } from "./project-script.ts";
 import {
   type CreatedHere,
   type CreatedHereSaid,
+  type CreationJudge,
   CreationRecordable,
   type CreationRecordHow,
   NewScriptNotRecorded,
@@ -105,8 +105,7 @@ const LINK = `${ROOT}/.bunny/script.json`;
 const LINK_ABOVE = "/work/.bunny/script.json";
 const KIND_ONLY = `{"scriptType":1}`;
 
-type Why = "broken";
-type Facts = CreationFacts<Why, ProjectConfigFile>;
+type Why = "broken" | `unreadable ${string}`;
 
 interface World {
   /** The text of the working directory's file; none for a directory that has no file. */
@@ -174,6 +173,8 @@ const world = (given: World = {}) => {
     writable: noting("writable", held.writable),
     creatableHere: noting("creatableHere", held.creatableHere),
     createHere: noting("createHere", held.createHere),
+    creatableIn: noting("creatableIn", held.creatableIn),
+    createIn: noting("createIn", held.createIn),
     rewrite: (file, change) =>
       Effect.suspend(() => {
         done.push("rewrite");
@@ -227,65 +228,58 @@ const world = (given: World = {}) => {
 };
 type TestWorld = ReturnType<typeof world>;
 
-/** The facts as the command would gather them from the world: the file here as this test's format reads it, and the link beside it or above. */
-const factsOf = (
-  w: TestWorld,
-  given: { readonly name?: string; readonly kind?: CreatableKind } = {},
-): Effect.Effect<Facts> =>
-  Effect.gen(function* () {
-    const here = yield* Effect.orDie(w.config.readHere());
-    const file: FileHere<Why, ProjectConfigFile> = Option.match(here, {
-      onNone: () => ({ kind: "absent" }) as const,
-      onSome: (found): FileHere<Why, ProjectConfigFile> => {
-        if (found.text.includes("broken")) {
-          return { kind: "unusable", why: "broken" };
-        }
-        const lines = found.text.split("\n");
-        const value = (key: string) =>
-          Option.map(
-            Option.fromNullable(
-              lines.find((line) => line.startsWith(`${key}=`)),
-            ),
-            (line) => line.slice(key.length + 1),
-          );
-        if (!lines.includes("[scripts]")) {
-          return { kind: "no-section", file: found, version: "known" };
-        }
-        return {
-          kind: "section",
-          file: found,
-          id: Option.map(value("id"), (id) => ScriptId.make(Number(id))),
-          name: Option.map(value("name"), (name) =>
-            Either.getOrThrow(configuredNameFrom(name)),
-          ),
-          type: Option.map(value("type"), (type) =>
-            type === "middleware" ? "middleware" : "standalone",
-          ),
-          listed: lines.filter((line) => line.startsWith("zone=")),
-        };
-      },
-    });
-    const beside = w.links.read(LINK);
-    const link: LinkThatCounts =
-      beside === undefined
-        ? { kind: "none" }
-        : { kind: "read", text: beside.content, beside: true };
+/** How this test's format judges a text, as the command's reader judges a `bunny.jsonc`: the use case gathers, and asks this of what it read. */
+const judge: CreationJudge<Why> = {
+  judge: (text): TextJudged<Why> => {
+    if (text.includes("broken")) return { kind: "unusable", why: "broken" };
+    const lines = text.split("\n");
+    const value = (key: string) =>
+      Option.map(
+        Option.fromNullable(lines.find((line) => line.startsWith(`${key}=`))),
+        (line) => line.slice(key.length + 1),
+      );
+    if (!lines.includes("[scripts]")) {
+      return { kind: "no-section", version: "known" };
+    }
     return {
-      file,
-      link,
-      given: {
-        name: Option.fromNullable(given.name),
-        kind: Option.fromNullable(given.kind),
-      },
-      directoryName: "project",
+      kind: "section",
+      id: Option.map(value("id"), (id) => ScriptId.make(Number(id))),
+      name: Option.map(value("name"), (name) =>
+        Either.getOrThrow(configuredNameFrom(name)),
+      ),
+      type: Option.map(value("type"), (type) =>
+        type === "middleware" ? "middleware" : "standalone",
+      ),
+      listed: lines.filter((line) => line.startsWith("zone=")),
     };
-  });
+  },
+  unreadable: (code) => `unreadable ${code}`,
+};
+
+/** What `create` hands in: nothing given, and the working directory's name. */
+const GIVEN = {
+  name: Option.none<string>(),
+  kind: Option.none<CreatableKind>(),
+  directoryName: "project",
+};
+
+/** The preparation in the working directory, as `create` asks it; a refusal answered as its reason alone. */
+const preparedHere = (w: TestWorld, wantsZone = true) =>
+  prepareCreationRecord(
+    { kind: "here" },
+    GIVEN,
+    { wantsZone },
+    {
+      ...w.how,
+      ...judge,
+    },
+  ).pipe(Effect.provide(w.layer));
 
 const prepared = (w: TestWorld, wantsZone = true) =>
-  Effect.gen(function* () {
-    const facts = yield* factsOf(w);
-    return yield* prepareCreationRecord(facts, { wantsZone }, w.how);
-  }).pipe(Effect.provide(w.layer));
+  Effect.map(
+    preparedHere(w, wantsZone),
+    Either.mapLeft((answer) => answer.refused),
+  );
 
 const recordable = (w: TestWorld, wantsZone = true) =>
   Effect.map(
@@ -323,7 +317,7 @@ describe("prepareCreationRecord: refused before anything exists", () => {
           [{ text: "broken" }, { kind: "unusable", why: "broken" }],
           [
             { link: `{"id":9}` },
-            { kind: "linked-elsewhere", id: ScriptId.make(9) },
+            { kind: "linked-elsewhere", id: ScriptId.make(9), link: LINK },
           ],
         ] as const) {
           const w = world(given);
@@ -340,8 +334,12 @@ describe("prepareCreationRecord: refused before anything exists", () => {
         const w = world();
         const answer = Either.getOrThrow(yield* prepared(w));
         expect(CreationRecordable.is(answer.recordable)).toBe(true);
-        expect(answer.recordable.target).toEqual({ kind: "new" });
-        expect(w.done).toEqual(["creatableHere"]);
+        expect(answer.recordable.target).toEqual({
+          kind: "new",
+          directory: ROOT,
+        });
+        expect(answer.directory).toBe(ROOT);
+        expect(w.done).toEqual(["creatableIn"]);
         expect([...w.files.keys()]).toEqual([ABOVE]);
       }),
     ));
@@ -354,7 +352,7 @@ describe("prepareCreationRecord: refused before anything exists", () => {
         expect(yield* prepared(w)).toEqual(
           Either.left({ kind: "cannot-create", path: PATH, code: "EROFS" }),
         );
-        expect(w.done).toEqual(["creatableHere"]);
+        expect(w.done).toEqual(["creatableIn"]);
       }),
     ));
 
@@ -383,13 +381,8 @@ describe("prepareCreationRecord: refused before anything exists", () => {
     runEffect(
       Effect.gen(function* () {
         const w = world({ text: "takes" });
-        const facts = yield* factsOf(w);
         w.files.set(PATH, { text: "takes", unwritable: "EACCES" });
-        expect(
-          yield* prepareCreationRecord(facts, { wantsZone: true }, w.how).pipe(
-            Effect.provide(w.layer),
-          ),
-        ).toEqual(
+        expect(yield* prepared(w)).toEqual(
           Either.left({
             kind: "cannot-take",
             path: PATH,
@@ -440,38 +433,37 @@ describe("prepareCreationRecord: refused before anything exists", () => {
     runEffect(
       Effect.gen(function* () {
         const w = world({ text: "refuses" });
-        const facts = yield* factsOf(w);
         w.files.set(PATH, { text: "refuses", unwritable: "EROFS" });
-        const answer = yield* prepareCreationRecord(
-          facts,
-          { wantsZone: true },
-          w.how,
-        ).pipe(Effect.provide(w.layer));
+        const answer = yield* prepared(w);
         expect(answer).toMatchObject(
           Either.left({ why: { kind: "unavailable", code: "EROFS" } }),
         );
       }),
     ));
 
-  test("a file object the service did not hand out is a defect here, before a script exists", () =>
+  test("a project the module did not make is a defect here, before anything is read", () =>
     runEffect(
       Effect.gen(function* () {
         const w = world({ text: "takes" });
-        const facts = yield* factsOf(w);
-        const forged: Facts = {
-          ...facts,
-          file: {
-            kind: "no-section",
-            file: { text: "takes", path: PATH },
-            version: "known",
-          },
-        };
+        const project = fetchedProject(
+          ROOT,
+          customTemplate("example-org/template", "standalone"),
+        );
+        // A copy has the fields and not the private mark: `spent` refuses it. It type-checks without a cast.
+        const forged = Object.assign({}, project, { directory: ROOT });
         const exit = yield* Effect.exit(
-          prepareCreationRecord(forged, { wantsZone: true }, w.how).pipe(
-            Effect.provide(w.layer),
-          ),
+          prepareCreationRecord(
+            forged,
+            GIVEN,
+            { wantsZone: true },
+            {
+              ...w.how,
+              ...judge,
+            },
+          ).pipe(Effect.provide(w.layer)),
         );
         expect(Exit.isFailure(exit) && Cause.isDie(exit.cause)).toBe(true);
+        expect(w.done).toEqual([]);
       }),
     ));
 
@@ -623,7 +615,7 @@ describe("recordCreatedHere: each row", () => {
         expect(w.textHere()).toBe(
           `new\n[scripts]\nid=${answer.script.id}\nname=my-script\ntype=standalone\nzone=${zone.id}:my-script-zone`,
         );
-        expect(w.done).toEqual(["creatableHere", "createHere"]);
+        expect(w.done).toEqual(["creatableIn", "createIn"]);
         expect(w.heard).toEqual([
           "creating",
           "creating ended",
@@ -963,7 +955,7 @@ describe("recordCreatedHere: it creates only with a recordable in hand", () => {
               `creation failed ${failure._tag}`,
             ]);
             expect(w.done.filter((call) => call !== "writable")).toEqual(
-              given.text === undefined ? ["creatableHere"] : [],
+              given.text === undefined ? ["creatableIn"] : [],
             );
             expect(w.textHere()).toBe(given.text);
           }
@@ -1200,7 +1192,7 @@ describe("recordCreatedHere: a write that fails after the creation", () => {
         expect(failure.path).toBe("bunny.jsonc");
         expect(failure.planned.row).toBe("new-file");
         expect(yield* w.scripts).toBe(1);
-        expect(w.done).toEqual(["creatableHere"]);
+        expect(w.done).toEqual(["creatableIn"]);
         expect(w.textHere()).toBeUndefined();
         expect(w.heard.at(-1)).toBe("not recorded changed");
       }),
@@ -1359,18 +1351,9 @@ describe("recordCreatedHere: what is said, and the link", () => {
   test("a link read above the working directory is not beside the file: nothing is removed here", () =>
     runEffect(
       Effect.gen(function* () {
+        // The world's link is above the working directory, and none is beside: the nearest counts, and it is not beside the file to be made.
         const w = world();
-        const facts = yield* factsOf(w);
-        const gate = Either.getOrThrow(
-          yield* prepareCreationRecord(
-            {
-              ...facts,
-              link: { kind: "read", text: KIND_ONLY, beside: false },
-            },
-            { wantsZone: true },
-            w.how,
-          ).pipe(Effect.provide(w.layer)),
-        );
+        const gate = Either.getOrThrow(yield* prepared(w));
         expect(Option.map(gate.kind, (kind) => kind.from)).toEqual(
           Option.some("link"),
         );

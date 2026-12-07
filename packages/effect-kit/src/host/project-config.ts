@@ -1,16 +1,33 @@
 import { Context, type Effect, type Either, type Option } from "effect";
-import type { ProjectFileUnavailable } from "./project-directory.ts";
+import type {
+  ProjectFileNotPlain,
+  ProjectFileUnavailable,
+} from "./project-directory.ts";
 
 /** The name of the project's configuration file. */
 export const PROJECT_CONFIG_FILE = "bunny.jsonc";
 
 /**
+ * How long a `bunny.jsonc` read with `readPlainIn` may be, in bytes: 1 MiB.
+ * The link file's 64 KiB (`PLAIN_FILE_LIMIT`) is too little for a file
+ * with an `app` block. The author's choice; not measured.
+ */
+export const PROJECT_CONFIG_READ_LIMIT = 1024 * 1024;
+
+/**
  * A configuration file as it was found. Nothing of it is parsed here.
  *
  * The object is the service's own: `writable` and `rewrite` take the very
- * object a `read`, a `readHere` or a `createHere` answered and act on the
- * path the service remembered for it, never on its fields. A copy, a literal or another
- * service's object given to them is a defect.
+ * object a `read`, a `readHere`, a `readPlainIn`, a `createHere` or a
+ * `createIn` answered and act on the path the service remembered for it,
+ * never on its fields. A copy, a literal or another service's object given
+ * to them is a defect.
+ *
+ * The service remembers too whether the file may be reached through a
+ * symbolic link. One from `read` or `readHere` may: its name is followed,
+ * as it was to read it. One from `readPlainIn`, `createIn` or `createHere`
+ * may not: its name is opened with no link followed, and a link put there
+ * since is refused (`ELOOP`).
  */
 export interface ProjectConfigFile {
   readonly text: string;
@@ -69,6 +86,10 @@ export interface ProjectConfigService {
    * text **as it is now** and answers the new text, or a refusal: then
    * nothing is written and the refusal is the answer.
    *
+   * For a file from `readPlainIn`, `createIn` or `createHere`, nothing is
+   * looked at first: the name is opened with no link followed, and a
+   * symbolic link there by now is a failure with `ELOOP`, nothing written.
+   *
    * - The file is opened once. Its text is read and the new text written
    *   through that one opening, so what is written goes to the file whose
    *   text `change` saw, whatever the name leads to a moment later.
@@ -77,7 +98,8 @@ export interface ProjectConfigService {
    * - Only a file: anything else under the name is a failure, and nothing
    *   waits on it.
    * - The file keeps its mode, its owner and its other names; a link of
-   *   that name stays a link, and what it leads to is what is rewritten.
+   *   that name stays a link, and what it leads to is what is rewritten
+   *   (for a file from `read` or `readHere`).
    *   (`ProjectDirectory.write` refuses a link that leaves the project;
    *   this follows one, on purpose: the file is the user's own
    *   configuration wherever they keep it.)
@@ -111,7 +133,9 @@ export interface ProjectConfigService {
   /**
    * Make the working directory's `bunny.jsonc`, holding `text`, and answer
    * it as a `readHere` would: the object is the service's own, and
-   * `directoryOf`, `writable` and `rewrite` take it.
+   * `directoryOf`, `writable` and `rewrite` take it. It is `createIn` of the
+   * working directory: its file is remembered as one whose name no link
+   * may take.
    *
    * - **Exclusively, in one opening.** The name is made and opened in one
    *   step that fails when anything has it; nothing is looked at first.
@@ -138,6 +162,66 @@ export interface ProjectConfigService {
   readonly createHere: (
     text: string,
   ) => Effect.Effect<ProjectConfigFile, ProjectFileUnavailable>;
+  /**
+   * The `bunny.jsonc` of `directory`, an absolute path, as a plain file, or
+   * none when nothing there has the name. No directory above is looked in,
+   * and no link is followed: what is read is the file of that name in that
+   * directory, or nothing is.
+   *
+   * - The name is looked at first, itself (`lstat`): a symbolic link,
+   *   dangling or not, is `ProjectFileNotPlain` with `why: "link"`; a
+   *   directory is a failure with `EISDIR`, anything else that is not a
+   *   file with `EINVAL`.
+   * - Then it is opened once, read-only, with no link followed, without
+   *   waiting on something that is not a file and without taking a terminal
+   *   as the process's own, where the system has those flags. A link put
+   *   there between the look and the open is the open's `ELOOP`, and
+   *   answered as the look would have: `ProjectFileNotPlain`, `link`.
+   * - What was opened is asked again (`fstat`): not a file is `EINVAL`. A
+   *   file longer than `PROJECT_CONFIG_READ_LIMIT` bytes is
+   *   `ProjectFileNotPlain` with `why: "too-long"`; at most one byte more
+   *   than the bound is read, so a file that grows after it was asked is
+   *   refused all the same.
+   * - The descriptor is closed on every path.
+   * - The object answered is the service's own and is remembered as one
+   *   whose name no link may take: `rewrite` refuses a link there by then.
+   *   `directoryOf` answers `directory`.
+   * - Every path is absolute, `ProjectFileNotPlain.path` too; whoever words
+   *   it makes it relative. A relative `directory` is a defect.
+   */
+  readonly readPlainIn: (
+    directory: string,
+  ) => Effect.Effect<
+    Option.Option<ProjectConfigFile>,
+    ProjectFileUnavailable | ProjectFileNotPlain
+  >;
+  /** `creatableHere`, for `directory`, an absolute path. A relative one is a defect. */
+  readonly creatableIn: (
+    directory: string,
+  ) => Effect.Effect<void, ProjectFileUnavailable>;
+  /**
+   * `createHere`, in `directory`, an absolute path: the name is made and
+   * opened in one exclusive step, and the file is remembered as one whose
+   * name no link may take, as `readPlainIn`'s is. `directoryOf` answers
+   * `directory`. A relative one is a defect.
+   */
+  readonly createIn: (
+    directory: string,
+    text: string,
+  ) => Effect.Effect<ProjectConfigFile, ProjectFileUnavailable>;
+  /**
+   * The absolute path of the nearest `bunny.jsonc` above `directory` (an
+   * absolute path): in its parent, or in any directory above that, never in
+   * `directory` itself. The search starts at the parent here, not at the
+   * caller. Nothing is read: the name is looked at itself (`lstat`), so a
+   * link that leads nowhere, a directory and a file nobody may read are
+   * found all the same. A look that fails with anything but "nothing has
+   * that name" ends the search with none. A relative `directory` is a
+   * defect.
+   */
+  readonly readAbove: (
+    directory: string,
+  ) => Effect.Effect<Option.Option<string>>;
 }
 
 /**

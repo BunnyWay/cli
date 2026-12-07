@@ -1,0 +1,14 @@
+scenario: init/refused-comment-beside-name
+
+--- stdout
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ Removed scripts.id (4101) from my-script/bunny.jsonc: it named the template's script.
+⚠ Removed scripts.pullZones from my-script/bunny.jsonc: it listed 1 pull zone of the template's.
+⚠ Removed scripts.assets.binding ("template-assets") from my-script/bunny.jsonc: it named the template's storage zone; `bunny scripts deploy` derives one from the script's name.
+⚠ Git was not initialized in my-script.
+✖ scripts.name ("template-script") in my-script/bunny.jsonc cannot be replaced with "my-script": a comment is beside it.
+Move the comment and set scripts.name to "my-script", then run `bunny scripts create` in my-script.
+
+--- end

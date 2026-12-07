@@ -1,0 +1,12 @@
+scenario: init/refused-not-object
+
+--- stdout
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ Git was not initialized in my-script.
+✖ my-script/bunny.jsonc cannot be used (1 issue).
+- the file must hold an object
+Fix it, then run `bunny scripts create --type standalone` in my-script.
+
+--- end

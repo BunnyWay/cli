@@ -1,0 +1,11 @@
+scenario: init/refused-blank
+
+--- stdout
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ Git was not initialized in my-script.
+✖ my-script/bunny.jsonc holds no configuration.
+Remove it, then run `bunny scripts create --type standalone` in my-script.
+
+--- end

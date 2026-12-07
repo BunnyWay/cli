@@ -1,0 +1,18 @@
+scenario: init/template-nested-records
+
+--- stdout
+
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ Removed scripts.id (4101) from my-script/bunny.jsonc: it named the template's script.
+⚠ Removed scripts.pullZones from my-script/bunny.jsonc: it listed 1 pull zone of the template's.
+⚠ Removed scripts.assets.binding ("template-assets") from my-script/bunny.jsonc: it named the template's storage zone; `bunny scripts deploy` derives one from the script's name.
+⚠ Replaced scripts.name in my-script/bunny.jsonc with "my-script" (the template's was "template-script").
+⚠ my-script/worker/bunny.jsonc names script 4101 and 1 pull zone of the template's, and init did not change it: remove scripts.id and scripts.pullZones from it, and run `bunny scripts` commands from my-script, not from inside my-script/worker.
+⚠ my-script/worker/.bunny/script.json names script 4101 of the template's, and init did not change it: remove it, and run `bunny scripts` commands from my-script, not from inside my-script/worker.
+✓ Initialized git repository.
+✓ Project created in my-script
+  cd my-script
+
+--- end

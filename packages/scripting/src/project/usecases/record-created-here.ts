@@ -2,7 +2,7 @@ import {
   PROJECT_CONFIG_FILE,
   ProjectConfig,
   type ProjectConfigFile,
-  type ProjectDirectory,
+  ProjectDirectory,
   type ProjectFileUnavailable,
 } from "@bunny.net/effect-kit";
 import type { RemoteFailure } from "@bunny.net/effect-kit/api";
@@ -20,7 +20,7 @@ import {
   configuredNameFrom,
   type LinkedInFile,
 } from "../domain/deploy-target.ts";
-import type { LinkRefusal } from "../domain/link.ts";
+import { type LinkRefusal, SCRIPT_LINK_FILE } from "../domain/link.ts";
 import {
   type CreatedKeysIn,
   type CreationFacts,
@@ -31,11 +31,22 @@ import {
   creationFileText,
   creationRecord,
   creationRecordChange,
+  type FileHere,
+  type JudgeText,
+  type LinkThatCounts,
   type RecordCreated,
   RecordedZoneId,
   recordableZoneName,
 } from "../domain/recording.ts";
-import { linkPathBeside, removeLinkBeside } from "./project-script.ts";
+import { type FetchedProject, spent } from "../domain/scaffold.ts";
+import { nearestLinkFile } from "./project-link.ts";
+import {
+  linkPathBeside,
+  linkRefusal,
+  linkTextBeside,
+  plainFileRefusal,
+  removeLinkBeside,
+} from "./project-script.ts";
 import {
   type RecordedZone,
   recordableLinkedZone,
@@ -59,23 +70,24 @@ export interface PlannedKeys {
 const made = Symbol("CreationRecordable");
 
 /**
- * A working directory found fit to take the record of a script that is
- * about to be created: an existing `bunny.jsonc` that takes a section or
- * the missing keys of one, or a directory a new file can be made in. Only
+ * A project's directory found fit to take the record of a script that is
+ * about to be created (the working directory for `create`, a new project's
+ * for `init`): an existing `bunny.jsonc` that takes a section or the
+ * missing keys of one, or a directory a new file can be made in. Only
  * `prepareCreationRecord` makes one, and `recordCreatedHere` creates only
  * with one in hand: it is the gate of the creation, and refuses anything
  * else before a script exists.
  */
 export class CreationRecordable {
   readonly #made = made;
-  /** Where the record goes: the file as the service handed it out, or a file to make in the working directory. */
+  /** Where the record goes: the file as the service handed it out, or a file to make in the project's directory (absolute: the working directory `create` read once, or the new project's). */
   readonly target:
     | {
         readonly kind: "file";
         readonly row: "add-section" | "fill-section";
         readonly file: ProjectConfigFile;
       }
-    | { readonly kind: "new" };
+    | { readonly kind: "new"; readonly directory: string };
   /** The name and the type the section had when it was read: a key it had is left as it is, with this value, and one it had not is written. */
   readonly kept: CreationPlan<ProjectConfigFile>["kept"];
   /** Whether the script's linked zone is to be written. */
@@ -91,6 +103,7 @@ export class CreationRecordable {
     plan: CreationPlan<ProjectConfigFile>,
     zone: boolean,
     how: CreationRecordHow,
+    directory: string,
   ) {
     if (token !== this.#made) {
       throw new Error("A CreationRecordable is made by prepareCreationRecord.");
@@ -98,7 +111,7 @@ export class CreationRecordable {
     const { target } = plan;
     this.target = Object.freeze(
       target.row === "new-file"
-        ? { kind: "new" }
+        ? { kind: "new", directory }
         : { kind: "file", row: target.row, file: target.file },
     );
     this.kept = Object.freeze({ ...plan.kept });
@@ -126,18 +139,22 @@ export type CreationUnpreparable =
         | { readonly kind: "unavailable"; readonly code: string }
         | { readonly kind: "edit" };
     }
-  /** No file here, and one cannot be made in the working directory, with the system's code. `path` is the file that would be made. */
+  /** No file here, and one cannot be made in the project's directory, with the system's code. `path` is the file that would be made. */
   | {
       readonly kind: "cannot-create";
       readonly path: string;
       readonly code: string;
     };
 
-/** What was prepared for a script about to be created: the gate of the creation, and what the rule gave the name and the kind to create with. */
+/** What was prepared for a script about to be created: the gate of the creation, what the rule gave the name and the kind to create with, and where. */
 export interface CreationRecordPrepared {
   readonly recordable: CreationRecordable;
   readonly name: CreationPlan<ProjectConfigFile>["name"];
   readonly kind: CreationPlan<ProjectConfigFile>["kind"];
+  /** The project's directory, absolute: read once, as the first read of the gather, for the working directory. */
+  readonly directory: string;
+  /** A `bunny.jsonc` above the directory, absolute, looked for only when there is none in it: once one is made there, that one is no longer the nearest. */
+  readonly above: Option.Option<string>;
 }
 
 /** The id the dry run puts into the text. Never sent anywhere and never written. */
@@ -153,13 +170,253 @@ const standIn = (keys: PlannedKeys): CreationWritten => ({
     : Option.none(),
 });
 
+/** Where a script about to be created is recorded: the working directory (`create`), or a project just fetched (`init`). No directory travels as text. */
+export type CreationWhere = { readonly kind: "here" } | FetchedProject;
+
+/** What the command was given, and the directory's name: the script's, when nothing else names it. Nothing of the file or the link: those are gathered here. */
+export interface CreationGiven {
+  readonly name: Option.Option<string>;
+  readonly kind: Option.Option<CreatableKind>;
+  readonly directoryName: string;
+}
+
+/** How the project's file is judged, handed in by whoever knows its format: the reader of a text, and the caller's reason for a file the system would not read. */
+export interface CreationJudge<Why> {
+  readonly judge: JudgeText<Why>;
+  readonly unreadable: (code: string) => Why;
+}
+
+/** A refusal of the rule or of the preparation, the link's refusals with the link's absolute path. */
+export type CreationRefused<Why> =
+  | Exclude<
+      CreationRefusal<Why>,
+      { readonly kind: "link-unusable" | "linked-elsewhere" }
+    >
+  | {
+      readonly kind: "link-unusable";
+      readonly reason: LinkRefusal;
+      readonly link: string;
+    }
+  | {
+      readonly kind: "linked-elsewhere";
+      readonly id: ScriptId;
+      readonly link: string;
+    }
+  | CreationUnpreparable;
+
+/** A directory that cannot take the record: why, and the directory, absolute, as the gather read it. */
+export interface CreationNotPrepared<Why> {
+  readonly directory: string;
+  readonly refused: CreationRefused<Why>;
+  /** Whether the file's section could be read, so that what it names is known: false for a file not read (a link, over the bound) and for one that cannot say (unreadable, blank, not an object, a section that does not decode); true otherwise, no file included. */
+  readonly sectionRead: boolean;
+}
+
+/** What the gather found: the facts the rule is asked with, the directory, the link's path when one was looked up, and a file above. */
+interface Gathered<Why> {
+  readonly directory: string;
+  readonly facts: Pick<CreationFacts<Why, ProjectConfigFile>, "file" | "link">;
+  readonly link: Option.Option<string>;
+  readonly above: Option.Option<string>;
+}
+
+/** Whether the file here has a `scripts` section, one that decodes or not: the link that counts is then the one beside it. A declared answer, so a kind of file with no case does not compile. */
+const hasSection = <Why>(file: FileHere<Why, ProjectConfigFile>): boolean => {
+  switch (file.kind) {
+    case "section":
+    case "section-invalid":
+      return true;
+    case "absent":
+    case "not-plain":
+    case "unusable":
+    case "no-section":
+      return false;
+  }
+};
+
+/** Whether the rule could read the file's section: a declared answer, so a kind of file with no case does not compile. */
+const sectionReadIn = <Why>(
+  file: FileHere<Why, ProjectConfigFile>,
+): boolean => {
+  switch (file.kind) {
+    case "absent":
+    case "no-section":
+    case "section":
+      return true;
+    case "not-plain":
+    case "unusable":
+    case "section-invalid":
+      return false;
+  }
+};
+
+/** A file that was read, as the rule takes it: the format's judgement of its text, with the handle on it. */
+const judgedFile = <Why>(
+  file: ProjectConfigFile,
+  how: CreationJudge<Why>,
+): FileHere<Why, ProjectConfigFile> => {
+  const judged = how.judge(file.text);
+  switch (judged.kind) {
+    case "unusable":
+    case "section-invalid":
+      return judged;
+    case "no-section":
+      return { kind: "no-section", file, version: judged.version };
+    case "section":
+      return { ...judged, file };
+  }
+};
+
+/**
+ * The facts of the working directory, as `create` gathers them, once.
+ *
+ * - **The file** is the working directory's own, never one above. It is
+ *   read through a link, as every command reads it: this form never
+ *   answers `not-plain`.
+ * - **The link that counts** is the family's: where the file here has a
+ *   `scripts` section, only the link beside it, and only as a plain file;
+ *   otherwise the nearest link above. Read once, as text. A file that
+ *   cannot say whether it has a section has no link to look up.
+ * - **A `bunny.jsonc` above** is looked for only when none is here, and
+ *   only to say that it is no longer used. One that cannot be read says
+ *   nothing and refuses nothing.
+ */
+const gatheredHere = <Why>(
+  how: CreationJudge<Why>,
+): Effect.Effect<Gathered<Why>, never, ProjectConfig | ProjectDirectory> =>
+  Effect.gen(function* () {
+    const config = yield* ProjectConfig;
+    const directory = yield* config.directory();
+    const found = yield* Effect.either(config.readHere());
+    let file: FileHere<Why, ProjectConfigFile>;
+    let beside = Option.none<ProjectConfigFile>();
+    let above = Option.none<string>();
+    if (Either.isLeft(found)) {
+      file = { kind: "unusable", why: how.unreadable(found.left.code) };
+    } else if (Option.isNone(found.right)) {
+      file = { kind: "absent" };
+      above = yield* config.read().pipe(
+        Effect.map(Option.map((nearest) => nearest.path)),
+        Effect.orElseSucceed(() => Option.none<string>()),
+      );
+    } else {
+      file = judgedFile(found.right.value, how);
+      if (hasSection(file)) beside = found.right;
+    }
+    let counts: LinkThatCounts;
+    let link: Option.Option<string>;
+    if (file.kind === "unusable") {
+      counts = { kind: "none" };
+      link = Option.none();
+    } else if (Option.isSome(beside)) {
+      const read = yield* Effect.either(linkTextBeside(beside.value));
+      if (Either.isLeft(read)) {
+        counts = { kind: "unusable", reason: read.left.reason };
+        link = Option.some(read.left.link);
+      } else {
+        counts = Option.match(read.right.text, {
+          onNone: () => ({ kind: "none" }) as const,
+          // The link beside the file here: the working directory's own.
+          onSome: (text) => ({ kind: "read", text, beside: true }) as const,
+        });
+        link = Option.some(read.right.site.link);
+      }
+    } else {
+      const read = yield* Effect.either(nearestLinkFile);
+      if (Either.isLeft(read)) {
+        counts = {
+          kind: "unusable",
+          reason: { kind: "unavailable", code: read.left.code },
+        };
+        link = Option.some(read.left.path);
+      } else {
+        const { root } = read.right;
+        counts = Option.match(read.right.text, {
+          onNone: () => ({ kind: "none" }) as const,
+          // The nearest link is beside the file that is or will be here only when its directory is the working directory; one above is never touched.
+          onSome: (text) =>
+            ({ kind: "read", text, beside: root === directory }) as const,
+        });
+        link = Option.some(read.right.path);
+      }
+    }
+    return { directory, facts: { file, link: counts }, link, above };
+  });
+
+/**
+ * The facts of a project just fetched, as `init` gathers them, once.
+ *
+ * - **The file** is `<project>/bunny.jsonc`, read as a plain file: a link,
+ *   dangling or not, and a file over the bound are `not-plain`, and
+ *   nothing is read through them.
+ * - **The link** is the one beside it, `<project>/.bunny/script.json`,
+ *   whether or not there is a file: the project is its own, and no link
+ *   above counts.
+ * - **A `bunny.jsonc` above** the project, by its name alone, only when
+ *   the project has none.
+ */
+const gatheredInProject = <Why>(
+  project: FetchedProject,
+  how: CreationJudge<Why>,
+): Effect.Effect<Gathered<Why>, never, ProjectConfig | ProjectDirectory> =>
+  Effect.gen(function* () {
+    const config = yield* ProjectConfig;
+    const state = yield* ProjectDirectory;
+    const { directory } = project;
+    const found = yield* Effect.either(config.readPlainIn(directory));
+    let file: FileHere<Why, ProjectConfigFile>;
+    let above = Option.none<string>();
+    if (Either.isLeft(found)) {
+      const refused =
+        found.left._tag === "ProjectFileNotPlain"
+          ? plainFileRefusal(found.left.why)
+          : Either.left(found.left.code);
+      file = Either.isRight(refused)
+        ? { kind: "not-plain", why: refused.right }
+        : { kind: "unusable", why: how.unreadable(refused.left) };
+    } else if (Option.isNone(found.right)) {
+      file = { kind: "absent" };
+      above = yield* config.readAbove(directory);
+    } else {
+      file = judgedFile(found.right.value, how);
+    }
+    const path = state.pathOf(directory, SCRIPT_LINK_FILE);
+    if (file.kind === "unusable" || file.kind === "not-plain") {
+      return {
+        directory,
+        facts: { file, link: { kind: "none" } },
+        link: Option.none(),
+        above,
+      };
+    }
+    const read = yield* Effect.either(
+      state.readPlain(directory, SCRIPT_LINK_FILE),
+    );
+    const counts: LinkThatCounts = Either.isLeft(read)
+      ? { kind: "unusable", reason: yield* linkRefusal(read.left) }
+      : Option.match(read.right, {
+          onNone: () => ({ kind: "none" }) as const,
+          onSome: (text) => ({ kind: "read", text, beside: true }) as const,
+        });
+    return {
+      directory,
+      facts: { file, link: counts },
+      link: Option.some(path),
+      above,
+    };
+  });
+
 /**
  * Find out, before anything is created, prompted for or sent, whether and
- * how `create` records its script in the working directory, and whether
- * the directory can take that write.
+ * how a new script is recorded in the project's `bunny.jsonc`, and whether
+ * the directory can take that write: gathered and judged in one call, so
+ * which file and which link count is decided here and never by a command.
  *
- * - The rule is `creationRecord`'s, on the facts handed in: its refusal is
- *   answered as it is.
+ * - `where` is the working directory (`create`), or a project just fetched
+ *   (`init`), which is checked with `spent` before anything is read. The
+ *   two forms gather differently (`gatheredHere`, `gatheredInProject`);
+ *   the rule is the same, `creationRecord`, and its refusal is answered as
+ *   it is, a link's with the link's absolute path.
  * - The keys the run would write are computed here, once: `name` and
  *   `type` by the rule, and the zone only when one is asked for with the
  *   script (`wantsZone`) and the rule says `record`.
@@ -169,30 +426,62 @@ const standIn = (keys: PlannedKeys): CreationWritten => ({
  *   stand-in values holding exactly the keys this run would write. A file
  *   that can take the id and has no room for a zone is so not refused to a
  *   run that asks for no zone.
- * - **No file**: the directory is asked whether a file can be made in it,
- *   which makes nothing, and the new file's text is tried likewise.
+ * - **No file**: the directory is asked whether a file can be made in it
+ *   (`creatableIn`), which makes nothing, and the new file's text is tried
+ *   likewise. The recordable carries the directory, so the file is made
+ *   there (`createIn`) and the working directory is not read again.
  *
  * All of it can be stale by the time of the write; it refuses the ordinary
  * cases (a read-only checkout, a comment where the section would go) while
  * nothing has been done. A throw of what was handed in is a text that
  * does not take the keys. It never fails: the answer is the recordable
- * with the name and the kind the rule gave, or the refusal.
+ * with the name and the kind the rule gave, or the refusal, each with the
+ * directory.
  */
 export const prepareCreationRecord = <Why>(
-  facts: CreationFacts<Why, ProjectConfigFile>,
+  where: CreationWhere,
+  given: CreationGiven,
   wants: { readonly wantsZone: boolean },
-  how: CreationRecordHow,
+  how: CreationRecordHow & CreationJudge<Why>,
 ): Effect.Effect<
-  Either.Either<
-    CreationRecordPrepared,
-    CreationRefusal<Why> | CreationUnpreparable
-  >,
+  Either.Either<CreationRecordPrepared, CreationNotPrepared<Why>>,
   never,
-  ProjectConfig
+  ProjectConfig | ProjectDirectory
 > =>
   Effect.gen(function* () {
-    const ruled = creationRecord(facts);
-    if (Either.isLeft(ruled)) return Either.left(ruled.left);
+    // A project, forged or not, goes to `spent`: one this module did not make dies there, before anything is read.
+    const here = yield* "kind" in where
+      ? gatheredHere(how)
+      : Effect.suspend(() => gatheredInProject(spent(where), how));
+    const { directory } = here;
+    const refused = (
+      refusal: CreationRefused<Why>,
+    ): Either.Either<CreationRecordPrepared, CreationNotPrepared<Why>> =>
+      Either.left({
+        directory,
+        refused: refusal,
+        sectionRead: sectionReadIn(here.facts.file),
+      });
+    const ruled = creationRecord<Why, ProjectConfigFile>({
+      ...here.facts,
+      given: { name: given.name, kind: given.kind },
+      directoryName: given.directoryName,
+    });
+    if (Either.isLeft(ruled)) {
+      const rule = ruled.left;
+      // A link refusal comes only of a link that was looked up, so its path is there; the bare name is the fallback of a branch that cannot be taken.
+      const link = Option.getOrElse(here.link, () => SCRIPT_LINK_FILE);
+      switch (rule.kind) {
+        case "link-unusable":
+        case "linked-elsewhere":
+          return refused({ ...rule, link });
+        case "not-plain":
+        case "unusable":
+        case "names-a-script":
+        case "version":
+          return refused(rule);
+      }
+    }
     const plan = ruled.right;
     let zone: boolean;
     switch (plan.linked.kind) {
@@ -208,17 +497,17 @@ export const prepareCreationRecord = <Why>(
     const config = yield* ProjectConfig;
     const { target } = plan;
     const cannotTake = (
-      refused: Pick<ProjectFileUnavailable, "path" | "code">,
+      failure: Pick<ProjectFileUnavailable, "path" | "code">,
     ): CreationUnpreparable => ({
       kind: "cannot-take",
-      path: refused.path,
-      why: { kind: "unavailable", code: refused.code },
+      path: failure.path,
+      why: { kind: "unavailable", code: failure.code },
     });
 
     if (target.row === "new-file") {
-      const asked = yield* Effect.either(config.creatableHere());
+      const asked = yield* Effect.either(config.creatableIn(directory));
       if (Either.isLeft(asked)) {
-        return Either.left<CreationUnpreparable>({
+        return refused({
           kind: "cannot-create",
           path: asked.left.path,
           code: asked.left.code,
@@ -226,7 +515,7 @@ export const prepareCreationRecord = <Why>(
       }
       // The edit handed in gives no text for a new file: nothing of the system refused, so no code. Said as a file that cannot take the record, at the name it would have had.
       if (Option.isNone(creationFileText(standIn(keys), how))) {
-        return Either.left<CreationUnpreparable>({
+        return refused({
           kind: "cannot-take",
           path: PROJECT_CONFIG_FILE,
           why: { kind: "edit" },
@@ -235,7 +524,7 @@ export const prepareCreationRecord = <Why>(
     } else {
       const { file, row } = target;
       const asked = yield* Effect.either(config.writable(file));
-      if (Either.isLeft(asked)) return Either.left(cannotTake(asked.left));
+      if (Either.isLeft(asked)) return refused(cannotTake(asked.left));
       const tried = yield* Effect.try(() =>
         creationRecordChange({ row, written: standIn(keys) }, how)(file.text),
       ).pipe(
@@ -245,7 +534,7 @@ export const prepareCreationRecord = <Why>(
         ),
       );
       if (Either.isLeft(tried)) {
-        return Either.left<CreationUnpreparable>({
+        return refused({
           kind: "cannot-take",
           path: file.path,
           why: { kind: "edit" },
@@ -253,17 +542,19 @@ export const prepareCreationRecord = <Why>(
       }
     }
     return Either.right({
-      recordable: new CreationRecordable(made, plan, zone, how),
+      recordable: new CreationRecordable(made, plan, zone, how, directory),
       name: plan.name,
       kind: plan.kind,
+      directory,
+      above: here.above,
     });
   });
 
 /**
- * A script was created by `create` and nothing of it is in the working
- * directory's `bunny.jsonc`: the script exists, and a deploy that creates
- * would make another. `create`'s own failure: `ScriptCreatedNotRecorded`
- * is `deploy --force`'s, with its own wording.
+ * A script was created by `create`, or by `init --deploy`, and nothing of
+ * it is in the project's `bunny.jsonc`: the script exists, and a deploy
+ * that creates would make another. The failure of `recordCreatedHere`:
+ * `ScriptCreatedNotRecorded` is `deploy --force`'s, with its own wording.
  */
 export class NewScriptNotRecorded extends Data.TaggedError(
   "NewScriptNotRecorded",
@@ -271,7 +562,7 @@ export class NewScriptNotRecorded extends Data.TaggedError(
   readonly id: ScriptId;
   /** The name the API answered: print it escaped. Not `name`, which an error has of its own. */
   readonly scriptName: string;
-  /** The configuration file. Absolute here, unless the working directory is gone, when it is the file's bare name; whoever words it makes it relative. */
+  /** The configuration file. Absolute here, unless the edit gave no text for a file made new, when it is the file's bare name; whoever words it makes it relative. */
   readonly path: string;
   readonly reason: /** The system refused the write, with its code. For a file made new, the file can be there, empty or cut short. */
     | { readonly kind: "unavailable"; readonly code: string }
@@ -374,7 +665,8 @@ export interface CreatedHere {
 }
 
 /**
- * Create a script and record it in the working directory's `bunny.jsonc`,
+ * Create a script and record it in the project's `bunny.jsonc` (the
+ * working directory's for `create`, the new project's for `init`),
  * as one region an interrupt does not cut: the creation, its line, the
  * one write, the removal of the link beside the written file, and the
  * write's line. A script whose id is nowhere is what it exists to prevent.
@@ -382,7 +674,7 @@ export interface CreatedHere {
  * - **It creates only with a recordable in hand**, and dies before
  *   anything exists on what `prepareCreationRecord` did not make.
  * - **One write.** Everything recorded goes into the file in one
- *   `rewrite`, or one `createHere`: the id is never there without the
+ *   `rewrite`, or one `createIn`: the id is never there without the
  *   rest. On the text as it is then, under `creationRecordChange`: a file
  *   that names a script by now is not overwritten, and a file is never
  *   made over one that appeared.
@@ -522,7 +814,9 @@ export const recordCreatedHere = (
             PROJECT_CONFIG_FILE,
           );
         }
-        const made = yield* Effect.either(config.createHere(text.value));
+        const made = yield* Effect.either(
+          config.createIn(target.directory, text.value),
+        );
         if (Either.isLeft(made)) {
           const { code, path } = made.left;
           return yield* notRecorded(

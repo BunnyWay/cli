@@ -23,15 +23,20 @@ processes started:
   bun --version | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=absent
   bun install | cwd=<SANDBOX>/work/wizard-script | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=absent
 files:
-  wizard-script/.bunny/script.json 600
-      | {
-      |   "scriptType": 1
-      | }
-      | 
   wizard-script/.git/ (git repository, contents not recorded)
   wizard-script/.gitignore 644
       | node_modules
       | .bunny/
+      | 
+  wizard-script/bunny.jsonc 644
+      | {
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "name": "wizard-script",
+      |     "type": "standalone"
+      |   }
+      | }
       | 
   wizard-script/package.json 644
       | { "name": "template", "scripts": {} }

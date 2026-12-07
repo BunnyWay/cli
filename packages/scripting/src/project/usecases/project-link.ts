@@ -4,18 +4,12 @@ import {
   type UnsafeProjectPath,
 } from "@bunny.net/effect-kit";
 import { Effect, Option } from "effect";
-import type {
-  CreatableKind,
-  ScriptId,
-  ScriptSummary,
-} from "../../script/domain/script.ts";
+import type { ScriptId, ScriptSummary } from "../../script/domain/script.ts";
 import {
   linkedScriptId,
   linkFileFor,
-  linkFileForKind,
   SCRIPT_LINK_FILE,
 } from "../domain/link.ts";
-import { type FetchedProject, spent } from "../domain/scaffold.ts";
 
 /** The script the working directory, or a directory above it, is linked to. */
 export const linkedScript: Effect.Effect<
@@ -76,45 +70,3 @@ export const linkDirectory = (
     const { root } = yield* directory.locate(SCRIPT_LINK_FILE);
     yield* directory.write(root, SCRIPT_LINK_FILE, linkFileFor(script));
   });
-
-/**
- * Write a new project's link file with the kind alone, before any script
- * exists. The file is replaced whole: an id a template shipped in its own
- * link file does not survive.
- */
-export const rememberKindAt = (
-  project: FetchedProject,
-  kind: CreatableKind,
-): Effect.Effect<
-  void,
-  UnsafeProjectPath | ProjectFileUnavailable,
-  ProjectDirectory
-> =>
-  Effect.flatMap(ProjectDirectory, (directory) =>
-    Effect.asVoid(
-      directory.write(
-        spent(project).directory,
-        SCRIPT_LINK_FILE,
-        linkFileForKind(kind),
-      ),
-    ),
-  );
-
-/** Link a new project to the script made for it, replacing its link file whole. */
-export const linkDirectoryAt = (
-  project: FetchedProject,
-  script: ScriptSummary,
-): Effect.Effect<
-  void,
-  UnsafeProjectPath | ProjectFileUnavailable,
-  ProjectDirectory
-> =>
-  Effect.flatMap(ProjectDirectory, (directory) =>
-    Effect.asVoid(
-      directory.write(
-        spent(project).directory,
-        SCRIPT_LINK_FILE,
-        linkFileFor(script),
-      ),
-    ),
-  );

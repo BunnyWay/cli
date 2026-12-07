@@ -881,6 +881,40 @@ describe("the sentences", () => {
     ]);
   });
 
+  test("a section with a name and no id keeps the sentence's start and says the name; the hint offers create where the command does, by how it takes an id, in the file's directory (this directory, the directory above, or its path)", () => {
+    const of = (
+      argument: "positional" | "flag" | "deploy",
+      offersCreate: boolean,
+      path = "bunny.jsonc",
+    ) =>
+      projectScriptErrors.ScriptsIdMissing(
+        new ScriptsIdMissing({
+          path,
+          argument,
+          named: { name: "my\u001bscript", offersCreate },
+        }),
+      );
+    expect(of("positional", true)).toEqual({
+      message:
+        'bunny.jsonc names no script: it has scripts.name "my\\u001bscript" and no scripts.id.',
+      hint: "Run `bunny scripts create` in this directory to create it and write its id, or set scripts.id in bunny.jsonc, or pass an id; `bunny scripts list` shows the ids.",
+    });
+    expect(of("flag", true, "../../bunny.jsonc").hint).toBe(
+      "Run `bunny scripts create` in ../.. to create it and write its id, or set scripts.id in ../../bunny.jsonc, or pass --id; `bunny scripts list` shows the ids.",
+    );
+    // The directory just above, in words.
+    expect(of("flag", true, "../bunny.jsonc").hint).toBe(
+      "Run `bunny scripts create` in the directory above to create it and write its id, or set scripts.id in ../bunny.jsonc, or pass --id; `bunny scripts list` shows the ids.",
+    );
+    // `delete` offers nothing to create; `deploy` keeps its own hint.
+    expect(of("positional", false).hint).toBe(
+      "Set scripts.id in it, or pass an id; `bunny scripts list` shows the ids.",
+    );
+    expect(of("deploy", true).hint).toBe(
+      "Set scripts.id in it, or set scripts.name and pass --force to have the script created, or pass --id. A link is read only from the directory of that file.",
+    );
+  });
+
   test("a project that names no script: one message, and a hint by how the command takes an id", () => {
     const of = (argument: "positional" | "flag" | "deploy") =>
       projectScriptErrors.ScriptsIdMissing(

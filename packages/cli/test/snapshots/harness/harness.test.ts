@@ -18,6 +18,7 @@ import {
   ZONE_PASSWORD_FORM,
   zonePasswordOf,
 } from "@bunny.net/scripting/testing";
+import { INIT_DEFAULTS_CONFIG } from "../scenarios/helpers.ts";
 import { SCENARIOS } from "../scenarios/index.ts";
 import { installGuard, NetworkRefused } from "./guard.ts";
 import { runInProcess, runSpawned } from "./run.ts";
@@ -1325,5 +1326,22 @@ describe("the snapshots", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("seeded scenarios", () => {
+  test("the bunny.jsonc seeded as a project init made is the one init/defaults records: the seed cannot go stale", () => {
+    const lines = readFileSync(
+      join(SNAPSHOTS_DIR, "init", "defaults.feature.snap"),
+      "utf-8",
+    ).split("\n");
+    const at = lines.indexOf("  my-script/bunny.jsonc 644");
+    expect(at).toBeGreaterThan(-1);
+    const content: string[] = [];
+    for (const line of lines.slice(at + 1)) {
+      if (!line.startsWith("      |")) break;
+      content.push(line.slice("      | ".length));
+    }
+    expect(content.join("\n")).toBe(INIT_DEFAULTS_CONFIG);
   });
 });

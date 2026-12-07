@@ -1,0 +1,13 @@
+scenario: init/name-not-configurable
+
+--- stdout
+
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ Removed scripts.name ("template-script") from my​script/bunny.jsonc: the directory's name ("my\u{200b}script") is not one bunny.jsonc can hold; left there, the template's would name the script.
+✓ Initialized git repository.
+✓ Project created in my​script
+  cd my​script
+
+--- end
