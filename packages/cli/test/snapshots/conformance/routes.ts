@@ -31,6 +31,17 @@ export const ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["DELETE", "/pullzone/{id}/removeHostname"],
   ["POST", "/pullzone/{id}/setForceSSL"],
   ["GET", "/dnszone"],
+  // Written from the generated client: no session records the storage-zone routes.
+  ["GET", "/storagezone"],
+  ["POST", "/storagezone"],
+  ["GET", "/storagezone/{id}"],
+  // Written from the generated client: no session records the pull-zone routes of a deploy with assets.
+  ["GET", "/pullzone"],
+  ["POST", "/pullzone"],
+  ["POST", "/pullzone/{id}"],
+  ["POST", "/pullzone/{id}/edgerules/addOrUpdate"],
+  // Typed by hand: the spec does not have the route, and no session records it.
+  ["GET", "/user"],
 ];
 
 const COMPILED = ROUTES.map(([method, template]) => {

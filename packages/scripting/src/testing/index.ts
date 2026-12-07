@@ -14,15 +14,18 @@ export {
   seededAccount,
   seededAttached,
   seededPullZones,
+  seededZoneSettings,
 } from "./account.ts";
+export { assetsDirectoryForTest } from "./assets-directory.ts";
 export {
   createFakeApi,
   DEFAULT_PER_PAGE,
   type FakeApi,
   type Fault,
   FROM_SPEC,
+  HAND_TYPED,
   type LoggedRequest,
-  OUTSIDE_ROUTES,
+  ZONE_INFERENCES,
 } from "./fake-api/handler.ts";
 export * from "./fake-api/seed.ts";
 export {
@@ -41,6 +44,8 @@ export {
 export {
   type MemoryAccount,
   type MemoryStore,
+  type MemoryZoneSettings,
+  type MemoryZonesSettings,
   memoryStore,
 } from "./memory/account.ts";
 export { memoryEnvironmentRepository } from "./memory/environment-repository.ts";
@@ -61,10 +66,20 @@ export {
   memoryPullZoneHostnames,
   memoryPullZones,
 } from "./memory/pull-zone-hostnames.ts";
+export {
+  type MemoryPullZonesFault,
+  type MemoryPullZonesPort,
+  memoryPullZonesPort,
+} from "./memory/pull-zones.ts";
 export { memoryReleaseRepository } from "./memory/release-repository.ts";
 export { memoryScriptCode } from "./memory/script-code.ts";
 export { memoryScriptRepository } from "./memory/script-repository.ts";
 export { memoryStatisticsRepository } from "./memory/statistics-repository.ts";
+export {
+  type MemoryStorageZones,
+  type MemoryZonesFault,
+  memoryStorageZones,
+} from "./memory/storage-zones.ts";
 export {
   type MemoryStorageFault,
   type MemoryStorageRequest,
@@ -73,17 +88,27 @@ export {
   memoryStoredAssets,
 } from "./memory/stored-assets.ts";
 export {
+  type AccountOverFake,
+  accountOverFake,
   MOUNTS,
   type Mount,
+  type PullZonesOverFake,
+  pullZonesOverFake,
   type ScriptingOverFake,
+  type StorageZonesOverFake,
   scriptingOverFake,
+  storageZonesOverFake,
   TEST_KEY,
 } from "./over-fake.ts";
 export {
+  guardedStorage,
   guardedStorageHttp,
   guardedStoredAssets,
   type StoredAssetsOverListener,
   storageEndpointAt,
   storageListener,
   storedAssetsOverListener,
+  tracedStorageHttp,
+  type ZoneMarkerOverListener,
+  zoneMarkerOverListener,
 } from "./storage.ts";

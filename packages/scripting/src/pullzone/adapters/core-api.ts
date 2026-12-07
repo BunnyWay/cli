@@ -21,10 +21,14 @@ import { HttpClient } from "@effect/platform";
 import { Effect, Schema } from "effect";
 
 /**
- * The core client as this context uses it: three writes of a zone's
- * hostnames as the generated client has them, and two operations declared
+ * The core client as this context uses it. For a zone's hostnames: three
+ * writes as the generated client has them, and two operations declared
  * again: reading a pull zone, with a narrower answer, and asking for a
  * certificate, with an answer that is read (see `loadFreeCertificateOperation`).
+ * For a zone's origin and rules (`core-pull-zones.ts`): five operations
+ * as the generated client has them, the whole-zone read among them, which
+ * a deploy with assets is to trust (the owner's ruling, 2026-12-03). The
+ * narrowed read stays what the hostnames are read with.
  *
  * The read is a WORKAROUND, to remove when a recorded pull-zone session
  * shows that real zones decode whole. The generated read decodes the whole pull
@@ -62,6 +66,17 @@ export const HostnameBody = Schema.Struct({
 const ZoneBody = Schema.Struct({
   Hostnames: absent(Schema.Array(HostnameBody)),
 });
+
+/**
+ * Whether two types are the same one: `true` or `false`, for a line that
+ * holds a type of this context to the generated client's. Equality, and
+ * not assignability both ways: a property that is optional on both sides
+ * passes that when one side gains, loses or renames it.
+ */
+export type Same<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : false;
 
 type AnyOperation = OperationDescriptor<ResponseSpec, ResponseSpec | undefined>;
 
@@ -123,6 +138,11 @@ export const OPERATIONS = {
   addHostname: "pullZonePublicAddHostname",
   removeHostname: "pullZonePublicRemoveHostname",
   setForceSsl: "pullZonePublicSetForceSSL",
+  readZoneWhole: "pullZonePublicIndex",
+  listZones: "pullZonePublicIndexAll",
+  addZone: "pullZonePublicAdd",
+  updateZone: "pullZonePublicUpdatePullZone",
+  putEdgeRule: "pullZonePublicAddEdgeRule",
 } as const satisfies Record<string, keyof BunnyCoreService>;
 
 /** The certificate request, by the name a failure reports it under. */
@@ -160,6 +180,11 @@ export const CoreApi = {
         addHostname: generated[OPERATIONS.addHostname],
         removeHostname: generated[OPERATIONS.removeHostname],
         setForceSsl: generated[OPERATIONS.setForceSsl],
+        readZoneWhole: generated[OPERATIONS.readZoneWhole],
+        listZones: generated[OPERATIONS.listZones],
+        addZone: generated[OPERATIONS.addZone],
+        updateZone: generated[OPERATIONS.updateZone],
+        putEdgeRule: generated[OPERATIONS.putEdgeRule],
         loadFreeCertificate: (input) =>
           executeOperation(context, loadFreeCertificateOperation, input),
       };

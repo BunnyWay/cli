@@ -2,7 +2,14 @@ import { describe, expect, test } from "bun:test";
 import type { EdgeScriptVariableModel } from "@bunny.net/api-client-effect-compute";
 import type { PullZoneModel } from "@bunny.net/api-client-effect-core";
 import { Either, ParseResult, Schema } from "effect";
-import { createFakeApi, ROUTE_PATTERNS, specOf } from "./handler.ts";
+import {
+  createFakeApi,
+  FROM_SPEC,
+  HAND_TYPED,
+  ROUTE_PATTERNS,
+  specOf,
+} from "./handler.ts";
+import { ACCOUNT_ID } from "./seed.ts";
 import type {
   Part,
   Sent,
@@ -24,6 +31,13 @@ import type {
  * the answer that no longer fits fails here. It does not hold the fake to the
  * API: the conformance test does, against a recording. A key left out of an
  * answer passes here, since the spec makes every key optional.
+ *
+ * One answer has no schema to be decoded with: `GET /user`, which the spec
+ * does not have, is typed by hand (`HAND_TYPED`, `WireUser`). It is the
+ * only answer allowed to be written against no schema, and this test
+ * holds it to its one key instead. What holds it to the operation that
+ * reads it is `over-fake.test.ts`, which sends the kit's `Account`
+ * through the route.
  */
 
 const KEY = "spec-test-key";
@@ -192,20 +206,61 @@ describe("the fake's answers against the generated clients", () => {
     await go("DELETE", `/pullzone/${zone}/removeHostname`, {
       Hostname: hostname,
     });
+    // The pull-zone routes of a deploy with assets, written from the generated client: a zone that serves from the seeded storage zone is created, repointed, and given a rule that is then updated; the list and the read then answer a zone with its origin and its rules.
+    const storageZone = fake.state.storageZones[0]?.Id;
+    await go("POST", "/pullzone", {
+      Name: "spec-test-zone",
+      OriginType: 2,
+      StorageZoneId: storageZone,
+    });
+    await go("POST", `/pullzone/${zone}`, {
+      OriginType: 2,
+      StorageZoneId: storageZone,
+    });
+    const rule = {
+      ActionType: 21,
+      ActionParameter1: String(first),
+      ActionParameter2: "spec-test",
+      Triggers: [{ Type: 8, PatternMatches: ["404"], PatternMatchingType: 0 }],
+      ExtraActions: [{ ActionType: 24 }],
+      TriggerMatchingType: 0,
+      Description: "",
+      Enabled: true,
+    };
+    await go("POST", `/pullzone/${zone}/edgerules/addOrUpdate`, rule);
+    const guid = fake.state.pullZones.get(Number(zone))?.EdgeRules?.[0]?.Guid;
+    expect(typeof guid).toBe("string");
+    await go("POST", `/pullzone/${zone}/edgerules/addOrUpdate`, {
+      ...rule,
+      Guid: guid,
+      Enabled: false,
+    });
+    await go("GET", "/pullzone");
+    await go("GET", "/pullzone?search=spec-test-zone");
+    await go("GET", `/pullzone/${zone}`);
     // Last on the zone: nothing after this reads it.
     await go("DELETE", `/pullzone/${zone}`);
+    // A zone the fake creates is read back too: by the list, and by its id.
+    await go("POST", "/storagezone", { Name: "spec-test", Region: "DE" });
     await go("GET", "/storagezone");
+    expect(fake.state.storageZones).toHaveLength(2);
     for (const storage of fake.state.storageZones) {
       await go("GET", `/storagezone/${storage.Id}`);
     }
     // The seeded account has no DNS zone: an empty page would decode whatever a zone held.
     fake.state.dnsZones.push({ Id: 1, Domain: "spec-test.example" });
     await go("GET", "/dnszone");
+    // Typed by hand: the one answer with no schema, held to its one key.
+    expect(await go("GET", "/user")).toEqual({ AccountId: ACCOUNT_ID });
 
     // Nothing in the session failed: a refused request would hide its route's answer.
     expect(sent.filter((one) => one.status >= 300)).toEqual([]);
-    // An answer with a body is written against its schema.
-    expect(untied).toEqual([]);
+    // An answer with a body is written against its schema, the hand-typed ones aside: those and no other.
+    expect(untied).toEqual([...HAND_TYPED]);
+    // A hand-typed route is one nothing records, and is listed as such.
+    expect(HAND_TYPED.filter((route) => !FROM_SPEC.includes(route))).toEqual(
+      [],
+    );
     // Every route of the fake answered at least once.
     const unreached = ROUTE_PATTERNS.filter(
       ({ method, pattern }) =>

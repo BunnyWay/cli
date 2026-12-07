@@ -1,25 +1,66 @@
 /**
  * A stateful fake of the bunny.net routes `bunny scripts` calls: the Compute
- * script routes, the Core pull-zone hostname routes and `GET /dnszone`.
+ * script routes, the Core pull-zone hostname routes, `GET /dnszone`, the
+ * Core storage-zone routes (the list, the read and the add), the Core
+ * pull-zone routes of a deploy with assets (the list, the add, the update
+ * and the edge rule's add or update), and `GET /user`.
  *
  * It is a plain `(Request) => Promise<Response>`, so it mounts on an
  * in-memory client or on `Bun.serve` unchanged. It reads request bodies and
  * stores what is written: a write is visible to the next read.
  *
- * It answers as the API was recorded to answer (the script session, on
- * staging on 2026-11-18 and on production on 2026-11-23; the creation of a
- * script with a pull zone, on staging and production on 2026-11-24; the
- * pull-zone session, on staging and production on 2026-11-25, without a
- * certificate). A
- * route with no recorded answer is listed in `FROM_SPEC`, which is empty
- * since that day. A tied route still holds answers no session asked for,
- * written by inference: a write to a pull zone that is not there, the
- * removal of a system hostname, a hostname held by another zone, any
- * malformed name but the one recorded, a rejected key on the DNS and storage
- * routes, a DNS zone search that finds a zone (only searches that found none
- * are recorded), and everything a certificate changes. One route is in no list: `DELETE /pullzone/{id}`,
- * which no command sends and no session records; the recorder's cleanup of
- * its creation session is its only caller.
+ * Its routes are of two kinds, and every route but one is in exactly one.
+ *
+ * **Tied to a recording.** The script and pull-zone hostname routes and
+ * `GET /dnszone` answer as the API was recorded to answer (the script
+ * session, on staging on 2026-11-18 and on production on 2026-11-23; the
+ * creation of a script with a pull zone, on staging and production on
+ * 2026-11-24; the pull-zone session, on staging and production on
+ * 2026-11-25, without a certificate). A tied route still holds answers no
+ * session asked for, written by inference: a write to a pull zone that is
+ * not there, the removal of a system hostname, a hostname held by another
+ * zone, any malformed name but the one recorded, a rejected key on the DNS
+ * route, a DNS zone search that finds a zone (only searches that found
+ * none are recorded), and everything a certificate changes.
+ *
+ * **Written from the generated client**, and listed in `FROM_SPEC`: the
+ * three storage-zone routes, and four pull-zone routes (`GET /pullzone`,
+ * `POST /pullzone`, `POST /pullzone/{id}` and
+ * `POST /pullzone/{id}/edgerules/addOrUpdate`). No session records them
+ * and none is planned (the owner's ruling, 2026-12-03: the wire comes from
+ * the generated core client). Their success answers are the generated
+ * schemas' encoded types, which `spec.test.ts` decodes; the two pull-zone
+ * writes the spec types empty answer 201 with no body. The spec types no
+ * error body for any of them, so what they refuse, and what they answer
+ * for a zone marked deleted, is inference: each such answer is a line of
+ * `ZONE_INFERENCES`, held by a test of its own. A read of a storage zone's
+ * id that is not there answers the 404 the spec declares, with no body.
+ * The two storage-zone reads were served before the add was, for the
+ * snapshots of commands outside `bunny scripts`, which still read them.
+ *
+ * A pull zone keeps its `OriginType` beside its `StorageZoneId`, and its
+ * edge rules, once one of the four routes has written them: a seeded zone
+ * and a zone a script's creation makes state none of the three, so
+ * `GET /pullzone/{id}`, which a recording ties, answers for them what it
+ * answered before.
+ *
+ * **Typed by hand**, listed in `FROM_SPEC` beside them and in
+ * `HAND_TYPED`: `GET /user`. The spec does not have the route and no
+ * session records it, so its answer is the fake's own wire type
+ * (`WireUser`), with the one field the kit's hand-declared operation
+ * reads. What holds the route to that operation is a test that sends the
+ * kit's live `Account` through it (`over-fake.test.ts`). A key the fake
+ * does not accept is answered as on any route the fake has no recorded
+ * 401 for.
+ *
+ * One route is in no list: `DELETE /pullzone/{id}`, which no command sends
+ * and no session records; the recorder's cleanup of its creation session
+ * is its only caller.
+ *
+ * A storage zone the fake creates is given to the fake storage host too,
+ * when the fake was made with that host's store (`storage`): the zone is
+ * then there under its name, with its password and no file, as a zone the
+ * API has just created is on a storage host.
  */
 import {
   CreateEdgeScriptEndpointAddScriptResponseStatus201,
@@ -33,21 +74,30 @@ import {
 } from "@bunny.net/api-client-effect-compute";
 import {
   DnsZonePublicIndexResponseStatus200,
+  EdgeRuleV2Model,
+  PullZoneOriginType,
+  PullZonePublicIndexAllResponseStatus200,
   PullZonePublicIndexResponseStatus200,
+  PullZonePublicUpdatePullZoneResponseStatus200,
+  StorageZonePublicAddResponseStatus201,
   StorageZonePublicIndexAllResponseStatus200,
   StorageZonePublicIndexResponseStatus200,
 } from "@bunny.net/api-client-effect-core";
-import type { Schema } from "effect";
+import { Schema } from "effect";
 import {
   DEFAULT_CODE,
   type FakePullZone,
   type FakeScript,
   type FakeState,
+  type FakeStorageZone,
   seedState,
   type WireHostname,
   type WireScript,
   type WireStatistics,
+  zonePasswordOf,
 } from "./seed.ts";
+import { emptyZone, type FakeStorageState } from "./storage.ts";
+import type { WireEdgeRule, WireUser } from "./wire.ts";
 
 export interface LoggedRequest {
   method: string;
@@ -87,17 +137,67 @@ export interface FakeApi {
 }
 
 /**
- * Replies not yet tied to a recording, by route. The conformance test fails
- * while a route a fixture ties is still here; it does not notice a route
- * taken off without a recording, so that is checked by reading.
+ * Replies not tied to a recording, by route: written from the generated
+ * client, or by hand where it has no operation (`HAND_TYPED`). The
+ * conformance test fails while a route a fixture ties is still here.
+ *
+ * A route taken off without a recording fails three tests: the list held
+ * by name in `fake-api.test.ts` (the test whose name starts "the routes
+ * no recording ties are"), "every route is reached" in `spec.test.ts`,
+ * and the sessions test of the CLI's `conformance.test.ts`. So a route
+ * that is recorded leaves this list together with its name in
+ * `fake-api.test.ts` and with the length `conformance.test.ts` pins,
+ * which move in the same change.
  */
-export const FROM_SPEC: ReadonlyArray<string> = [];
-
-/** Served only for the snapshots of commands outside `bunny scripts`; no recording is planned for them. */
-export const OUTSIDE_ROUTES: ReadonlyArray<string> = [
+export const FROM_SPEC: ReadonlyArray<string> = [
   "GET /storagezone",
+  "POST /storagezone",
   "GET /storagezone/{id}",
+  "GET /pullzone",
+  "POST /pullzone",
+  "POST /pullzone/{id}",
+  "POST /pullzone/{id}/edgerules/addOrUpdate",
+  "GET /user",
 ];
+
+/**
+ * The routes of `FROM_SPEC` whose answer no generated schema describes:
+ * the spec does not have them. Each answer is a wire type declared in
+ * `wire.ts`, and `spec.test.ts`, which decodes every other success answer
+ * with its schema, holds these to their keys instead.
+ */
+export const HAND_TYPED: ReadonlyArray<string> = ["GET /user"];
+
+/**
+ * What the storage-zone routes and the four pull-zone routes of
+ * `FROM_SPEC` answer that neither a recording nor the spec says: nothing
+ * was recorded for them, and the spec types no error body. Each line is an
+ * assumption the adapters, the in-memory ports and their tests share with
+ * this file; `fake-api.test.ts` holds one test to each line, and fails
+ * when a line is added or dropped without one.
+ *
+ * The error keys are invented, but for `pullZone.not_found`, which is the
+ * key recorded on a pull-zone read and reused here for the writes. The
+ * invented ones are in lower case, as the keys of the fake's newer answers
+ * are (`pullzone.hostname_not_found`), and no code reads them: a refusal
+ * is told by its status.
+ */
+export const ZONE_INFERENCES = [
+  "a key the fake does not accept answers 401 on the three routes, with the body recorded on a pull-zone read",
+  "GET /storagezone lists a zone marked deleted, with Deleted: true",
+  "GET /storagezone/{id} of a zone marked deleted answers 200 with Deleted: true",
+  "POST /storagezone with a name in use answers 400 with the error key storagezone.name_taken",
+  "POST /storagezone without a name or a region answers 400 with the error key storagezone.invalid",
+  "a key the fake does not accept answers 401 on the four pull-zone routes, with the body recorded on a pull-zone read",
+  "POST /pullzone with a name in use answers 400 with the error key pullzone.name_taken",
+  "POST /pullzone and POST /pullzone/{id} with a storage zone id that is not there answer 400 with the error key pullzone.storagezone_not_found",
+  "POST /pullzone without a name, and a rule that is not one the spec describes, answer 400 with the error key pullzone.invalid",
+  "POST /pullzone/{id} and the rule add on a zone that is not there answer 404 with the recorded key pullZone.not_found",
+  "a rule update with a Guid the zone does not have answers 404 with the error key pullzone.edgerule_not_found",
+  "an update of a rule marked read-only answers 400 with the error key pullzone.edgerule_readonly",
+  "the 201 of POST /pullzone and of the rule add carry no body; a fault sends one",
+  "a storage zone answers with the pull zones that serve from it: one repointed to another storage zone leaves the first one's list and joins the second's",
+] as const;
 
 /** Unrecorded: the page size the API uses when none is asked for. */
 export const DEFAULT_PER_PAGE = 1000;
@@ -277,6 +377,8 @@ const HOSTNAME_PATTERN =
 
 type Route = (ctx: {
   state: FakeState;
+  /** The fake storage host's store, when the fake was made with one. */
+  storage: FakeStorageState | undefined;
   url: URL;
   body: unknown;
   params: string[];
@@ -784,6 +886,126 @@ const routes: Array<[string, RegExp, Route]> = [
   ],
   [
     "GET",
+    /^\/pullzone$/,
+    ({ state, url }) => {
+      // As the spec has the list when no page is asked for: an array, not an envelope. The search matches any part of a name, as the storage-zone list's does; what the API's matches is not known.
+      const search = url.searchParams.get("search")?.toLowerCase();
+      return answer(
+        PullZonePublicIndexAllResponseStatus200,
+        200,
+        [...state.pullZones.values()].filter(
+          (zone) => !search || zone.Name.toLowerCase().includes(search),
+        ),
+      );
+    },
+  ],
+  [
+    "POST",
+    /^\/pullzone$/,
+    ({ state, body }) => {
+      const name = bodyField(body, "Name");
+      // Invented, as `ZONE_INFERENCES` says: nothing was recorded for this route.
+      if (typeof name !== "string" || name === "") {
+        return refusal("pullzone.invalid", "Name", "Name is required.");
+      }
+      // Invented too. The owner's word (2026-12-03) is that the API finds a hostname that is available for a new zone, so this refusal may never come from the API; it is kept as the case the deploy's hint is written for.
+      if ([...state.pullZones.values()].some((zone) => zone.Name === name)) {
+        return refusal(
+          "pullzone.name_taken",
+          "Name",
+          "The pull zone name is already taken.",
+        );
+      }
+      const origin = originIn(state, body);
+      if (origin === "refused") return storageZoneNotFound();
+      const id = state.nextId++;
+      const zone: FakePullZone = {
+        Id: id,
+        Name: name,
+        OriginUrl: "",
+        Enabled: true,
+        ...origin,
+        // The system hostname, in the form the seeded zones have theirs.
+        Hostnames: [
+          {
+            Id: state.nextId++,
+            Value: `${name}.b-cdn.test`,
+            ForceSSL: false,
+            IsSystemHostname: true,
+            IsManagedHostname: false,
+            HasCertificate: true,
+            Certificate: null,
+            CertificateKey: null,
+            CertificateKeyType: 0,
+            CertificateProvisionType: 4,
+          },
+        ],
+      };
+      state.pullZones.set(id, zone);
+      servedBy(state, zone);
+      // The spec types this 201 empty, and so it is sent.
+      return empty(201);
+    },
+  ],
+  [
+    "POST",
+    /^\/pullzone\/(\d+)$/,
+    ({ state, params, body }) =>
+      withZone(state, params[0], (zone) => {
+        const origin = originIn(state, body);
+        if (origin === "refused") return storageZoneNotFound();
+        // Of the settings a zone has, the fake keeps the two a deploy with assets sends.
+        Object.assign(zone, origin);
+        servedBy(state, zone);
+        return answer(PullZonePublicUpdatePullZoneResponseStatus200, 200, zone);
+      }),
+  ],
+  [
+    "POST",
+    /^\/pullzone\/(\d+)\/edgerules\/addOrUpdate$/,
+    ({ state, params, body }) =>
+      withZone(state, params[0], (zone) => {
+        const rule = Schema.decodeUnknownOption(EdgeRuleV2Model)(body, {
+          onExcessProperty: "error",
+        });
+        if (rule._tag === "None") {
+          // Invented, as `ZONE_INFERENCES` says.
+          return refusal("pullzone.invalid", "EdgeRule", "Invalid edge rule.");
+        }
+        const sent: WireEdgeRule = Schema.encodeSync(EdgeRuleV2Model)(
+          rule.value,
+        );
+        const rules = zone.EdgeRules ?? [];
+        if (typeof sent.Guid !== "string") {
+          // No `Guid`: a new rule, which is given one.
+          zone.EdgeRules = [
+            ...rules,
+            { ...sent, Guid: guidOf(state.nextId++) },
+          ];
+          return empty(201);
+        }
+        const held = rules.find((one) => one.Guid === sent.Guid);
+        if (held === undefined) {
+          return json(404, {
+            ErrorKey: "pullzone.edgerule_not_found",
+            Field: "Guid",
+            Message: "The requested edge rule was not found",
+          });
+        }
+        if (held.ReadOnly === true) {
+          return refusal(
+            "pullzone.edgerule_readonly",
+            "Guid",
+            "The edge rule is read-only.",
+          );
+        }
+        // The rule sent stands in place of the one held, under its `Guid`.
+        zone.EdgeRules = rules.map((one) => (one === held ? sent : one));
+        return empty(201);
+      }),
+  ],
+  [
+    "GET",
     /^\/storagezone$/,
     ({ state, url }) => {
       const search = url.searchParams.get("search")?.toLowerCase();
@@ -797,6 +1019,45 @@ const routes: Array<[string, RegExp, Route]> = [
     },
   ],
   [
+    "POST",
+    /^\/storagezone$/,
+    ({ state, storage, body }) => {
+      const name = bodyField(body, "Name");
+      const region = bodyField(body, "Region");
+      // Invented, as `ZONE_INFERENCES` says: nothing was recorded for this route.
+      if (typeof name !== "string" || name === "") {
+        return refusal("storagezone.invalid", "Name", "Name is required.");
+      }
+      if (typeof region !== "string" || region === "") {
+        return refusal("storagezone.invalid", "Region", "Region is required.");
+      }
+      // A zone marked deleted still holds its name. Invented too.
+      if (state.storageZones.some((zone) => zone.Name === name)) {
+        return refusal(
+          "storagezone.name_taken",
+          "Name",
+          "The storage zone name is already taken.",
+        );
+      }
+      const id = state.nextId++;
+      const zone: FakeStorageZone = {
+        Id: id,
+        Name: name,
+        Region: region,
+        Password: zonePasswordOf(id),
+        Deleted: false,
+        PullZones: [],
+      };
+      state.storageZones.push(zone);
+      // The new zone is on the storage host too, with its password and nothing in it.
+      storage?.zones.set(
+        name,
+        emptyZone({ id, password: zone.Password, region }),
+      );
+      return answer(StorageZonePublicAddResponseStatus201, 201, zone);
+    },
+  ],
+  [
     "GET",
     /^\/storagezone\/(\d+)$/,
     ({ state, params }) => {
@@ -806,6 +1067,15 @@ const routes: Array<[string, RegExp, Route]> = [
       return zone
         ? answer(StorageZonePublicIndexResponseStatus200, 200, zone)
         : empty(404);
+    },
+  ],
+  [
+    "GET",
+    /^\/user$/,
+    ({ state }) => {
+      // Typed by hand, as `HAND_TYPED` says: no generated schema has this answer.
+      const user: WireUser = { AccountId: state.accountId };
+      return json(200, user);
     },
   ],
   [
@@ -832,6 +1102,58 @@ function findHostname(
     if (match) return match;
   }
   return undefined;
+}
+
+/** A rule's `Guid` in the fake: a UUID that holds the number it was made from, so no two rules share one. */
+function guidOf(id: number): string {
+  return `00000000-0000-4000-8000-${String(id).padStart(12, "0")}`;
+}
+
+/** What Core answers for a storage zone a pull zone is pointed at and that is not there. Invented, as `ZONE_INFERENCES` says. */
+function storageZoneNotFound(): Response {
+  return refusal(
+    "pullzone.storagezone_not_found",
+    "StorageZoneId",
+    "The requested storage zone was not found.",
+  );
+}
+
+/**
+ * The origin a body asks for: its `OriginType` and its `StorageZoneId`,
+ * each kept only when the body holds it, so that a zone sent one without
+ * the other shows it. `refused` for a storage zone id the account has no
+ * zone under.
+ */
+function originIn(
+  state: FakeState,
+  body: unknown,
+): Pick<FakePullZone, "OriginType" | "StorageZoneId"> | "refused" {
+  const type = bodyField(body, "OriginType");
+  const storageZoneId = bodyField(body, "StorageZoneId");
+  if (
+    typeof storageZoneId === "number" &&
+    !state.storageZones.some((zone) => zone.Id === storageZoneId)
+  ) {
+    return "refused";
+  }
+  return {
+    ...(Schema.is(PullZoneOriginType)(type) ? { OriginType: type } : {}),
+    ...(typeof storageZoneId === "number"
+      ? { StorageZoneId: storageZoneId }
+      : {}),
+  };
+}
+
+/** Lists the pull zone under the storage zone it now serves from, and under no other: a storage zone answers with its pull zones. */
+function servedBy(state: FakeState, zone: FakePullZone): void {
+  if (zone.StorageZoneId === undefined) return;
+  for (const storage of state.storageZones) {
+    const others = storage.PullZones.filter((one) => one.Id !== zone.Id);
+    storage.PullZones =
+      storage.Id === zone.StorageZoneId
+        ? [...others, { Id: zone.Id, Name: zone.Name }]
+        : others;
+  }
 }
 
 /** Each route as method and path pattern, for a test that must reach them all. */
@@ -867,8 +1189,11 @@ function faultResponse(fault: Fault): Response {
 export function createFakeApi(options?: {
   state?: FakeState;
   validKeys?: Iterable<string>;
+  /** The store of the fake storage host of the same account: a storage zone this fake creates is put there too. */
+  storage?: FakeStorageState;
 }): FakeApi {
   const state = options?.state ?? seedState();
+  const storage = options?.storage;
   const log: LoggedRequest[] = [];
   const faults: Fault[] = [];
   const validKeys = new Set(options?.validKeys ?? []);
@@ -930,7 +1255,9 @@ export function createFakeApi(options?: {
       if (method !== request.method) continue;
       const match = pattern.exec(url.pathname);
       if (!match) continue;
-      return respond(route({ state, url, body, params: match.slice(1) }));
+      return respond(
+        route({ state, storage, url, body, params: match.slice(1) }),
+      );
     }
 
     entry.handled = false;

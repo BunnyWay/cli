@@ -18,11 +18,14 @@ import {
   StorageRegionUnsupported,
   StoredListingTooLarge,
   StoredNameRefused,
+  ZoneMarkerUnreadable,
   ZonePasswordRefused,
 } from "../../storage/domain/failures.ts";
+import { MARKER_LIMIT, MARKER_PATH } from "../../storage/domain/marker.ts";
 import { sha256From } from "../../storage/domain/sha256.ts";
 import { folded } from "../../storage/domain/sync-plan.ts";
 import type { StoredAssetsService } from "../../storage/ports/stored-assets.ts";
+import type { ZoneMarkerService } from "../../storage/ports/zone-marker.ts";
 import {
   entriesIn,
   type FakeStorageState,
@@ -30,12 +33,12 @@ import {
   sha256Of,
 } from "../fake-api/storage.ts";
 
-type Operation = keyof StoredAssetsService;
+type Operation = keyof StoredAssetsService | "readMarker" | "writeMarker";
 
-/** One request the in-memory storage was sent: a listing of one directory, an upload or a removal. */
+/** One request the in-memory storage was sent: a listing of one directory, an upload, a removal, or the read or the write of the marker. */
 export interface MemoryStorageRequest {
   readonly operation: Operation;
-  /** The directory listed (`""` is the root), or the path uploaded or removed. */
+  /** The directory listed (`""` is the root), the path uploaded or removed, or the marker's path. */
   readonly path: string;
 }
 
@@ -53,6 +56,8 @@ export interface MemoryStorageFault {
 
 export interface MemoryStoredAssets {
   readonly assets: StoredAssetsService;
+  /** `ZoneMarker` over the same store: its requests are in the same log, meet the same faults and are held by the same `hold`. */
+  readonly marker: ZoneMarkerService;
   /** The store: what the zones hold, as they stand. */
   readonly state: FakeStorageState;
   /** Faults, tried in order; the first that matches a request applies to it. */
@@ -83,10 +88,11 @@ export interface MemoryStoredAssetsOptions {
 }
 
 /**
- * `StoredAssets` over storage held in memory: the fake storage host's own
- * store, with no listener and no HTTP in between. What it answers is what
- * the HTTP adapter answers over that host, which the port's contract holds
- * the two to.
+ * `StoredAssets` and `ZoneMarker` over storage held in memory: the fake
+ * storage host's own store, with no listener and no HTTP in between, and
+ * one log of requests for both ports, so that a test can say which came
+ * first. What each answers is what its HTTP adapter answers over that
+ * host, which the ports' contracts hold the two to.
  *
  * It knows a region with no host from the store's seed, not from a table
  * of hosts. A password is compared as a redacted value, never revealed.
@@ -276,8 +282,34 @@ export const memoryStoredAssets = (
       ),
   };
 
+  const marker: ZoneMarkerService = {
+    read: (access) =>
+      request<Option.Option<Uint8Array>, ZoneMarkerUnreadable>(
+        access,
+        { operation: "readMarker", path: MARKER_PATH },
+        (zone) =>
+          Effect.suspend(() => {
+            const held = zone.files.get(MARKER_PATH);
+            if (held === undefined) return Effect.succeed(Option.none());
+            // The bound the HTTP adapter reads to: a longer file is not handed on.
+            return held.bytes.length > MARKER_LIMIT
+              ? Effect.fail(new ZoneMarkerUnreadable({ zone: access.zone }))
+              : Effect.succeed(Option.some(held.bytes));
+          }),
+      ),
+
+    write: (access, bytes) =>
+      request(access, { operation: "writeMarker", path: MARKER_PATH }, (zone) =>
+        Effect.sync(() => {
+          zone.files.delete(MARKER_PATH);
+          zone.files.set(MARKER_PATH, { bytes, checksum: sha256Of(bytes) });
+        }),
+      ),
+  };
+
   const memory: MemoryStoredAssets = {
     assets,
+    marker,
     state,
     faults,
     requests,

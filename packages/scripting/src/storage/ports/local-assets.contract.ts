@@ -12,25 +12,35 @@ import {
   shownName,
 } from "../domain/asset-path.ts";
 import {
+  type AssetsDirectory,
+  AssetsDirectoryRefused,
+  assetsDirectoryTextFrom,
+  type ComponentKind,
+} from "../domain/assets-directory.ts";
+import {
   AssetChanged,
   AssetLinkRefused,
   AssetNameRefused,
   AssetNotAFile,
-  type AssetsDirectory,
   AssetsTooMany,
   AssetsUnreadable,
-  assetsDirectoryFrom,
   LOCAL_FILES_LIMIT,
 } from "../domain/local-failures.ts";
 import { sha256From } from "../domain/sha256.ts";
-import type { LocalAssetsService } from "./local-assets.ts";
+import { judgedDirectory } from "../usecases/judged-directory.ts";
+import { LocalAssets, type LocalAssetsService } from "./local-assets.ts";
+
+/** The name of the assets directory under a subject's root. */
+export const ASSETS = "assets";
 
 /** What a `LocalAssets` contract case is handed. */
 export interface LocalAssetsSubject {
   readonly assets: LocalAssetsService;
-  /** A directory that exists and holds nothing. */
+  /** A project's root: an absolute path of a directory that exists, and is no link. */
+  readonly root: string;
+  /** The directory `ASSETS` under the root: it exists, holds nothing, and was judged by `judgedDirectory` over `assets`. */
   readonly directory: AssetsDirectory;
-  /** A directory that exists, is not under `directory`, and holds a file `secret.txt`. */
+  /** A directory that exists, is not under `root`, and holds a file `secret.txt`. */
   readonly outside: string;
   readonly join: (...segments: ReadonlyArray<string>) => string;
   /** Puts a file at an absolute path, with the directories on the way. */
@@ -77,7 +87,30 @@ const textOf = (s: LocalAssetsSubject, asset: LocalAsset) =>
   );
 
 const inside = (s: LocalAssetsSubject, ...segments: ReadonlyArray<string>) =>
-  s.join(s.directory, ...segments);
+  s.join(s.root, ASSETS, ...segments);
+
+/** The directory a text names under a root, judged over the subject's own port: the one way a directory is made. */
+export const judgedOver = (
+  assets: LocalAssetsService,
+  root: string,
+  text: string,
+) =>
+  Effect.provideService(
+    judgedDirectory(
+      root,
+      Either.getOrThrow(assetsDirectoryTextFrom(text)),
+      Option.none(),
+    ),
+    LocalAssets,
+    assets,
+  );
+
+/** What `inspect` finds on the way to a text under a root. */
+const found = (s: LocalAssetsSubject, root: string, text: string) =>
+  Effect.map(
+    s.assets.inspect(root, Either.getOrThrow(assetsDirectoryTextFrom(text))),
+    (facts): ReadonlyArray<ComponentKind> => facts.components,
+  );
 
 export const localAssetsContract = defineContract<LocalAssetsSubject>(
   "LocalAssets",
@@ -222,7 +255,7 @@ export const localAssetsContract = defineContract<LocalAssetsSubject>(
             ["a file, outside", "leak.txt", s.join(s.outside, "secret.txt")],
             ["a directory, inside", "again", inside(s, "sub")],
             ["a directory, outside", "sub/out", s.outside],
-            ["a cycle", "sub/loop", s.directory],
+            ["a cycle", "sub/loop", inside(s)],
             ["itself", "sub/self", "self"],
             ["nothing", "dangling", inside(s, "absent")],
           ];
@@ -239,26 +272,32 @@ export const localAssetsContract = defineContract<LocalAssetsSubject>(
           expect(yield* walked(s)).toHaveLength(2);
         }),
 
-    "the directory's own name being a symbolic link fails the walk, though it leads to a directory":
+    "the directory's own name swapped for a symbolic link since it was judged fails the walk, though it leads to a directory":
       (s) =>
         Effect.gen(function* () {
           yield* s.plantFile(inside(s, "real.txt"), "real");
-          const link = s.join(s.outside, "assets-link");
-          yield* s.plantLink(link, s.directory);
-          for (const given of [link, `${link}/`]) {
+          // The control: by a text with a separator after it, and with a `.` before, the directory walks.
+          for (const text of [`${ASSETS}/`, `./${ASSETS}`]) {
             expect(
-              yield* Effect.flip(
-                s.assets.walk(assetsDirectoryFrom(given), ownsName),
+              yield* s.assets.walk(
+                yield* judgedOver(s.assets, s.root, text),
+                ownsName,
               ),
-            ).toEqual(new AssetLinkRefused({ path: Option.none() }));
+            ).toEqual([assetOf("real.txt", "real")]);
           }
-          // The control: by its own name, and with a separator after it, the directory walks.
-          expect(
-            yield* s.assets.walk(
-              assetsDirectoryFrom(`${s.directory}/`),
-              ownsName,
-            ),
-          ).toEqual([assetOf("real.txt", "real")]);
+          const moved = s.join(s.outside, "moved");
+          yield* s.plantFile(s.join(moved, "real.txt"), "real");
+          yield* s.remove(inside(s));
+          yield* s.plantLink(inside(s), moved);
+          for (const text of [ASSETS, `${ASSETS}/`]) {
+            // Judged again, the link is refused; the directory judged before the swap is what the walk is handed.
+            expect(
+              (yield* Effect.flip(judgedOver(s.assets, s.root, text)))._tag,
+            ).toBe("AssetsDirectoryRefused");
+          }
+          expect(yield* Effect.flip(walked(s))).toEqual(
+            new AssetLinkRefused({ path: Option.none() }),
+          );
         }),
 
     "something that is neither a file, a directory nor a link fails the walk and is named":
@@ -271,29 +310,176 @@ export const localAssetsContract = defineContract<LocalAssetsSubject>(
           );
         }),
 
-    "a directory that is not there, or that is a file, cannot be read: the system's code, and no path":
+    "a directory that is gone since it was judged, or is a file by then, cannot be read: the system's code, and no path":
       (s) =>
         Effect.gen(function* () {
-          expect(
-            yield* Effect.flip(
-              s.assets.walk(
-                assetsDirectoryFrom(s.join(s.outside, "absent")),
-                ownsName,
-              ),
-            ),
-          ).toEqual(
+          yield* s.remove(inside(s));
+          expect(yield* Effect.flip(walked(s))).toEqual(
             new AssetsUnreadable({ path: Option.none(), code: "ENOENT" }),
           );
-          expect(
-            yield* Effect.flip(
-              s.assets.walk(
-                assetsDirectoryFrom(s.join(s.outside, "secret.txt")),
-                ownsName,
-              ),
-            ),
-          ).toEqual(
+          yield* s.plantFile(inside(s), "a file");
+          expect(yield* Effect.flip(walked(s))).toEqual(
             new AssetsUnreadable({ path: Option.none(), code: "ENOTDIR" }),
           );
+        }),
+
+    "a walk joins the root and the names of the relative path: a directory two names down is walked from there":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plantFile(inside(s, "deep", "site", "index.html"), "page");
+          yield* s.plantFile(inside(s, "beside.txt"), "beside");
+          const deep = yield* judgedOver(
+            s.assets,
+            s.root,
+            `./${ASSETS}//deep/./site/`,
+          );
+          const [asset] = yield* s.assets.walk(deep, ownsName);
+          expect(asset).toEqual(assetOf("index.html", "page"));
+          if (asset === undefined) return;
+          expect(yield* textOf({ ...s, directory: deep }, asset)).toBe("page");
+        }),
+
+    "inspect answers the root, then each name of the path, each a directory": (
+      s,
+    ) =>
+      Effect.gen(function* () {
+        yield* s.plantDirectory(inside(s, "a", "b"));
+        expect(yield* found(s, s.root, ASSETS)).toEqual([
+          "directory",
+          "directory",
+        ]);
+        expect(yield* found(s, s.root, `${ASSETS}/a/b`)).toEqual([
+          "directory",
+          "directory",
+          "directory",
+          "directory",
+        ]);
+        // The empty segments and the `.` ones name nothing.
+        expect(yield* found(s, s.root, `./${ASSETS}//a/./b/`)).toEqual([
+          "directory",
+          "directory",
+          "directory",
+          "directory",
+        ]);
+      }),
+
+    "inspect ends at the first component that is not there, and at one that is not a directory":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plantFile(inside(s, "file.txt"), "a file");
+          yield* s.plantOther(inside(s, "other"));
+          expect(yield* found(s, s.root, `${ASSETS}/absent`)).toEqual([
+            "directory",
+            "directory",
+            "absent",
+          ]);
+          expect(yield* found(s, s.root, `${ASSETS}/absent/below`)).toEqual([
+            "directory",
+            "directory",
+            "absent",
+          ]);
+          expect(yield* found(s, s.root, `${ASSETS}/file.txt`)).toEqual([
+            "directory",
+            "directory",
+            "other",
+          ]);
+          expect(yield* found(s, s.root, `${ASSETS}/file.txt/below`)).toEqual([
+            "directory",
+            "directory",
+            "other",
+          ]);
+          expect(yield* found(s, s.root, `${ASSETS}/other`)).toEqual([
+            "directory",
+            "directory",
+            "other",
+          ]);
+          // A root that is not there.
+          expect(yield* found(s, s.join(s.outside, "absent"), ASSETS)).toEqual([
+            "absent",
+          ]);
+          // A root that is a file.
+          expect(
+            yield* found(s, s.join(s.outside, "secret.txt"), ASSETS),
+          ).toEqual(["other"]);
+          // A root below a file: nothing is there.
+          expect(
+            yield* found(s, s.join(s.outside, "secret.txt", "below"), ASSETS),
+          ).toEqual(["absent"]);
+        }),
+
+    "inspect ends at a symbolic link, wherever it leads, and looks at nothing below it":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plantDirectory(s.join(s.outside, "site", "public"));
+          const cases: ReadonlyArray<readonly [what: string, target: string]> =
+            [
+              ["a directory outside", s.join(s.outside, "site")],
+              ["a directory inside", inside(s)],
+              ["a file", s.join(s.outside, "secret.txt")],
+              ["nothing", s.join(s.outside, "absent")],
+            ];
+          for (const [what, target] of cases) {
+            const link = inside(s, "link");
+            yield* s.plantLink(link, target);
+            for (const text of [`${ASSETS}/link`, `${ASSETS}/link/public`]) {
+              expect([what, text, yield* found(s, s.root, text)]).toEqual([
+                what,
+                text,
+                ["directory", "directory", "link"],
+              ]);
+            }
+            yield* s.remove(link);
+          }
+          // The root's own name: a link to a directory that holds the path whole.
+          const linked = s.join(s.outside, "root-link");
+          yield* s.plantLink(linked, s.root);
+          // However the root is spelled: with a separator or a `.` after it the system would follow the link.
+          for (const ending of ["", "/", "/."]) {
+            expect([
+              ending,
+              yield* found(s, `${linked}${ending}`, ASSETS),
+            ]).toEqual([ending, ["link"]]);
+          }
+          // The control: by its own name the same root is a directory.
+          expect(yield* found(s, s.root, ASSETS)).toEqual([
+            "directory",
+            "directory",
+          ]);
+        }),
+
+    "judgedDirectory over the port refuses what inspect found: a link on the way, a file, nothing; and accepts a directory":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plantDirectory(s.join(s.outside, "site", "public"));
+          yield* s.plantLink(inside(s, "link"), s.join(s.outside, "site"));
+          yield* s.plantFile(inside(s, "file.txt"), "a file");
+          yield* s.plantDirectory(inside(s, "real", "public"));
+          const refused = (text: string) =>
+            Effect.flip(judgedOver(s.assets, s.root, text));
+          expect(yield* refused(`${ASSETS}/link/public`)).toEqual(
+            new AssetsDirectoryRefused({
+              reason: { kind: "link", at: [ASSETS, "link"] },
+            }),
+          );
+          expect(yield* refused(`${ASSETS}/file.txt`)).toEqual(
+            new AssetsDirectoryRefused({
+              reason: { kind: "not-a-directory", at: [ASSETS, "file.txt"] },
+            }),
+          );
+          expect(yield* refused(`${ASSETS}/absent`)).toEqual(
+            new AssetsDirectoryRefused({
+              reason: { kind: "absent", at: [ASSETS, "absent"] },
+            }),
+          );
+          const accepted = yield* judgedOver(
+            s.assets,
+            s.root,
+            `${ASSETS}/real/public`,
+          );
+          expect([accepted.root, `${accepted.relative}`]).toEqual([
+            s.root,
+            `${ASSETS}/real/public`,
+          ]);
         }),
 
     "a file that may not be read fails the walk with the system's code, and is named":

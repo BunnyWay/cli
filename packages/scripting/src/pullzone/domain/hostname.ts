@@ -93,6 +93,18 @@ export const listedUrl = (
       : hostname.forceSsl,
   });
 
+/**
+ * A zone's system hostname among its hostnames: the first that is marked
+ * as the system one, or none. The one pick of it, for the adapter that
+ * reads a zone over the API and for the in-memory port alike; generic in
+ * what an entry is, so that the adapter picks before it has made the
+ * entry a `ZoneHostname`.
+ */
+export const systemHostnameAmong = <H extends Pick<ZoneHostname, "system">>(
+  hostnames: ReadonlyArray<H>,
+): Option.Option<H> =>
+  Option.fromNullable(hostnames.find((hostname) => hostname.system));
+
 /** The name a custom hostname is pointed at with a CNAME: the zone's system hostname, without a scheme. None for a zone that has no system hostname. */
 export const cnameTargetOf = (
   hostnames: ReadonlyArray<ZoneHostname>,

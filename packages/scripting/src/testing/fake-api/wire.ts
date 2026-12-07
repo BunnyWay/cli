@@ -29,6 +29,7 @@ import type {
 } from "@bunny.net/api-client-effect-compute";
 import type {
   DnsZoneModel,
+  EdgeRuleV2Model,
   HostnameModel,
   PullZoneModel,
   StorageZoneModel,
@@ -150,7 +151,20 @@ export type WirePullZone = Part<
 > & {
   /** The script a zone was made for, on the zones a creation makes. */
   EdgeScriptId?: number;
+  /**
+   * The zone's origin type, beside the storage zone it serves from: on a
+   * zone `POST /pullzone` made or `POST /pullzone/{id}` changed. A seeded
+   * zone and one a script's creation makes state neither, as before those
+   * routes were served.
+   */
+  OriginType?: NonNullable<Wire<typeof PullZoneModel>["OriginType"]>;
+  StorageZoneId?: number;
+  /** The zone's edge rules, once it has been given one. */
+  EdgeRules?: WireEdgeRule[];
 };
+
+/** An edge rule as the fake holds it: the spec's own keys, each optional as the spec has it. */
+export type WireEdgeRule = Wire<typeof EdgeRuleV2Model>;
 
 export type WireDnsZone = Part<
   Wire<typeof DnsZoneModel>,
@@ -164,8 +178,21 @@ export type WireStorageZone = Part<
     Name: string;
     Region: string;
     Password: string;
+    Deleted: boolean;
     PullZones: Array<
       Part<Wire<typeof PullZoneModel>, { Id: number; Name: string }>
     >;
   }
 >;
+
+/**
+ * The answer to `GET /user`, typed by hand: the spec does not have the
+ * route, so no generated schema describes it. The one field is what the
+ * kit's hand-declared operation reads (`Account`, in
+ * `@bunny.net/effect-kit/api`); the API sends more of the user (a name, an
+ * email address, roles), which nothing here reads and the fake does not
+ * send.
+ */
+export interface WireUser {
+  AccountId: string;
+}

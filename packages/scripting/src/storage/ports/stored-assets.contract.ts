@@ -19,7 +19,6 @@ import {
   shownName,
 } from "../domain/asset-path.ts";
 import {
-  StorageRefused,
   StorageRegionUnsupported,
   StoredListingTooLarge,
   StoredNameRefused,
@@ -364,7 +363,8 @@ export const storedAssetsContract = defineContract<StoredAssetsSubject>(
                 Stream.make(bytesOf("what is there now")),
               ),
             );
-            expect(failure).toEqual(new StorageRefused({ status: 400 }));
+            // By tag, as the other clauses: which status a host refuses a checksum with is not known.
+            expect(failure._tag).toBe("StorageRefused");
           }
           expect(yield* listed(s)).toEqual([storedOf("kept.txt", "kept")]);
         }),

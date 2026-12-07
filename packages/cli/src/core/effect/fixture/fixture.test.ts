@@ -14,8 +14,10 @@ import {
   type ExampleFake,
   exampleFake,
   fakeApi,
+  fixedAccount,
 } from "@bunny.net/effect-kit/testing";
 import { Data, Effect, Layer, Redacted } from "effect";
+import { Account } from "@/core/effect/account.ts";
 import { sharedErrors } from "@/core/effect/api-failures.ts";
 import { Browser } from "@/core/effect/browser.ts";
 import { apiCredentialLayer } from "@/core/effect/credential.ts";
@@ -79,6 +81,8 @@ const inProcess = async (
       }),
       hostLayer,
       apiCredentialLayer(args),
+      // No command of the fixture asks for the account: a fixed one, so that nothing here can send `GET /user`.
+      Layer.succeed(Account, fixedAccount("fixture-account")),
       Layer.unwrapEffect(
         Effect.map(
           fakeApi(fake.handler, {

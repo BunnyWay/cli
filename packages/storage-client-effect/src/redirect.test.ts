@@ -135,6 +135,29 @@ describe("a listing and a deletion answered with a redirect", () => {
   });
 });
 
+describe("a download answered with a redirect", () => {
+  test.each([
+    301, 302, 303, 307, 308,
+  ])("%i: it is followed as a GET, the key goes to the second host, and that host's body is the answer", async (status) => {
+    const p = pair(status);
+    const answered = await run(p.base, (c) =>
+      c.download("a.txt", { limit: 16 }),
+    );
+    // The second listener answers every GET with an empty JSON array: those two bytes are what the download hands back.
+    expect(answered).toEqual(Either.right(new TextEncoder().encode("[]")));
+    expect(p.first).toEqual([{ method: "GET", key: KEY, body: "" }]);
+    expect(p.second).toEqual([{ method: "GET", key: KEY, body: "" }]);
+  });
+
+  test("the limit is applied to the body of the host that answered last", async () => {
+    const p = pair(302);
+    expect(
+      await run(p.base, (c) => c.download("a.txt", { limit: 1 })),
+    ).toMatchObject(Either.left({ _tag: "StorageClientAnswerUnread" }));
+    expect(p.second).toEqual([{ method: "GET", key: KEY, body: "" }]);
+  });
+});
+
 describe("redirects that go round", () => {
   test("end as unreachable, after a bounded number of requests that each carried the key", async () => {
     const seen: Array<string | null> = [];
@@ -153,6 +176,32 @@ describe("redirects that go round", () => {
     const answered = await run(
       new URL(`http://127.0.0.1:${server.port}`),
       (c) => c.list(Option.none()),
+    );
+    expect(Either.isLeft(answered) && answered.left).toMatchObject({
+      _tag: "StorageClientUnreachable",
+    });
+    expect(seen.length).toBeGreaterThan(1);
+    expect(seen.length).toBeLessThan(200);
+    expect(new Set(seen)).toEqual(new Set([KEY]));
+  });
+
+  test("end a download the same way", async () => {
+    const seen: Array<string | null> = [];
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request) => {
+        seen.push(request.headers.get("accesskey"));
+        return new Response(null, {
+          status: 302,
+          headers: { Location: request.url },
+        });
+      },
+    });
+    open.push(server);
+    const answered = await run(
+      new URL(`http://127.0.0.1:${server.port}`),
+      (c) => c.download("a.txt", { limit: 16 }),
     );
     expect(Either.isLeft(answered) && answered.left).toMatchObject({
       _tag: "StorageClientUnreachable",

@@ -28,6 +28,8 @@ export const traceLine = (event: TraceEvent): string => {
       return `← Body (${unnamed(event.contentType)}): ${event.preview}`;
     case "response-body-skipped":
       return `← Body (${unnamed(event.contentType)}): not logged`;
+    case "body-not-shown":
+      return `${event.side === "request" ? "→" : "←"} Body: not shown`;
   }
 };
 

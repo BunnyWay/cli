@@ -1,17 +1,5 @@
-import { Brand, Data, type Option } from "effect";
+import { Data, type Option } from "effect";
 import type { AssetPath, ShownName } from "./asset-path.ts";
-
-/** The directory a project's assets are read from, as an absolute path of this machine. */
-export type AssetsDirectory = string & Brand.Brand<"AssetsDirectory">;
-const AssetsDirectory = Brand.nominal<AssetsDirectory>();
-
-/**
- * The assets directory from its absolute path. It says only what the
- * value is for: what the directory may be within a project is the next
- * stage's to decide, and nothing is looked at here.
- */
-export const assetsDirectoryFrom = (absolute: string): AssetsDirectory =>
-  AssetsDirectory(absolute);
 
 /** How many files a walk reads, at most. */
 export const LOCAL_FILES_LIMIT = 10_000;

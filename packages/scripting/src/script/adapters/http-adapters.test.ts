@@ -7,12 +7,23 @@ import { EnvironmentRepository } from "../../environment/ports/environment-repos
 import { scriptingLayer } from "../../live.ts";
 import {
   PullZoneHostnames,
+  PullZones,
   pullZoneLayer,
+  pullZoneNameFrom,
   removable,
+  ruleScriptFrom,
+  storageOriginIdFrom,
 } from "../../pullzone/index.ts";
 import { ReleaseUuid } from "../../release/domain/release.ts";
 import { ReleaseRepository } from "../../release/ports/release-repository.ts";
 import { StatisticsRepository } from "../../statistics/ports/statistics-repository.ts";
+import {
+  regionCodeFrom,
+  StorageZones,
+  storageZoneIdFrom,
+  storageZonesLayer,
+  zoneNameFrom,
+} from "../../storage/index.ts";
 import {
   domainNamed,
   SEEDED,
@@ -39,6 +50,11 @@ import { ScriptRepository } from "../ports/script-repository.ts";
 /** What the HTTP adapters do that a contract cannot state: the requests they send, and each way the API can fail them. */
 
 const scriptPath = (id: number) => `/compute/script/${id}`;
+
+/** What the operations of `PullZones` are asked with, where a case only needs them to be sent. */
+const RULE_SCRIPT = Option.getOrThrow(ruleScriptFrom(1001, "alpha-standalone"));
+const FRESH_PULL_ZONE = Option.getOrThrow(pullZoneNameFrom("fresh-pull-zone"));
+const STORAGE_ORIGIN = Option.getOrThrow(storageOriginIdFrom(7001));
 
 /** A script to create, for a case that needs one and does not care which. */
 const NEW_SCRIPT = {
@@ -465,13 +481,44 @@ for (const mount of MOUNTS) {
                 seededAttached(SEEDED_ZONES.alpha, "plain.example.org"),
               ),
             ),
+            yield* Effect.flip(
+              Context.get(services, PullZones).byId(
+                SEEDED_ZONES.alpha,
+                RULE_SCRIPT,
+              ),
+            ),
+            yield* Effect.flip(
+              Context.get(services, PullZones).byName(
+                FRESH_PULL_ZONE,
+                RULE_SCRIPT,
+              ),
+            ),
+            yield* Effect.flip(
+              Context.get(services, PullZones).add({
+                name: FRESH_PULL_ZONE,
+                storageZoneId: STORAGE_ORIGIN,
+              }),
+            ),
+            yield* Effect.flip(
+              Context.get(services, PullZones).serveFrom(
+                SEEDED_ZONES.alpha,
+                STORAGE_ORIGIN,
+              ),
+            ),
+            yield* Effect.flip(
+              Context.get(services, PullZones).putRule(SEEDED_ZONES.alpha, {
+                action: "add",
+                kind: "404",
+                script: RULE_SCRIPT,
+              }),
+            ),
           ];
           expect(
             failures.map((failure) => [
               failure._tag,
               "status" in failure ? failure.status : undefined,
             ]),
-          ).toEqual(Array(20).fill(["ApiRejected", 401]));
+          ).toEqual(Array(25).fill(["ApiRejected", 401]));
         }),
     );
 
@@ -1050,7 +1097,7 @@ for (const mount of MOUNTS) {
 
 describe("without a credential", () => {
   effectTest(
-    "every operation of every port, in both contexts, fails with NotLoggedIn and no request is sent",
+    "every operation of every port that speaks to the API, in the three contexts, fails with NotLoggedIn and no request is sent",
     () =>
       Effect.gen(function* () {
         const fake = createFakeApi({ validKeys: [TEST_KEY] });
@@ -1058,7 +1105,11 @@ describe("without a credential", () => {
         const loggedOut = Effect.fail(new NotLoggedIn());
         const services = yield* Layer.build(
           Layer.provide(
-            Layer.merge(scriptingLayer(loggedOut), pullZoneLayer(loggedOut)),
+            Layer.mergeAll(
+              scriptingLayer(loggedOut),
+              pullZoneLayer(loggedOut),
+              storageZonesLayer(loggedOut),
+            ),
             mounted.http,
           ),
         );
@@ -1170,12 +1221,59 @@ describe("without a credential", () => {
               seededAttached(SEEDED_ZONES.alpha, "plain.example.org"),
             ),
           ),
+          yield* Effect.flip(
+            Context.get(services, PullZones).byId(
+              SEEDED_ZONES.alpha,
+              RULE_SCRIPT,
+            ),
+          ),
+          yield* Effect.flip(
+            Context.get(services, PullZones).byName(
+              FRESH_PULL_ZONE,
+              RULE_SCRIPT,
+            ),
+          ),
+          yield* Effect.flip(
+            Context.get(services, PullZones).add({
+              name: FRESH_PULL_ZONE,
+              storageZoneId: STORAGE_ORIGIN,
+            }),
+          ),
+          yield* Effect.flip(
+            Context.get(services, PullZones).serveFrom(
+              SEEDED_ZONES.alpha,
+              STORAGE_ORIGIN,
+            ),
+          ),
+          yield* Effect.flip(
+            Context.get(services, PullZones).putRule(SEEDED_ZONES.alpha, {
+              action: "add",
+              kind: "404",
+              script: RULE_SCRIPT,
+            }),
+          ),
+          yield* Effect.flip(
+            Context.get(services, StorageZones).byName(
+              Either.getOrThrow(zoneNameFrom("assets")),
+            ),
+          ),
+          yield* Effect.flip(
+            Context.get(services, StorageZones).byId(
+              Option.getOrThrow(storageZoneIdFrom(7001)),
+            ),
+          ),
+          yield* Effect.flip(
+            Context.get(services, StorageZones).add(
+              Either.getOrThrow(zoneNameFrom("fresh-zone")),
+              Option.getOrThrow(regionCodeFrom("DE")),
+            ),
+          ),
         ];
         expect(failures.map((failure) => failure._tag)).toEqual(
-          Array(20).fill("NotLoggedIn"),
+          Array(28).fill("NotLoggedIn"),
         );
-        // Every port of the two layers is asked above: a port added without a line here fails this count.
-        expect(services.unsafeMap.size).toBe(6);
+        // Every port of the three layers is asked above: a port added without a line here fails this count.
+        expect(services.unsafeMap.size).toBe(8);
         expect(fake.log).toEqual([]);
       }),
   );

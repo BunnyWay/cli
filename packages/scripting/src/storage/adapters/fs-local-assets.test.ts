@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  chmodSync,
   closeSync,
   mkdirSync,
   mkdtempSync,
@@ -11,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { effectTest } from "@bunny.net/effect-kit/testing";
+import { effectTest, runEffect } from "@bunny.net/effect-kit/testing";
 import {
   Chunk,
   Deferred,
@@ -25,12 +26,19 @@ import {
 import { ownsName } from "../domain/asset.ts";
 import { assetPathFrom } from "../domain/asset-path.ts";
 import {
+  AssetsDirectory,
+  AssetsDirectoryRefused,
+  assetsDirectoryTextFrom,
+  type DirectoryRefusal,
+} from "../domain/assets-directory.ts";
+import {
   AssetChanged,
   AssetLinkRefused,
   AssetNotAFile,
   AssetsUnreadable,
-  assetsDirectoryFrom,
 } from "../domain/local-failures.ts";
+import { LocalAssets } from "../ports/local-assets.ts";
+import { judgedDirectory } from "../usecases/judged-directory.ts";
 import { fsLocalAssets, type LocalAssetsHost } from "./fs-local-assets.ts";
 
 /**
@@ -53,17 +61,27 @@ const path = (text: string) => Either.getOrThrow(assetPathFrom(text));
 const walkedFile = (content: string) =>
   Effect.gen(function* () {
     const root = yield* sandbox;
-    const directory = assetsDirectoryFrom(join(root, "assets"));
-    const file = join(directory, "a", "file.txt");
-    mkdirSync(join(directory, "a"), { recursive: true });
+    const place = join(root, "assets");
+    const file = join(place, "a", "file.txt");
+    mkdirSync(join(place, "a"), { recursive: true });
     mkdirSync(join(root, "outside"));
     writeFileSync(join(root, "outside", "secret.txt"), "the secret");
     writeFileSync(file, content);
+    // Judged on the disk, as a command would have it.
+    const directory = yield* Effect.provideService(
+      judgedDirectory(
+        root,
+        Either.getOrThrow(assetsDirectoryTextFrom("assets")),
+        Option.none(),
+      ),
+      LocalAssets,
+      fsLocalAssets(),
+    );
     const [asset] = yield* fsLocalAssets().walk(directory, ownsName);
     if (asset === undefined) {
       return yield* Effect.dieMessage("the walk found nothing");
     }
-    return { root, directory, file, asset };
+    return { root, place, directory, file, asset };
   });
 
 /** A host that counts what it opens and closes, and may do something just before an open. */
@@ -178,8 +196,8 @@ describe("a name that changes between the look at it and the open", () => {
 describe("every descriptor that is opened is closed", () => {
   effectTest("when a walk and a read succeed", () =>
     Effect.gen(function* () {
-      const { directory, asset } = yield* walkedFile("as walked");
-      writeFileSync(join(directory, "b.txt"), "another");
+      const { place, directory, asset } = yield* walkedFile("as walked");
+      writeFileSync(join(place, "b.txt"), "another");
       const count = counting();
       const assets = fsLocalAssets(count.host);
       expect(yield* assets.walk(directory, ownsName)).toHaveLength(2);
@@ -333,7 +351,7 @@ import { join } from "node:path";
 import { Effect, Stream } from "effect";
 import { fsLocalAssets } from ${JSON.stringify(join(import.meta.dir, "fs-local-assets.ts"))};
 import { ownsName } from ${JSON.stringify(join(import.meta.dir, "../domain/asset.ts"))};
-import { assetsDirectoryFrom } from ${JSON.stringify(join(import.meta.dir, "../domain/local-failures.ts"))};
+import { assetsDirectoryForTest } from ${JSON.stringify(join(import.meta.dir, "../../testing/assets-directory.ts"))};
 
 const root = process.env.PIPE_SANDBOX ?? "";
 const pipeAt = (path) => {
@@ -344,19 +362,21 @@ const assets = fsLocalAssets();
 const answer = {};
 
 // A pipe in the directory when it is walked.
-const met = assetsDirectoryFrom(join(root, "met"));
-mkdirSync(join(met, "a"), { recursive: true });
-writeFileSync(join(met, "a", "file.txt"), "a file");
-pipeAt(join(met, "a", "pipe"));
+const met = assetsDirectoryForTest(root, "met");
+const metAt = join(root, "met");
+mkdirSync(join(metAt, "a"), { recursive: true });
+writeFileSync(join(metAt, "a", "file.txt"), "a file");
+pipeAt(join(metAt, "a", "pipe"));
 answer.walk = await Effect.runPromise(Effect.either(assets.walk(met, ownsName)));
 
 // A pipe put at a walked name before it is read.
-const swapped = assetsDirectoryFrom(join(root, "swapped"));
-mkdirSync(swapped, { recursive: true });
-writeFileSync(join(swapped, "file.txt"), "a file");
+const swapped = assetsDirectoryForTest(root, "swapped");
+const swappedAt = join(root, "swapped");
+mkdirSync(swappedAt, { recursive: true });
+writeFileSync(join(swappedAt, "file.txt"), "a file");
 const [asset] = await Effect.runPromise(assets.walk(swapped, ownsName));
-rmSync(join(swapped, "file.txt"));
-pipeAt(join(swapped, "file.txt"));
+rmSync(join(swappedAt, "file.txt"));
+pipeAt(join(swappedAt, "file.txt"));
 answer.read = await Effect.runPromise(
   Effect.either(Stream.runCollect(assets.read(swapped, asset))),
 );
@@ -404,5 +424,188 @@ describe("a pipe", () => {
       }
     },
     30_000,
+  );
+});
+
+describe("inspect on a disk", () => {
+  const found = (root: string, text: string) =>
+    fsLocalAssets().inspect(
+      root,
+      Either.getOrThrow(assetsDirectoryTextFrom(text)),
+    );
+
+  // Root looks into a directory of mode 000 all the same.
+  test.skipIf(process.getuid?.() === 0)(
+    "a component under a directory that may not be entered is AssetsUnreadable with the system's code and no path, not absent",
+    async () => {
+      await runEffect(
+        Effect.gen(function* () {
+          const base = yield* sandbox;
+          const locked = join(base, "project", "locked");
+          mkdirSync(join(locked, "inner", "public"), { recursive: true });
+          const refused = new AssetsUnreadable({
+            path: Option.none(),
+            code: "EACCES",
+          });
+          // The mode is given back whatever happens, so that the sandbox can be removed.
+          yield* Effect.acquireRelease(
+            Effect.sync(() => chmodSync(locked, 0o000)),
+            () => Effect.sync(() => chmodSync(locked, 0o700)),
+          );
+          // The root's own parent: the root itself cannot be looked at.
+          const asRoot = yield* Effect.flip(
+            found(join(locked, "inner"), "public"),
+          );
+          expect(asRoot).toEqual(refused);
+          // A name of the path: the locked directory is seen, and what is under it is not.
+          const onTheWay = yield* Effect.flip(
+            found(join(base, "project"), "locked/inner/public"),
+          );
+          expect(onTheWay).toEqual(refused);
+          expect(JSON.stringify([asRoot, onTheWay])).not.toContain(base);
+          // The control: the locked directory itself is looked at from its parent, which may be read.
+          expect(yield* found(join(base, "project"), "locked")).toEqual({
+            components: ["directory", "directory"],
+          });
+        }),
+      );
+    },
+  );
+
+  effectTest(
+    "a root below a regular file has nothing at it: absent, where the file itself is other",
+    () =>
+      Effect.gen(function* () {
+        const base = yield* sandbox;
+        const file = join(base, "file.txt");
+        writeFileSync(file, "a file");
+        expect(yield* found(join(file, "below"), "public")).toEqual({
+          components: ["absent"],
+        });
+        expect(yield* found(join(file, "below", "deeper"), "public")).toEqual({
+          components: ["absent"],
+        });
+        // The control: the file under its own name.
+        expect(yield* found(file, "public")).toEqual({
+          components: ["other"],
+        });
+      }),
+  );
+});
+
+describe("judgedDirectory on a disk", () => {
+  /** A project at `real` whose deployed file is `Src/main.ts`, and `rootlink`, a symbolic link to it. */
+  const project = Effect.gen(function* () {
+    const base = yield* sandbox;
+    const real = join(base, "real");
+    mkdirSync(join(real, "Src"), { recursive: true });
+    mkdirSync(join(real, "public"));
+    writeFileSync(join(real, "Src", "main.ts"), "export default {}");
+    writeFileSync(join(real, "public", "index.html"), "<p>a page</p>");
+    symlinkSync(real, join(base, "rootlink"));
+    const judged = (
+      root: string,
+      text: string,
+      mainDirectory: Option.Option<string>,
+    ) =>
+      Effect.provideService(
+        judgedDirectory(
+          root,
+          Either.getOrThrow(assetsDirectoryTextFrom(text)),
+          mainDirectory,
+        ),
+        LocalAssets,
+        fsLocalAssets(),
+      );
+    return { base, real, judged };
+  });
+
+  effectTest(
+    "the directory of the deployed file is refused under each spelling of it, and never walked",
+    () =>
+      Effect.gen(function* () {
+        const { real, judged } = yield* project;
+        const holdsMain: DirectoryRefusal = { kind: "holds-main" };
+        const notPlaced: DirectoryRefusal = { kind: "main-not-placed" };
+        const rows: ReadonlyArray<
+          readonly [text: string, main: string, reason: DirectoryRefusal]
+        > = [
+          ["Src", "Src", holdsMain],
+          ["src", "Src", holdsMain],
+          // Not the plain relative form: compared name by name, each would have been accepted and `main.ts` walked.
+          ["Src", join(real, "Src"), notPlaced],
+          ["Src", "x/../Src", notPlaced],
+          ["Src", "./Src", notPlaced],
+          ["Src", "Src/", notPlaced],
+        ];
+        for (const [text, main, reason] of rows) {
+          const refused = yield* Effect.flip(
+            judged(real, text, Option.some(main)),
+          );
+          expect([text, main, refused]).toEqual([
+            text,
+            main,
+            new AssetsDirectoryRefused({ reason }),
+          ]);
+        }
+      }),
+  );
+
+  effectTest(
+    "the control: the same project with the deployed file's directory beside the assets, or outside the root",
+    () =>
+      Effect.gen(function* () {
+        const { real, judged } = yield* project;
+        expect(
+          AssetsDirectory.is(yield* judged(real, "public", Option.some("Src"))),
+        ).toBe(true);
+        const whole = yield* judged(real, "Src", Option.none());
+        expect(
+          (yield* fsLocalAssets().walk(whole, ownsName)).map(
+            (asset) => `${asset.path}`,
+          ),
+        ).toEqual(["main.ts"]);
+      }),
+  );
+
+  for (const ending of ["", "/", "/.", "/./"]) {
+    effectTest(
+      `a root whose own name is a symbolic link is refused, spelled with ${JSON.stringify(ending)} at its end`,
+      () =>
+        Effect.gen(function* () {
+          const { base, judged } = yield* project;
+          expect(
+            yield* Effect.flip(
+              judged(
+                `${join(base, "rootlink")}${ending}`,
+                "public",
+                Option.none(),
+              ),
+            ),
+          ).toEqual(
+            new AssetsDirectoryRefused({ reason: { kind: "link", at: [] } }),
+          );
+        }),
+    );
+  }
+
+  effectTest(
+    "the control: the root under its own name is accepted in the same spellings, and walked",
+    () =>
+      Effect.gen(function* () {
+        const { real, judged } = yield* project;
+        for (const ending of ["", "/", "/.", "/./"]) {
+          const directory = yield* judged(
+            `${real}${ending}`,
+            "public",
+            Option.none(),
+          );
+          expect(
+            (yield* fsLocalAssets().walk(directory, ownsName)).map(
+              (asset) => `${asset.path}`,
+            ),
+          ).toEqual(["index.html"]);
+        }
+      }),
   );
 });

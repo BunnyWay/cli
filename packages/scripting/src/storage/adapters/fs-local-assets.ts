@@ -9,21 +9,19 @@ import {
   readSync,
   type Stats,
 } from "node:fs";
-import { join, resolve } from "node:path";
-import { Effect, Either, Option, type Scope, Stream } from "effect";
+import { join } from "node:path";
+import { Effect, Option, type Scope, Stream } from "effect";
 import type { LocalAsset } from "../domain/asset.ts";
+import { type AssetPath, byPath, segmentsOf } from "../domain/asset-path.ts";
 import {
-  type AssetPath,
-  assetPathIn,
-  assetSegmentFrom,
-  byPath,
-  segmentsOf,
-  shownName,
-} from "../domain/asset-path.ts";
+  type AssetsDirectory,
+  type ComponentKind,
+  directoryNames,
+  rootItself,
+} from "../domain/assets-directory.ts";
 import {
   AssetChanged,
   AssetLinkRefused,
-  AssetNameRefused,
   AssetNotAFile,
   type AssetsFailure,
   AssetsTooMany,
@@ -32,6 +30,7 @@ import {
   LOCAL_FILES_LIMIT,
 } from "../domain/local-failures.ts";
 import { sha256From } from "../domain/sha256.ts";
+import { type EntryKind, walkable } from "../domain/walk.ts";
 import type { LocalAssetsService } from "../ports/local-assets.ts";
 
 /** What the adapter asks of the system to open and close a file: handed in so that a test can stand between a check and the open, and count. */
@@ -64,6 +63,21 @@ const codeOf = (thrown: unknown): string =>
 
 /** The system's codes for a link met where the open does not follow one. */
 const LINK_CODES: ReadonlySet<string> = new Set(["ELOOP", "EMLINK"]);
+
+/** The system's codes for a name with nothing at it: the name is gone, or what was to hold it is no directory. */
+const ABSENT_CODES: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
+
+/** Where the assets directory is on this machine: the root, then each name of the relative path. No trailing separator, so that a look is at the directory's own name and a link there is seen as one. */
+const placeOf = (directory: AssetsDirectory): string =>
+  join(directory.root, ...directoryNames(directory.relative));
+
+/** What an entry is, as the walk's rule names it. */
+const kindOf = (entry: Stats): EntryKind => {
+  if (entry.isSymbolicLink()) return "link";
+  if (entry.isDirectory()) return "directory";
+  if (entry.isFile()) return "file";
+  return "other";
+};
 
 /**
  * `LocalAssets` on the file system.
@@ -173,10 +187,41 @@ export const fsLocalAssets = (
     );
 
   return {
+    inspect: (root, relative) =>
+      Effect.gen(function* () {
+        const components: ComponentKind[] = [];
+        // The root by its own name: with a separator or a `.` after it, the system would follow a link there.
+        let at = rootItself(root);
+        // The root, then one name more each time, until something is not a directory.
+        for (const name of [undefined, ...directoryNames(relative)]) {
+          if (name !== undefined) at = join(at, name);
+          const place = at;
+          const kind = yield* Effect.try({
+            try: (): ComponentKind => {
+              const seen = lstatSync(place);
+              if (seen.isSymbolicLink()) return "link";
+              return seen.isDirectory() ? "directory" : "other";
+            },
+            catch: (thrown) => codeOf(thrown),
+          }).pipe(
+            Effect.catchAll((code) =>
+              ABSENT_CODES.has(code)
+                ? Effect.succeed<ComponentKind>("absent")
+                : Effect.fail(
+                    new AssetsUnreadable({ path: Option.none(), code }),
+                  ),
+            ),
+          );
+          components.push(kind);
+          if (kind !== "directory") break;
+        }
+        return { components };
+      }),
+
     walk: (given, owns) =>
       Effect.gen(function* () {
-        // No trailing separator: the look is at the directory's own name, and a link there is seen as one.
-        const directory = resolve(given);
+        const directory = placeOf(given);
+        // Looked at again: the name may have been swapped since the directory was judged.
         const root = yield* lookedAt(directory, Option.none());
         if (root.isSymbolicLink()) {
           return yield* Effect.fail(
@@ -202,38 +247,30 @@ export const fsLocalAssets = (
               new AssetsUnreadable({ path: within, code: codeOf(thrown) }),
           });
           for (const name of names) {
-            // Asked of the name as the system gave it, before anything of the entry is looked at.
-            if (!owns(name)) continue;
-            const segment = assetSegmentFrom(name);
-            if (Either.isLeft(segment)) {
-              return yield* Effect.fail(
-                new AssetNameRefused({
-                  directory: within,
-                  name: shownName(name),
-                }),
-              );
-            }
-            const path = assetPathIn(within, segment.right);
+            // The rule's first step is on the name as the system gave it, before anything of the entry is looked at.
+            const named = walkable({ within, name, owns });
+            if (named.step === "skip") continue;
+            if (named.step === "fail") return yield* Effect.fail(named.failure);
             const entry = yield* lookedAt(
               join(absolute, name),
-              Option.some(path),
+              Option.some(named.path),
             );
-            if (entry.isSymbolicLink()) {
-              return yield* Effect.fail(
-                new AssetLinkRefused({ path: Option.some(path) }),
-              );
+            const walked = named.seenAs(kindOf(entry));
+            switch (walked.step) {
+              case "fail":
+                return yield* Effect.fail(walked.failure);
+              case "enter":
+                pending.push(Option.some(walked.path));
+                continue;
+              case "take":
+                if (assets.length >= LOCAL_FILES_LIMIT) {
+                  return yield* Effect.fail(new AssetsTooMany());
+                }
+                assets.push(yield* hashed(join(absolute, name), walked.path));
+                continue;
             }
-            if (entry.isDirectory()) {
-              pending.push(Option.some(path));
-              continue;
-            }
-            if (!entry.isFile()) {
-              return yield* Effect.fail(new AssetNotAFile({ path }));
-            }
-            if (assets.length >= LOCAL_FILES_LIMIT) {
-              return yield* Effect.fail(new AssetsTooMany());
-            }
-            assets.push(yield* hashed(join(absolute, name), path));
+            // Every case above leaves the loop's turn, so only a step with no case arrives here, and there is none: a step added to the rule does not compile until it has one.
+            walked satisfies never;
           }
         }
         return assets.sort((a, b) => byPath(a.path, b.path));
@@ -242,7 +279,7 @@ export const fsLocalAssets = (
     read: (given, asset) =>
       Stream.unwrapScoped(
         Effect.map(
-          opened(join(resolve(given), ...segmentsOf(asset.path)), asset.path),
+          opened(join(placeOf(given), ...segmentsOf(asset.path)), asset.path),
           (descriptor) =>
             Stream.unfoldEffect(0, (position) =>
               position >= asset.length

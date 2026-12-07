@@ -1,6 +1,7 @@
 import { Data, type Option } from "effect";
 import type { RegionCode, ZoneName } from "./access.ts";
 import type { AssetPath, ShownName } from "./asset-path.ts";
+import type { MarkedScript } from "./marker.ts";
 
 /**
  * What storage fails with. The context's own, and not the kit's API
@@ -71,3 +72,21 @@ export type StorageFailure =
   | StoredListingTooLarge
   | StoredNameRefused
   | StorageEndpointRefused;
+
+/**
+ * The zone's marker names another script: the zone's files are another
+ * script's, and a sync for this one would replace them. `script` is the
+ * script the sync was for. Which script the marker names is not kept:
+ * nothing of the marker's file is in a failure.
+ */
+export class ZoneMarkedForAnother extends Data.TaggedError(
+  "ZoneMarkedForAnother",
+)<{ readonly zone: ZoneName; readonly script: MarkedScript }> {}
+
+/** There is a file at the marker's path and it is not a marker, or it is longer than a marker is read. Nothing of it is kept. */
+export class ZoneMarkerUnreadable extends Data.TaggedError(
+  "ZoneMarkerUnreadable",
+)<{ readonly zone: ZoneName }> {}
+
+/** Why a zone's marker refuses a sync. Neither is answered by a confirmation. */
+export type MarkerFailure = ZoneMarkedForAnother | ZoneMarkerUnreadable;

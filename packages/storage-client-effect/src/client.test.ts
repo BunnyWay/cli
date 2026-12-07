@@ -14,6 +14,7 @@ import {
   Tracer,
 } from "effect";
 import {
+  type DownloadFailure,
   LISTING_LIMIT,
   type ListFailure,
   make,
@@ -153,6 +154,30 @@ describe("the requests, as the SDK sends them", () => {
     expect(s.seen[0]?.headers.accesskey).toBe(KEY);
   });
 
+  test("download: GET of the path, with the key, no trailing slash, no body, and nothing else the client set", async () => {
+    const s = served(() => new Response("held"));
+    const answered = await run(s.base, (c) =>
+      c.download("a/assets.json", { limit: 16 }),
+    );
+    expect(answered).toEqual(Either.right(new TextEncoder().encode("held")));
+    // Whole: the key is the one header the client sets, and the others are the runtime's own for any request.
+    expect(s.seen).toEqual([
+      {
+        method: "GET",
+        path: `/${ZONE}/a/assets.json`,
+        headers: {
+          accesskey: KEY,
+          accept: "*/*",
+          "accept-encoding": "gzip, deflate, br, zstd",
+          connection: "keep-alive",
+          host: `127.0.0.1:${s.port}`,
+          "user-agent": `Bun/${Bun.version}`,
+        },
+        body: "",
+      },
+    ]);
+  });
+
   test.each([
     ["a space", "a b.txt", "a%20b.txt"],
     ["a percent sign", "100%.txt", "100%25.txt"],
@@ -169,10 +194,12 @@ describe("the requests, as the SDK sends them", () => {
     );
     await run(s.base, (c) => c.remove(`d/${name}`));
     await run(s.base, (c) => c.list(Option.some(name)));
-    expect(s.seen.map((seen) => seen.path)).toEqual([
-      `/${ZONE}/d/${encoded}`,
-      `/${ZONE}/d/${encoded}`,
-      `/${ZONE}/${encoded}/`,
+    await run(s.base, (c) => c.download(`d/${name}`, { limit: 16 }));
+    expect(s.seen.map((seen) => [seen.method, seen.path])).toEqual([
+      ["PUT", `/${ZONE}/d/${encoded}`],
+      ["DELETE", `/${ZONE}/d/${encoded}`],
+      ["GET", `/${ZONE}/${encoded}/`],
+      ["GET", `/${ZONE}/d/${encoded}`],
     ]);
   });
 });
@@ -288,13 +315,126 @@ describe("a listing", () => {
   });
 });
 
-/** The three operations against one base, their answers as one list. */
+describe("a download", () => {
+  const LIMIT = 4096;
+  const filled = (length: number) => new Uint8Array(length).fill(120);
+
+  test.each([
+    ["an empty body", 0],
+    ["one byte under the limit", LIMIT - 1],
+    ["exactly the limit", LIMIT],
+  ])("%s is read, whole", async (_what, length) => {
+    const s = served(() => new Response(filled(length)));
+    expect(await run(s.base, (c) => c.download("a", { limit: LIMIT }))).toEqual(
+      Either.right(filled(length)),
+    );
+  });
+
+  test("one byte over the limit is not read, and the failure says nothing of what the body held", async () => {
+    const s = served(() => new Response(filled(LIMIT + 1)));
+    expect(await run(s.base, (c) => c.download("a", { limit: LIMIT }))).toEqual(
+      Either.left(new StorageClientAnswerUnread()),
+    );
+  });
+
+  test("the limit is the caller's: the same body is read under one limit and not under another", async () => {
+    const s = served(() => new Response(filled(10)));
+    expect(await run(s.base, (c) => c.download("a", { limit: 10 }))).toEqual(
+      Either.right(filled(10)),
+    );
+    expect(await run(s.base, (c) => c.download("a", { limit: 9 }))).toEqual(
+      Either.left(new StorageClientAnswerUnread()),
+    );
+    expect(await run(s.base, (c) => c.download("a", { limit: 0 }))).toEqual(
+      Either.left(new StorageClientAnswerUnread()),
+    );
+  });
+
+  test("a limit that is not a number reads nothing", async () => {
+    const s = served(() => new Response(null));
+    expect(
+      await run(s.base, (c) => c.download("a", { limit: Number.NaN })),
+    ).toEqual(Either.left(new StorageClientAnswerUnread()));
+  });
+
+  test("a body sent in many small chunks is read in their order", async () => {
+    const s = served(
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start: async (controller) => {
+              for (const part of ["one ", "two ", "three"]) {
+                controller.enqueue(new TextEncoder().encode(part));
+                await Bun.sleep(5);
+              }
+              controller.close();
+            },
+          }),
+        ),
+    );
+    const answered = await run(s.base, (c) => c.download("a", { limit: 64 }));
+    expect(answered).toEqual(
+      Either.right(new TextEncoder().encode("one two three")),
+    );
+  });
+
+  test("a body that never ends is given up on once the limit is passed, and the answer is closed", async () => {
+    let sent = 0;
+    let cancelled = false;
+    const chunk = new Uint8Array(64 * 1024).fill(32);
+    // Bounded here too, so that a client that never stops reading fails on the count below and not on a timeout.
+    const most = 64 * 1024 * 1024;
+    const s = served(
+      () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull: (controller) => {
+              if (sent >= most) {
+                controller.close();
+                return;
+              }
+              sent += chunk.length;
+              controller.enqueue(chunk);
+            },
+            cancel: () => {
+              cancelled = true;
+            },
+          }),
+        ),
+    );
+    expect(await run(s.base, (c) => c.download("a", { limit: LIMIT }))).toEqual(
+      Either.left(new StorageClientAnswerUnread()),
+    );
+    // It stopped reading: far less than the listener would have sent.
+    expect(sent).toBeLessThan(most / 4);
+    for (let waited = 0; waited < 40 && !cancelled; waited += 1) {
+      await Bun.sleep(25);
+    }
+    expect(cancelled).toBe(true);
+  });
+
+  test("a file that is not there is not found, as a 404 is on every operation; an empty file is not that", async () => {
+    const missing = served(() => new Response("no such file", { status: 404 }));
+    expect(
+      await run(missing.base, (c) => c.download("a", { limit: LIMIT })),
+    ).toEqual(Either.left(new StorageClientNotFound()));
+    const empty = served(() => new Response(null, { status: 200 }));
+    expect(
+      await run(empty.base, (c) => c.download("a", { limit: LIMIT })),
+    ).toEqual(Either.right(new Uint8Array(0)));
+  });
+});
+
+/** The four operations against one base, their answers as one list. */
 const onEach = async (
   base: URL,
-): Promise<ReadonlyArray<Either.Either<unknown, ListFailure>>> => [
+): Promise<
+  ReadonlyArray<Either.Either<unknown, ListFailure | DownloadFailure>>
+> => [
   await run(base, (c) => c.list(Option.none())),
   await run(base, (c) => c.upload("a", bytes("x"), { sha256: SHA })),
   await run(base, (c) => c.remove("a")),
+  await run(base, (c) => c.download("a", { limit: 16 })),
 ];
 
 /** Every tag of the union with the status that gives it: the last test of this block holds that no status gives a tag outside it. */
@@ -322,6 +462,9 @@ describe("the failures", () => {
       await run(s.base, (c) => c.upload("a", bytes("x"), { sha256: SHA })),
     ).toEqual(Either.left(failure));
     expect(await run(s.base, (c) => c.remove("a"))).toEqual(
+      Either.left(failure),
+    );
+    expect(await run(s.base, (c) => c.download("a", { limit: 16 }))).toEqual(
       Either.left(failure),
     );
   });
@@ -352,6 +495,13 @@ describe("the failures", () => {
         if (Either.isLeft(answered)) failures.push(answered.left);
       }
     }
+    // A download whose body is the key itself, read whole under one limit and too long for another: only the second is a failure, and it holds nothing.
+    const holding = served(() => new Response(`${KEY}${KEY}`));
+    const tooLong = await run(holding.base, (c) =>
+      c.download("a", { limit: KEY.length }),
+    );
+    expect(tooLong).toEqual(Either.left(new StorageClientAnswerUnread()));
+    if (Either.isLeft(tooLong)) failures.push(tooLong.left);
     failures.push(
       ...BY_STATUS.map(([, failure]) => failure),
       new StorageClientAnswerUnread(),
@@ -388,6 +538,25 @@ describe("the failures", () => {
         status,
         Either.left(expected),
       ]);
+    }
+  });
+
+  test("a download answers the same sixteen statuses the same way, whole, whatever the body under them", async () => {
+    for (const status of [
+      400, 401, 402, 403, 404, 405, 409, 410, 418, 429, 500, 501, 502, 503, 504,
+      599,
+    ]) {
+      const s = served(() => new Response(`${KEY} in a refusal`, { status }));
+      const expected =
+        status === 401
+          ? new StorageClientUnauthorized()
+          : status === 404
+            ? new StorageClientNotFound()
+            : new StorageClientRejected({ status });
+      expect([
+        status,
+        await run(s.base, (c) => c.download("a", { limit: 4096 })),
+      ]).toEqual([status, Either.left(expected)]);
     }
   });
 
@@ -437,8 +606,11 @@ describe("what is refused before any request", () => {
     [`a${String.fromCodePoint(0x200b)}`, "invisible-character"],
     [`a${String.fromCharCode(0xd800)}b`, "ill-formed"],
     [String.fromCharCode(0xdc00), "ill-formed"],
-  ])("the path %p (%s): upload and remove send nothing", async (path, reason) => {
+  ])("the path %p (%s): upload, remove and download send nothing", async (path, reason) => {
     const s = served(ok);
+    expect(await run(s.base, (c) => c.download(path, { limit: 16 }))).toEqual(
+      refused(reason),
+    );
     expect(
       await run(s.base, (c) => c.upload(path, bytes("x"), { sha256: SHA })),
     ).toEqual(refused(reason));
@@ -459,6 +631,9 @@ describe("what is refused before any request", () => {
     expect(await run(s.base, (c) => c.remove("a"), zone)).toEqual(
       refused(reason),
     );
+    expect(
+      await run(s.base, (c) => c.download("a", { limit: 16 }), zone),
+    ).toEqual(refused(reason));
     expect(
       await run(
         s.base,
@@ -641,10 +816,11 @@ describe("the tracing span", () => {
           c.list(Option.none()),
           c.upload("a", bytes("x"), { sha256: SHA }),
           c.remove("a"),
+          c.download("a", { limit: 16 }),
         ]),
       ).pipe(Effect.withTracer(mine.tracer), Effect.provide(guardedHttp)),
     );
-    expect(s.seen).toHaveLength(3);
+    expect(s.seen).toHaveLength(4);
     expect(mine.names).toEqual([]);
     expect(JSON.stringify(mine.attributes)).not.toContain(KEY);
 
@@ -669,7 +845,7 @@ describe("the tracing span", () => {
 });
 
 describe("what each operation can fail with, as types", () => {
-  test("only a listing can answer that it could not be read", () => {
+  test("only a listing and a download can answer that the body was not read", () => {
     type FailureOf<Operation> = Operation extends (
       ...args: never[]
     ) => Effect.Effect<unknown, infer E>
@@ -691,6 +867,28 @@ describe("what each operation can fail with, as types", () => {
       "StorageClientAnswerUnread"
     > = false;
     const upload: Has<UploadFailure, "StorageClientAnswerUnread"> = false;
-    expect([list, remove, upload]).toEqual([true, false, false]);
+    const download: Has<
+      FailureOf<StorageClient["download"]>,
+      "StorageClientAnswerUnread"
+    > = true;
+    // A download answers its bytes, and its failures are the listing's: no tag of its own.
+    const bytesOf: Effect.Effect.Success<
+      ReturnType<StorageClient["download"]>
+    > extends Uint8Array
+      ? true
+      : false = true;
+    const same: [DownloadFailure] extends [ListFailure]
+      ? [ListFailure] extends [DownloadFailure]
+        ? true
+        : false
+      : false = true;
+    expect([list, remove, upload, download, bytesOf, same]).toEqual([
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+    ]);
   });
 });

@@ -2,17 +2,16 @@ import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { Effect, Either, Option, Stream } from "effect";
 import type { LocalAsset } from "../../storage/domain/asset.ts";
+import { type AssetPath, byPath } from "../../storage/domain/asset-path.ts";
 import {
-  type AssetPath,
-  assetPathIn,
-  assetSegmentFrom,
-  byPath,
-  shownName,
-} from "../../storage/domain/asset-path.ts";
+  type AssetsDirectory,
+  type ComponentKind,
+  directoryNames,
+  rootItself,
+} from "../../storage/domain/assets-directory.ts";
 import {
   AssetChanged,
   AssetLinkRefused,
-  AssetNameRefused,
   AssetNotAFile,
   type AssetsFailure,
   AssetsTooMany,
@@ -20,6 +19,7 @@ import {
   LOCAL_FILES_LIMIT,
 } from "../../storage/domain/local-failures.ts";
 import { sha256From } from "../../storage/domain/sha256.ts";
+import { type EntryKind, walkable } from "../../storage/domain/walk.ts";
 import type { LocalAssetsService } from "../../storage/ports/local-assets.ts";
 
 type Entry =
@@ -128,6 +128,13 @@ export const memoryLocalAssets = (
   const absoluteOf = (directory: string, path: AssetPath): string =>
     posix.join(directory, path);
 
+  /** Where the assets directory is in the tree: the root, then each name of the relative path. */
+  const placeOf = (directory: AssetsDirectory): string =>
+    posix.join(directory.root, ...directoryNames(directory.relative));
+
+  /** What an entry is, as the walk's rule names it: the tree's kinds are the rule's. */
+  const kindOf = (entry: Entry): EntryKind => entry.kind;
+
   /** The bytes of the file at a name, or why it is not one that is read. */
   const fileAt = (
     directory: string,
@@ -152,9 +159,32 @@ export const memoryLocalAssets = (
   };
 
   return {
+    inspect: (root, relative) =>
+      Effect.sync(() => {
+        const components: ComponentKind[] = [];
+        // The root by its own name, as on disk: the rule is the domain's.
+        let at = posix.join(rootItself(root));
+        // The root, then one name more each time, until something is not a directory.
+        for (const name of [undefined, ...directoryNames(relative)]) {
+          if (name !== undefined) at = posix.join(at, name);
+          const entry = tree.at(at);
+          const kind: ComponentKind =
+            entry === undefined
+              ? "absent"
+              : entry.kind === "link"
+                ? "link"
+                : entry.kind === "directory"
+                  ? "directory"
+                  : "other";
+          components.push(kind);
+          if (kind !== "directory") break;
+        }
+        return { components };
+      }),
+
     walk: (given, owns) =>
       Effect.suspend(() => {
-        const directory = posix.resolve(given);
+        const directory = placeOf(given);
         const root = tree.at(directory);
         if (root === undefined) {
           return Effect.fail(
@@ -178,25 +208,28 @@ export const memoryLocalAssets = (
             onSome: (path) => absoluteOf(directory, path),
           });
           for (const name of tree.namesIn(absolute)) {
-            if (!owns(name)) continue;
-            const segment = assetSegmentFrom(name);
-            if (Either.isLeft(segment)) {
-              return Effect.fail(
-                new AssetNameRefused({
-                  directory: within,
-                  name: shownName(name),
-                }),
-              );
-            }
-            const path = assetPathIn(within, segment.right);
+            // The rule's first step is on the name as it is held, before anything of the entry is looked at.
+            const named = walkable({ within, name, owns });
+            if (named.step === "skip") continue;
+            if (named.step === "fail") return Effect.fail(named.failure);
             const entry = tree.at(
               `${absolute === "/" ? "" : absolute}/${name}`,
             );
-            if (entry?.kind === "directory") {
-              pending.push(Option.some(path));
+            if (entry === undefined) {
+              return Effect.fail(
+                new AssetsUnreadable({
+                  path: Option.some(named.path),
+                  code: "ENOENT",
+                }),
+              );
+            }
+            const walked = named.seenAs(kindOf(entry));
+            if (walked.step === "fail") return Effect.fail(walked.failure);
+            if (walked.step === "enter") {
+              pending.push(Option.some(walked.path));
               continue;
             }
-            const file = fileAt(directory, path);
+            const file = fileAt(directory, walked.path);
             if (Either.isLeft(file)) return Effect.fail(file.left);
             if (assets.length >= LOCAL_FILES_LIMIT) {
               return Effect.fail(new AssetsTooMany());
@@ -208,7 +241,7 @@ export const memoryLocalAssets = (
               return Effect.dieMessage("A SHA-256 was not 64 characters.");
             }
             assets.push({
-              path,
+              path: walked.path,
               length: file.right.length,
               sha256: sha256.value,
             });
@@ -220,7 +253,7 @@ export const memoryLocalAssets = (
     read: (given, asset) =>
       Stream.unwrap(
         Effect.map(
-          Effect.suspend(() => fileAt(posix.resolve(given), asset.path)),
+          Effect.suspend(() => fileAt(placeOf(given), asset.path)),
           (bytes) =>
             Stream.unfoldEffect(0, (position) => {
               if (position >= asset.length) {

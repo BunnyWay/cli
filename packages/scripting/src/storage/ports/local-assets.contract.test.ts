@@ -18,20 +18,28 @@ import {
   memoryLocalAssets,
 } from "../../testing/memory/local-assets.ts";
 import { fsLocalAssets } from "../adapters/fs-local-assets.ts";
-import { assetsDirectoryFrom } from "../domain/local-failures.ts";
 import {
+  ASSETS,
+  judgedOver,
   type LocalAssetsSubject,
   localAssetsBounds,
   localAssetsContract,
 } from "./local-assets.contract.ts";
+import type { LocalAssetsService } from "./local-assets.ts";
 
-const inMemory: Effect.Effect<LocalAssetsSubject> = Effect.sync(() => {
+/** The subject's directory, judged over its own port: a directory that the port does not find is a defect of the fixture. */
+const judged = (assets: LocalAssetsService, root: string) =>
+  Effect.orDie(judgedOver(assets, root, ASSETS));
+
+const inMemory: Effect.Effect<LocalAssetsSubject> = Effect.gen(function* () {
   const tree = new MemoryAssetTree();
-  tree.plantDirectory("/work/assets");
+  tree.plantDirectory(`/work/${ASSETS}`);
   tree.plantFile("/elsewhere/secret.txt", "secret");
-  return {
-    assets: memoryLocalAssets(tree),
-    directory: assetsDirectoryFrom("/work/assets"),
+  const assets = memoryLocalAssets(tree);
+  const subject: LocalAssetsSubject = {
+    assets,
+    root: "/work",
+    directory: yield* judged(assets, "/work"),
     outside: "/elsewhere",
     join: posix.join,
     plantFile: (path, content) =>
@@ -43,6 +51,7 @@ const inMemory: Effect.Effect<LocalAssetsSubject> = Effect.sync(() => {
     remove: (path) => Effect.sync(() => tree.remove(path)),
     forbid: Option.some((path) => Effect.sync(() => tree.forbid(path))),
   };
+  return subject;
 });
 
 /** A socket at a path: neither a file, a directory nor a link, and nothing that an open could wait on. Gone with the scope. */
@@ -64,47 +73,54 @@ const socketAt = (path: string): Effect.Effect<void, never, Scope.Scope> =>
 
 // A short name: the sandbox holds a socket, whose whole path the system bounds.
 const onDisk: Effect.Effect<LocalAssetsSubject, never, Scope.Scope> =
-  Effect.map(
+  Effect.flatMap(
     Effect.acquireRelease(
       Effect.sync(() => realpathSync(mkdtempSync(join(tmpdir(), "la-")))),
       (sandbox) =>
         Effect.sync(() => rmSync(sandbox, { recursive: true, force: true })),
     ),
-    (sandbox) => {
-      const directory = join(sandbox, "assets");
-      const outside = join(sandbox, "elsewhere");
-      mkdirSync(directory);
-      mkdirSync(outside);
-      writeFileSync(join(outside, "secret.txt"), "secret");
-      return {
-        assets: fsLocalAssets(),
-        directory: assetsDirectoryFrom(directory),
-        outside,
-        join,
-        plantFile: (path, content) =>
-          Effect.sync(() => {
-            mkdirSync(dirname(path), { recursive: true });
-            writeFileSync(path, content);
-          }),
-        plantDirectory: (path) =>
-          Effect.sync(() => {
-            mkdirSync(path, { recursive: true });
-          }),
-        plantLink: (path, target) =>
-          Effect.sync(() => {
-            mkdirSync(dirname(path), { recursive: true });
-            symlinkSync(target, path);
-          }),
-        plantOther: socketAt,
-        remove: (path) =>
-          Effect.sync(() => rmSync(path, { recursive: true, force: true })),
-        // Root reads a file of mode 000 all the same.
-        forbid:
-          process.getuid?.() === 0
-            ? Option.none()
-            : Option.some((path) => Effect.sync(() => chmodSync(path, 0o000))),
-      };
-    },
+    (sandbox) =>
+      Effect.gen(function* () {
+        // The root is a directory of its own, so that what is outside is not under it.
+        const root = join(sandbox, "w");
+        const outside = join(sandbox, "elsewhere");
+        mkdirSync(join(root, ASSETS), { recursive: true });
+        mkdirSync(outside);
+        writeFileSync(join(outside, "secret.txt"), "secret");
+        const assets = fsLocalAssets();
+        const subject: LocalAssetsSubject = {
+          assets,
+          root,
+          directory: yield* judged(assets, root),
+          outside,
+          join,
+          plantFile: (path, content) =>
+            Effect.sync(() => {
+              mkdirSync(dirname(path), { recursive: true });
+              writeFileSync(path, content);
+            }),
+          plantDirectory: (path) =>
+            Effect.sync(() => {
+              mkdirSync(path, { recursive: true });
+            }),
+          plantLink: (path, target) =>
+            Effect.sync(() => {
+              mkdirSync(dirname(path), { recursive: true });
+              symlinkSync(target, path);
+            }),
+          plantOther: socketAt,
+          remove: (path) =>
+            Effect.sync(() => rmSync(path, { recursive: true, force: true })),
+          // Root reads a file of mode 000 all the same.
+          forbid:
+            process.getuid?.() === 0
+              ? Option.none()
+              : Option.some((path) =>
+                  Effect.sync(() => chmodSync(path, 0o000)),
+                ),
+        };
+        return subject;
+      }),
   );
 
 const IMPLEMENTATIONS = {

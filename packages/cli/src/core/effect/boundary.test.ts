@@ -240,6 +240,9 @@ const isTestingEntry = (module: string): boolean =>
   module.startsWith(`${SCRIPTING_SRC}/testing/`);
 const isKitApi = (module: string): boolean =>
   module === "@bunny.net/effect-kit/api";
+/** The kit's entries for code that ships: its main one and `api`. Its `testing` entry is not one. */
+const isKit = (module: string): boolean =>
+  module === "@bunny.net/effect-kit" || isKitApi(module);
 const isEdge = (module: string): boolean => module.startsWith("@/core/effect/");
 const isBuiltin = (module: string): boolean =>
   module.startsWith("node:") || builtinModules.includes(module);
@@ -443,6 +446,15 @@ const scriptingRule = (file: SourceFile): ReadonlyArray<string> => {
       if (!isEffect && there?.layer !== "domain") {
         found.push(
           `${file.path}: a domain file imports ${module}, which is neither effect nor a domain file`,
+        );
+      }
+    }
+    if (here.layer === "ports") {
+      // A port names the domain and the kit, and nothing a use case makes: a value a port takes is a domain class whose maker is off the entry.
+      const isEffect = module === "effect" || module.startsWith("effect/");
+      if (!isEffect && !isKit(module) && there?.layer !== "domain") {
+        found.push(
+          `${file.path}: a ports file imports ${module}, which is neither effect, the kit nor a domain file`,
         );
       }
     }
@@ -659,10 +671,14 @@ const SCRIPTING_STORAGE_HELPER = `${SCRIPTING_SRC}/testing/storage.ts`;
 /**
  * A test of the storage context never sends a request to a host that is
  * not a loopback literal: the client's table of hosts is production's. So
- * a test that builds the HTTP adapter or the storage layer, or that
- * imports the client at all, imports one of the two helpers that put a
- * transport behind the guard (the scripting side's, or the client's own),
- * and none names a transport of its own.
+ * a test that builds an HTTP adapter of the context (the files' or the
+ * marker's, or the marker's read or write on their own) or the storage
+ * layer, or that imports the client at all, imports one of the two
+ * helpers that put a transport behind the guard (the scripting side's, or
+ * the client's own), and none names a transport of its own. A test that
+ * calls `zoneMarkerOverListener` builds the marker's adapter too: the name
+ * is what the listener rule looks for, so one a test made for itself,
+ * over a transport of its own choosing, is refused here.
  *
  * What it does not see, and is known: a test that imports the helper and
  * still hands the adapter another `HttpClient` it was given from
@@ -672,8 +688,9 @@ const storageTestRule = (file: SourceFile): ReadonlyArray<string> => {
   const text = code(file);
   const found: string[] = [];
   const builds =
-    /\b(?:httpStoredAssets|storageLayer)\s*\(/.test(text) ||
-    specifiersIn(file).some((module) => isStorageClient(file, module));
+    /\b(?:httpStoredAssets|httpZoneMarker|markerRead|markerWrite|storageLayer|zoneMarkerOverListener)\s*\(/.test(
+      text,
+    ) || specifiersIn(file).some((module) => isStorageClient(file, module));
   const helped = specifiersIn(file).some(
     (module) =>
       targetOf(file, module) === SCRIPTING_STORAGE_HELPER ||
@@ -775,15 +792,22 @@ interface ListenerPort {
 }
 
 /**
- * The ports tested over a listener of their own. `StoredAssets` speaks to
- * a storage host, which is another host with another credential: its
- * adapter runs over the fake storage host's listener, built by the
- * loopback helper, and over nothing else.
+ * The ports tested over a listener of their own. `StoredAssets` and
+ * `ZoneMarker` speak to a storage host, which is another host with
+ * another credential: each one's adapter (`adapters/http-stored-assets.ts`,
+ * `adapters/http-zone-marker.ts`) runs over the fake storage host's
+ * listener, built by a helper of `testing/storage.ts`, and over nothing
+ * else.
  */
 const LISTENER_PORTS: ReadonlyArray<ListenerPort> = [
   {
     port: `${SCRIPTING_SRC}/storage/ports/stored-assets.ts`,
     names: ["storedAssetsOverListener"],
+    label: "over the storage listener",
+  },
+  {
+    port: `${SCRIPTING_SRC}/storage/ports/zone-marker.ts`,
+    names: ["zoneMarkerOverListener"],
     label: "over the storage listener",
   },
 ];
@@ -962,6 +986,47 @@ const portContractRule = (
             ]),
       ];
     });
+
+/**
+ * `Account` is the kit's one service outside `host/`: it speaks to the
+ * API, so the CLI has no second implementation of it to run a contract
+ * on. Its contract is in the kit beside it, and the test beside that runs
+ * it twice: on the test implementation commands' tests are given
+ * (`fixedAccount`), and on the live layer over a listener of the test's
+ * own. The rule holds that the contract file is there, that the run file
+ * hands it to `runContract`, and that the call has an entry under each of
+ * the two labels, comments apart.
+ *
+ * **Its limit**: it is written for this one service. No rule asks a
+ * contract of any other service of the kit outside `host/`: one declared
+ * there tomorrow would pass unnoticed. And as for a host port, it does
+ * not see what stands under a label.
+ */
+const ACCOUNT_CONTRACT = `${KIT_SRC}/api/account.contract.ts`;
+const ACCOUNT_RUN = `${KIT_SRC}/api/account.contract.test.ts`;
+const ACCOUNT_LABELS: ReadonlyArray<string> = [
+  "the test implementation",
+  "the live layer over a listener",
+];
+
+const accountContractRule = (
+  files: ReadonlyArray<SourceFile>,
+): ReadonlyArray<string> => {
+  const contract = files.find((file) => file.path === ACCOUNT_CONTRACT);
+  if (contract === undefined) return [`${ACCOUNT_CONTRACT} is missing`];
+  const run = files.find((file) => file.path === ACCOUNT_RUN);
+  const unrun = contractRunRule(contract, [
+    { path: ACCOUNT_RUN, source: run?.source },
+  ]);
+  if (unrun.length > 0 || run === undefined) return unrun;
+  const live = liveCallOf(contract, run);
+  return ACCOUNT_LABELS.filter(
+    (label) => live?.includes(JSON.stringify(label)) !== true,
+  ).map(
+    (label) =>
+      `${ACCOUNT_RUN} does not run the contract under ${JSON.stringify(label)}`,
+  );
+};
 
 // ---------------------------------------------------------------------------
 // The legacy list
@@ -1317,6 +1382,12 @@ describe("the tree", () => {
     ).toEqual([]);
   });
 
+  test("the kit's Account has a contract, run by the test beside it on the test implementation and on the live layer over a listener", () => {
+    const files = filesUnder(`${KIT_SRC}/api`);
+    expect(files.length).toBeGreaterThan(10);
+    expect(accountContractRule(files)).toEqual([]);
+  });
+
   test("each port of the scripting package has a contract, run in memory and over HTTP by the test beside it", () => {
     const files = filesUnder(SCRIPTING_SRC);
     const ports = files.filter(
@@ -1372,7 +1443,7 @@ describe("the tree", () => {
     expect(tests.length).toBeGreaterThan(10);
     expect(
       tests.filter((file) => file.path.endsWith(".contract.ts")).length,
-    ).toBe(2);
+    ).toBe(4);
     expect(tests.flatMap(storageTestRule)).toEqual([]);
     // The helper is there, and is what builds the guarded transport.
     const helper = filesUnder(`${SCRIPTING_SRC}/testing`).find(
@@ -2024,6 +2095,122 @@ describe("schemaLibraryRule", () => {
   });
 });
 
+describe("portContractRule, the pull-zone context's port for a zone's origin and rules", () => {
+  const zonesPort = `${SCRIPTING_SRC}/pullzone/ports/pull-zones.ts`;
+  const zonesRun = `${SCRIPTING_SRC}/pullzone/ports/pull-zones.contract.test.ts`;
+
+  test("PullZones is on neither list: its adapter speaks to the account's API, so it owes the run on both mounts of the fake API", () => {
+    expect(HOST_PORTS.filter((entry) => entry.port === zonesPort)).toEqual([]);
+    expect(LISTENER_PORTS.filter((entry) => entry.port === zonesPort)).toEqual(
+      [],
+    );
+    // Its adapter is over the generated core client, and is named as the storage context's is.
+    const files = filesUnder(SCRIPTING_SRC);
+    expect(
+      [
+        `${SCRIPTING_SRC}/pullzone/adapters/core-pull-zones.ts`,
+        `${SCRIPTING_SRC}/pullzone/adapters/http-pull-zones.ts`,
+      ].map((path) => files.some((file) => file.path === path)),
+    ).toEqual([true, false]);
+  });
+
+  test("its port fails the rule with no contract, without the run over the fake API, on one mount only, and with no in-memory run", () => {
+    const files = filesUnder(SCRIPTING_SRC).filter(
+      (file) =>
+        file.path === zonesPort ||
+        file.path === `${SCRIPTING_SRC}/pullzone/ports/pull-zones.contract.ts`,
+    );
+    expect(files).toHaveLength(2);
+    const withRun = (source: string) =>
+      portContractRule(
+        [...files, planted(zonesRun, source)],
+        HOST_PORTS,
+        [],
+        LISTENER_PORTS,
+      ).join("\n");
+    const memory = `"in memory": memoryPullZonesPort(store, storage).zones`;
+    const mounted = `...Object.fromEntries(MOUNTS.map((mount) => [mount, scriptingOverFake(mount)]))`;
+    // The control: in memory and on both mounts.
+    expect(
+      withRun(
+        `runContract(pullZonesContract, {\n  ${memory},\n  ${mounted},\n});`,
+      ),
+    ).toBe("");
+    expect(withRun(`runContract(pullZonesContract, { ${memory} });`)).toContain(
+      "does not run the contract against the HTTP adapter on both mounts of the fake API",
+    );
+    expect(
+      withRun(
+        `runContract(pullZonesContract, {\n  ${memory},\n  "over a loopback socket": scriptingOverFake("over a loopback socket"),\n});`,
+      ),
+    ).toContain(
+      "does not run the contract against the HTTP adapter on both mounts of the fake API",
+    );
+    expect(
+      withRun(`runContract(pullZonesContract, {\n  ${mounted},\n});`),
+    ).toContain("does not run the contract against an in-memory adapter");
+    // The run of the context's other contract is not a run of this one.
+    expect(
+      withRun(
+        `runContract(pullZoneHostnamesContract, {\n  ${memory},\n  ${mounted},\n});`,
+      ),
+    ).toContain("does not run pullZonesContract");
+    // Without its contract file, the port has none: the hostnames port's contract beside it does not stand in.
+    expect(
+      portContractRule(
+        files.filter((file) => file.path === zonesPort),
+        HOST_PORTS,
+        [],
+        LISTENER_PORTS,
+      ),
+    ).toEqual([`${zonesPort} has no contract`]);
+    // The tree's own run is the one judged above, under the labels the others carry.
+    const run = filesUnder(SCRIPTING_SRC).find(
+      (file) => file.path === zonesRun,
+    );
+    expect(run?.source).toContain(`"in memory"`);
+    expect(run?.source).toContain("`the core API, $");
+  });
+
+  test("the port's use cases declare no service: a tag put beside them would be refused, since its contract would not be looked for there", () => {
+    for (const path of [
+      "pullzone/usecases/carry-out-pull-zone.ts",
+      "pullzone/usecases/create-pull-zone.ts",
+      "pullzone/usecases/plan-pull-zone.ts",
+      "pullzone/adapters/core-pull-zones.ts",
+      "pullzone/domain/pull-zone.ts",
+      "pullzone/domain/script-rule.ts",
+    ]) {
+      expect(
+        portContractRule([
+          planted(
+            `${SCRIPTING_SRC}/${path}`,
+            `import { Context } from "effect";\nexport class Rules extends Context.Tag("Rules")<Rules, {}>() {}`,
+          ),
+        ]),
+      ).toEqual([
+        `${SCRIPTING_SRC}/${path} declares a service outside <module>/ports/, where its contract would not be looked for`,
+      ]);
+    }
+    // The tree's own files of those names declare none.
+    const files = filesUnder(SCRIPTING_SRC);
+    expect(
+      files
+        .filter(
+          (file) =>
+            file.path.startsWith(`${SCRIPTING_SRC}/pullzone/`) &&
+            !isTest(file.path) &&
+            DECLARES_SERVICE.test(code(file)),
+        )
+        .map((file) => file.path)
+        .sort(),
+    ).toEqual([
+      `${SCRIPTING_SRC}/pullzone/ports/pull-zone-hostnames.ts`,
+      zonesPort,
+    ]);
+  });
+});
+
 describe("scriptingRule", () => {
   const at = (path: string, source: string) =>
     planted(`${SCRIPTING_SRC}/${path}`, source);
@@ -2076,6 +2263,11 @@ describe("scriptingRule", () => {
         at(
           "script/ports/repository.ts",
           `import { Context } from "effect";\nimport { script } from "../domain/script.ts";\nimport { ApiFailure } from "@bunny.net/effect-kit/api";\nexport const x = [Context, script, ApiFailure];`,
+        ),
+        // A port of one module of the scripting model names another module's domain, and the kit's main entry.
+        at(
+          "release/ports/repository.ts",
+          `import type { ScriptId } from "../../script/domain/script.ts";\nimport type { ProcessNotStarted } from "@bunny.net/effect-kit";\nexport type X = [ScriptId, ProcessNotStarted];`,
         ),
         at(
           "script/usecases/show.ts",
@@ -2150,6 +2342,26 @@ describe("scriptingRule", () => {
       "script/ports/repository.ts",
       `import { memory } from "../adapters/memory.ts";\nexport const x = memory;`,
       "a ports file imports the adapter ../adapters/memory.ts",
+    ],
+    [
+      "storage/ports/local-assets.ts",
+      `import type { AssetsDirectory } from "../usecases/judged-directory.ts";\nexport type X = AssetsDirectory;`,
+      "a ports file imports ../usecases/judged-directory.ts, which is neither effect, the kit nor a domain file",
+    ],
+    [
+      "script/ports/repository.ts",
+      `import { show } from "../usecases/show.ts";\nexport const x = show;`,
+      "a ports file imports ../usecases/show.ts, which is neither effect, the kit nor a domain file",
+    ],
+    [
+      "script/ports/repository.ts",
+      `import type { Other } from "./other.ts";\nexport type X = Other;`,
+      "a ports file imports ./other.ts, which is neither effect, the kit nor a domain file",
+    ],
+    [
+      "pullzone/ports/pull-zones.ts",
+      `import { fixedAccount } from "@bunny.net/effect-kit/testing";\nexport const x = fixedAccount;`,
+      "a ports file imports @bunny.net/effect-kit/testing, which is neither effect, the kit nor a domain file",
     ],
     [
       "pullzone/domain/hostname.ts",
@@ -2281,6 +2493,57 @@ describe("scriptingRule", () => {
       "pullzone/usecases/hostnames.ts",
       `import { ownsName } from "@bunny.net/scripting/storage";\nexport const x = ownsName;`,
       "the pull-zone context imports @bunny.net/scripting/storage, another module of the package",
+    ],
+    // The files of `PullZones`, each under the way it could reach out: a storage zone's id and a script's id cross as the context's own brands, and the rules' codes as plain numbers.
+    [
+      "pullzone/domain/pull-zone.ts",
+      `import type { StorageZoneId } from "../../storage/domain/storage-zone.ts";\nexport type Origin = StorageZoneId;`,
+      "the pull-zone context imports ../../storage/domain/storage-zone.ts, another module of the package",
+    ],
+    [
+      "pullzone/domain/script-rule.ts",
+      `import type { ScriptId } from "../../script/domain/script.ts";\nexport type Runs = ScriptId;`,
+      "the pull-zone context imports ../../script/domain/script.ts, another module of the package",
+    ],
+    [
+      "pullzone/domain/script-rule.ts",
+      `import type { EdgeRuleV2Model } from "@bunny.net/api-client-effect-core";\nexport type Rule = typeof EdgeRuleV2Model.Type;`,
+      "a domain file imports @bunny.net/api-client-effect-core",
+    ],
+    [
+      "pullzone/domain/pull-zone.ts",
+      `import type { RemoteFailure } from "@bunny.net/effect-kit/api";\nexport type Cause = RemoteFailure;`,
+      "a domain file imports @bunny.net/effect-kit/api",
+    ],
+    [
+      "pullzone/ports/pull-zones.ts",
+      `import type { PullZoneModel } from "@bunny.net/api-client-effect-core";\nexport type Zone = typeof PullZoneModel.Type;`,
+      "a ports file imports @bunny.net/api-client-effect-core",
+    ],
+    [
+      "pullzone/usecases/carry-out-pull-zone.ts",
+      `import { corePullZones } from "../adapters/core-pull-zones.ts";\nexport const x = corePullZones;`,
+      "a usecases file imports the adapter ../adapters/core-pull-zones.ts",
+    ],
+    [
+      "pullzone/usecases/create-pull-zone.ts",
+      `import { createStorageZone } from "@bunny.net/scripting/storage";\nexport const x = createStorageZone;`,
+      "the pull-zone context imports @bunny.net/scripting/storage, another module of the package",
+    ],
+    [
+      "pullzone/usecases/plan-pull-zone.ts",
+      `import { PlannedSync } from "../../storage/usecases/plan-zone-sync.ts";\nexport const x = PlannedSync;`,
+      "the pull-zone context imports ../../storage/usecases/plan-zone-sync.ts, another module of the package",
+    ],
+    [
+      "pullzone/adapters/core-pull-zones.ts",
+      `import { StorageCoreApi } from "../../storage/adapters/core-api.ts";\nexport const x = StorageCoreApi;`,
+      "the pull-zone context imports ../../storage/adapters/core-api.ts, another module of the package",
+    ],
+    [
+      "pullzone/adapters/core-pull-zones.ts",
+      `import type { Script } from "../../script/domain/script.ts";\nexport type Runs = Script;`,
+      "the pull-zone context imports ../../script/domain/script.ts, another module of the package",
     ],
     [
       "script/domain/script.ts",
@@ -2819,14 +3082,243 @@ describe("portContractRule, a port tested over a listener of its own", () => {
     ).toContain("against the HTTP adapter on both mounts");
   });
 
-  test("the list names the storage port, with the helper that builds its adapter over the storage listener", () => {
+  test("the list names the two storage ports, each with the helper that builds its adapter over the storage listener", () => {
     expect(LISTENER_PORTS).toEqual([
       {
         port: `${SCRIPTING_SRC}/storage/ports/stored-assets.ts`,
         names: ["storedAssetsOverListener"],
         label: "over the storage listener",
       },
+      {
+        port: `${SCRIPTING_SRC}/storage/ports/zone-marker.ts`,
+        names: ["zoneMarkerOverListener"],
+        label: "over the storage listener",
+      },
     ]);
+  });
+
+  test("each listed port's adapter and helper are there: the adapter under the name the rule derives, the helper exported by the loopback helper's file", () => {
+    const files = filesUnder(SCRIPTING_SRC);
+    const helper = files.find((file) => file.path === SCRIPTING_STORAGE_HELPER);
+    for (const entry of LISTENER_PORTS) {
+      const stem = posix.basename(entry.port, ".ts");
+      const adapter = `${SCRIPTING_SRC}/storage/adapters/http-${stem}.ts`;
+      expect([adapter, files.some((file) => file.path === adapter)]).toEqual([
+        adapter,
+        true,
+      ]);
+      for (const name of entry.names) {
+        expect([
+          name,
+          new RegExp(`\\bexport const ${name}\\b`).test(helper?.source ?? ""),
+        ]).toEqual([name, true]);
+      }
+    }
+  });
+
+  test("the marker's port fails the rule without its run over the listener, and with a helper of another name", () => {
+    const zonePort = `${SCRIPTING_SRC}/storage/ports/zone-marker.ts`;
+    const zoneRun = `${SCRIPTING_SRC}/storage/ports/zone-marker.contract.test.ts`;
+    const files = filesUnder(SCRIPTING_SRC).filter(
+      (file) =>
+        file.path === zonePort ||
+        file.path ===
+          `${SCRIPTING_SRC}/storage/ports/zone-marker.contract.ts` ||
+        file.path === `${SCRIPTING_SRC}/storage/adapters/http-zone-marker.ts`,
+    );
+    expect(files).toHaveLength(3);
+    const entry = LISTENER_PORTS.filter((one) => one.port === zonePort);
+    const withRun = (source: string) =>
+      portContractRule(
+        [...files, planted(zoneRun, source)],
+        [],
+        [],
+        entry,
+      ).join("\n");
+    // The control: both runs, by the helper named.
+    expect(
+      withRun(
+        `runContract(zoneMarkerContract, {\n  "in memory": memoryStoredAssets(state).marker,\n  "over the storage listener": zoneMarkerOverListener(),\n});`,
+      ),
+    ).toBe("");
+    expect(
+      withRun(
+        `runContract(zoneMarkerContract, { "in memory": memoryStoredAssets(state).marker });`,
+      ),
+    ).toContain('does not run the contract under "over the storage listener"');
+    expect(
+      withRun(
+        `runContract(zoneMarkerContract, {\n  "in memory": memoryStoredAssets(state).marker,\n  "over the storage listener": storedAssetsOverListener(),\n});`,
+      ),
+    ).toContain(
+      "does not run the contract on what zoneMarkerOverListener builds",
+    );
+  });
+});
+
+describe("portContractRule, the storage context's port that speaks to the API", () => {
+  const zonesPort = `${SCRIPTING_SRC}/storage/ports/storage-zones.ts`;
+  const zonesRun = `${SCRIPTING_SRC}/storage/ports/storage-zones.contract.test.ts`;
+
+  test("StorageZones is on neither list: its adapter speaks to the account's API, so it owes the run on both mounts of the fake API", () => {
+    expect(HOST_PORTS.filter((entry) => entry.port === zonesPort)).toEqual([]);
+    expect(LISTENER_PORTS.filter((entry) => entry.port === zonesPort)).toEqual(
+      [],
+    );
+    // Its adapter is over the generated core client, and is not named as a storage host's is.
+    const files = filesUnder(SCRIPTING_SRC);
+    expect(
+      [
+        `${SCRIPTING_SRC}/storage/adapters/core-storage-zones.ts`,
+        `${SCRIPTING_SRC}/storage/adapters/http-storage-zones.ts`,
+      ].map((path) => files.some((file) => file.path === path)),
+    ).toEqual([true, false]);
+  });
+
+  test("its port fails the rule without the run over the fake API, on one mount only, and with no in-memory run", () => {
+    const files = filesUnder(SCRIPTING_SRC).filter(
+      (file) =>
+        file.path === zonesPort ||
+        file.path ===
+          `${SCRIPTING_SRC}/storage/ports/storage-zones.contract.ts`,
+    );
+    expect(files).toHaveLength(2);
+    const withRun = (source: string) =>
+      portContractRule(
+        [...files, planted(zonesRun, source)],
+        HOST_PORTS,
+        [],
+        LISTENER_PORTS,
+      ).join("\n");
+    const memory = `"in memory": memoryStorageZones(state).zones`;
+    const mounted = `...Object.fromEntries(MOUNTS.map((mount) => [mount, scriptingOverFake(mount)]))`;
+    // The control: in memory and on both mounts.
+    expect(
+      withRun(
+        `runContract(storageZonesContract, {\n  ${memory},\n  ${mounted},\n});`,
+      ),
+    ).toBe("");
+    expect(
+      withRun(`runContract(storageZonesContract, { ${memory} });`),
+    ).toContain(
+      "does not run the contract against the HTTP adapter on both mounts of the fake API",
+    );
+    expect(
+      withRun(
+        `runContract(storageZonesContract, {\n  ${memory},\n  "over a loopback socket": scriptingOverFake("over a loopback socket"),\n});`,
+      ),
+    ).toContain(
+      "does not run the contract against the HTTP adapter on both mounts of the fake API",
+    );
+    expect(
+      withRun(`runContract(storageZonesContract, {\n  ${mounted},\n});`),
+    ).toContain("does not run the contract against an in-memory adapter");
+    // The tree's own run is the one judged above, under the labels the others carry.
+    const run = filesUnder(SCRIPTING_SRC).find(
+      (file) => file.path === zonesRun,
+    );
+    expect(run?.source).toContain(`"in memory"`);
+    expect(run?.source).toContain("`the core API, $");
+  });
+});
+
+describe("accountContractRule", () => {
+  const contract = planted(
+    ACCOUNT_CONTRACT,
+    `export const accountContract = defineContract("Account", {});`,
+  );
+  const run = (source: string) => planted(ACCOUNT_RUN, source);
+  const both = `runContract(accountContract, {
+  "the test implementation": Effect.succeed(fixed),
+  "the live layer over a listener": Effect.succeed(live),
+});`;
+
+  test("passes with the contract run under both labels", () => {
+    expect(accountContractRule([contract, run(both)])).toEqual([]);
+  });
+
+  test("fails without the contract file, and with one that exports no contract", () => {
+    expect(accountContractRule([run(both)])).toEqual([
+      `${ACCOUNT_CONTRACT} is missing`,
+    ]);
+    expect(
+      accountContractRule([
+        planted(ACCOUNT_CONTRACT, `export const cases = {};`),
+        run(both),
+      ]),
+    ).toEqual([`${ACCOUNT_CONTRACT}: exports no contract`]);
+  });
+
+  test("fails without the run file, and with one that runs another contract or names this one without running it", () => {
+    const unrun = [`${ACCOUNT_RUN} does not run accountContract`];
+    expect(accountContractRule([contract])).toEqual(unrun);
+    expect(
+      accountContractRule([
+        contract,
+        run(both.replace("accountContract", "progressContract")),
+      ]),
+    ).toEqual(unrun);
+    expect(
+      accountContractRule([
+        contract,
+        run(`import { accountContract } from "./account.contract.ts";`),
+      ]),
+    ).toEqual(unrun);
+  });
+
+  test("fails a run that leaves out either label, or has its entry commented out in place", () => {
+    const fixedOnly = `runContract(accountContract, {
+  "the test implementation": Effect.succeed(fixed),
+});`;
+    const liveOnly = `runContract(accountContract, {
+  "the live layer over a listener": Effect.succeed(live),
+});`;
+    const commented = `runContract(accountContract, {
+  "the test implementation": Effect.succeed(fixed),
+  // "the live layer over a listener": Effect.succeed(live),
+});`;
+    const blocked = `runContract(accountContract, {
+  /* "the test implementation": Effect.succeed(fixed), */
+  "the live layer over a listener": Effect.succeed(live),
+});`;
+    const noLive = [
+      `${ACCOUNT_RUN} does not run the contract under "the live layer over a listener"`,
+    ];
+    const noFixed = [
+      `${ACCOUNT_RUN} does not run the contract under "the test implementation"`,
+    ];
+    expect(accountContractRule([contract, run(fixedOnly)])).toEqual(noLive);
+    expect(accountContractRule([contract, run(commented)])).toEqual(noLive);
+    expect(accountContractRule([contract, run(liveOnly)])).toEqual(noFixed);
+    expect(accountContractRule([contract, run(blocked)])).toEqual(noFixed);
+  });
+
+  test("a label named outside the call is not an entry of it", () => {
+    const elsewhere = `const labels = ["the live layer over a listener"];
+runContract(accountContract, {
+  "the test implementation": Effect.succeed(fixed),
+});`;
+    expect(accountContractRule([contract, run(elsewhere)])).toEqual([
+      `${ACCOUNT_RUN} does not run the contract under "the live layer over a listener"`,
+    ]);
+  });
+
+  test("the tree's two files fail it when either label is taken out of the real run", () => {
+    const files = filesUnder(`${KIT_SRC}/api`);
+    const real = files.find((file) => file.path === ACCOUNT_RUN);
+    if (real === undefined) throw new Error(`${ACCOUNT_RUN} is missing`);
+    for (const label of ACCOUNT_LABELS) {
+      // The label is in the real file, so taking it out is a change.
+      expect(real.source).toContain(JSON.stringify(label));
+      expect(
+        accountContractRule([
+          ...files.filter((file) => file.path !== ACCOUNT_RUN),
+          run(real.source.replace(JSON.stringify(label), `"another label"`)),
+        ]),
+      ).toEqual([
+        `${ACCOUNT_RUN} does not run the contract under ${JSON.stringify(label)}`,
+      ]);
+    }
   });
 });
 
@@ -2890,6 +3382,21 @@ describe("storageClientImporterRule", () => {
       "the storage context's other adapter",
       `${SCRIPTING_SRC}/storage/adapters/fs-local-assets.ts`,
       `import { segmentRefusal } from "${CLIENT}";\nexport const x = segmentRefusal;`,
+    ],
+    [
+      "the marker's adapter, which is built on the files' adapter and on no client",
+      `${SCRIPTING_SRC}/storage/adapters/http-zone-marker.ts`,
+      `import { make } from "${CLIENT}";\nexport const x = make;`,
+    ],
+    [
+      "the marker's adapter, for a type alone",
+      `${SCRIPTING_SRC}/storage/adapters/http-zone-marker.ts`,
+      `import type { DownloadFailure } from "${CLIENT}";\nexport type X = DownloadFailure;`,
+    ],
+    [
+      "the test of the marker's adapter",
+      `${SCRIPTING_SRC}/storage/adapters/http-zone-marker.test.ts`,
+      `import { StorageClientNotFound } from "${CLIENT}";\nexport const x = StorageClientNotFound;`,
     ],
     [
       "a test of the storage context that is not the adapter's",
@@ -2970,6 +3477,14 @@ describe("storageTestRule", () => {
         ),
       ),
     ).toEqual([]);
+    // The marker's adapter, built by the helper that is imported from the helper's file.
+    expect(
+      storageTestRule(
+        at(
+          `import { test } from "bun:test";\nimport { zoneMarkerOverListener } from "../../testing/storage.ts";\ntest("x", () => { void zoneMarkerOverListener(); });`,
+        ),
+      ),
+    ).toEqual([]);
   });
 
   test.each([
@@ -2980,6 +3495,26 @@ describe("storageTestRule", () => {
     [
       "the storage layer",
       `import { storageLayer } from "../live.ts";\nexport const x = (e: never) => storageLayer(e);`,
+    ],
+    [
+      "the marker's HTTP adapter",
+      `import { httpZoneMarker } from "./http-zone-marker.ts";\nexport const x = (e: never, h: never) => httpZoneMarker(e, h);`,
+    ],
+    [
+      "the marker's read on its own",
+      `import { markerRead } from "./http-stored-assets.ts";\nexport const x = (e: never, h: never) => markerRead(e, h);`,
+    ],
+    [
+      "the marker's write on its own",
+      `import { markerWrite } from "./http-stored-assets.ts";\nexport const x = (e: never, h: never) => markerWrite(e, h);`,
+    ],
+    [
+      "the marker's adapter under the helper's name, made by the test for itself",
+      `import { httpZoneMarker } from "./http-zone-marker.ts";\nconst zoneMarkerOverListener = (e: never, h: never) => httpZoneMarker(e, h);\nexport const x = (e: never, h: never) => zoneMarkerOverListener(e, h);`,
+    ],
+    [
+      "something of its own under the helper's name, which the listener rule would take for the helper's",
+      `const zoneMarkerOverListener = () => ownTransport();\nexport const x = zoneMarkerOverListener();`,
     ],
     [
       "a storage client",

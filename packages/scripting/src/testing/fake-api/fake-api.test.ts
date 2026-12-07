@@ -2,8 +2,22 @@ import { describe, expect, test } from "bun:test";
 import { effectTest, fakeApi } from "@bunny.net/effect-kit/testing";
 import { HttpClient, HttpClientRequest } from "@effect/platform";
 import { Effect } from "effect";
-import { createFakeApi, type FakeApi } from "./handler.ts";
-import { CANARY, DEFAULT_CODE, IDS } from "./seed.ts";
+import {
+  createFakeApi,
+  type FakeApi,
+  FROM_SPEC,
+  HAND_TYPED,
+  ZONE_INFERENCES,
+} from "./handler.ts";
+import {
+  ACCOUNT_ID,
+  CANARY,
+  DEFAULT_CODE,
+  IDS,
+  ZONE_PASSWORD_FORM,
+  zonePasswordOf,
+} from "./seed.ts";
+import { createFakeStorage } from "./storage.ts";
 
 const KEY = "test-key";
 
@@ -809,6 +823,667 @@ for (const [name, mount] of mounts) {
       }
     });
 
+    test("a storage zone is created: 201 with the zone, its own id and a password in the fake's one form, and the list and a read by its id answer it", async () => {
+      const { send, stop, fake } = start();
+      try {
+        const created = await send("POST", "/storagezone", {
+          Name: "fresh-zone",
+          Region: "NY",
+        });
+        const id = fake.state.nextId - 1;
+        const zone = {
+          Id: id,
+          Name: "fresh-zone",
+          Region: "NY",
+          Password: zonePasswordOf(id),
+          Deleted: false,
+          PullZones: [],
+        };
+        expect(created).toEqual({
+          status: 201,
+          body: zone,
+          contentType: "application/json; charset=utf-8",
+        });
+        expect(id).not.toBe(IDS.storageZone);
+        expect((await send("GET", `/storagezone/${id}`)).body).toEqual(zone);
+        // The list answers every zone, and a search the ones whose name holds the text.
+        expect((await send("GET", "/storagezone")).body).toMatchObject([
+          { Name: "assets" },
+          { Name: "fresh-zone" },
+        ]);
+        expect((await send("GET", "/storagezone?search=fresh")).body).toEqual([
+          zone,
+        ]);
+        expect((await send("GET", "/storagezone?search=absent")).body).toEqual(
+          [],
+        );
+        // An id no zone has: the 404 the spec declares, with no body.
+        expect(await send("GET", "/storagezone/7999")).toEqual({
+          status: 404,
+          body: null,
+          contentType: null,
+        });
+      } finally {
+        stop();
+      }
+    });
+
+    test("a pull zone is created: 201 with no body, and the list answers it under its own id with the origin sent and a system hostname in the seeded zones' form", async () => {
+      const { send, stop, fake } = start();
+      try {
+        const created = await send("POST", "/pullzone", {
+          Name: "fresh-pull-zone",
+          OriginType: 2,
+          StorageZoneId: IDS.storageZone,
+        });
+        expect(created).toEqual({ status: 201, body: null, contentType: null });
+        const id = fake.state.nextId - 2;
+        const zone = {
+          Id: id,
+          Name: "fresh-pull-zone",
+          OriginUrl: "",
+          Enabled: true,
+          OriginType: 2,
+          StorageZoneId: IDS.storageZone,
+          Hostnames: [
+            {
+              Id: id + 1,
+              Value: "fresh-pull-zone.b-cdn.test",
+              ForceSSL: false,
+              IsSystemHostname: true,
+              IsManagedHostname: false,
+              HasCertificate: true,
+              Certificate: null,
+              CertificateKey: null,
+              CertificateKeyType: 0,
+              CertificateProvisionType: 4,
+            },
+          ],
+        };
+        expect((await send("GET", `/pullzone/${id}`)).body).toEqual(zone);
+        // The list answers every zone as an array, and a search the ones whose name holds the text.
+        // The cast hides that a body is `unknown`, whatever JSON came: it says the list is an array of objects with a name, and the comparison below fails on anything else.
+        const all = (await send("GET", "/pullzone")).body as Array<{
+          Name: string;
+        }>;
+        expect(all.map((one) => one.Name)).toEqual([
+          "alpha-zone",
+          "beta-zone-a",
+          "beta-zone-b",
+          "stray-zone",
+          "fresh-pull-zone",
+        ]);
+        expect((await send("GET", "/pullzone?search=fresh-pull")).body).toEqual(
+          [zone],
+        );
+        expect((await send("GET", "/pullzone?search=absent")).body).toEqual([]);
+        // The storage zone lists the pull zone that serves from it, beside the seeded one.
+        expect(
+          (await send("GET", `/storagezone/${IDS.storageZone}`)).body,
+        ).toMatchObject({
+          PullZones: [
+            { Id: IDS.strayZone, Name: "stray-zone" },
+            { Id: id, Name: "fresh-pull-zone" },
+          ],
+        });
+        // An origin type sent without a storage zone is kept as sent, and so is neither.
+        await send("POST", "/pullzone", { Name: "typed-only", OriginType: 2 });
+        await send("POST", "/pullzone", { Name: "plain" });
+        // The two casts hide that a body is `unknown`: each says a search answers an array, of which the first entry is taken. What an entry holds is left unknown, and asserted below.
+        const [typed, plain] = (
+          (await send("GET", "/pullzone?search=typed-only")).body as unknown[]
+        ).concat(
+          (await send("GET", "/pullzone?search=plain")).body as unknown[],
+        );
+        expect(typed).toMatchObject({ Name: "typed-only", OriginType: 2 });
+        expect(typed).not.toHaveProperty("StorageZoneId");
+        expect(plain).not.toHaveProperty("OriginType");
+        expect(plain).not.toHaveProperty("StorageZoneId");
+      } finally {
+        stop();
+      }
+    });
+
+    test("a pull zone is updated: 200 with the zone, which keeps the origin type beside the storage zone's id, each only as sent; a seeded zone states neither before", async () => {
+      const { send, stop, fake } = start();
+      try {
+        const path = `/pullzone/${IDS.alphaZone}`;
+        // The cast hides that a body is `unknown`: it says a zone's read answers an object, so that it can be spread below. No key of it is claimed.
+        const before = (await send("GET", path)).body as Record<
+          string,
+          unknown
+        >;
+        expect(before).not.toHaveProperty("OriginType");
+        expect(before).not.toHaveProperty("StorageZoneId");
+        expect(before).not.toHaveProperty("EdgeRules");
+        const updated = await send("POST", path, {
+          OriginType: 2,
+          StorageZoneId: IDS.storageZone,
+        });
+        expect(updated).toEqual({
+          status: 200,
+          body: { ...before, OriginType: 2, StorageZoneId: IDS.storageZone },
+          contentType: "application/json; charset=utf-8",
+        });
+        expect((await send("GET", path)).body).toEqual(updated.body);
+        // The type alone changes the type alone: the id is the one held.
+        expect(
+          (await send("POST", path, { OriginType: 4 })).body,
+        ).toMatchObject({ OriginType: 4, StorageZoneId: IDS.storageZone });
+        // A body that names neither changes neither.
+        expect((await send("POST", path, { Name: "ignored" })).body).toEqual({
+          ...before,
+          OriginType: 4,
+          StorageZoneId: IDS.storageZone,
+        });
+        expect(fake.state.pullZones.get(IDS.alphaZone)?.Name).toBe(
+          "alpha-zone",
+        );
+      } finally {
+        stop();
+      }
+    });
+
+    test("an edge rule is added under a Guid of the fake's own, and updated in place by that Guid: 201 with no body both times, and the zone's read shows the rules", async () => {
+      const { send, stop } = start();
+      try {
+        const path = `/pullzone/${IDS.strayZone}`;
+        const rule = {
+          ActionType: 21,
+          ActionParameter1: "1001",
+          ActionParameter2: "alpha-standalone",
+          Triggers: [
+            { Type: 8, PatternMatches: ["404"], PatternMatchingType: 0 },
+          ],
+          ExtraActions: [{ ActionType: 24 }],
+          TriggerMatchingType: 0,
+          Description: "",
+          Enabled: true,
+        };
+        const second = {
+          ...rule,
+          Triggers: [
+            { Type: 9, PatternMatches: ["POST"], PatternMatchingType: 0 },
+          ],
+        };
+        const rules = `${path}/edgerules/addOrUpdate`;
+        const bare = { status: 201, body: null, contentType: null };
+        expect(await send("POST", rules, rule)).toEqual(bare);
+        expect(await send("POST", rules, second)).toEqual(bare);
+        // The cast hides that a body is `unknown`: it says the zone's read holds its rules as an array. A read with none answers `undefined`, which the comparisons below fail on.
+        const read = async () =>
+          ((await send("GET", path)).body as { EdgeRules: unknown[] })
+            .EdgeRules;
+        // The cast hides what a rule holds: it says each has a Guid that is text, which the pattern below then holds the first to.
+        const [first, other] = (await read()) as Array<{ Guid: string }>;
+        expect(first?.Guid).toMatch(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+        );
+        expect(other?.Guid).not.toBe(first?.Guid);
+        expect(await read()).toEqual([
+          { ...rule, Guid: first?.Guid },
+          { ...second, Guid: other?.Guid },
+        ]);
+        const changed = {
+          ...rule,
+          Guid: first?.Guid,
+          ActionParameter1: "1002",
+          ActionParameter2: "beta-middleware",
+        };
+        expect(await send("POST", rules, changed)).toEqual(bare);
+        // In place: the same Guid, the same position, and the other rule as it was.
+        expect(await read()).toEqual([
+          changed,
+          { ...second, Guid: other?.Guid },
+        ]);
+      } finally {
+        stop();
+      }
+    });
+
+    describe("what the storage-zone and pull-zone routes answer that no recording and no spec says", () => {
+      /** The seeded zone, marked deleted as the API marks one. */
+      const markDeleted = (fake: FakeApi): void => {
+        for (const zone of fake.state.storageZones) zone.Deleted = true;
+      };
+
+      /** A pull zone to add, serving from the seeded storage zone. Invented names. */
+      const ADD = {
+        Name: "fresh-pull-zone",
+        OriginType: 2,
+        StorageZoneId: IDS.storageZone,
+      };
+      /** The update that makes a zone serve from the seeded storage zone. */
+      const SERVE = { OriginType: 2, StorageZoneId: IDS.storageZone };
+      /** An edge rule the spec describes. */
+      const RULE = {
+        ActionType: 21,
+        ActionParameter1: "1001",
+        ActionParameter2: "alpha-standalone",
+        Triggers: [
+          { Type: 8, PatternMatches: ["404"], PatternMatchingType: 0 },
+        ],
+        ExtraActions: [{ ActionType: 24 }],
+        TriggerMatchingType: 0,
+        Description: "",
+        Enabled: true,
+      };
+
+      /** One test to each line of the list: a line with none does not compile, and one that is not on the list fails below. */
+      const HELD: Record<
+        (typeof ZONE_INFERENCES)[number],
+        (fake: FakeApi, send: Send) => Promise<void>
+      > = {
+        "a key the fake does not accept answers 401 on the three routes, with the body recorded on a pull-zone read":
+          async (fake, send) => {
+            const recorded = (
+              await send(
+                "GET",
+                `/pullzone/${IDS.alphaZone}`,
+                undefined,
+                "other",
+              )
+            ).body;
+            expect(recorded).toEqual({
+              Message: "Authorization has been denied for this request.",
+            });
+            for (const [method, path, body] of [
+              ["GET", "/storagezone", undefined],
+              ["GET", `/storagezone/${IDS.storageZone}`, undefined],
+              ["POST", "/storagezone", { Name: "fresh-zone", Region: "DE" }],
+            ] as const) {
+              for (const key of ["other", null]) {
+                const refused = await send(method, path, body, key);
+                expect(refused.status).toBe(401);
+                expect(refused.body).toEqual(recorded);
+              }
+            }
+            // Nothing was created by the refused add.
+            expect(fake.state.storageZones).toHaveLength(1);
+          },
+        "GET /storagezone lists a zone marked deleted, with Deleted: true":
+          async (fake, send) => {
+            // The control: the zone is listed before, and not marked.
+            expect((await send("GET", "/storagezone")).body).toMatchObject([
+              { Id: IDS.storageZone, Deleted: false },
+            ]);
+            markDeleted(fake);
+            for (const path of [
+              "/storagezone",
+              "/storagezone?search=assets",
+              "/storagezone?includeDeleted=false",
+            ]) {
+              expect((await send("GET", path)).body).toMatchObject([
+                { Id: IDS.storageZone, Name: "assets", Deleted: true },
+              ]);
+            }
+          },
+        "GET /storagezone/{id} of a zone marked deleted answers 200 with Deleted: true":
+          async (fake, send) => {
+            markDeleted(fake);
+            const read = await send("GET", `/storagezone/${IDS.storageZone}`);
+            expect(read.status).toBe(200);
+            expect(read.body).toMatchObject({
+              Id: IDS.storageZone,
+              Name: "assets",
+              Deleted: true,
+            });
+          },
+        "POST /storagezone with a name in use answers 400 with the error key storagezone.name_taken":
+          async (fake, send) => {
+            const taken = {
+              status: 400,
+              body: {
+                ErrorKey: "storagezone.name_taken",
+                Field: "Name",
+                Message: "The storage zone name is already taken.",
+              },
+              contentType: "application/json; charset=utf-8",
+            };
+            const add = { Name: "assets", Region: "DE" };
+            expect(await send("POST", "/storagezone", add)).toEqual(taken);
+            // A zone marked deleted still holds its name.
+            markDeleted(fake);
+            expect(await send("POST", "/storagezone", add)).toEqual(taken);
+            expect(fake.state.storageZones).toHaveLength(1);
+            // The control: a name in other letter case is another name, and is created.
+            expect(
+              (await send("POST", "/storagezone", { ...add, Name: "Assets" }))
+                .status,
+            ).toBe(201);
+          },
+        "POST /storagezone without a name or a region answers 400 with the error key storagezone.invalid":
+          async (fake, send) => {
+            for (const [body, field] of [
+              [{ Region: "DE" }, "Name"],
+              [{ Name: "", Region: "DE" }, "Name"],
+              [{ Name: 7, Region: "DE" }, "Name"],
+              [{ Name: "fresh-zone" }, "Region"],
+              [{ Name: "fresh-zone", Region: "" }, "Region"],
+              [{}, "Name"],
+            ] as const) {
+              const refused = await send("POST", "/storagezone", body);
+              expect(refused.status).toBe(400);
+              expect(refused.body).toMatchObject({
+                ErrorKey: "storagezone.invalid",
+                Field: field,
+              });
+            }
+            expect(fake.state.storageZones).toHaveLength(1);
+          },
+        "a key the fake does not accept answers 401 on the four pull-zone routes, with the body recorded on a pull-zone read":
+          async (fake, send) => {
+            const recorded = {
+              Message: "Authorization has been denied for this request.",
+            };
+            const zones = fake.state.pullZones.size;
+            for (const [method, path, body] of [
+              ["GET", "/pullzone", undefined],
+              ["POST", "/pullzone", ADD],
+              ["POST", `/pullzone/${IDS.strayZone}`, SERVE],
+              [
+                "POST",
+                `/pullzone/${IDS.strayZone}/edgerules/addOrUpdate`,
+                RULE,
+              ],
+            ] as const) {
+              for (const key of ["other", null]) {
+                const refused = await send(method, path, body, key);
+                expect(refused.status).toBe(401);
+                expect(refused.body).toEqual(recorded);
+              }
+            }
+            // Nothing was written by a refused request.
+            expect(fake.state.pullZones.size).toBe(zones);
+            expect(fake.state.pullZones.get(IDS.strayZone)).not.toHaveProperty(
+              "EdgeRules",
+            );
+          },
+        "POST /pullzone with a name in use answers 400 with the error key pullzone.name_taken":
+          async (fake, send) => {
+            const zones = fake.state.pullZones.size;
+            expect(
+              await send("POST", "/pullzone", { ...ADD, Name: "stray-zone" }),
+            ).toEqual({
+              status: 400,
+              body: {
+                ErrorKey: "pullzone.name_taken",
+                Field: "Name",
+                Message: "The pull zone name is already taken.",
+              },
+              contentType: "application/json; charset=utf-8",
+            });
+            expect(fake.state.pullZones.size).toBe(zones);
+            // The control: a name in other letter case is another name, and is created.
+            expect(
+              (await send("POST", "/pullzone", { ...ADD, Name: "Stray-zone" }))
+                .status,
+            ).toBe(201);
+          },
+        "POST /pullzone and POST /pullzone/{id} with a storage zone id that is not there answer 400 with the error key pullzone.storagezone_not_found":
+          async (fake, send) => {
+            const zones = fake.state.pullZones.size;
+            const elsewhere = {
+              ...SERVE,
+              StorageZoneId: IDS.storageZone + 900,
+            };
+            const refused = {
+              status: 400,
+              body: {
+                ErrorKey: "pullzone.storagezone_not_found",
+                Field: "StorageZoneId",
+                Message: "The requested storage zone was not found.",
+              },
+              contentType: "application/json; charset=utf-8",
+            };
+            expect(
+              await send("POST", "/pullzone", { ...ADD, ...elsewhere }),
+            ).toEqual(refused);
+            expect(
+              await send("POST", `/pullzone/${IDS.strayZone}`, elsewhere),
+            ).toEqual(refused);
+            expect(fake.state.pullZones.size).toBe(zones);
+            const stray = fake.state.pullZones.get(IDS.strayZone);
+            expect(stray).not.toHaveProperty("StorageZoneId");
+            expect(stray).not.toHaveProperty("OriginType");
+            // The control: the storage zone that is there is accepted by both.
+            expect((await send("POST", "/pullzone", ADD)).status).toBe(201);
+            expect(
+              (await send("POST", `/pullzone/${IDS.strayZone}`, SERVE)).status,
+            ).toBe(200);
+          },
+        "POST /pullzone without a name, and a rule that is not one the spec describes, answer 400 with the error key pullzone.invalid":
+          async (fake, send) => {
+            const zones = fake.state.pullZones.size;
+            for (const body of [SERVE, { ...ADD, Name: "" }, { Name: 7 }, {}]) {
+              const refused = await send("POST", "/pullzone", body);
+              expect(refused.status).toBe(400);
+              expect(refused.body).toMatchObject({
+                ErrorKey: "pullzone.invalid",
+                Field: "Name",
+              });
+            }
+            expect(fake.state.pullZones.size).toBe(zones);
+            const rules = `/pullzone/${IDS.strayZone}/edgerules/addOrUpdate`;
+            for (const body of [
+              { ...RULE, ActionType: 99 },
+              { ...RULE, Triggers: "404" },
+              { ...RULE, Unknown: true },
+              [RULE],
+            ]) {
+              const refused = await send("POST", rules, body);
+              expect(refused.status).toBe(400);
+              expect(refused.body).toMatchObject({
+                ErrorKey: "pullzone.invalid",
+                Field: "EdgeRule",
+              });
+            }
+            expect(fake.state.pullZones.get(IDS.strayZone)).not.toHaveProperty(
+              "EdgeRules",
+            );
+          },
+        "POST /pullzone/{id} and the rule add on a zone that is not there answer 404 with the recorded key pullZone.not_found":
+          async (_fake, send) => {
+            const recorded = await send("GET", "/pullzone/2999");
+            expect(recorded.status).toBe(404);
+            expect(recorded.body).toEqual({
+              ErrorKey: "pullZone.not_found",
+              Field: "PullZone",
+              Message: "The requested Pull Zone was not found",
+            });
+            expect(await send("POST", "/pullzone/2999", SERVE)).toEqual(
+              recorded,
+            );
+            expect(
+              await send("POST", "/pullzone/2999/edgerules/addOrUpdate", RULE),
+            ).toEqual(recorded);
+          },
+        "a rule update with a Guid the zone does not have answers 404 with the error key pullzone.edgerule_not_found":
+          async (fake, send) => {
+            const rules = `/pullzone/${IDS.strayZone}/edgerules/addOrUpdate`;
+            expect((await send("POST", rules, RULE)).status).toBe(201);
+            const before = structuredClone(
+              fake.state.pullZones.get(IDS.strayZone)?.EdgeRules,
+            );
+            expect(before).toHaveLength(1);
+            expect(
+              await send("POST", rules, {
+                ...RULE,
+                Guid: "00000000-0000-4000-8000-00000000ffff",
+              }),
+            ).toEqual({
+              status: 404,
+              body: {
+                ErrorKey: "pullzone.edgerule_not_found",
+                Field: "Guid",
+                Message: "The requested edge rule was not found",
+              },
+              contentType: "application/json; charset=utf-8",
+            });
+            // A rule of another zone is not this zone's.
+            expect(
+              (
+                await send(
+                  "POST",
+                  `/pullzone/${IDS.alphaZone}/edgerules/addOrUpdate`,
+                  { ...RULE, Guid: before?.[0]?.Guid },
+                )
+              ).status,
+            ).toBe(404);
+            expect(fake.state.pullZones.get(IDS.strayZone)?.EdgeRules).toEqual(
+              before,
+            );
+          },
+        "an update of a rule marked read-only answers 400 with the error key pullzone.edgerule_readonly":
+          async (fake, send) => {
+            const rules = `/pullzone/${IDS.strayZone}/edgerules/addOrUpdate`;
+            await send("POST", rules, RULE);
+            const zone = fake.state.pullZones.get(IDS.strayZone);
+            const [held] = zone?.EdgeRules ?? [];
+            if (zone === undefined || held === undefined) {
+              throw new Error("the rule was not added");
+            }
+            const update = {
+              ...RULE,
+              Guid: held.Guid,
+              ActionParameter2: "new",
+            };
+            // The control: the same update of a rule that is not marked is accepted.
+            expect((await send("POST", rules, update)).status).toBe(201);
+            zone.EdgeRules = (zone.EdgeRules ?? []).map((rule) => ({
+              ...rule,
+              ReadOnly: true,
+            }));
+            const marked = structuredClone(zone.EdgeRules);
+            expect(marked).toMatchObject([
+              { Guid: held.Guid, ActionParameter2: "new", ReadOnly: true },
+            ]);
+            expect(
+              await send("POST", rules, { ...update, ActionParameter2: "x" }),
+            ).toEqual({
+              status: 400,
+              body: {
+                ErrorKey: "pullzone.edgerule_readonly",
+                Field: "Guid",
+                Message: "The edge rule is read-only.",
+              },
+              contentType: "application/json; charset=utf-8",
+            });
+            expect(zone.EdgeRules).toEqual(marked);
+          },
+        "the 201 of POST /pullzone and of the rule add carry no body; a fault sends one":
+          async (fake, send) => {
+            const rules = `/pullzone/${IDS.strayZone}/edgerules/addOrUpdate`;
+            const bare = { status: 201, body: null, contentType: null };
+            expect(await send("POST", "/pullzone", ADD)).toEqual(bare);
+            expect(await send("POST", rules, RULE)).toEqual(bare);
+            // With its `Guid`, the same route updates, and answers the same.
+            const guid = fake.state.pullZones.get(IDS.strayZone)?.EdgeRules?.[0]
+              ?.Guid;
+            expect(await send("POST", rules, { ...RULE, Guid: guid })).toEqual(
+              bare,
+            );
+            fake.faults.push(
+              {
+                method: "POST",
+                path: "/pullzone",
+                status: 201,
+                body: { Id: 9100, Name: "from-a-fault" },
+              },
+              { method: "POST", path: rules, status: 201, body: RULE },
+            );
+            expect(
+              (await send("POST", "/pullzone", { ...ADD, Name: "another" }))
+                .body,
+            ).toEqual({ Id: 9100, Name: "from-a-fault" });
+            expect((await send("POST", rules, RULE)).body).toEqual(RULE);
+          },
+        "a storage zone answers with the pull zones that serve from it: one repointed to another storage zone leaves the first one's list and joins the second's":
+          async (fake, send) => {
+            const stray = { Id: IDS.strayZone, Name: "stray-zone" };
+            const listOf = async (id: number) =>
+              (await send("GET", `/storagezone/${id}`)).body;
+            await send("POST", "/storagezone", {
+              Name: "second-zone",
+              Region: "DE",
+            });
+            const second = fake.state.storageZones.find(
+              (zone) => zone.Name === "second-zone",
+            )?.Id;
+            if (second === undefined) {
+              throw new Error("the second storage zone was not created");
+            }
+            // The control: before, the seeded zone lists it and the new one lists nothing.
+            expect(await listOf(IDS.storageZone)).toMatchObject({
+              PullZones: [stray],
+            });
+            expect(await listOf(second)).toMatchObject({ PullZones: [] });
+            const repointed = await send("POST", `/pullzone/${IDS.strayZone}`, {
+              OriginType: 2,
+              StorageZoneId: second,
+            });
+            expect(repointed.status).toBe(200);
+            expect(await listOf(IDS.storageZone)).toMatchObject({
+              PullZones: [],
+            });
+            expect(await listOf(second)).toMatchObject({ PullZones: [stray] });
+            // Pointed at the zone it already serves from, it is listed once.
+            await send("POST", `/pullzone/${IDS.strayZone}`, {
+              OriginType: 2,
+              StorageZoneId: second,
+            });
+            expect(await listOf(second)).toMatchObject({ PullZones: [stray] });
+          },
+      };
+
+      test("the list names exactly what is held here", () => {
+        expect(Object.keys(HELD).sort()).toEqual([...ZONE_INFERENCES].sort());
+        expect(new Set(ZONE_INFERENCES).size).toBe(ZONE_INFERENCES.length);
+      });
+
+      for (const inference of ZONE_INFERENCES) {
+        test(inference, async () => {
+          const { send, stop, fake } = start();
+          try {
+            await HELD[inference](fake, send);
+          } finally {
+            stop();
+          }
+        });
+      }
+    });
+
+    test("GET /user answers the seeded account's id and no other field; a key the fake does not accept is answered its usual 401", async () => {
+      const { send, stop, fake } = start();
+      try {
+        const answered = await send("GET", "/user");
+        expect(answered).toEqual({
+          status: 200,
+          body: { AccountId: ACCOUNT_ID },
+          contentType: "application/json; charset=utf-8",
+        });
+        // The id is the state's: a test that needs another account sets it.
+        fake.state.accountId = "another-account";
+        expect((await send("GET", "/user")).body).toEqual({
+          AccountId: "another-account",
+        });
+        for (const key of ["other", null]) {
+          const refused = await send("GET", "/user", undefined, key);
+          expect(refused.status).toBe(401);
+          // Not Core's recorded sentence: nothing was recorded for this route, so it gets the fake's default.
+          expect(refused.body).toEqual({
+            ErrorKey: "authentication.failed",
+            Field: null,
+            Message: "Authentication is required.",
+          });
+        }
+        // Only a GET is served.
+        expect((await send("POST", "/user", {})).status).toBe(501);
+      } finally {
+        stop();
+      }
+    });
+
     test("the seed carries the canaries a leak test needs", async () => {
       const { send, stop } = start();
       try {
@@ -826,6 +1501,106 @@ for (const [name, mount] of mounts) {
     });
   });
 }
+
+describe("the storage-zone routes and the fake storage host", () => {
+  const KEYED = { AccessKey: KEY, "content-type": "application/json" };
+  const add = (fake: FakeApi, name: string) =>
+    fake.handle(
+      new Request("http://fake.test/storagezone", {
+        method: "POST",
+        headers: KEYED,
+        body: JSON.stringify({ Name: name, Region: "DE" }),
+      }),
+    );
+
+  test("the routes no recording ties are the seven written from the generated client and the one typed by hand, and nothing else is", () => {
+    expect([...FROM_SPEC].sort()).toEqual([
+      "GET /pullzone",
+      "GET /storagezone",
+      "GET /storagezone/{id}",
+      "GET /user",
+      "POST /pullzone",
+      "POST /pullzone/{id}",
+      "POST /pullzone/{id}/edgerules/addOrUpdate",
+      "POST /storagezone",
+    ]);
+    expect([...HAND_TYPED]).toEqual(["GET /user"]);
+  });
+
+  test("a zone the fake creates is in the storage host's store it was made with: under its name, with its id, its password and its region, and no file", async () => {
+    const storage = createFakeStorage();
+    const fake = createFakeApi({ validKeys: [KEY], storage: storage.state });
+    expect((await add(fake, "fresh-zone")).status).toBe(201);
+    const created = fake.state.storageZones.at(-1);
+    if (created === undefined) throw new Error("the fake holds no zone");
+    expect(created.Name).toBe("fresh-zone");
+    const held = storage.state.zones.get("fresh-zone");
+    expect(held).toEqual({
+      id: created.Id,
+      password: created.Password,
+      region: "DE",
+      deleted: false,
+      files: new Map(),
+      directories: new Set(),
+    });
+    expect([...storage.state.zones.keys()]).toEqual(["assets", "fresh-zone"]);
+    // The storage host opens it with that password, and with no other.
+    const list = (key: string) =>
+      storage.handle(
+        new Request("http://storage.test/fresh-zone/", {
+          headers: { AccessKey: key },
+        }),
+      );
+    expect((await list(created.Password)).status).toBe(200);
+    expect((await list(CANARY.zonePassword)).status).toBe(401);
+    expect((await list(KEY)).status).toBe(401);
+    // A refused add puts nothing there.
+    expect((await add(fake, "fresh-zone")).status).toBe(400);
+    expect((await add(fake, "assets")).status).toBe(400);
+    expect(storage.state.zones.size).toBe(2);
+  });
+
+  test("made with no store, the fake creates the zone all the same", async () => {
+    const fake = createFakeApi({ validKeys: [KEY] });
+    expect((await add(fake, "fresh-zone")).status).toBe(201);
+    expect(fake.state.storageZones.map((zone) => zone.Name)).toEqual([
+      "assets",
+      "fresh-zone",
+    ]);
+  });
+
+  test("every zone password the fake holds is in its one stated form, the seeded one and a created one, and the form finds nothing else", async () => {
+    const storage = createFakeStorage();
+    const fake = createFakeApi({ validKeys: [KEY], storage: storage.state });
+    await add(fake, "fresh-zone");
+    await add(fake, "another-zone");
+    const passwords = [
+      ...fake.state.storageZones.map((zone) => zone.Password),
+      ...[...storage.state.zones.values()].map((zone) => zone.password),
+    ];
+    expect(passwords).toHaveLength(6);
+    expect(new Set(passwords).size).toBe(3);
+    const whole = new RegExp(`^(?:${ZONE_PASSWORD_FORM.source})$`);
+    for (const password of passwords) expect(password).toMatch(whole);
+    expect(CANARY.zonePassword).toMatch(whole);
+    // The form finds each of them inside a text, and counts them.
+    const found = [
+      ...(JSON.stringify(fake.state.storageZones).match(
+        new RegExp(ZONE_PASSWORD_FORM.source, "g"),
+      ) ?? []),
+    ];
+    expect(found).toEqual(fake.state.storageZones.map((zone) => zone.Password));
+    // The controls: the account's key, another canary of the seed, and a password of another shape.
+    for (const other of [
+      KEY,
+      CANARY.deploymentKey,
+      "zone-password-9001",
+      "CANARY-zone-password-x-do-not-print",
+    ]) {
+      expect(other).not.toMatch(ZONE_PASSWORD_FORM);
+    }
+  });
+});
 
 describe("on the Effect transport", () => {
   // The contracts of the scripting adapters will mount this handler through the kit, both ways.

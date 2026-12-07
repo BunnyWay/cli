@@ -293,7 +293,7 @@ describe("the sessions, run against the fake API", () => {
     }
   });
 
-  test("between them the sessions get a success from every route of the fake", async () => {
+  test("between them the sessions get a success from every route of the fake but those no recording ties, which no session sends", async () => {
     const succeeded = new Set<string>();
     for (const [session, issue] of RUNS) {
       const { fixture } = await replayOnFake(session, { issue });
@@ -303,7 +303,11 @@ describe("the sessions, run against the fake API", () => {
         }
       }
     }
-    expect([...succeeded].sort()).toEqual([...ROUTE_NAMES].sort());
+    // Both ways: a route no session reaches is on the fake's list, and a route on that list is reached by none.
+    expect([...succeeded].sort()).toEqual(
+      ROUTE_NAMES.filter((route) => !FROM_SPEC.includes(route)).sort(),
+    );
+    expect(FROM_SPEC.length).toBe(8);
   });
 
   test("the fake is asked with the key the session was given, or with the fake one", async () => {

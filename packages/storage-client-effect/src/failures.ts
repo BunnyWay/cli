@@ -28,7 +28,7 @@ export class StorageClientUnreachable extends Data.TaggedError(
   "StorageClientUnreachable",
 )<{ readonly code: string }> {}
 
-/** A listing answered with success and could not be read as one, or was longer than the client reads. */
+/** A success whose body was not read: a listing that is not one or is longer than the client reads, or a download longer than the limit it was given. */
 export class StorageClientAnswerUnread extends Data.TaggedError(
   "StorageClientAnswerUnread",
 )<Record<never, never>> {}
@@ -48,5 +48,7 @@ export type StorageClientFailure =
 
 /** A listing can also answer something that is not a listing. */
 export type ListFailure = StorageClientFailure | StorageClientAnswerUnread;
+/** A download can also answer a body longer than its limit. */
+export type DownloadFailure = StorageClientFailure | StorageClientAnswerUnread;
 export type UploadFailure = StorageClientFailure;
 export type RemoveFailure = StorageClientFailure;

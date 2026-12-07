@@ -7,6 +7,7 @@ export {
   type StorageEntry,
 } from "./client.ts";
 export {
+  type DownloadFailure,
   type ListFailure,
   type RemoveFailure,
   StorageClientAnswerUnread,

@@ -8,6 +8,7 @@ import {
 import type { HttpClient } from "@effect/platform";
 import { Layer } from "effect";
 import type { GlobalArgs } from "@/core/types.ts";
+import { type Account, liveAccountLayer } from "./account.ts";
 import type { Browser } from "./browser.ts";
 import { type ApiCredential, apiCredentialLayer } from "./credential.ts";
 import { liveEnvFile } from "./host/env-file.ts";
@@ -44,11 +45,17 @@ export type EdgeServices =
   | Progress
   | EnvFile
   | ApiCredential
-  | HttpClient.HttpClient;
+  | HttpClient.HttpClient
+  | Account;
 
 /**
  * The edge for one invocation. A family builds its own layer on top of it:
  * its clients and adapters, provided with this, and merged with it.
+ *
+ * The credential and the transport are each one layer value, given to the
+ * commands and to `Account` alike: a layer is built once per value, so the
+ * configuration is resolved once however many of them ask, and `GET /user`
+ * goes through the transport every other call goes through.
  */
 export const edgeLayer = (
   args: GlobalArgs,
@@ -56,10 +63,14 @@ export const edgeLayer = (
     /** Property names the family keeps out of its `--verbose` bodies besides the secret-named ones. */
     readonly withhold?: ReadonlyArray<string>;
   } = {},
-): Layer.Layer<EdgeServices> =>
-  Layer.mergeAll(
+): Layer.Layer<EdgeServices> => {
+  const credential = apiCredentialLayer(args);
+  const http = httpLayer(args, options.withhold);
+  return Layer.mergeAll(
     terminalLayer,
     hostLayer,
-    apiCredentialLayer(args),
-    httpLayer(args, options.withhold),
+    credential,
+    http,
+    Layer.provide(liveAccountLayer, Layer.merge(credential, http)),
   );
+};

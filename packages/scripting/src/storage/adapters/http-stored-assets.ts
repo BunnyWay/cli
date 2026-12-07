@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto";
+import { untracedBodies } from "@bunny.net/effect-kit/api";
 import {
   baseOf,
+  type DownloadFailure,
   type ListFailure,
   make,
   type RemoveFailure,
@@ -33,10 +36,13 @@ import {
   StorageUnreachable,
   StoredListingTooLarge,
   StoredNameRefused,
+  ZoneMarkerUnreadable,
   ZonePasswordRefused,
 } from "../domain/failures.ts";
+import { MARKER_LIMIT, MARKER_PATH } from "../domain/marker.ts";
 import { sha256From } from "../domain/sha256.ts";
 import type { StoredAssetsService } from "../ports/stored-assets.ts";
+import type { ZoneMarkerService } from "../ports/zone-marker.ts";
 
 /**
  * The storage hosts, by region code in lower case: the storage client's
@@ -109,25 +115,29 @@ export const storedAssetsOver = (clientFor: ClientFor): StoredAssetsService => {
     access: StorageAccess,
     directory: Option.Option<AssetPath>,
   ) =>
-    Effect.catchAll(client.list(directory), (failure: ListFailure) => {
-      switch (failure._tag) {
-        case "StorageClientUnauthorized":
-          return Effect.fail(new ZonePasswordRefused({ zone: access.zone }));
-        case "StorageClientNotFound":
-          // A zone always has a root. A directory below that is gone since it was listed holds nothing.
-          return Option.isNone(directory)
-            ? Effect.fail(new StorageRefused({ status: 404 }))
-            : Effect.succeed([]);
-        case "StorageClientRejected":
-          return Effect.fail(rejected(access, failure.status));
-        case "StorageClientUnreachable":
-          return Effect.fail(new StorageUnreachable({ code: failure.code }));
-        case "StorageClientAnswerUnread":
-          return Effect.fail(new StorageAnswerUnread());
-        case "StorageClientPathRefused":
-          return pathRefused(failure.reason);
-      }
-    });
+    // A listing's answer names every file of a directory: the trace says that it has a body, and reads none of it.
+    Effect.catchAll(
+      untracedBodies(client.list(directory)),
+      (failure: ListFailure) => {
+        switch (failure._tag) {
+          case "StorageClientUnauthorized":
+            return Effect.fail(new ZonePasswordRefused({ zone: access.zone }));
+          case "StorageClientNotFound":
+            // A zone always has a root. A directory below that is gone since it was listed holds nothing.
+            return Option.isNone(directory)
+              ? Effect.fail(new StorageRefused({ status: 404 }))
+              : Effect.succeed([]);
+          case "StorageClientRejected":
+            return Effect.fail(rejected(access, failure.status));
+          case "StorageClientUnreachable":
+            return Effect.fail(new StorageUnreachable({ code: failure.code }));
+          case "StorageClientAnswerUnread":
+            return Effect.fail(new StorageAnswerUnread());
+          case "StorageClientPathRefused":
+            return pathRefused(failure.reason);
+        }
+      },
+    );
 
   return {
     list: (access, owns) =>
@@ -245,16 +255,18 @@ export const storedAssetsOver = (clientFor: ClientFor): StoredAssetsService => {
 };
 
 /**
- * `StoredAssets` over the storage hosts. `endpoint` says where storage is
- * in this run, or why it may not be reached; it is asked before every
- * request, so whoever hands it in decides how often it is worked out. The
- * zone's password stays redacted from the access to the client.
+ * The one client of this file, for the zone an access names: at the
+ * address `baseFor` chooses for the endpoint of this run. `endpoint` is
+ * asked before every request, so whoever hands it in decides how often it
+ * is worked out. The zone's password stays redacted from the access to
+ * the client.
  */
-export const httpStoredAssets = (
-  endpoint: Effect.Effect<StorageEndpoint, StorageEndpointRefused>,
-  http: HttpClient.HttpClient,
-): StoredAssetsService =>
-  storedAssetsOver((access) =>
+const clientOver =
+  (
+    endpoint: Effect.Effect<StorageEndpoint, StorageEndpointRefused>,
+    http: HttpClient.HttpClient,
+  ): ClientFor =>
+  (access) =>
     Effect.flatMap(endpoint, (reached) =>
       Effect.flatMap(
         Effect.suspend(() => baseFor(reached, access.region)),
@@ -265,5 +277,95 @@ export const httpStoredAssets = (
             http,
           ),
       ),
-    ),
-  );
+    );
+
+/**
+ * `StoredAssets` over the storage hosts. `endpoint` says where storage is
+ * in this run, or why it may not be reached.
+ */
+export const httpStoredAssets = (
+  endpoint: Effect.Effect<StorageEndpoint, StorageEndpointRefused>,
+  http: HttpClient.HttpClient,
+): StoredAssetsService => storedAssetsOver(clientOver(endpoint, http));
+
+/**
+ * The read of a zone's marker, over this file's client. **For the
+ * package only**: `http-zone-marker.ts` is the adapter of `ZoneMarker`
+ * and is built on this and on `markerWrite`, so that the storage client
+ * stays behind this one file.
+ *
+ * The path is `MARKER_PATH` and no other, and at most `MARKER_LIMIT` bytes
+ * are read. The answer is the marker's content, so the trace says that it
+ * has a body and reads none of it (`untracedBodies`). A file that is not
+ * there is none; a longer one is `ZoneMarkerUnreadable`.
+ */
+export const markerRead = (
+  endpoint: Effect.Effect<StorageEndpoint, StorageEndpointRefused>,
+  http: HttpClient.HttpClient,
+): ZoneMarkerService["read"] => {
+  const clientFor = clientOver(endpoint, http);
+  return (access) =>
+    Effect.flatMap(clientFor(access), (client) =>
+      untracedBodies(
+        client.download(MARKER_PATH, { limit: MARKER_LIMIT }),
+      ).pipe(
+        Effect.map((bytes) => Option.some(bytes)),
+        Effect.catchAll(
+          (
+            failure: DownloadFailure,
+          ): Effect.Effect<
+            Option.Option<Uint8Array>,
+            StorageFailure | ZoneMarkerUnreadable
+          > => {
+            switch (failure._tag) {
+              case "StorageClientUnauthorized":
+                return Effect.fail(
+                  new ZonePasswordRefused({ zone: access.zone }),
+                );
+              case "StorageClientNotFound":
+                // Nothing at the marker's path: the zone has no marker.
+                return Effect.succeed(Option.none());
+              case "StorageClientRejected":
+                return Effect.fail(rejected(access, failure.status));
+              case "StorageClientUnreachable":
+                return Effect.fail(
+                  new StorageUnreachable({ code: failure.code }),
+                );
+              case "StorageClientAnswerUnread":
+                // Longer than a marker is read: whatever it is, it is not one.
+                return Effect.fail(
+                  new ZoneMarkerUnreadable({ zone: access.zone }),
+                );
+              case "StorageClientPathRefused":
+                return pathRefused(failure.reason);
+            }
+          },
+        ),
+      ),
+    );
+};
+
+/**
+ * The write of a zone's marker, over this file's client. **For the
+ * package only**, as `markerRead` is. It is the adapter's own upload, to
+ * `MARKER_PATH`, with the checksum of the bytes it is given: its failures
+ * are an upload's, and its body is left out of the trace as any upload's
+ * is, by its content type.
+ */
+export const markerWrite = (
+  endpoint: Effect.Effect<StorageEndpoint, StorageEndpointRefused>,
+  http: HttpClient.HttpClient,
+): ZoneMarkerService["write"] => {
+  const { upload } = storedAssetsOver(clientOver(endpoint, http));
+  return (access, bytes) => {
+    const sha256 = sha256From(createHash("sha256").update(bytes).digest("hex"));
+    if (Option.isNone(sha256)) {
+      return Effect.dieMessage("A SHA-256 was not 64 characters.");
+    }
+    return upload(
+      access,
+      { path: MARKER_PATH, length: bytes.length, sha256: sha256.value },
+      Stream.make(bytes),
+    );
+  };
+};

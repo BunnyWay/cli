@@ -5,7 +5,7 @@ import {
   HttpClientRequest,
   type HttpClientResponse,
 } from "@effect/platform";
-import { Data, Effect, Layer } from "effect";
+import { Data, Effect, Layer, Option } from "effect";
 import { excerptOf, redactBody, redactText, withheldNames } from "./redact.ts";
 
 /**
@@ -31,7 +31,12 @@ export type TraceEvent =
       readonly contentType: string;
       readonly preview: string;
     }
-  | { readonly kind: "response-body-skipped"; readonly contentType: string };
+  | { readonly kind: "response-body-skipped"; readonly contentType: string }
+  /** A body of a request made under `untracedBodies`: it was not read, so nothing of it is known, its type included. */
+  | {
+      readonly kind: "body-not-shown";
+      readonly side: "request" | "response";
+    };
 
 export interface BunnyHttpClientOptions {
   readonly userAgent: string;
@@ -157,6 +162,82 @@ const traceResponse = async (
   });
 };
 
+/**
+ * The key of the mark `untracedBodies` leaves on the platform's per-request
+ * options. A symbol private to this module: no other module can set the
+ * mark or read it, and a symbol key is never a request header.
+ */
+const UNTRACED = Symbol("untracedBodies");
+
+const isUntraced = (init: RequestInit): boolean =>
+  Reflect.get(init, UNTRACED) === true;
+
+/**
+ * Run `effect` with the bodies of its requests and of their answers left
+ * out of the trace: for an exchange whose answer holds what no redaction by
+ * name can be trusted with, such as a whole zone. The trace keeps the
+ * request line and the status line, and says `body-not-shown` for each side
+ * that has a body. **Neither body is cloned or read for the trace**, so an
+ * answer that never ends is bounded by whoever reads it, not by the trace.
+ *
+ * The mark travels as the platform's per-request `FetchHttpClient.RequestInit`
+ * service, added to whatever options the fiber already has, and reaches
+ * `fetchThrough` in `init`. It holds for the requests `effect` sends and
+ * for no other: a request sent beside it or after it is traced whole.
+ *
+ * It covers the trace alone. A failure made from such an answer still
+ * quotes it: `withoutAnswerBodies` is applied to the same operation.
+ */
+export const untracedBodies = <A, E, R>(
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R> =>
+  Effect.flatMap(Effect.serviceOption(FetchHttpClient.RequestInit), (already) =>
+    Effect.provideService(
+      effect,
+      FetchHttpClient.RequestInit,
+      Object.assign({}, Option.getOrUndefined(already), { [UNTRACED]: true }),
+    ),
+  );
+
+/** The trace of a marked exchange's request: its line, and that it has a body. The body is not looked at. */
+const traceUntracedRequest = (
+  trace: (event: TraceEvent) => void,
+  request: Request,
+  body: RequestInit["body"],
+): void => {
+  trace({
+    kind: "request",
+    method: request.method,
+    url: redactText(request.url),
+  });
+  if (body !== undefined && body !== null) {
+    trace({ kind: "body-not-shown", side: "request" });
+  }
+};
+
+/**
+ * The trace of a marked exchange's answer: its status line, and that it has
+ * a body. Whether it has one is read from what arrived without reading it:
+ * no body at all (a 204), or a `Content-Length` of 0, is no body; anything
+ * else is one, an empty chunked answer included.
+ */
+const traceUntracedResponse = (
+  trace: (event: TraceEvent) => void,
+  response: Response,
+): void => {
+  trace({
+    kind: "response",
+    status: response.status,
+    statusText: response.statusText,
+  });
+  if (
+    response.body !== null &&
+    response.headers.get("content-length") !== "0"
+  ) {
+    trace({ kind: "body-not-shown", side: "response" });
+  }
+};
+
 const fetchThrough =
   (
     send: (request: Request) => Promise<Response>,
@@ -171,16 +252,24 @@ const fetchThrough =
       input instanceof Request
         ? new Request(input, init)
         : new Request(String(input), init);
+    // Under `untracedBodies` the two bodies are neither cloned nor read here.
+    const untraced = isUntraced(init);
     // Traced from the request as built, so a `Request` given whole is traced with its own method and headers.
     if (trace) {
-      traceRequest(trace, withheld, request.url, {
-        method: request.method,
-        headers: request.headers,
-        body: init.body,
-      });
+      if (untraced) traceUntracedRequest(trace, request, init.body);
+      else {
+        traceRequest(trace, withheld, request.url, {
+          method: request.method,
+          headers: request.headers,
+          body: init.body,
+        });
+      }
     }
     const response = await send(request);
-    if (trace) await traceResponse(trace, withheld, response);
+    if (trace) {
+      if (untraced) traceUntracedResponse(trace, response);
+      else await traceResponse(trace, withheld, response);
+    }
     return response;
   };
 
@@ -221,6 +310,15 @@ const keepingGarbledBody =
  *
  * It adds no header of its own beyond the user agent: the platform's client
  * would send `traceparent` and `b3` with every request, and that is off.
+ *
+ * Each call builds a copy of the platform's fetch client for itself
+ * (`Layer.fresh`). The platform's `FetchHttpClient.layer` is one value, which
+ * a layer build makes once, with the fetch function of whoever asks first:
+ * without the copy, two transports merged in one build would both send
+ * through the first one's fetch, trace and withheld names. What remains: a
+ * `FetchHttpClient.layer` written bare beside a transport is still that one
+ * shared value, so two of those in one build are one client. The transport
+ * itself keeps its own beside them.
  */
 export const bunnyHttpClient = (
   options: BunnyHttpClientOptions,
@@ -241,7 +339,7 @@ export const bunnyHttpClient = (
     ),
   );
   return client.pipe(
-    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(Layer.fresh(FetchHttpClient.layer)),
     Layer.provide(
       Layer.succeed(
         FetchHttpClient.Fetch,

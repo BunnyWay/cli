@@ -270,6 +270,8 @@ describe("the adapter's mapping, on a planted client: one row per cell of the ta
     list: () => answer.list,
     upload: () => answer.upload,
     remove: () => answer.remove,
+    // No operation of this port downloads: a call here is a defect of the test.
+    download: () => Effect.die("download is not used by StoredAssets"),
   });
 
   const over = (client: StorageClient) =>

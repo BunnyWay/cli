@@ -1,6 +1,7 @@
 import { Option } from "effect";
 import { type LocalAsset, ownsPath, type StoredAsset } from "./asset.ts";
 import { type AssetPath, byPath } from "./asset-path.ts";
+import type { SyncStanding } from "./marker.ts";
 
 /**
  * A path as a server that folds names might hold it: composed (NFC), then
@@ -123,4 +124,45 @@ export const unverified = (
     const held = shown.get(asset.path);
     return held === undefined || !sameContent(asset, held);
   });
+};
+
+/**
+ * Something a planned sync would do that is asked about first.
+ *
+ * - `unmarked-zone-with-files`: the zone has no marker and holds files the
+ *   sync owns. Nothing says they are this script's, and the sync removes
+ *   or writes over them.
+ * - `removes-everything`: the plan uploads nothing, keeps nothing and
+ *   removes something. That is what an empty or mistaken assets directory
+ *   looks like, and such a plan goes straight to its removals with no
+ *   listing in between to verify anything. A plan that removes some files
+ *   beside others that stay is an ordinary deploy, and is not asked about:
+ *   a question on every deleted file would make the flag that answers it
+ *   a habit.
+ */
+export type ConsentReason = "unmarked-zone-with-files" | "removes-everything";
+
+/**
+ * What of a plan needs a yes before it is carried out, in the order
+ * above. `held` is how many files the zone holds that the sync owns. A
+ * zone marked for this script asks nothing for the files it holds; an
+ * unmarked zone that holds none asks nothing either.
+ */
+export const consentOf = (
+  standing: SyncStanding,
+  plan: SyncPlan,
+  held: number,
+): ReadonlyArray<ConsentReason> => {
+  const reasons: ConsentReason[] = [];
+  if (standing === "unmarked" && held > 0) {
+    reasons.push("unmarked-zone-with-files");
+  }
+  if (
+    plan.upload.length === 0 &&
+    plan.unchanged.length === 0 &&
+    plan.remove.length > 0
+  ) {
+    reasons.push("removes-everything");
+  }
+  return reasons;
 };

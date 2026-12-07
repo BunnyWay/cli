@@ -1,4 +1,4 @@
-import { bunnyHttpClient } from "@bunny.net/effect-kit/api";
+import { bunnyHttpClient, type TraceEvent } from "@bunny.net/effect-kit/api";
 import { fakeApi } from "@bunny.net/effect-kit/testing";
 import {
   isLoopback,
@@ -11,11 +11,15 @@ import {
   storageEndpointFrom,
 } from "../storage/domain/endpoint.ts";
 import type { StorageEndpointRefused } from "../storage/domain/failures.ts";
-import { storageLayer } from "../storage/live.ts";
+import { type StorageServices, storageLayer } from "../storage/live.ts";
 import {
   StoredAssets,
   type StoredAssetsService,
 } from "../storage/ports/stored-assets.ts";
+import {
+  ZoneMarker,
+  type ZoneMarkerService,
+} from "../storage/ports/zone-marker.ts";
 import { createFakeStorage, type FakeStorage } from "./fake-api/storage.ts";
 
 /**
@@ -45,13 +49,29 @@ const hostOf = (url: string): string => {
  * redirects name loopback themselves.
  */
 export const guardedStorageHttp: Layer.Layer<HttpClient.HttpClient> =
-  bunnyHttpClient({
+  guardedHttp();
+
+/**
+ * The same guarded transport, reporting each exchange to `trace` as the
+ * CLI's does under `--verbose`: for a test of what a trace holds.
+ */
+export const tracedStorageHttp = (
+  trace: (event: TraceEvent) => void,
+): Layer.Layer<HttpClient.HttpClient> => guardedHttp(trace);
+
+/** The one place the transport of the storage tests is built: every request passes the guard before it is sent. */
+function guardedHttp(
+  trace?: (event: TraceEvent) => void,
+): Layer.Layer<HttpClient.HttpClient> {
+  return bunnyHttpClient({
     userAgent: "scripting-storage-test/0.0.0",
+    ...(trace === undefined ? {} : { trace }),
     fetch: (request) =>
       isLoopback(request.url)
         ? globalThis.fetch(request)
         : Promise.reject(new NotLoopback(hostOf(request.url))),
   });
+}
 
 /** The fake storage host behind a listener on the loopback literal, started as the fake API's is and closed with the scope. */
 export const storageListener = (
@@ -72,13 +92,23 @@ export const storageEndpointAt = (baseUrl: string): StorageEndpoint =>
     }),
   );
 
-/** `StoredAssets` over the HTTP adapter and the guarded transport, with the endpoint a test hands in: the storage layer, as a command would build it. */
+/**
+ * The storage layer, as a command would build it, over a guarded
+ * transport and the endpoint a test hands in: both ports, from that one
+ * endpoint. `http` is the guarded transport, or the traced one.
+ */
+export const guardedStorage = <R>(
+  endpoint: Effect.Effect<StorageEndpoint, StorageEndpointRefused, R>,
+  http: Layer.Layer<HttpClient.HttpClient> = guardedStorageHttp,
+): Effect.Effect<Context.Context<StorageServices>, never, R | Scope.Scope> =>
+  Layer.build(Layer.provide(storageLayer(endpoint), http));
+
+/** `StoredAssets` over the HTTP adapter and the guarded transport, with the endpoint a test hands in. */
 export const guardedStoredAssets = <R>(
   endpoint: Effect.Effect<StorageEndpoint, StorageEndpointRefused, R>,
 ): Effect.Effect<StoredAssetsService, never, R | Scope.Scope> =>
-  Effect.map(
-    Layer.build(Layer.provide(storageLayer(endpoint), guardedStorageHttp)),
-    (services) => Context.get(services, StoredAssets),
+  Effect.map(guardedStorage(endpoint), (services) =>
+    Context.get(services, StoredAssets),
   );
 
 export interface StoredAssetsOverListener {
@@ -101,4 +131,39 @@ export const storedAssetsOverListener = (
       Effect.succeed(storageEndpointAt(baseUrl)),
     );
     return { fake, assets, baseUrl };
+  });
+
+export interface ZoneMarkerOverListener {
+  /** The fake storage host: its store, its request log, its faults. */
+  readonly fake: FakeStorage;
+  /** The HTTP adapter of `ZoneMarker`, over the guarded transport and the fake's listener. */
+  readonly marker: ZoneMarkerService;
+  /** The HTTP adapter of `StoredAssets`, from the same layer: the same endpoint, asked once for both. */
+  readonly assets: StoredAssetsService;
+  /** The listener's address. */
+  readonly baseUrl: string;
+}
+
+/**
+ * The HTTP adapter of `ZoneMarker` over a fake storage host on its own
+ * loopback listener: the host given, or a fresh one each time the effect
+ * is run. With `trace`, the transport reports each exchange to it.
+ */
+export const zoneMarkerOverListener = (
+  given?: FakeStorage,
+  trace?: (event: TraceEvent) => void,
+): Effect.Effect<ZoneMarkerOverListener, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const fake = given ?? createFakeStorage();
+    const { baseUrl } = yield* storageListener(fake);
+    const services = yield* guardedStorage(
+      Effect.succeed(storageEndpointAt(baseUrl)),
+      trace === undefined ? guardedStorageHttp : tracedStorageHttp(trace),
+    );
+    return {
+      fake,
+      marker: Context.get(services, ZoneMarker),
+      assets: Context.get(services, StoredAssets),
+      baseUrl,
+    };
   });

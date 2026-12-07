@@ -1,7 +1,12 @@
 import { describe, expect } from "bun:test";
 import { effectTest } from "@bunny.net/effect-kit/testing";
 import { HttpClient } from "@effect/platform";
-import { Cause, Effect, Exit, Option } from "effect";
+import { Cause, Effect, Either, Exit, Option, Redacted } from "effect";
+import {
+  regionCodeFrom,
+  zoneNameFrom,
+  zonePasswordFrom,
+} from "../storage/domain/access.ts";
 import { createFakeStorage } from "./fake-api/storage.ts";
 import {
   guardedStorageHttp,
@@ -9,6 +14,8 @@ import {
   storageEndpointAt,
   storageListener,
   storedAssetsOverListener,
+  tracedStorageHttp,
+  zoneMarkerOverListener,
 } from "./storage.ts";
 
 /**
@@ -58,6 +65,26 @@ describe("the loopback guard of the storage tests", () => {
   }
 
   effectTest(
+    "the traced transport is behind the same guard: a request elsewhere is refused before anything is sent, and before anything is traced as answered",
+    () =>
+      Effect.gen(function* () {
+        const kinds: string[] = [];
+        const exit = yield* Effect.exit(
+          Effect.flatMap(HttpClient.HttpClient, (http) =>
+            http.get("http://storage.invalid/zone/"),
+          ).pipe(
+            Effect.scoped,
+            Effect.provide(
+              tracedStorageHttp((event) => kinds.push(event.kind)),
+            ),
+          ),
+        );
+        expect(refusedByGuard(exit)).toBe(true);
+        expect(kinds).not.toContain("response");
+      }),
+  );
+
+  effectTest(
     "a request to a loopback literal goes through, and is not the guard's to refuse",
     () =>
       Effect.gen(function* () {
@@ -87,6 +114,30 @@ describe("the helper's listener and endpoint", () => {
         expect(
           other.fake.state.zones.get("assets")?.files.size,
         ).toBeGreaterThan(0);
+      }),
+  );
+
+  effectTest(
+    "each run of zoneMarkerOverListener has a storage host of its own, and its two ports reach that one host",
+    () =>
+      Effect.gen(function* () {
+        const one = yield* zoneMarkerOverListener();
+        const other = yield* zoneMarkerOverListener();
+        expect(one.fake).not.toBe(other.fake);
+        expect(one.baseUrl).not.toBe(other.baseUrl);
+        const password = one.fake.state.zones.get("assets")?.password ?? "";
+        const access = {
+          region: Option.getOrThrow(regionCodeFrom("DE")),
+          zone: Either.getOrThrow(zoneNameFrom("assets")),
+          password: zonePasswordFrom(Redacted.make(password)),
+        };
+        yield* one.marker.read(access);
+        yield* one.assets.list(access, () => true);
+        expect(one.fake.log.length).toBeGreaterThan(1);
+        expect(other.fake.log).toEqual([]);
+        // A host that is handed in is the one that is served.
+        const given = createFakeStorage();
+        expect((yield* zoneMarkerOverListener(given)).fake).toBe(given);
       }),
   );
 

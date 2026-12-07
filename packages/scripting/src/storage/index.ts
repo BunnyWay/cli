@@ -6,7 +6,11 @@
  * they nothing from it; a command joins them.
  *
  * Its words: an **asset** is a file of the project's directory, or its
- * copy in the zone. The ports are `LocalAssets` and `StoredAssets`.
+ * copy in the zone; the **marker** is the one file of a zone that says
+ * which script its assets were last synced for. The ports are
+ * `LocalAssets`, `StoredAssets` and `ZoneMarker`, and `StorageZones`, the
+ * account's storage zones, which is the one that speaks to the account's
+ * API.
  */
 export { STORAGE_REGIONS } from "./adapters/http-stored-assets.ts";
 export {
@@ -33,9 +37,21 @@ export {
   type SegmentRefusal,
   type ShownName,
 } from "./domain/asset-path.ts";
+// `judged` is left out on purpose: an assets directory comes from the use case `judgedDirectory`, which has just looked at the machine.
+export {
+  AssetsDirectory,
+  AssetsDirectoryRefused,
+  type AssetsDirectoryText,
+  assetsDirectoryTextFrom,
+  type ComponentKind,
+  type DirectoryFacts,
+  type DirectoryRefusal,
+  type DirectoryTextRefusal,
+} from "./domain/assets-directory.ts";
 export { StorageEndpoint, storageEndpointFrom } from "./domain/endpoint.ts";
 export {
   type EndpointRefusal,
+  type MarkerFailure,
   StorageAnswerUnread,
   StorageEndpointRefused,
   type StorageFailure,
@@ -44,6 +60,8 @@ export {
   StorageUnreachable,
   StoredListingTooLarge,
   StoredNameRefused,
+  ZoneMarkedForAnother,
+  ZoneMarkerUnreadable,
   ZonePasswordRefused,
 } from "./domain/failures.ts";
 export {
@@ -51,30 +69,61 @@ export {
   AssetLinkRefused,
   AssetNameRefused,
   AssetNotAFile,
-  type AssetsDirectory,
   type AssetsFailure,
   AssetsTooMany,
   AssetsUnreadable,
-  assetsDirectoryFrom,
   LOCAL_FILES_LIMIT,
 } from "./domain/local-failures.ts";
+export {
+  type MarkedScript,
+  type MarkerStanding,
+  markedScriptFrom,
+  type SyncStanding,
+} from "./domain/marker.ts";
 export { type Sha256, sha256From } from "./domain/sha256.ts";
-export { folded, type SyncPlan } from "./domain/sync-plan.ts";
+export {
+  accessTo,
+  BINDING_KEY,
+  derivedZoneName,
+  type StorageZone,
+  type StorageZoneId,
+  StorageZoneUnread,
+  storageZoneIdFrom,
+  type ZoneLack,
+  ZoneNameNotDerived,
+} from "./domain/storage-zone.ts";
+export {
+  type ConsentReason,
+  folded,
+  type SyncPlan,
+} from "./domain/sync-plan.ts";
 export {
   localAssetsLayer,
   type StorageServices,
   storageLayer,
+  storageZonesLayer,
 } from "./live.ts";
 export { LocalAssets, type LocalAssetsService } from "./ports/local-assets.ts";
+export {
+  StorageZones,
+  type StorageZonesService,
+} from "./ports/storage-zones.ts";
 export {
   StoredAssets,
   type StoredAssetsService,
 } from "./ports/stored-assets.ts";
+export { ZoneMarker, type ZoneMarkerService } from "./ports/zone-marker.ts";
 export {
   carryOutSync,
   type FailedRemoval,
   type FailedUpload,
+  SyncNotConsented,
   type SyncOutcome,
   SyncStopped,
 } from "./usecases/carry-out-sync.ts";
-export { PlannedSync, planAssets } from "./usecases/plan-assets.ts";
+export {
+  createStorageZone,
+  StorageZoneCreatedUnread,
+} from "./usecases/create-storage-zone.ts";
+export { judgedDirectory } from "./usecases/judged-directory.ts";
+export { PlannedSync, planZoneSync } from "./usecases/plan-zone-sync.ts";

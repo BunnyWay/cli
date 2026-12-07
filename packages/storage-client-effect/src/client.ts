@@ -15,6 +15,7 @@ import {
   Stream,
 } from "effect";
 import {
+  type DownloadFailure,
   type ListFailure,
   type RemoveFailure,
   StorageClientAnswerUnread,
@@ -76,6 +77,16 @@ export interface StorageClient {
     body: Stream.Stream<Uint8Array, E>,
     options: { readonly sha256: string },
   ) => Effect.Effect<Accepted, E | UploadFailure>;
+  /**
+   * The bytes of one file, when they are at most `limit`. A longer body is
+   * `StorageClientAnswerUnread`, and the read stops at the first chunk that
+   * passes the limit. A file that is not there is `StorageClientNotFound`,
+   * as a 404 is on every operation.
+   */
+  readonly download: (
+    path: string,
+    options: { readonly limit: number },
+  ) => Effect.Effect<Uint8Array, DownloadFailure>;
   /** Delete one file. The directory form of a deletion cannot be sent: a path never ends with `/`. */
   readonly remove: (path: string) => Effect.Effect<Accepted, RemoveFailure>;
 }
@@ -108,15 +119,16 @@ const byStatus = (
   return Either.left(new StorageClientRejected({ status }));
 };
 
-/** The bytes of an answer's body, to at most `LISTING_LIMIT`; none when it is longer. */
+/** The bytes of an answer's body, to at most `limit`; none when it is longer. The read stops at the first chunk that passes the limit. */
 const boundedBody = (
   response: HttpClientResponse.HttpClientResponse,
+  limit: number,
 ): Effect.Effect<Option.Option<Uint8Array>, HttpClientError.ResponseError> =>
   Effect.map(
     Stream.runFoldWhile(
       response.stream,
       { chunks: [] as Uint8Array[], length: 0 },
-      (read) => read.length <= LISTING_LIMIT,
+      (read) => read.length <= limit,
       (read, chunk) => {
         // One list, added to: a copy for every chunk would be quadratic against a host that sends small ones.
         read.chunks.push(chunk);
@@ -124,7 +136,8 @@ const boundedBody = (
       },
     ),
     (read) => {
-      if (read.length > LISTING_LIMIT) return Option.none();
+      // Written as "not within" so that a limit that is not a number reads nothing.
+      if (!(read.length <= limit)) return Option.none();
       const bytes = new Uint8Array(read.length);
       let at = 0;
       for (const chunk of read.chunks) {
@@ -198,7 +211,7 @@ export const make = (
           )
           .pipe(Effect.mapError(unreachable));
         yield* byStatus(response);
-        const body = yield* boundedBody(response).pipe(
+        const body = yield* boundedBody(response, LISTING_LIMIT).pipe(
           Effect.mapError(unreachable),
         );
         if (Option.isNone(body)) {
@@ -248,6 +261,22 @@ export const make = (
         return accepted;
       }).pipe(Effect.scoped);
 
+    const download: StorageClient["download"] = (path, { limit }) =>
+      Effect.gen(function* () {
+        const url = yield* urlOf(Option.some(path), false);
+        const response = yield* http
+          .execute(HttpClientRequest.get(url).pipe(keyed))
+          .pipe(Effect.mapError(unreachable));
+        yield* byStatus(response);
+        const body = yield* boundedBody(response, limit).pipe(
+          Effect.mapError(unreachable),
+        );
+        // Nothing of a body that is too long is kept, and the scope closes the answer.
+        return yield* Option.isNone(body)
+          ? Effect.fail(new StorageClientAnswerUnread())
+          : Effect.succeed(body.value);
+      }).pipe(Effect.scoped);
+
     const remove: StorageClient["remove"] = (path) =>
       Effect.gen(function* () {
         const url = yield* urlOf(Option.some(path), false);
@@ -258,5 +287,5 @@ export const make = (
         return accepted;
       }).pipe(Effect.scoped);
 
-    return { list, upload, remove };
+    return { list, upload, download, remove };
   });

@@ -18,6 +18,7 @@ export {
   type ProjectDirectorySubject,
   projectDirectoryContract,
 } from "../host/project-directory.contract.ts";
+export { failingAccount, fixedAccount } from "./account.ts";
 export {
   type Contract,
   type ContractCase,

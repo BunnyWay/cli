@@ -1,4 +1,12 @@
 export type { ApiAccess } from "./access.ts";
+export {
+  Account,
+  type AccountId,
+  AccountIdMissing,
+  type AccountService,
+  accountIdFrom,
+  accountLayer,
+} from "./account.ts";
 export { apiClient, type ClientFactory } from "./client.ts";
 export {
   describeCause,
@@ -33,4 +41,6 @@ export {
   type BunnyHttpClientOptions,
   bunnyHttpClient,
   type TraceEvent,
+  untracedBodies,
 } from "./transport.ts";
+export { withoutAnswerBodies } from "./without-answer-bodies.ts";

@@ -257,6 +257,9 @@ for (const mount of MOUNTS) {
         for (const key of [TEST_KEY, "", null, `${KEY}x`, KEY.toLowerCase()]) {
           expect((await send("GET", `/${ZONE}/`, { key })).status).toBe(401);
           expect(
+            (await send("GET", `/${ZONE}/index.html`, { key })).status,
+          ).toBe(401);
+          expect(
             (await send("PUT", `/${ZONE}/x.txt`, { key, body: "x" })).status,
           ).toBe(401);
           expect(
@@ -269,14 +272,28 @@ for (const mount of MOUNTS) {
         // What it was sent is in its log, so that a test can count a key that should never have arrived.
         expect(
           fake.log.filter((entry) => entry.accessKey === TEST_KEY),
-        ).toHaveLength(3);
+        ).toHaveLength(4);
       }));
 
-    test("what is no route of the three is answered 501 and logged as not handled", () =>
+    test("a download answers the bytes of that file, as they are stored, and 404 for one that is not there", () =>
+      onMount(mount, async (fake, send) => {
+        const seeded = await send("GET", `/${ZONE}/index.html`);
+        expect(seeded).toEqual({ status: 200, body: "<h1>seeded</h1>\n" });
+        expect((await send("GET", `/${ZONE}/img/logo.png`)).status).toBe(200);
+        // Under a dot name too: the host has no rule of what a sync owns.
+        expect((await send("GET", `/${ZONE}/.bunny/assets.json`)).body).toBe(
+          "{}\n",
+        );
+        const absent = await send("GET", `/${ZONE}/absent.txt`);
+        expect(absent).toEqual({ status: 404, body: "" });
+        expect(fake.log.every((entry) => entry.handled)).toBe(true);
+        expect(fake.log.at(-1)).toMatchObject({ method: "GET", bytes: 0 });
+      }));
+
+    test("what is no route of the four is answered 501 and logged as not handled", () =>
       onMount(mount, async (fake, send) => {
         for (const [method, path] of [
-          // A download, and the directory forms of an upload and of a deletion: the client sends none of them.
-          ["GET", `/${ZONE}/index.html`],
+          // The directory forms of an upload and of a deletion, and a method no route has: the client sends none of them.
           ["PUT", `/${ZONE}/img/`],
           ["DELETE", `/${ZONE}/img/`],
           ["DELETE", `/${ZONE}/`],
@@ -285,7 +302,6 @@ for (const mount of MOUNTS) {
           expect((await send(method, path)).status).toBe(501);
         }
         expect(fake.log.map((entry) => entry.handled)).toEqual([
-          false,
           false,
           false,
           false,
@@ -365,6 +381,14 @@ for (const mount of MOUNTS) {
             404,
           );
         },
+        "a GET of a directory's name, with no slash after it, answers 404":
+          async (_fake, send) => {
+            // A directory is not a file: there is nothing at that name to download.
+            expect((await send("GET", `/${ZONE}/img`)).status).toBe(404);
+            expect((await send("GET", `/${ZONE}/empty`)).status).toBe(404);
+            // The control: with the slash it is a listing.
+            expect((await send("GET", `/${ZONE}/img/`)).status).toBe(200);
+          },
         "a missing directory lists as 404": async (_fake, send) => {
           expect((await send("GET", `/${ZONE}/absent/`)).status).toBe(404);
           expect((await send("GET", `/${ZONE}/img/absent/`)).status).toBe(404);
@@ -454,6 +478,11 @@ describe("the seeded storage", () => {
     expect([...storage.zones.keys()]).toEqual([ZONE]);
     expect(storage.zones.get(ZONE)?.password).toBe(CANARY.zonePassword);
     expect(storage.zones.get(ZONE)?.password).not.toBe(TEST_KEY);
+    // And as the account's API states them: the region, and not marked deleted.
+    expect(storage.zones.get(ZONE)).toMatchObject({
+      region: "DE",
+      deleted: false,
+    });
   });
 
   test("knows one region that has no storage host, and two seeds share nothing", () => {

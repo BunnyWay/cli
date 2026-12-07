@@ -10,7 +10,7 @@ import { Context, Effect, Redacted } from "effect";
 import { SEEDED_ZONES } from "../../testing/account.ts";
 import { MOUNTS, scriptingOverFake } from "../../testing/over-fake.ts";
 import { PullZoneHostnames } from "../ports/pull-zone-hostnames.ts";
-import { CoreApi, type CoreApiService } from "./core-api.ts";
+import { CoreApi, type CoreApiService, type Same } from "./core-api.ts";
 
 /**
  * The operation declared again in `core-api.ts` is a copy with a narrower
@@ -19,11 +19,6 @@ import { CoreApi, type CoreApiService } from "./core-api.ts";
  * the copy behind unnoticed, and show what the narrowing is for.
  */
 
-// Equality, not assignability both ways: an optional property added on one side is a difference.
-type Same<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-    ? true
-    : false;
 type Input<F> = F extends (input: infer I) => unknown ? I : never;
 type Failure<F> = F extends (
   input: never,
