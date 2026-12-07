@@ -19,6 +19,10 @@
  * a listener of its own: a storage host is another host, with another
  * credential. It accepts a zone's password and nothing else, the
  * account's key included.
+ *
+ * It accepts a new zone's password at once. A real storage host was seen
+ * refusing it at first, and accepting it within about 10 s (2026-12-07): a
+ * test that stands for that refusal makes it with a fault.
  */
 import { createHash } from "node:crypto";
 import { seedState } from "./seed.ts";

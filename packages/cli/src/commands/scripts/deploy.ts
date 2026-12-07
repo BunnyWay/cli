@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { relative, resolve } from "node:path";
-import { Progress } from "@bunny.net/effect-kit";
+import { Progress, type ProgressStep } from "@bunny.net/effect-kit";
 import {
   type AssetsZones,
   type CreatableKind,
@@ -81,6 +81,7 @@ import {
   type MarkerFailure,
   markedScriptFrom,
   type PlannedSync,
+  planCreatedZoneSync,
   planZoneSync,
   regionCodeFrom,
   type SegmentRefusal,
@@ -103,9 +104,13 @@ import {
   Array as Arr,
   type Context,
   Data,
+  Duration,
   Effect,
   Either,
+  ExecutionStrategy,
+  Exit,
   Option,
+  Scope,
 } from "effect";
 import { Account } from "@/core/effect/account.ts";
 import {
@@ -494,6 +499,8 @@ class AssetsPlanFailed extends Data.TaggedError("AssetsPlanFailed")<{
   readonly path: string;
   /** The script's id, when it was typed and is not the one the project's file names. */
   readonly typedId: Option.Option<ScriptId>;
+  /** Whether this run created the zone. When it did, a storage failure that deploying again can get past has the hint to deploy again. */
+  readonly created: boolean;
   readonly cause: AssetsFailure | StorageFailure | MarkerFailure;
 }> {}
 
@@ -1049,6 +1056,7 @@ const readAssets = (given: {
                 zone: zoneName,
                 path,
                 typedId: given.typedId,
+                created: false,
                 cause,
               }),
           ),
@@ -1369,8 +1377,36 @@ const carryOutAssets = (given: {
       );
       yield* output.success(`Created storage zone ${zoneShown}.`);
       zoneCreated = true;
-      planned = yield* Progress.step("Reading assets...")(
-        planZoneSync(accessTo(zone), checked.directory, read.marked),
+      // Each step is held in a scope of its own, not wrapped with `Progress.step`, which gives no handle to end or relabel one: the first wait ends the reading step and starts the waiting step, and later waits relabel it.
+      planned = yield* Effect.scoped(
+        Effect.gen(function* () {
+          const progress = yield* Progress;
+          const outer = yield* Effect.scope;
+          // A child of the enclosing scope: an interrupt before the `ensuring` below is attached still ends the step.
+          const reading = yield* Scope.fork(
+            outer,
+            ExecutionStrategy.sequential,
+          );
+          yield* Scope.extend(progress.start("Reading assets..."), reading);
+          let waiting: ProgressStep | undefined;
+          return yield* planCreatedZoneSync(
+            accessTo(zone),
+            checked.directory,
+            read.marked,
+            (wait) =>
+              Effect.gen(function* () {
+                const label = `Waiting for the storage zone to accept its password (attempt ${wait.next}/${wait.attempts})...`;
+                if (waiting !== undefined) return yield* waiting.relabel(label);
+                // No spinner is live when the line is printed: a line written under one sticks to its frame, since under Bun `console.error` does not pass through the stream the spinner hooks.
+                yield* Scope.close(reading, Exit.void);
+                // Once, on stderr in every format: a spinner is silent off a terminal, and the wait would leave nothing in a log.
+                yield* output.info(
+                  `Storage zone ${zoneShown} does not accept its password yet. Trying again for up to ${Math.round(Duration.toSeconds(wait.total))}s.`,
+                );
+                waiting = yield* Scope.extend(progress.start(label), outer);
+              }),
+          ).pipe(Effect.ensuring(Scope.close(reading, Exit.void)));
+        }),
       ).pipe(
         Effect.mapError(
           (cause) =>
@@ -1379,6 +1415,7 @@ const carryOutAssets = (given: {
               zone: name,
               path,
               typedId: read.typedId,
+              created: true,
               cause,
             }),
         ),
@@ -2538,7 +2575,7 @@ export const deployErrors = {
     }
   },
   AssetsPlanFailed: (failure: AssetsPlanFailed): ErrorPresentation => {
-    const { cause, zone, directory, path, typedId } = failure;
+    const { cause, zone, directory, path, typedId, created } = failure;
     switch (cause._tag) {
       case "ZoneMarkedForAnother":
         // With an id typed that is not the file's, the sentence says what is known and no more: the zone is marked for a script that is not the typed one. Whose assets it holds is not said, since the marker's script is not kept: it may be the file's script or a third. Deleting the marker is not a remedy to offer to someone who may have typed the wrong id. How the id was typed, as `[id]` or as `--id`, does not reach the command, so the words fit both.
@@ -2564,10 +2601,21 @@ export const deployErrors = {
       case "AssetsUnreadable":
       case "AssetChanged":
         return assetsFailed(cause, directory);
+      // Deploying again gets past these four on a zone this run created: the zone is found by name and read again.
       case "ZonePasswordRefused":
       case "StorageRefused":
       case "StorageUnreachable":
-      case "StorageAnswerUnread":
+      case "StorageAnswerUnread": {
+        const failed = storageFailed(cause, zone);
+        if (!created) return failed;
+        return {
+          ...failed,
+          hint:
+            failed.hint === undefined
+              ? STORAGE_FOUND_AGAIN
+              : `${STORAGE_FOUND_AGAIN} ${failed.hint}`,
+        };
+      }
       case "StorageRegionUnsupported":
       case "StoredListingTooLarge":
       case "StoredNameRefused":

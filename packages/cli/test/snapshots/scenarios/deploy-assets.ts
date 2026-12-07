@@ -22,6 +22,10 @@ import { atTerminal, BETA, GAMMA, spawned } from "./helpers.ts";
  * account's (the fake API lists it) and holds files (the storage host
  * serves them).
  *
+ * The fake storage host accepts a new zone's password at once; a real one
+ * was seen refusing it at first (2026-12-07). The scenarios that stand for
+ * that refusal make it with a fault on the marker's read.
+ *
  * Left out, and why:
  *
  * - **Files that differ only by case or Unicode form.** The warning for
@@ -41,6 +45,10 @@ import { atTerminal, BETA, GAMMA, spawned } from "./helpers.ts";
  *   of a list is staged for failed removals; for these two lists it is
  *   held in process, in the same file ("more than twenty uploads fail,
  *   and more than twenty are not verified").
+ * - **A zone this deploy created whose password is refused at every
+ *   attempt.** The waits run out after 31 s of real waiting, which does not
+ *   belong in this suite. Held in process under the test clock, in the
+ *   same file ("refused at every attempt").
  */
 
 type Files = Record<string, string | ProjectFile>;
@@ -104,6 +112,8 @@ const INTERNAL_ERROR = { Message: "Internal error" };
 
 /** The id of a storage zone that was in the account before any deploy. */
 const OLD_ZONE = 7101;
+/** The storage zone a deploy derives for the script `my-script` of the seeded account, which `NAME` creates. */
+const CREATED_ZONE = "sz-222e0734-my-script";
 /** The ids a first deploy of the seeded account gives the storage zone and the pull zone it creates. */
 const FIRST_ZONE = 9001;
 const FIRST_PULL_ZONE = 9002;
@@ -405,6 +415,72 @@ export const deployAssetsScenarios: Scenario[] = [
     {
       files: { ...BUILD, ...PAGE, ...section(ID, MAIN, BOUND) },
       ...arranged(storageZone({ id: FIRST_ZONE, marker: IDS.alpha })),
+    },
+  ),
+
+  // A storage zone that refuses its password.
+  spawned(
+    "deploy-assets/created-zone-password-late",
+    "scripts deploy --force",
+    "The storage zone the deploy creates refuses its password once: the storage host answers the marker's read 401 (by fault), as a storage host was seen to do for a new zone. One line on stderr says the deploy tries again, the marker is read again after one second, and the deploy goes through. The wait is a real second: a spawned process has no test clock, and the scenario stands for the delay a storage host was seen to have. The storage section shows the marker read twice, in order.",
+    {
+      files: { ...BUILD, ...PAGE, ...section(NAME, MAIN, DERIVED) },
+      ...arranged(
+        storageFault({
+          method: "GET",
+          path: `/${CREATED_ZONE}/.bunny/assets.json`,
+          status: 401,
+          times: 1,
+        }),
+      ),
+    },
+  ),
+  spawned(
+    "deploy-assets/created-zone-password-late-verbose",
+    "scripts deploy --force --verbose",
+    "The same under `--verbose`: each attempt's requests are traced as any request is, so the marker's read is traced with its 401, then again with its answer after the wait.",
+    {
+      files: { ...BUILD, ...PAGE, ...section(NAME, MAIN, DERIVED) },
+      ...arranged(
+        storageFault({
+          method: "GET",
+          path: `/${CREATED_ZONE}/.bunny/assets.json`,
+          status: 401,
+          times: 1,
+        }),
+      ),
+    },
+  ),
+  spawned(
+    "deploy-assets/existing-zone-password-refused",
+    "scripts deploy --force",
+    "The storage zone the file names was there before the run, and the storage host answers the marker's read 401 (by fault): the deploy fails at once, after one read, with no hint and no line of waiting. Only a zone the run created is read again.",
+    {
+      files: SETTLED_PROJECT,
+      ...arranged(
+        ...settled({ "index.html": INDEX }),
+        storageFault({
+          method: "GET",
+          path: "/site-assets/.bunny/assets.json",
+          status: 401,
+        }),
+      ),
+    },
+  ),
+  spawned(
+    "deploy-assets/existing-zone-password-refused-json",
+    "scripts deploy --force --output json",
+    "The same under JSON: the error document has no hint.",
+    {
+      files: SETTLED_PROJECT,
+      ...arranged(
+        ...settled({ "index.html": INDEX }),
+        storageFault({
+          method: "GET",
+          path: "/site-assets/.bunny/assets.json",
+          status: 401,
+        }),
+      ),
     },
   ),
 

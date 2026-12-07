@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { effectTest } from "@bunny.net/effect-kit/testing";
 import {
   Cause,
+  Chunk,
+  Clock,
   Deferred,
+  Duration,
   Effect,
   Either,
   Exit,
@@ -10,6 +13,7 @@ import {
   Layer,
   Option,
   Redacted,
+  TestClock,
 } from "effect";
 import { assetsDirectoryForTest } from "../../testing/assets-directory.ts";
 import {
@@ -31,20 +35,31 @@ import {
   zoneNameFrom,
   zonePasswordFrom,
 } from "../domain/access.ts";
-import { type AssetPath, assetPathFrom } from "../domain/asset-path.ts";
 import {
+  type AssetPath,
+  assetPathFrom,
+  shownName,
+} from "../domain/asset-path.ts";
+import {
+  StorageAnswerUnread,
   StorageEndpointRefused,
   type StorageFailure,
   StorageRefused,
   StorageRegionUnsupported,
   StorageUnreachable,
+  StoredListingTooLarge,
+  StoredNameRefused,
   ZoneMarkedForAnother,
   ZoneMarkerUnreadable,
   ZonePasswordRefused,
 } from "../domain/failures.ts";
 import {
   AssetLinkRefused,
+  AssetNameRefused,
+  AssetNotAFile,
+  AssetsTooMany,
   AssetsUnreadable,
+  LOCAL_FILES_LIMIT,
 } from "../domain/local-failures.ts";
 import {
   MARKER_LIMIT,
@@ -65,7 +80,12 @@ import {
   type SyncOutcome,
   SyncStopped,
 } from "./carry-out-sync.ts";
-import { PlannedSync, planZoneSync } from "./plan-zone-sync.ts";
+import {
+  type CreatedZoneWait,
+  PlannedSync,
+  planCreatedZoneSync,
+  planZoneSync,
+} from "./plan-zone-sync.ts";
 
 /**
  * The use cases of a sync, on the in-memory ports: a file tree held in
@@ -262,6 +282,321 @@ describe("planZoneSync", () => {
       );
     }),
   );
+});
+
+describe("planCreatedZoneSync: a zone this run created, while storage refuses its password", () => {
+  type Failure = Effect.Effect.Error<ReturnType<typeof planCreatedZoneSync>>;
+
+  /**
+   * A world whose storage requests, walks and waits are logged with the
+   * test clock's time at which each began, and the use case over it.
+   */
+  const clockedWorld = (
+    options: MemoryStoredAssetsOptions & {
+      readonly marked?: "none" | Uint8Array;
+    } = {},
+  ) => {
+    const w = world(options);
+    const timeline: Array<readonly [number, string]> = [];
+    const waits: CreatedZoneWait[] = [];
+    const noted = (what: string) =>
+      Effect.flatMap(Clock.currentTimeMillis, (now) =>
+        Effect.sync(() => void timeline.push([now, what])),
+      );
+    w.memory.hold = (request) => noted(request.operation);
+    const local = memoryLocalAssets(w.tree);
+    const layer = Layer.mergeAll(
+      Layer.succeed(StoredAssets, w.memory.assets),
+      Layer.succeed(ZoneMarker, w.memory.marker),
+      Layer.succeed(LocalAssets, {
+        ...local,
+        walk: (directory, owns) =>
+          Effect.zipRight(noted("walk"), local.walk(directory, owns)),
+      }),
+    );
+    return {
+      ...w,
+      timeline,
+      waits,
+      /** When each read of the marker began, in milliseconds of the test clock. */
+      reads: () =>
+        timeline.filter(([, what]) => what === "readMarker").map(([at]) => at),
+      created: () =>
+        Effect.provide(
+          planCreatedZoneSync(w.access, DIRECTORY, SCRIPT, (wait) =>
+            Effect.zipRight(
+              noted(`wait before attempt ${wait.next}`),
+              Effect.sync(() => void waits.push(wait)),
+            ),
+          ),
+          layer,
+        ),
+    };
+  };
+
+  const refusedBy = (w: World) =>
+    new ZonePasswordRefused({ zone: w.access.zone });
+
+  effectTest.clocked(
+    "refused twice, then accepted: the plan planZoneSync makes, after waits of 1 s and 2 s, each said before it",
+    () =>
+      Effect.gen(function* () {
+        const w = clockedWorld();
+        w.local("index.html", "new");
+        w.local("same.txt");
+        w.stored("index.html", "old");
+        w.stored("same.txt");
+        w.stored("gone.txt");
+        w.memory.faults.push({
+          operation: "readMarker",
+          failure: refusedBy(w),
+          times: 2,
+        });
+        const fiber = yield* Effect.fork(w.created());
+        yield* TestClock.adjust("999 millis");
+        expect(w.reads()).toEqual([0]);
+        yield* TestClock.adjust("1 millis");
+        expect(w.reads()).toEqual([0, 1000]);
+        yield* TestClock.adjust("2 seconds");
+        const planned = yield* Fiber.join(fiber);
+        expect(w.reads()).toEqual([0, 1000, 3000]);
+        expect(w.waits).toEqual([
+          {
+            next: 2,
+            attempts: 10,
+            wait: Duration.seconds(1),
+            total: Duration.seconds(31),
+          },
+          {
+            next: 3,
+            attempts: 10,
+            wait: Duration.seconds(2),
+            total: Duration.seconds(31),
+          },
+        ]);
+        // The control: the zone planned again at once, with nothing refused.
+        expect(planned).toEqual(yield* w.plan());
+        expect(planned.plan.remove).toEqual(paths("gone.txt"));
+      }),
+  );
+
+  effectTest.clocked(
+    "refused every time: ten reads of the marker, nine waits said, and the refusal once 31 s have passed",
+    () =>
+      Effect.gen(function* () {
+        const w = clockedWorld();
+        w.memory.faults.push({
+          operation: "readMarker",
+          failure: refusedBy(w),
+        });
+        const fiber = yield* Effect.fork(
+          Effect.zip(Effect.flip(w.created()), Clock.currentTimeMillis),
+        );
+        yield* TestClock.adjust("30999 millis");
+        expect(Option.isNone(yield* Fiber.poll(fiber))).toBe(true);
+        yield* TestClock.adjust("1 millis");
+        const [failure, endedAt] = yield* Fiber.join(fiber);
+        expect(failure).toEqual(refusedBy(w));
+        expect(endedAt).toBe(31_000);
+        expect(w.reads()).toEqual([
+          0, 1000, 3000, 7000, 11_000, 15_000, 19_000, 23_000, 27_000, 31_000,
+        ]);
+        // Each wait compared whole, and none after the tenth attempt.
+        expect(w.waits).toEqual(
+          [1, 2, 4, 4, 4, 4, 4, 4, 4].map((seconds, at) => ({
+            next: at + 2,
+            attempts: 10,
+            wait: Duration.seconds(seconds),
+            total: Duration.seconds(31),
+          })),
+        );
+        expect(Chunk.toReadonlyArray(yield* TestClock.sleeps())).toEqual([]);
+      }),
+  );
+
+  effectTest.clocked(
+    "accepted at once: one read of the marker, and no wait said",
+    () =>
+      Effect.gen(function* () {
+        const w = clockedWorld();
+        w.local("index.html");
+        const planned = yield* w.created();
+        expect(planned.plan.upload.map((asset) => `${asset.path}`)).toEqual([
+          "index.html",
+        ]);
+        expect(w.reads()).toEqual([0]);
+        expect(w.waits).toEqual([]);
+      }),
+  );
+
+  effectTest.clocked(
+    "a refusal of the listing, once the marker was read, is tried again from the marker: the whole plan, walk included",
+    () =>
+      Effect.gen(function* () {
+        const w = clockedWorld();
+        w.local("index.html");
+        w.memory.faults.push({
+          operation: "list",
+          failure: refusedBy(w),
+          times: 1,
+        });
+        const fiber = yield* Effect.fork(w.created());
+        yield* TestClock.adjust("1 second");
+        yield* Fiber.join(fiber);
+        expect(w.timeline).toEqual([
+          [0, "readMarker"],
+          [0, "walk"],
+          [0, "list"],
+          [0, "wait before attempt 2"],
+          [1000, "readMarker"],
+          [1000, "walk"],
+          [1000, "list"],
+        ]);
+      }),
+  );
+
+  type ClockedWorld = ReturnType<typeof clockedWorld>;
+
+  /** How a failure of the channel is brought about, and what it is; or why planning cannot raise it. */
+  type Row =
+    | {
+        readonly options?: { readonly marked?: "none" | Uint8Array };
+        /** Arranges the world so that every attempt that gets past the marker's refusal fails so. */
+        readonly arrange: (w: ClockedWorld) => void;
+        readonly failure: (w: ClockedWorld) => Failure;
+      }
+    | { readonly notRaised: string };
+
+  /** A storage failure on every request of one operation, after any fault already pushed. */
+  const storageFails = (
+    operation: "readMarker" | "list",
+    failure: (w: ClockedWorld) => StorageFailure,
+  ): Row => ({
+    arrange: (w) => {
+      w.local("index.html");
+      w.memory.faults.push({ operation, failure: failure(w) });
+    },
+    failure,
+  });
+
+  const rows: {
+    readonly [T in Exclude<Failure["_tag"], "ZonePasswordRefused">]: Row;
+  } = {
+    StorageRefused: storageFails(
+      "readMarker",
+      () => new StorageRefused({ status: 500 }),
+    ),
+    StorageUnreachable: storageFails(
+      "readMarker",
+      () => new StorageUnreachable({ code: "ECONNRESET" }),
+    ),
+    StorageRegionUnsupported: storageFails(
+      "readMarker",
+      (w) => new StorageRegionUnsupported({ region: w.access.region }),
+    ),
+    StorageEndpointRefused: storageFails(
+      "readMarker",
+      () =>
+        new StorageEndpointRefused({
+          reason: { kind: "api-elsewhere", by: "variable" },
+        }),
+    ),
+    StorageAnswerUnread: storageFails("list", () => new StorageAnswerUnread()),
+    StoredListingTooLarge: storageFails(
+      "list",
+      () => new StoredListingTooLarge(),
+    ),
+    StoredNameRefused: storageFails(
+      "list",
+      () =>
+        new StoredNameRefused({
+          directory: Option.none(),
+          name: shownName("a\\b"),
+        }),
+    ),
+    ZoneMarkedForAnother: {
+      options: { marked: markerBytes(OTHER) },
+      arrange: () => {},
+      failure: (w) => new ZoneMarkedForAnother({ zone: w.access.zone }),
+    },
+    ZoneMarkerUnreadable: {
+      options: { marked: bytesOf("{}\n") },
+      arrange: () => {},
+      failure: (w) => new ZoneMarkerUnreadable({ zone: w.access.zone }),
+    },
+    AssetsUnreadable: {
+      arrange: (w) => {
+        w.local("secret.txt");
+        w.tree.forbid(`${PLACE}/secret.txt`);
+      },
+      failure: () =>
+        new AssetsUnreadable({
+          path: Option.some(path("secret.txt")),
+          code: "EACCES",
+        }),
+    },
+    AssetLinkRefused: {
+      arrange: (w) => w.tree.plantLink(`${PLACE}/notes.txt`, "/elsewhere"),
+      failure: () =>
+        new AssetLinkRefused({ path: Option.some(path("notes.txt")) }),
+    },
+    AssetNotAFile: {
+      arrange: (w) => w.tree.plantOther(`${PLACE}/pipe`),
+      failure: () => new AssetNotAFile({ path: path("pipe") }),
+    },
+    AssetNameRefused: {
+      arrange: (w) => w.local("a\\b"),
+      failure: () =>
+        new AssetNameRefused({
+          directory: Option.none(),
+          name: shownName("a\\b"),
+        }),
+    },
+    AssetsTooMany: {
+      arrange: (w) => {
+        for (let at = 0; at <= LOCAL_FILES_LIMIT; at += 1) {
+          w.local(`f${at}.txt`, "");
+        }
+      },
+      failure: () => new AssetsTooMany(),
+    },
+    AssetChanged: {
+      notRaised:
+        "only `read` raises it, when a walked file has grown shorter since the walk; planning walks and hashes, and never calls `read`",
+    },
+  };
+
+  for (const [tag, row] of Object.entries(rows)) {
+    // Listed with why planning cannot raise it, and not faked.
+    if ("notRaised" in row) continue;
+    for (const refusedFirst of [false, true]) {
+      effectTest.clocked(
+        refusedFirst
+          ? `${tag} after one refusal stops at once: one read of the marker more and no more, and the one wait said is the refusal's`
+          : `${tag} on the first attempt stops at once: one read of the marker, and no wait said`,
+        () =>
+          Effect.gen(function* () {
+            const w = clockedWorld(row.options);
+            if (refusedFirst) {
+              w.memory.faults.push({
+                operation: "readMarker",
+                failure: refusedBy(w),
+                times: 1,
+              });
+            }
+            row.arrange(w);
+            const fiber = yield* Effect.fork(Effect.flip(w.created()));
+            // Long past every wait there is.
+            yield* TestClock.adjust("1 minute");
+            expect(yield* Fiber.join(fiber)).toEqual(row.failure(w));
+            expect(w.reads()).toEqual(refusedFirst ? [0, 1000] : [0]);
+            expect(w.waits.map((wait) => wait.next)).toEqual(
+              refusedFirst ? [2] : [],
+            );
+          }),
+      );
+    }
+  }
 });
 
 describe("what the sync owns", () => {

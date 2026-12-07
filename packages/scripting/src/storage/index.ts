@@ -127,4 +127,9 @@ export {
   StorageZoneCreatedUnread,
 } from "./usecases/create-storage-zone.ts";
 export { judgedDirectory } from "./usecases/judged-directory.ts";
-export { PlannedSync, planZoneSync } from "./usecases/plan-zone-sync.ts";
+export {
+  type CreatedZoneWait,
+  PlannedSync,
+  planCreatedZoneSync,
+  planZoneSync,
+} from "./usecases/plan-zone-sync.ts";

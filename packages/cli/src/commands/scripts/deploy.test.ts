@@ -37,6 +37,7 @@ import {
   MemoryFiles,
   memoryProjectConfig,
   memoryProjectDirectory,
+  type RecordingProgress,
   recordingProgress,
   runEffect,
 } from "@bunny.net/effect-kit/testing";
@@ -83,8 +84,10 @@ import {
   StoredListingTooLarge,
   StoredNameRefused,
   shownName,
+  ZoneMarkedForAnother,
   ZoneMarker,
   type ZoneMarkerService,
+  ZoneMarkerUnreadable,
   ZonePasswordRefused,
   zoneNameFrom,
 } from "@bunny.net/scripting/storage";
@@ -117,6 +120,7 @@ import {
 } from "@bunny.net/scripting/testing";
 import {
   Cause,
+  Chunk,
   type Context,
   Data,
   Deferred,
@@ -128,6 +132,8 @@ import {
   Option,
   Redacted,
   type Scope,
+  TestClock,
+  TestContext,
 } from "effect";
 import { Account } from "@/core/effect/account.ts";
 import { ApiCredential } from "@/core/effect/credential.ts";
@@ -219,6 +225,8 @@ interface World {
   readonly lineDies?: (channel: "success" | "warn", text: string) => boolean;
   /** The files of the project in place of the disk's: a tree in memory, for what the test machine's disk cannot hold or do, such as two names that differ only by case. It is handed the project's directory and plants the deployed file too. */
   readonly localAssets?: (project: string) => LocalAssetsService;
+  /** The recording of the run's steps, when a test reads it while the run is under way or after an interrupt. A new one when left out. */
+  readonly recording?: RecordingProgress;
   /** Ports to run on in place of the in-memory ones: the real adapters over a fake API, for what only an adapter can show. */
   readonly adapters?: {
     readonly storageZones?: StorageZonesService;
@@ -308,7 +316,7 @@ const run = (
         script,
       );
     };
-    const recording = recordingProgress();
+    const recording = world.recording ?? recordingProgress();
     // Every line with how many steps were running when it was printed.
     const printedUnder: Array<readonly [string, number]> = [];
     const uploads: Array<{ script: number; code: string }> = [];
@@ -445,10 +453,31 @@ const run = (
               }),
               captured.output[channel](text),
             );
+    // Every line, with how many step events had been recorded when it was printed: what puts lines and steps in one order.
+    const linesAmongSteps: Array<readonly [string, number]> = [];
+    const placed =
+      (channel: keyof Context.Tag.Service<typeof Output>) =>
+      (print: (text: string) => Effect.Effect<void>) =>
+      (text = ""): Effect.Effect<void> =>
+        Effect.zipRight(
+          Effect.sync(
+            () =>
+              void linesAmongSteps.push([
+                `${channel}: ${text}`,
+                recording.events().length,
+              ]),
+          ),
+          print(text),
+        );
     const output: Context.Tag.Service<typeof Output> = {
-      ...captured.output,
-      success: printing("success"),
-      warn: printing("warn"),
+      log: placed("log")(captured.output.log),
+      info: placed("info")(captured.output.info),
+      success: placed("success")(printing("success")),
+      warn: placed("warn")(printing("warn")),
+      error: placed("error")(captured.output.error),
+      dim: placed("dim")(captured.output.dim),
+      accent: placed("accent")(captured.output.accent),
+      debug: placed("debug")(captured.output.debug),
     };
     const layer = Layer.mergeAll(
       Layer.succeed(ProjectConfig, {
@@ -587,6 +616,8 @@ const run = (
       creations,
       printedUnder,
       steps: recording.events(),
+      /** The steps' events and the lines printed, in one order: `started <label>`, `ended <label>`, `info: <text>` and the like. */
+      sequence: inOneOrder(recording.events(), linesAmongSteps),
       /** The configuration's text now. */
       configuration: () =>
         configurations.get(join(project, "bunny.jsonc"))?.text,
@@ -594,6 +625,26 @@ const run = (
       link: () => files.read(`${from}/.bunny/script.json`)?.content,
     };
   });
+
+/** Step events and printed lines merged in the order they happened; a line is placed before the events recorded after it was printed. */
+const inOneOrder = (
+  events: ReadonlyArray<{ readonly event: string; readonly label: string }>,
+  lines: ReadonlyArray<readonly [string, number]>,
+): ReadonlyArray<string> => {
+  const merged: string[] = [];
+  let line = 0;
+  const linesUpTo = (count: number) => {
+    for (; line < lines.length && (lines[line]?.[1] ?? 0) <= count; line += 1) {
+      merged.push(lines[line]?.[0] ?? "");
+    }
+  };
+  events.forEach((step, index) => {
+    linesUpTo(index);
+    merged.push(`${step.event} ${step.label}`);
+  });
+  linesUpTo(events.length);
+  return merged;
+};
 
 const scoped = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
   runEffect(Effect.scoped(Effect.orDie(effect)));
@@ -5368,18 +5419,377 @@ describe("a deploy with assets: the reads, and what each failure of them says", 
   });
 });
 
+describe("a deploy with assets: a storage zone this deploy created, while storage refuses its password", () => {
+  const CREATED_ZONE = Either.getOrThrow(zoneNameFrom(DERIVED));
+  const WAITING_LINE = `info: Storage zone "${DERIVED}" does not accept its password yet. Trying again for up to 31s.`;
+  const waitingLabel = (attempt: number) =>
+    `Waiting for the storage zone to accept its password (attempt ${attempt}/10)...`;
+  /** A first deploy: the storage zone is created by the run. */
+  const FIRST: World = { configuration: withAssets(), plant: site() };
+  const refusal = new ZonePasswordRefused({ zone: CREATED_ZONE });
+
+  type Ran = Effect.Effect.Success<ReturnType<typeof run>>;
+
+  /** Under the test clock: time moves only when the test moves it. */
+  const clocked = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
+    scoped(Effect.provide(effect, TestContext.TestContext));
+
+  /** How a run ended, in a few words, for a failure of the helper below. */
+  const endingOf = (exit: Exit.Exit<Ran, unknown>): string => {
+    if (Exit.isFailure(exit)) return Cause.pretty(exit.cause);
+    return Either.match(exit.value.outcome, {
+      onLeft: (failure) => `it failed: ${present(failure).message}`,
+      onRight: () => "it succeeded",
+    });
+  };
+
+  /** How many steps of a real 1 ms timer the helper below takes at most: far more than a deploy in memory needs to reach its first wait. */
+  const STEPS = 2000;
+
+  /**
+   * Wait until the run is asleep on the test clock, or has ended. The
+   * deploy reads files with real promises before it sleeps, and
+   * `TestClock.adjust` does not wait for those: so this steps with a real
+   * timer, which lets them settle, and its bound is counted in steps,
+   * since a timeout never fires under the test clock.
+   */
+  const settled = (fiber: Fiber.RuntimeFiber<Ran, unknown>) =>
+    Effect.gen(function* () {
+      for (let step = 0; step < STEPS; step += 1) {
+        if (Option.isSome(yield* Fiber.poll(fiber))) return "ended" as const;
+        if (Chunk.isNonEmpty(yield* TestClock.sleeps())) {
+          return "asleep" as const;
+        }
+        yield* Effect.promise(
+          () => new Promise<void>((resolve) => setTimeout(resolve, 1)),
+        );
+      }
+      return yield* Effect.dieMessage(
+        `the deploy neither slept nor ended within ${STEPS} steps`,
+      );
+    });
+
+  /** Wait until the run is asleep on the test clock; a run that ends first fails the test, saying how it ended. */
+  const asleep = (fiber: Fiber.RuntimeFiber<Ran, unknown>) =>
+    Effect.gen(function* () {
+      if ((yield* settled(fiber)) === "asleep") return;
+      const exit = yield* Fiber.await(fiber);
+      return yield* Effect.dieMessage(
+        `the deploy ended without waiting: ${endingOf(exit)}`,
+      );
+    });
+
+  /** Wait until the run has ended, and give what it gave; a run that sleeps first fails the test. */
+  const ended = (fiber: Fiber.RuntimeFiber<Ran, unknown>) =>
+    Effect.gen(function* () {
+      if ((yield* settled(fiber)) === "asleep") {
+        return yield* Effect.dieMessage("the deploy waited");
+      }
+      return yield* Fiber.join(fiber);
+    });
+
+  const markerReads = (timeline: ReadonlyArray<string>) =>
+    timeline.filter((line) => line === "marker read").length;
+
+  /** The steps that started and did not end. */
+  const stillRunning = (
+    events: ReadonlyArray<{ readonly event: string }>,
+  ): number =>
+    events.filter((step) => step.event === "started").length -
+    events.filter((step) => step.event === "ended").length;
+
+  for (const format of ["text", "json"] as const) {
+    test(
+      `a storage zone this deploy created refuses its password once, then accepts it (${format}): the step of the reading ends, the line is printed with no step running, a step of waiting holds until the plan is made, and the deploy is otherwise the one with no refusal`,
+      () =>
+        clocked(
+          Effect.gen(function* () {
+            const fiber = yield* Effect.fork(
+              run(
+                {
+                  ...FIRST,
+                  arrange: ({ stored }) => {
+                    stored.faults.push({
+                      operation: "readMarker",
+                      failure: refusal,
+                      times: 1,
+                    });
+                  },
+                },
+                { force: true, output: format },
+              ),
+            );
+            yield* asleep(fiber);
+            yield* TestClock.adjust("1 second");
+            const ran = yield* ended(fiber);
+            const control = yield* ended(
+              yield* Effect.fork(run(FIRST, { force: true, output: format })),
+            );
+            expect(Either.isRight(ran.outcome)).toBe(true);
+            expect(ran.outcome).toEqual(control.outcome);
+            // The line on stderr once, and stdout as with no refusal: under JSON the document alone, which the bridge prints from the outcome.
+            expect(ran.stderr.filter((line) => line === WAITING_LINE)).toEqual([
+              WAITING_LINE,
+            ]);
+            expect(ran.stderr.filter((line) => line !== WAITING_LINE)).toEqual([
+              ...control.stderr,
+            ]);
+            expect(ran.stdout).toEqual([...control.stdout]);
+            expect(markerReads(ran.timeline)).toBe(2);
+            // From the reading to the upload: no step runs when the line is printed, and the step of waiting ends before the upload's starts.
+            const from = ran.sequence.indexOf("started Reading assets...");
+            const to = ran.sequence.indexOf("started Uploading assets...");
+            expect(ran.sequence.slice(from, to + 1)).toEqual([
+              "started Reading assets...",
+              "ended Reading assets...",
+              WAITING_LINE,
+              `started ${waitingLabel(2)}`,
+              `ended ${waitingLabel(2)}`,
+              "started Uploading assets...",
+            ]);
+            // And the whole run is the control's, with the wait in its place.
+            const reading = control.sequence.indexOf("ended Reading assets...");
+            expect(ran.sequence).toEqual([
+              ...control.sequence.slice(0, reading + 1),
+              WAITING_LINE,
+              `started ${waitingLabel(2)}`,
+              `ended ${waitingLabel(2)}`,
+              ...control.sequence.slice(reading + 1),
+            ]);
+            expect(stillRunning(ran.steps)).toBe(0);
+          }),
+        ),
+      20_000,
+    );
+  }
+
+  test(
+    "refused at every attempt: ten reads over nine waits, the line once, then the refusal with the hint to deploy again; nothing uploaded and no pull zone or code touched",
+    () =>
+      clocked(
+        Effect.gen(function* () {
+          const fiber = yield* Effect.fork(
+            run(
+              {
+                ...FIRST,
+                arrange: ({ stored }) => {
+                  stored.faults.push({
+                    operation: "readMarker",
+                    failure: refusal,
+                  });
+                },
+              },
+              { force: true },
+            ),
+          );
+          for (const seconds of [1, 2, 4, 4, 4, 4, 4, 4, 4]) {
+            yield* asleep(fiber);
+            yield* TestClock.adjust(`${seconds} seconds`);
+          }
+          const ran = yield* ended(fiber);
+          const failure = failed(ran.outcome);
+          expect(present(failure)).toEqual({
+            message: `Storage zone "${DERIVED}" refused its password.`,
+            hint: "Deploy again: a zone of that name is found and used.",
+          });
+          expect(ran.stderr.filter((line) => line === WAITING_LINE)).toEqual([
+            WAITING_LINE,
+          ]);
+          expect(markerReads(ran.timeline)).toBe(10);
+          expect(writes(ran.timeline)).toEqual([`storage-zone add ${DERIVED}`]);
+          expect(ran.uploads).toEqual([]);
+          expect(ran.published).toEqual([]);
+          // One step of waiting, started at the first wait and relabelled at each later one.
+          expect(
+            ran.steps
+              .filter(
+                (step) =>
+                  step.event !== "ended" && step.label.startsWith("Waiting "),
+              )
+              .map((step) => `${step.event} ${step.label}`),
+          ).toEqual([
+            `started ${waitingLabel(2)}`,
+            ...[3, 4, 5, 6, 7, 8, 9, 10].map(
+              (attempt) => `relabelled ${waitingLabel(attempt)}`,
+            ),
+          ]);
+          expect(stillRunning(ran.steps)).toBe(0);
+        }),
+      ),
+    20_000,
+  );
+
+  test(
+    "a zone that existed before the run and refuses its password fails at once: one read, no line of waiting, and no hint",
+    () =>
+      clocked(
+        Effect.gen(function* () {
+          const ran = yield* ended(
+            yield* Effect.fork(
+              run(
+                {
+                  configuration: withAssets({ assets: BOUND_ASSETS }),
+                  plant: site(),
+                  storage: storageWith(BOUND, {}, IDS.alpha),
+                  arrange: ({ stored }) => {
+                    stored.faults.push({
+                      operation: "readMarker",
+                      failure: new ZonePasswordRefused({
+                        zone: Either.getOrThrow(zoneNameFrom(BOUND)),
+                      }),
+                    });
+                  },
+                },
+                { force: true },
+              ),
+            ),
+          );
+          expect(present(failed(ran.outcome))).toEqual({
+            message: `Storage zone "${BOUND}" refused its password.`,
+          });
+          expect(markerReads(ran.timeline)).toBe(1);
+          expect(ran.stderr.join("\n")).not.toContain("does not accept");
+          expect(ran.steps.map((step) => step.label)).not.toContain(
+            waitingLabel(2),
+          );
+        }),
+      ),
+    20_000,
+  );
+
+  test(
+    "a 500 on the marker's read of a zone this run created fails at once, with the hint to deploy again",
+    () =>
+      clocked(
+        Effect.gen(function* () {
+          const ran = yield* ended(
+            yield* Effect.fork(
+              run(
+                {
+                  ...FIRST,
+                  arrange: ({ stored }) => {
+                    stored.faults.push({
+                      operation: "readMarker",
+                      failure: new StorageRefused({ status: 500 }),
+                    });
+                  },
+                },
+                { force: true },
+              ),
+            ),
+          );
+          expect(present(failed(ran.outcome))).toEqual({
+            message: `Storage answered 500 for zone "${DERIVED}".`,
+            hint: "Deploy again: a zone of that name is found and used.",
+          });
+          expect(markerReads(ran.timeline)).toBe(1);
+          expect(ran.stderr).not.toContain(WAITING_LINE);
+          expect(stillRunning(ran.steps)).toBe(0);
+        }),
+      ),
+    20_000,
+  );
+
+  test("an interrupt while the reading step is being started still ends that step: the step's scope is a child of the plan's, not one of its own", () =>
+    scoped(
+      Effect.gen(function* () {
+        const base = recordingProgress();
+        const started = yield* Deferred.make<void>();
+        // The reading step is registered, then its start never returns: the run is held before anything else can end the step.
+        const recording: RecordingProgress = {
+          ...base,
+          progress: {
+            start: (label) =>
+              label === "Reading assets..."
+                ? Effect.zipLeft(
+                    base.progress.start(label),
+                    Effect.zipRight(
+                      Deferred.succeed(started, undefined),
+                      Effect.never,
+                    ),
+                  )
+                : base.progress.start(label),
+          },
+        };
+        const fiber = yield* Effect.fork(
+          run({ ...FIRST, recording }, { force: true }),
+        );
+        yield* Deferred.await(started);
+        const exit = yield* Fiber.interrupt(fiber);
+        expect(Exit.isFailure(exit) && Cause.isInterrupted(exit.cause)).toBe(
+          true,
+        );
+        expect(base.running()).toBe(0);
+        expect(base.events().slice(-2)).toEqual([
+          { event: "started", label: "Reading assets..." },
+          { event: "ended", label: "Reading assets..." },
+        ]);
+      }),
+    ));
+
+  test(
+    "interrupted during the third wait: the run ends interrupted, and nothing more is read or written, nor any step left running, however long after",
+    () =>
+      clocked(
+        Effect.gen(function* () {
+          const recording = recordingProgress();
+          let timeline: ReadonlyArray<string> = [];
+          const fiber = yield* Effect.fork(
+            run(
+              {
+                ...FIRST,
+                recording,
+                arrange: (ports) => {
+                  timeline = ports.timeline;
+                  ports.stored.faults.push({
+                    operation: "readMarker",
+                    failure: refusal,
+                  });
+                },
+              },
+              { force: true },
+            ),
+          );
+          yield* asleep(fiber);
+          yield* TestClock.adjust("1 second");
+          yield* asleep(fiber);
+          yield* TestClock.adjust("2 seconds");
+          yield* asleep(fiber);
+          expect(markerReads(timeline)).toBe(3);
+          const exit = yield* Fiber.interrupt(fiber);
+          expect(Exit.isFailure(exit) && Cause.isInterrupted(exit.cause)).toBe(
+            true,
+          );
+          yield* TestClock.adjust("1 minute");
+          expect(markerReads(timeline)).toBe(3);
+          expect(timeline).not.toContain("marker write");
+          expect(writes(timeline)).toEqual([`storage-zone add ${DERIVED}`]);
+          expect(recording.running()).toBe(0);
+          expect(recording.events().at(-1)).toEqual({
+            event: "ended",
+            label: waitingLabel(4),
+          });
+        }),
+      ),
+    20_000,
+  );
+});
+
 describe("how the failures of a deploy with assets read: the rows no run above reaches", () => {
   const zone = Either.getOrThrow(zoneNameFrom("my-assets"));
   const path = Either.getOrThrow(assetPathFrom("img/logo.svg"));
-  const planFailed = (cause: unknown) =>
+  /** `created` is whether the run created the zone: given every time, since the hint of a storage failure turns on it. */
+  const planFailed = (cause: unknown, created: boolean) =>
     present({
       _tag: "AssetsPlanFailed",
       directory: "public",
       zone,
       path: "bunny.jsonc",
       typedId: Option.none(),
+      created,
       cause,
     });
+  const FOUND_AGAIN = "Deploy again: a zone of that name is found and used.";
 
   test("a sync that stopped on a stored name it cannot handle keeps the hint of its cause, after its own", () => {
     expect(
@@ -5462,24 +5872,25 @@ describe("how the failures of a deploy with assets read: the rows no run above r
   });
 
   test("each failure of the walk names the directory and the shown path", () => {
-    expect(planFailed(new AssetsTooMany()).message).toBe(
+    expect(planFailed(new AssetsTooMany(), false).message).toBe(
       "public holds more than 10000 files.",
     );
     expect(
-      planFailed(new AssetLinkRefused({ path: Option.some(path) })),
+      planFailed(new AssetLinkRefused({ path: Option.some(path) }), false),
     ).toEqual({
       message: '"public/img/logo.svg" is a symbolic link.',
       hint: "Assets are not followed through links.",
     });
     expect(
-      planFailed(new AssetLinkRefused({ path: Option.none() })).message,
+      planFailed(new AssetLinkRefused({ path: Option.none() }), false).message,
     ).toBe("public is a symbolic link.");
-    expect(planFailed(new AssetNotAFile({ path })).message).toBe(
+    expect(planFailed(new AssetNotAFile({ path }), false).message).toBe(
       '"public/img/logo.svg" is not a file.',
     );
     expect(
       planFailed(
         new AssetsUnreadable({ path: Option.some(path), code: "EACCES" }),
+        false,
       ).message,
     ).toBe('"public/img/logo.svg" could not be read (EACCES).');
     expect(
@@ -5488,65 +5899,126 @@ describe("how the failures of a deploy with assets read: the rows no run above r
           directory: Option.none(),
           name: shownName("a\u{202e}b"),
         }),
+        false,
       ).message,
     ).toBe('"a\\u{202e}b" in public has a name storage cannot hold.');
   });
 
-  test("each failure of storage names the zone, and none says more than its own fields", () => {
-    const rows: ReadonlyArray<readonly [unknown, string]> = [
+  test("on a zone this run created, a failure of the walk or of the marker reads as on any zone: deploying again meets the same directory and the same marker", () => {
+    expect(
+      planFailed(new AssetLinkRefused({ path: Option.some(path) }), true),
+    ).toEqual({
+      message: '"public/img/logo.svg" is a symbolic link.',
+      hint: "Assets are not followed through links.",
+    });
+    expect(planFailed(new ZoneMarkerUnreadable({ zone }), true)).toEqual({
+      message:
+        'Storage zone "my-assets" has a marker (.bunny/assets.json) that could not be read.',
+      hint: "If the zone is meant for this script, delete that file from it.",
+    });
+    expect(planFailed(new ZoneMarkedForAnother({ zone }), true)).toEqual({
+      message: 'Storage zone "my-assets" holds the assets of another script.',
+      hint: "Set scripts.assets.binding in bunny.jsonc to another name. If the zone is meant for this script, delete .bunny/assets.json from it.",
+    });
+  });
+
+  test("each failure of storage names the zone and says no more than its own fields; on a zone this run created, the four that deploying again gets past add that hint, and the others read as on any zone", () => {
+    type Presented = { readonly message: string; readonly hint?: string };
+    /** A cause, how it reads on a zone that existed, and how on a zone this run created. */
+    const rows: ReadonlyArray<readonly [unknown, Presented, Presented]> = [
       [
         new ZonePasswordRefused({ zone }),
-        'Storage zone "my-assets" refused its password.',
+        { message: 'Storage zone "my-assets" refused its password.' },
+        {
+          message: 'Storage zone "my-assets" refused its password.',
+          hint: FOUND_AGAIN,
+        },
       ],
       [
         new StorageRefused({ status: 502 }),
-        'Storage answered 502 for zone "my-assets".',
+        { message: 'Storage answered 502 for zone "my-assets".' },
+        {
+          message: 'Storage answered 502 for zone "my-assets".',
+          hint: FOUND_AGAIN,
+        },
       ],
       [
         new StorageUnreachable({ code: "ECONNREFUSED" }),
-        'Storage could not be reached for zone "my-assets" (ECONNREFUSED).',
+        {
+          message:
+            'Storage could not be reached for zone "my-assets" (ECONNREFUSED).',
+        },
+        {
+          message:
+            'Storage could not be reached for zone "my-assets" (ECONNREFUSED).',
+          hint: FOUND_AGAIN,
+        },
       ],
       [
         new StorageAnswerUnread(),
-        'Storage\'s answer for zone "my-assets" could not be read.',
+        {
+          message: 'Storage\'s answer for zone "my-assets" could not be read.',
+        },
+        {
+          message: 'Storage\'s answer for zone "my-assets" could not be read.',
+          hint: FOUND_AGAIN,
+        },
       ],
-      [
-        new StorageRegionUnsupported({
-          region: Option.getOrThrow(regionCodeFrom("zz")),
-        }),
-        'Storage zone "my-assets" is in a region this version cannot reach (zz).',
-      ],
-      [
-        new StoredListingTooLarge(),
-        'Storage zone "my-assets" holds more files or directories than a sync can list.',
-      ],
-      [
-        new StoredNameRefused({
-          directory: Option.none(),
-          name: shownName("a\\b"),
-        }),
-        'Storage zone "my-assets" holds a name the sync cannot handle, in its root: "a\\\\b".',
-      ],
-      [
-        new StorageEndpointRefused({ reason: { kind: "override-refused" } }),
-        "BUNNYNET_STORAGE_URL must be http://127.0.0.1:<port> or http://[::1]:<port>, with nothing after the port.",
-      ],
+      // Deploying again meets the same zone and the same failure.
+      ...[
+        [
+          new StorageRegionUnsupported({
+            region: Option.getOrThrow(regionCodeFrom("zz")),
+          }),
+          {
+            message:
+              'Storage zone "my-assets" is in a region this version cannot reach (zz).',
+          },
+        ] as const,
+        [
+          new StoredListingTooLarge(),
+          {
+            message:
+              'Storage zone "my-assets" holds more files or directories than a sync can list.',
+          },
+        ] as const,
+        // Their own remedy, whoever created the zone.
+        [
+          new StoredNameRefused({
+            directory: Option.none(),
+            name: shownName("a\\b"),
+          }),
+          {
+            message:
+              'Storage zone "my-assets" holds a name the sync cannot handle, in its root: "a\\\\b".',
+            hint: "Remove it from the zone.",
+          },
+        ] as const,
+        [
+          new StoredNameRefused({
+            directory: Option.some(path),
+            name: shownName("x"),
+          }),
+          {
+            message:
+              'Storage zone "my-assets" holds a name the sync cannot handle, in "img/logo.svg": "x".',
+            hint: "Remove it from the zone.",
+          },
+        ] as const,
+        [
+          new StorageEndpointRefused({ reason: { kind: "override-refused" } }),
+          {
+            message:
+              "BUNNYNET_STORAGE_URL must be http://127.0.0.1:<port> or http://[::1]:<port>, with nothing after the port.",
+            hint: "Unset it to use the storage hosts.",
+          },
+        ] as const,
+      ].map(([cause, same]) => [cause, same, same] as const),
     ];
-    for (const [cause, message] of rows) {
-      expect(planFailed(cause).message).toBe(message);
+    for (const [cause, existed, created] of rows) {
+      expect(planFailed(cause, false)).toEqual(existed);
+      expect(planFailed(cause, true)).toEqual(created);
     }
-    expect(
-      planFailed(
-        new StoredNameRefused({
-          directory: Option.some(path),
-          name: shownName("x"),
-        }),
-      ),
-    ).toEqual({
-      message:
-        'Storage zone "my-assets" holds a name the sync cannot handle, in "img/logo.svg": "x".',
-      hint: "Remove it from the zone.",
-    });
   });
 
   test("a listed zone that cannot be set up: each reason has its words, and a failure of the API keeps its presentation", () => {

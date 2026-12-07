@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Duration, Effect, Either } from "effect";
 import type { StorageAccess } from "../domain/access.ts";
 import { AssetsDirectory } from "../domain/assets-directory.ts";
 import {
@@ -148,3 +148,72 @@ export const planZoneSync = (
     });
   });
 };
+
+/** The waits between attempts to plan the sync of a zone this run created, in order: 31 s in all. A storage host was seen refusing a new zone's password at first and accepting it within about 10 s (2026-12-07). */
+const CREATED_ZONE_WAITS: ReadonlyArray<Duration.Duration> = [
+  1, 2, 4, 4, 4, 4, 4, 4, 4,
+].map((seconds) => Duration.seconds(seconds));
+
+const CREATED_ZONE_ATTEMPTS = CREATED_ZONE_WAITS.length + 1;
+
+const CREATED_ZONE_TOTAL = CREATED_ZONE_WAITS.reduce(
+  (total, wait) => Duration.sum(total, wait),
+  Duration.zero,
+);
+
+/** Before a wait: the attempt that follows it (2 to 10) and how many there are. */
+export interface CreatedZoneWait {
+  readonly next: number;
+  readonly attempts: number;
+  readonly wait: Duration.Duration;
+  /** The sum of CREATED_ZONE_WAITS: the most the attempts are waited for, in all. */
+  readonly total: Duration.Duration;
+}
+
+/**
+ * Plan the sync of a storage zone **the caller created in this run**, as
+ * `planZoneSync` plans it, and try again while the storage host refuses the
+ * new zone's password: a storage host was seen refusing it at first. Each
+ * attempt is the whole of `planZoneSync` (the marker read, the walk, the
+ * listing), which reads only. `ZonePasswordRefused` is tried again, after
+ * each wait of `CREATED_ZONE_WAITS` in turn; any other failure, and the
+ * refusal at the last attempt, is the failure.
+ *
+ * `onWait` is called before each wait, and only then: never when an
+ * attempt succeeds, never after the last attempt, never for a failure that
+ * stops. It is how the caller says that it waits; this prints nothing.
+ *
+ * The precondition is the caller's: a zone that existed before the run is
+ * planned with `planZoneSync`. Given one, a refused password would be
+ * waited on for 31 s before it failed.
+ */
+export const planCreatedZoneSync = (
+  access: StorageAccess,
+  directory: AssetsDirectory,
+  script: MarkedScript,
+  onWait: (wait: CreatedZoneWait) => Effect.Effect<void>,
+): Effect.Effect<
+  PlannedSync,
+  AssetsFailure | StorageFailure | ZoneMarkedForAnother | ZoneMarkerUnreadable,
+  StoredAssets | LocalAssets | ZoneMarker
+> =>
+  Effect.gen(function* () {
+    // A loop and not Effect.retry: Schedule.tapOutput runs once more after the last attempt, and for a failure that is not retried.
+    for (let attempt = 1; ; attempt += 1) {
+      const planned = yield* Effect.either(
+        planZoneSync(access, directory, script),
+      );
+      if (Either.isRight(planned)) return planned.right;
+      const wait = CREATED_ZONE_WAITS[attempt - 1];
+      if (planned.left._tag !== "ZonePasswordRefused" || wait === undefined) {
+        return yield* Effect.fail(planned.left);
+      }
+      yield* onWait({
+        next: attempt + 1,
+        attempts: CREATED_ZONE_ATTEMPTS,
+        wait,
+        total: CREATED_ZONE_TOTAL,
+      });
+      yield* Effect.sleep(wait);
+    }
+  });
