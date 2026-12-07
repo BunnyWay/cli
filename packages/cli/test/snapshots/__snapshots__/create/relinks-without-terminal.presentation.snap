@@ -1,14 +1,7 @@
 scenario: create/relinks-without-terminal
 
 --- stdout
-{
-  "Id": 9001,
-  "Name": "my-script",
-  "Type": "standalone",
-  "Hostname": "https://my-script-zone.bunny-run.test",
-  "Linked": true,
-  "CustomDomain": null
-}
+{"error":"This directory is linked to script 1003 (.bunny/script.json).","hint":"Pass --no-link to create a script without recording it here, or run create in another directory."}
 
 --- stderr
 

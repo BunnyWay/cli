@@ -12,5 +12,6 @@ scenario: create/answer-broken-json
   "CreateLinkedPullZone": true
 }
 [debug] ← 201 Created
+⚠ Script "my-script" may have been created: the API's answer could not be read. Run `bunny scripts list` before creating it again.
 
 --- end

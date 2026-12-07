@@ -12,5 +12,6 @@ scenario: create/domain-add-500-json
 }
 
 --- stderr
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
 
 --- end

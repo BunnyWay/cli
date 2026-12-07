@@ -1,0 +1,9 @@
+scenario: create/refused-no-version-logged-out
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc has no version this CLI can add a scripts section under (none).
+Set "version": "2026-05-11" in it, or pass --no-link.
+
+--- end

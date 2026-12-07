@@ -28,6 +28,10 @@ export interface ProjectConfigSubject {
   readonly textAt: (path: string) => Effect.Effect<string>;
   /** False where the process writes what it may not (root): the cases about a refused write are skipped there. */
   readonly refusalsHold: boolean;
+  /** The names in `directory`, in order, read by other means than the service. */
+  readonly listing: (directory: string) => Effect.Effect<ReadonlyArray<string>>;
+  /** Make the working directory one in which the process may make no file; resolves with the system's code for that. */
+  readonly refuseCreation: () => Effect.Effect<string>;
 }
 
 /** The file a `read` answers, which must be there. */
@@ -37,6 +41,7 @@ const found = (s: ProjectConfigSubject) =>
 const keep = (text: string) => Either.right(text);
 
 // Not held by these clauses, and said so that nobody reads them as held: that the file keeps its owner; what becomes of bytes that are not valid UTF-8; and, in memory, "the code a rewrite gives", which there is the fake agreeing with itself. The live rows hold the mode, the names and the link.
+// Of `createHere` and `creatableHere`, the in-memory run cannot hold, and the live rows do: that the name is made in one exclusive opening (in memory there is no opening, only a map looked at and then set); what is refused for a symbolic link, wherever it leads; the mode of the new file under the process's umask; what a write the system cuts short leaves; a working directory that is gone. In memory the code of a directory that takes no file is the fake's own, given back to it.
 export const projectConfigContract = defineContract<ProjectConfigSubject>(
   "ProjectConfig",
   {
@@ -395,6 +400,175 @@ export const projectConfigContract = defineContract<ProjectConfigSubject>(
           yield* s.config.rewrite(file, () => keep("written"));
           expect(yield* s.textAt(read)).toBe("written");
           expect(yield* s.textAt(other)).toBe("other");
+        }),
+
+    "createHere makes the working directory's bunny.jsonc with the text, and readHere then answers it":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          const text = '{\n  "name": "é€"\n}\n';
+          const made = yield* s.config.createHere(text);
+          expect(made).toEqual({ text, path });
+          expect(yield* s.textAt(path)).toBe(text);
+          expect(yield* s.config.readHere()).toEqual(
+            Option.some({ text, path }),
+          );
+          expect(yield* s.listing(s.nested)).toEqual([PROJECT_CONFIG_FILE]);
+        }),
+
+    "what createHere answers is the service's own: it cannot be changed, writable, rewrite and directoryOf take it, and a copy of it is a defect":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          const made = yield* s.config.createHere("made");
+          expect(Object.isFrozen(made)).toBe(true);
+          yield* s.config.writable(made);
+          expect(yield* s.config.directoryOf(made)).toBe(s.nested);
+          expect(
+            yield* s.config.rewrite(made, (text) => keep(`${text}, rewritten`)),
+          ).toEqual(Option.none());
+          expect(yield* s.textAt(path)).toBe("made, rewritten");
+          const copy = { text: made.text, path: made.path };
+          const where = yield* Effect.exit(s.config.directoryOf(copy));
+          expect(Exit.isFailure(where) && where.cause._tag).toBe("Die");
+        }),
+
+    "createHere does nothing until it is run: building it makes no file and decides nothing, and each run is an attempt of its own":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          const built = s.config.createHere("ours");
+          expect(yield* s.listing(s.nested)).toEqual([]);
+          expect(yield* s.config.readHere()).toEqual(Option.none());
+          // Nothing was looked at when it was built: a file that takes the name before the run is what the run meets.
+          yield* s.plant(path, "theirs");
+          expect(yield* Effect.flip(built)).toMatchObject({
+            path,
+            operation: "write",
+            code: "EEXIST",
+          });
+          expect(yield* s.textAt(path)).toBe("theirs");
+          // And with the name free again, the same effect makes the file.
+          yield* s.remove(path);
+          expect(yield* built).toEqual({ text: "ours", path });
+          expect(yield* s.textAt(path)).toBe("ours");
+        }),
+
+    "createHere with a file of that name there fails with EEXIST, and the file is as it was":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          yield* s.plant(path, "theirs");
+          expect(yield* Effect.flip(s.config.createHere("ours"))).toMatchObject(
+            {
+              _tag: "ProjectFileUnavailable",
+              path,
+              operation: "write",
+              code: "EEXIST",
+            },
+          );
+          expect(yield* s.textAt(path)).toBe("theirs");
+        }),
+
+    "createHere a second time fails with EEXIST: the first text stays": (s) =>
+      Effect.gen(function* () {
+        const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+        yield* s.config.createHere("first");
+        expect(yield* Effect.flip(s.config.createHere("second"))).toMatchObject(
+          { operation: "write", code: "EEXIST" },
+        );
+        expect(yield* s.textAt(path)).toBe("first");
+      }),
+
+    "createHere with something of that name that is not a file fails with EEXIST, as creatableHere does":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          yield* s.plantUnreadable(path);
+          const expected = {
+            _tag: "ProjectFileUnavailable",
+            path,
+            operation: "write",
+            code: "EEXIST",
+          };
+          expect(yield* Effect.flip(s.config.creatableHere())).toMatchObject(
+            expected,
+          );
+          expect(yield* Effect.flip(s.config.createHere("ours"))).toMatchObject(
+            expected,
+          );
+        }),
+
+    "a bunny.jsonc above neither refuses createHere nor is touched": (s) =>
+      Effect.gen(function* () {
+        const above = s.join(s.root, PROJECT_CONFIG_FILE);
+        yield* s.plant(above, "above");
+        yield* s.config.creatableHere();
+        const made = yield* s.config.createHere("here");
+        expect(made.path).toBe(s.join(s.nested, PROJECT_CONFIG_FILE));
+        expect(yield* s.textAt(above)).toBe("above");
+        // The nearest file is now the one that was made.
+        expect(Option.getOrThrow(yield* s.config.read()).text).toBe("here");
+      }),
+
+    "creatableHere answers for a directory a file can be made in, and changes nothing there: the directory lists the same before and after":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plant(s.join(s.nested, "other.txt"), "kept");
+          const before = yield* s.listing(s.nested);
+          yield* s.config.creatableHere();
+          yield* s.config.creatableHere();
+          expect(yield* s.listing(s.nested)).toEqual(before);
+          expect(before).toEqual(["other.txt"]);
+          expect(yield* s.config.readHere()).toEqual(Option.none());
+        }),
+
+    "creatableHere fails with EEXIST once a bunny.jsonc is there": (s) =>
+      Effect.gen(function* () {
+        const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+        yield* s.config.creatableHere();
+        yield* s.plant(path, "theirs");
+        expect(yield* Effect.flip(s.config.creatableHere())).toMatchObject({
+          _tag: "ProjectFileUnavailable",
+          path,
+          operation: "write",
+          code: "EEXIST",
+        });
+        expect(yield* s.textAt(path)).toBe("theirs");
+      }),
+
+    "a yes from creatableHere can be stale: a createHere after something took the name is refused, and what took it stays":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          yield* s.config.creatableHere();
+          yield* s.plant(path, "appeared");
+          expect(yield* Effect.flip(s.config.createHere("ours"))).toMatchObject(
+            { path, operation: "write", code: "EEXIST" },
+          );
+          expect(yield* s.textAt(path)).toBe("appeared");
+        }),
+
+    "a directory in which no file can be made: creatableHere and createHere fail with the system's code, and nothing is made":
+      (s) =>
+        Effect.gen(function* () {
+          if (!s.refusalsHold) return;
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          const code = yield* s.refuseCreation();
+          const expected = {
+            _tag: "ProjectFileUnavailable",
+            path,
+            operation: "write",
+            code,
+          };
+          expect(yield* Effect.flip(s.config.creatableHere())).toMatchObject(
+            expected,
+          );
+          expect(yield* Effect.flip(s.config.createHere("ours"))).toMatchObject(
+            expected,
+          );
+          expect(yield* s.listing(s.nested)).toEqual([]);
+          expect(yield* s.config.readHere()).toEqual(Option.none());
         }),
 
     "every object a read answered stays known, the earlier ones too": (s) =>

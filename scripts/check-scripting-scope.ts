@@ -95,7 +95,7 @@ export const ALLOWED_PATHS: ReadonlyArray<string> = [
   "reviewer/",
   "packages/cli/README.md",
   "skills/bunny-cli/references/scripts.md",
-  // Temporary (owner, 2026-12-03): the skill's own file says what `deploy --force` does, changed with the creation by `deploy`, corrected when a link came to win over it, and changed again when `--force` came to answer the question of a deploy with assets. To be removed once those changes are in the base this check compares with.
+  // Temporary (owner, 2026-12-03): the skill's own file says what `deploy --force` does, changed with the creation by `deploy`, corrected when a link came to win over it, changed again when `--force` came to answer the question of a deploy with assets, and once more when `create` came to write `bunny.jsonc` and no link file (2026-12-04), so that a script it made deploys without `--force`. To be removed once those changes are in the base this check compares with.
   "skills/bunny-cli/SKILL.md",
   ".changeset/",
   ".gitignore",
@@ -111,7 +111,7 @@ export const ALLOWED_PATHS: ReadonlyArray<string> = [
   "packages/config/generated/schema.json",
   "packages/config/package.json",
   "packages/config/README.md",
-  // For the changes that add the `scripts` section and its keys, while they are on a branch: the section itself, then `name` and `type` with the edit that records a created script's id, then the edit that takes an id out with its law (`removeScriptId` and `isRemovalOf`, which the package's entry exports), then `pullZones` and `assets` with the two edits that record a pull zone and their laws (`recordPullZone`, `recordPullZoneId`, `isPullZoneRecordingOf`, `isPullZoneIdRecordingOf`, which the entry exports too). To be removed once those changes are in the base this check compares with (`main` in CI): if they are removed sooner, each of these files fails rule 1 on the branch that changed it. They are the root schema and the package's entry, which hold the apps schemas too; the two apps files that keep the section on save and on pull; the root README's line on what the file holds.
+  // For the changes that add the `scripts` section and its keys, while they are on a branch: the section itself, then `name` and `type` with the edit that records a created script's id, then the edit that takes an id out with its law (`removeScriptId` and `isRemovalOf`, which the package's entry exports), then `pullZones` and `assets` with the two edits that record a pull zone and their laws (`recordPullZone`, `recordPullZoneId`, `isPullZoneRecordingOf`, `isPullZoneIdRecordingOf`, which the entry exports too), then the reader of a file's root and the edit that records a created script with its law (`scriptsRootOf`, `withCreatedScript`, `isCreatedScriptInsertionOf`, which the entry exports with their types). To be removed once those changes are in the base this check compares with (`main` in CI): if they are removed sooner, each of these files fails rule 1 on the branch that changed it. They are the root schema and the package's entry, which hold the apps schemas too; the two apps files that keep the section on save and on pull; the root README's line on what the file holds.
   "packages/config/src/schema.ts",
   "packages/config/src/index.ts",
   "packages/cli/src/commands/apps/config.test.ts",

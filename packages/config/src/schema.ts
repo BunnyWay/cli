@@ -147,7 +147,7 @@ export const ScriptsAssetsSchema = z.strictObject({
   uploadMode: z.literal("in-sync").optional(),
 });
 
-// The `scripts` block (`bunny scripts`), strict: `id` is the Edge Script `deploy` deploys to, `main` the built file it uploads. `name` and `type` are what a script is created with when the block has no `id` (`deploy --force`); beside an `id` they are checked and not used. `pullZones` lists the pull zones of the script and `assets` the directory served beside it. A key lands with the command that acts on it, so an unknown key is refused.
+// The `scripts` block (`bunny scripts`), strict: `id` is the Edge Script `deploy` deploys to, `main` the built file it uploads. `name` and `type` are what a script is created with when the block has no `id` (`deploy --force`, and `create` where no flag gives them); `create` writes both with the script it makes, and leaves the ones the block has. Beside an `id` they are checked and not used. `pullZones` lists the pull zones of the script and `assets` the directory served beside it. A key lands with the command that acts on it, so an unknown key is refused.
 export const ScriptsConfigSchema = z.strictObject({
   id: z.number().int().positive().optional(),
   name: z.string().min(1).optional(),

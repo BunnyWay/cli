@@ -1,0 +1,9 @@
+scenario: create/refused-unknown-version-logged-out
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc has no version this CLI can add a scripts section under ("2999-01-01").
+Update the CLI, or pass --no-link.
+
+--- end

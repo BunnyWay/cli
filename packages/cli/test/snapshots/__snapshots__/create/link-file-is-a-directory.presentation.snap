@@ -1,7 +1,7 @@
 scenario: create/link-file-is-a-directory
 
 --- stdout
-{"error":"Could not read <SANDBOX>/work/.bunny/script.json (EISDIR)."}
+{"error":"Could not read .bunny/script.json (EISDIR).","hint":"Remove .bunny/script.json."}
 
 --- stderr
 

@@ -1,0 +1,9 @@
+scenario: create/refused-link-unreadable-logged-out
+
+--- stdout
+
+--- stderr
+✖ Could not read .bunny/script.json (EISDIR).
+Remove .bunny/script.json.
+
+--- end

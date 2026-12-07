@@ -7,6 +7,7 @@ import {
   parseTree,
 } from "jsonc-parser";
 import {
+  CURRENT_VERSION,
   KNOWN_VERSIONS,
   type ScriptsConfig,
   ScriptsConfigSchema,
@@ -21,7 +22,7 @@ import {
 export type ScriptsConfigIssue =
   /** The file does not parse. One issue for the first error, so one typo is one issue. */
   | { readonly code: "syntax"; readonly line: number; readonly column: number }
-  /** Nested deeper than the parser can follow. */
+  /** Nested deeper than the parser can follow, or than the value the parser read can be walked. */
   | { readonly code: "too-deep" }
   /** The file parses to something other than an object. */
   | { readonly code: "root-not-object" }
@@ -199,28 +200,117 @@ export function decodeScriptsConfig(source: string): ScriptsConfigDecoded {
   return decoded(source, ScriptsConfigSchema, knownByTable);
 }
 
-function decoded(
+/** Why a text is not a JSONC object: the three issues of a file that cannot be read as one. */
+export type ScriptsRootIssue = Extract<
+  ScriptsConfigIssue,
+  { readonly code: "syntax" | "too-deep" | "root-not-object" }
+>;
+
+/** A text as a JSONC object, or why it is not one. The one parsing of a file's root: `decodeScriptsConfig` and `scriptsRootOf` both read through it, so they cannot disagree on what parses. */
+function rootOf(
   source: string,
-  schema: typeof ScriptsConfigSchema,
-  isKnown: Known,
-): ScriptsConfigDecoded {
+):
+  | { readonly kind: "blank" }
+  | { readonly kind: "broken"; readonly issue: ScriptsRootIssue }
+  | { readonly kind: "object"; readonly root: Node } {
   const text = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
-  if (isBlank(text)) return { kind: "none" };
+  if (isBlank(text)) return { kind: "blank" };
 
   const errors: ParseError[] = [];
   let root: Node | undefined;
   try {
     root = parseTree(text, errors, { allowTrailingComma: true });
   } catch {
-    return brokenFile({ code: "too-deep" });
+    return { kind: "broken", issue: { code: "too-deep" } };
   }
   const first = errors[0];
   if (first !== undefined) {
-    return brokenFile({ code: "syntax", ...position(text, first.offset) });
+    return {
+      kind: "broken",
+      issue: { code: "syntax", ...position(text, first.offset) },
+    };
   }
   if (root === undefined || root.type !== "object") {
-    return brokenFile({ code: "root-not-object" });
+    return { kind: "broken", issue: { code: "root-not-object" } };
   }
+  return { kind: "object", root };
+}
+
+/**
+ * A node's value, or nothing when it is nested deeper than the walk can
+ * follow. `getNodeValue` recurses as the parser does, and overflows at
+ * depths the parser still took: that is the parser's refusal, one step
+ * later, and is answered as it.
+ */
+function walked(node: Node): { readonly value: unknown } | undefined {
+  try {
+    return { value: getNodeValue(node) };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What the root of a `bunny.jsonc` says of its `version`, judged whether or
+ * not there is a `scripts` section (whether there is one is the decoder's
+ * to say: `decodeScriptsConfig` answers `none` where there is not):
+ *
+ * - `blank`: only white space and comments;
+ * - `invalid`: the text is not a JSONC object, with the decoder's own issue
+ *   for it (`syntax`, `too-deep`, `root-not-object`). A `version` that is
+ *   not the known one and is nested deeper than its value can be read is
+ *   `too-deep` as well: the value found cannot be handed over;
+ * - `object`: `version` is `known`, `missing`, or `unknown` with the value
+ *   found. A `version` written twice is `unknown`, whichever of the two is
+ *   right, with the last one as the value found: `decodeScriptsConfig`
+ *   would refuse the file for it once it has a section.
+ *
+ * The value found is the file's own: escape it before printing. Nothing of
+ * the section is judged here; that is `decodeScriptsConfig`'s.
+ */
+export type ScriptsRoot =
+  | { readonly kind: "blank" }
+  | { readonly kind: "invalid"; readonly issue: ScriptsRootIssue }
+  | {
+      readonly kind: "object";
+      readonly version: "known" | "missing" | { readonly unknown: unknown };
+    };
+
+export function scriptsRootOf(source: string): ScriptsRoot {
+  const read = rootOf(source);
+  switch (read.kind) {
+    case "blank":
+      return { kind: "blank" };
+    case "broken":
+      return { kind: "invalid", issue: read.issue };
+    case "object": {
+      const versions = property(read.root, "version");
+      const last = versions.at(-1)?.children?.[1];
+      if (last === undefined) {
+        return { kind: "object", version: "missing" };
+      }
+      const known =
+        versions.length === 1 &&
+        last.type === "string" &&
+        KNOWN_VERSIONS.includes(last.value);
+      if (known) return { kind: "object", version: "known" };
+      const found = walked(last);
+      return found === undefined
+        ? { kind: "invalid", issue: { code: "too-deep" } }
+        : { kind: "object", version: { unknown: found.value } };
+    }
+  }
+}
+
+function decoded(
+  source: string,
+  schema: typeof ScriptsConfigSchema,
+  isKnown: Known,
+): ScriptsConfigDecoded {
+  const read = rootOf(source);
+  if (read.kind === "blank") return { kind: "none" };
+  if (read.kind === "broken") return brokenFile(read.issue);
+  const { root } = read;
 
   const sections = property(root, "scripts");
   const section = sections.at(-1)?.children?.[1];
@@ -250,7 +340,10 @@ function decoded(
     issues.push({ code: "version-unknown", known: KNOWN_VERSIONS });
   }
 
-  const parsed = schema.safeParse(getNodeValue(section));
+  // A section nested deeper than its value can be read: the file's one issue, as for nesting the parser cannot follow.
+  const held = walked(section);
+  if (held === undefined) return brokenFile({ code: "too-deep" });
+  const parsed = schema.safeParse(held.value);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const path = spelled(issue.path);
@@ -310,11 +403,11 @@ function lineIndentation(text: string, offset: number): string {
 
 const hasBreak = (text: string): boolean => /[\r\n]/.test(text);
 
-/** Where `"id": <id>` goes in a section with no `id`, and the text that goes there. One place, one run of characters; nothing else of the file moves. */
+/** Where keys go first in an object, and the text that goes there, each of `keys` being a key with its value (`"id": <id>` for a section with no `id`). One place, one run of characters; nothing else of the file moves. */
 function insertionOf(
   text: string,
   section: Node,
-  id: number,
+  keys: ReadonlyArray<string>,
 ): { at: number; run: string } {
   const open = section.offset;
   const first = section.children?.[0];
@@ -323,19 +416,25 @@ function insertionOf(
       // The first key is on a later line: a line of its own after the brace's, indented as that key. A comment on the brace's line stays there, one above the key stays above it.
       const end = lineEnd(text, open);
       const indentation = indentationBefore(text, first.offset);
-      return { at: end.at, run: `${end.break}${indentation}"id": ${id},` };
+      return {
+        at: end.at,
+        run: keys.map((key) => `${end.break}${indentation}${key},`).join(""),
+      };
     }
-    return { at: first.offset, run: `"id": ${id}, ` };
+    return { at: first.offset, run: keys.map((key) => `${key}, `).join("") };
   }
   const close = open + section.length - 1;
   if (!hasBreak(text.slice(open + 1, close))) {
-    return { at: open + 1, run: `"id": ${id}` };
+    return { at: open + 1, run: keys.join(", ") };
   }
   // Empty over several lines: one level deeper than the brace's line. The level is a tab when that line starts with one, else its own indentation, else two spaces.
   const end = lineEnd(text, open);
   const outer = lineIndentation(text, open);
   const unit = outer.startsWith("\t") ? "\t" : outer === "" ? "  " : outer;
-  return { at: end.at, run: `${end.break}${outer}${unit}"id": ${id}` };
+  return {
+    at: end.at,
+    run: keys.map((key) => `${end.break}${outer}${unit}${key}`).join(","),
+  };
 }
 
 const withoutMark = (source: string): string =>
@@ -433,7 +532,7 @@ export function recordScriptId(text: string, id: number): string | undefined {
         ? undefined
         : property(root, "scripts")[0]?.children?.[1];
     if (section === undefined || section.type !== "object") return undefined;
-    const { at, run } = insertionOf(body, section, id);
+    const { at, run } = insertionOf(body, section, [`"id": ${id}`]);
     const edited = `${text.slice(0, mark + at)}${run}${text.slice(mark + at)}`;
     return isRecordingOf(text, edited, id) ? edited : undefined;
   } catch {
@@ -735,33 +834,43 @@ function sectionOf(body: string): Node | undefined {
   return section?.type === "object" ? section : undefined;
 }
 
-/** Where a new last key goes in a section, and the text that goes there, `key` being the key with its value. Nothing when a comment follows the last key and no comma does: the comment would come to follow the new key. */
-function lastKeyInsertion(
-  text: string,
-  section: Node,
-  key: string,
-): { at: number; run: string } | undefined {
-  const open = section.offset;
-  const close = open + section.length - 1;
-  const last = section.children?.at(-1);
+/** Where a new last key goes in an object: the place, what is written before and after the key, and, when the key gets a line of its own, that line's indentation and the break that ends the line before it. */
+interface LastKeyPlace {
+  readonly at: number;
+  readonly before: string;
+  readonly after: string;
+  readonly line?: { readonly indentation: string; readonly break: string };
+}
+
+/** Where a new last key goes in an object. Nothing when a comment follows the last key and no comma does: the comment would come to follow the new key. */
+function lastKeyPlace(text: string, object: Node): LastKeyPlace | undefined {
+  const open = object.offset;
+  const close = open + object.length - 1;
+  const last = object.children?.at(-1);
   if (last === undefined) {
     if (!hasBreak(text.slice(open + 1, close))) {
-      return { at: open + 1, run: key };
+      return { at: open + 1, before: "", after: "" };
     }
     // Empty over several lines: one level deeper than the brace's line, as an id is put there.
     const end = lineEnd(text, open);
     const outer = lineIndentation(text, open);
     const unit = outer.startsWith("\t") ? "\t" : outer === "" ? "  " : outer;
-    return { at: end.at, run: `${end.break}${outer}${unit}${key}` };
+    const indentation = `${outer}${unit}`;
+    return {
+      at: end.at,
+      before: `${end.break}${indentation}`,
+      after: "",
+      line: { indentation, break: end.break },
+    };
   }
   const end = last.offset + last.length;
   const next = afterWhiteSpace(text, end);
   const comma = text[next] === "," ? next + 1 : undefined;
   if (!hasBreak(text.slice(end, close))) {
     // The closing brace is on the last key's line: the new key stays on it.
-    if (comma !== undefined) return { at: comma, run: ` ${key},` };
+    if (comma !== undefined) return { at: comma, before: " ", after: "," };
     return text.slice(end, close).trim() === ""
-      ? { at: end, run: `, ${key}` }
+      ? { at: end, before: ", ", after: "" }
       : undefined;
   }
   // A line of its own after the last key's, indented as that key's line.
@@ -769,11 +878,33 @@ function lastKeyInsertion(
   if (comma !== undefined) {
     // The last key has a comma: the new one goes after that comma's line and takes a comma too. A comment on the line stays on it.
     const line = lineEnd(text, comma);
-    return { at: line.at, run: `${line.break}${indentation}${key},` };
+    return {
+      at: line.at,
+      before: `${line.break}${indentation}`,
+      after: ",",
+      line: { indentation, break: line.break },
+    };
   }
   const line = lineEnd(text, end);
   if (text.slice(end, line.at).trim() !== "") return undefined;
-  return { at: end, run: `,${line.break}${indentation}${key}` };
+  return {
+    at: end,
+    before: `,${line.break}${indentation}`,
+    after: "",
+    line: { indentation, break: line.break },
+  };
+}
+
+/** Where a new last key goes in a section, and the text that goes there, `key` being the key with its value. */
+function lastKeyInsertion(
+  text: string,
+  section: Node,
+  key: string,
+): { at: number; run: string } | undefined {
+  const place = lastKeyPlace(text, section);
+  return place === undefined
+    ? undefined
+    : { at: place.at, run: `${place.before}${key}${place.after}` };
 }
 
 /**
@@ -909,9 +1040,417 @@ export function recordPullZoneId(
       index
     ];
     if (entry === undefined || entry.type !== "object") return undefined;
-    const { at, run } = insertionOf(body, entry, id);
+    const { at, run } = insertionOf(body, entry, [`"id": ${id}`]);
     const edited = `${text.slice(0, mark + at)}${run}${text.slice(mark + at)}`;
     return isPullZoneIdRecordingOf(text, edited, index, name, id)
+      ? edited
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A script that was just created, as `withCreatedScript` writes it: the id,
+ * and of the name, the type and the linked pull zone those that are to be
+ * written. `schema` is the `$schema` of a file made new, and is not read
+ * for a file that exists.
+ */
+export interface CreatedScript {
+  readonly schema: string;
+  readonly id: number;
+  readonly name?: string;
+  readonly type?: NonNullable<ScriptsConfig["type"]>;
+  readonly zone?: RecordedPullZone;
+}
+
+/** The types the edit writes: every value of the schema's `type`, as keys, so a type added to the schema does not compile until it is listed here. */
+const CREATED_TYPES: Readonly<
+  Record<NonNullable<ScriptsConfig["type"]>, true>
+> = { standalone: true, middleware: true };
+
+/** Whether what was handed in is something the edit writes: checked on the values, since a caller's types are not here at run time. */
+function isCreated(created: CreatedScript): boolean {
+  const { schema, id, name, type, zone } = created;
+  if (typeof schema !== "string" || !isId(id)) return false;
+  if (name !== undefined && typeof name !== "string") return false;
+  if (
+    type !== undefined &&
+    !(typeof type === "string" && Object.hasOwn(CREATED_TYPES, type))
+  ) {
+    return false;
+  }
+  if (zone === undefined) return true;
+  if (!isRecord(zone) || !isId(zone.id)) return false;
+  return zone.name === undefined || typeof zone.name === "string";
+}
+
+/** The keys that go first in the section, each with its value, in the order they are written: the id, the name, the type. Strings as JSON writes them. */
+const headKeys = (created: CreatedScript): string[] => [
+  `"id": ${created.id}`,
+  ...(created.name === undefined
+    ? []
+    : [`"name": ${JSON.stringify(created.name)}`]),
+  ...(created.type === undefined
+    ? []
+    : [`"type": ${JSON.stringify(created.type)}`]),
+];
+
+const zoneKey = (zone: RecordedPullZone): string =>
+  `"pullZones": [${entryText(zone)}]`;
+
+/** The section as a file made new holds it, and as the law expects it of every form: exactly the keys handed in. */
+const createdSection = (created: CreatedScript): Record<string, unknown> => ({
+  id: created.id,
+  ...(created.name === undefined ? {} : { name: created.name }),
+  ...(created.type === undefined ? {} : { type: created.type }),
+  ...(created.zone === undefined
+    ? {}
+    : {
+        pullZones: [
+          {
+            id: created.zone.id,
+            ...(created.zone.name === undefined
+              ? {}
+              : { name: created.zone.name }),
+          },
+        ],
+      }),
+});
+
+/** Whether two values a JSON text can hold are the same, whatever order their keys were written in. */
+function sameValue(left: unknown, right: unknown): boolean {
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((element, index) => sameValue(element, right[index]))
+    );
+  }
+  if (isRecord(left) || isRecord(right)) {
+    if (!isRecord(left) || !isRecord(right)) return false;
+    const keys = Object.keys(left);
+    return (
+      keys.length === Object.keys(right).length &&
+      keys.every(
+        (key) => Object.hasOwn(right, key) && sameValue(left[key], right[key]),
+      )
+    );
+  }
+  return left === right;
+}
+
+const sameList = (
+  left: ReadonlyArray<string>,
+  right: ReadonlyArray<string>,
+): boolean =>
+  left.length === right.length &&
+  left.every((key, index) => key === right[index]);
+
+/** A text as a pattern that matches it and nothing else. */
+const literally = (text: string): string =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Whether `edited` is `original` with two runs of characters inserted, the
+ * first one `first` accepts and, after it, one `second` accepts; the two
+ * may touch. As `isInsertionOf`, any reading that is two pure insertions of
+ * the right forms will do.
+ */
+function isTwoInsertionsOf(
+  original: string,
+  edited: string,
+  first: (run: string) => boolean,
+  second: (run: string) => boolean,
+): boolean {
+  const added = edited.length - original.length;
+  if (added < 2) return false;
+  let prefix = 0;
+  while (prefix < original.length && original[prefix] === edited[prefix]) {
+    prefix += 1;
+  }
+  let suffix = 0;
+  while (
+    suffix < original.length &&
+    original[original.length - 1 - suffix] ===
+      edited[edited.length - 1 - suffix]
+  ) {
+    suffix += 1;
+  }
+  for (let at = prefix; at >= 0 && at >= prefix - added; at -= 1) {
+    for (let length = 1; length < added; length += 1) {
+      if (!first(edited.slice(at, at + length))) continue;
+      // What follows the first run is the rest of the original with one run inserted: its place is looked for as `isInsertionOf` looks for one.
+      const rest = added - length;
+      let shared = 0;
+      while (
+        at + shared < original.length &&
+        original[at + shared] === edited[at + length + shared]
+      ) {
+        shared += 1;
+      }
+      for (let more = shared; more >= 0 && more >= shared - rest; more -= 1) {
+        const from = at + length + more;
+        if (
+          suffix >= original.length - (at + more) &&
+          second(edited.slice(from, from + rest))
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/** The law for a file made new: the whole text, in its one form. */
+function isNewFileOf(edited: string, created: CreatedScript): boolean {
+  const after = decodeScriptsConfig(edited);
+  if (after.kind !== "config") return false;
+  // Strict JSON: a file made new has no comment and no trailing comma.
+  const value: unknown = JSON.parse(edited);
+  if (!isRecord(value) || !isRecord(value.scripts)) return false;
+  if (!sameList(Object.keys(value), ["$schema", "version", "scripts"])) {
+    return false;
+  }
+  if (value.$schema !== created.schema || value.version !== CURRENT_VERSION) {
+    return false;
+  }
+  // Exactly the keys handed in, in the order they are written, the zone's two keys too: as JSON writes both, the two are the same text.
+  if (
+    JSON.stringify(value.scripts) !== JSON.stringify(createdSection(created))
+  ) {
+    return false;
+  }
+  // Two-space indented, one key a line, a line break at the end: read back and written again, it is the same text. A key written twice does not survive that.
+  return edited === `${JSON.stringify(value, null, 2)}\n`;
+}
+
+/**
+ * Whether `edited` is `original` with a created script recorded in it and
+ * nothing else done. The law of `withCreatedScript`, held against edits
+ * that function never makes. With `created` being the id and, of the name,
+ * the type and the zone, those handed in:
+ *
+ * - **A file made new** (`original` is nothing): `edited` is strict JSON
+ *   whose root holds `$schema`, `version` and `scripts`, in that order and
+ *   nothing else; the schema is the one handed in and the version the
+ *   current one; the section holds exactly the keys handed in, in the
+ *   order id, name, type, pullZones; two-space indented, one line break at
+ *   the end.
+ * - **A section added** (`original` is an object with no `scripts` key):
+ *   `edited` decodes; its whole value is `original`'s with a `scripts`
+ *   section of exactly the keys handed in, so a `version` or anything else
+ *   that changed with it is no such edit; and `edited` is `original` with
+ *   one run of characters inserted, `"scripts": { … }` with those keys in
+ *   their order, at most one comma on each side and white space round it
+ *   and between the keys.
+ * - **A section filled** (`original` decodes to a section with no `id`,
+ *   and with none of the keys handed in; an empty `pullZones` counts as
+ *   none): `edited` decodes; its whole value is `original`'s with exactly
+ *   the keys handed in added to the section; and `edited` is `original`
+ *   with one run inserted that holds the id, the name and the type in that
+ *   order, and, when a zone is handed in, a second run after it:
+ *   `"pullZones": [<entry>]`, or the entry alone inside the list that was
+ *   there and empty.
+ *
+ * In every form each value is written as JSON writes it: the id and the
+ * zone's id as digits, each string as `JSON.stringify` gives it. No run
+ * holds a comment or a key that was not handed in, and every byte outside
+ * the runs is as it was.
+ */
+export function isCreatedScriptInsertionOf(
+  original: string | undefined,
+  edited: string,
+  created: CreatedScript,
+): boolean {
+  try {
+    if (!isCreated(created)) return false;
+    if (original === undefined) return isNewFileOf(edited, created);
+
+    const before = decodeScriptsConfig(original);
+    const after = decodeScriptsConfig(edited);
+    if (after.kind !== "config") return false;
+    const was: unknown = fileValue(original);
+    if (!isRecord(was)) return false;
+    const head = headKeys(created).map(literally).join(`,${SPACE}`);
+    const entry = created.zone === undefined ? "" : entryText(created.zone);
+    const list = `"pullZones": \\[${literally(entry)}\\]`;
+
+    if (before.kind === "none") {
+      if (Object.hasOwn(was, "scripts")) return false;
+      const expected = { ...was, scripts: createdSection(created) };
+      if (!sameValue(fileValue(edited), expected)) return false;
+      const keys =
+        created.zone === undefined ? head : `${head},${SPACE}${list}`;
+      const form = new RegExp(
+        `^${SPACE}(?:,${SPACE})?"scripts": \\{${SPACE}${keys}${SPACE}\\}(?:${SPACE},)?${SPACE}$`,
+      );
+      return isInsertionOf(original, edited, (run) => form.test(run));
+    }
+
+    if (before.kind !== "config" || !isRecord(was.scripts)) return false;
+    const held = before.value;
+    if (held.id !== undefined) return false;
+    if (created.name !== undefined && held.name !== undefined) return false;
+    if (created.type !== undefined && held.type !== undefined) return false;
+    const listed = held.pullZones;
+    if (
+      created.zone !== undefined &&
+      listed !== undefined &&
+      listed.length > 0
+    ) {
+      return false;
+    }
+    const expected = {
+      ...was,
+      scripts: { ...was.scripts, ...createdSection(created) },
+    };
+    if (!sameValue(fileValue(edited), expected)) return false;
+    const first = new RegExp(`^${SPACE}${head},?${SPACE}$`);
+    if (created.zone === undefined) {
+      return isInsertionOf(original, edited, (run) => first.test(run));
+    }
+    const second =
+      listed === undefined
+        ? new RegExp(`^${SPACE}(?:,${SPACE})?${list}(?:${SPACE},)?${SPACE}$`)
+        : new RegExp(`^${literally(entry)}$`);
+    return isTwoInsertionsOf(
+      original,
+      edited,
+      (run) => first.test(run),
+      (run) => second.test(run),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** `text` with `run` put in at `at`, an offset of the text with no byte-order mark. */
+const spliced = (text: string, at: number, run: string): string => {
+  const mark = text.length - withoutMark(text).length;
+  return `${text.slice(0, mark + at)}${run}${text.slice(mark + at)}`;
+};
+
+/** `text`, an object with no `scripts` key, with the section as its new last key; nothing when the key cannot be placed. Spread over lines where the root's keys are, on one line where they are not. */
+function withSectionAdded(
+  text: string,
+  created: CreatedScript,
+): string | undefined {
+  const body = withoutMark(text);
+  const root = parseTree(body, [], { allowTrailingComma: true });
+  if (root === undefined || root.type !== "object") return undefined;
+  const place = lastKeyPlace(body, root);
+  if (place === undefined) return undefined;
+  const keys = [
+    ...headKeys(created),
+    ...(created.zone === undefined ? [] : [zoneKey(created.zone)]),
+  ];
+  let section: string;
+  if (place.line === undefined) {
+    section = `"scripts": { ${keys.join(", ")} }`;
+  } else {
+    // One level deeper than the section's own line: a tab when that line starts with one, else its own indentation, else two spaces.
+    const { indentation, break: end } = place.line;
+    const unit = indentation.startsWith("\t")
+      ? "\t"
+      : indentation === ""
+        ? "  "
+        : indentation;
+    const lines = keys.map((key) => `${end}${indentation}${unit}${key}`);
+    section = `"scripts": {${lines.join(",")}${end}${indentation}}`;
+  }
+  return spliced(text, place.at, `${place.before}${section}${place.after}`);
+}
+
+/** `text`, which decodes to a section, with the keys handed in put into it; nothing when one cannot be placed. */
+function withSectionFilled(
+  text: string,
+  created: CreatedScript,
+): string | undefined {
+  const section = sectionOf(withoutMark(text));
+  if (section === undefined) return undefined;
+  // The id, the name and the type first, where `recordScriptId` puts an id.
+  const head = insertionOf(withoutMark(text), section, headKeys(created));
+  const headed = spliced(text, head.at, head.run);
+  if (created.zone === undefined) return headed;
+  // Then the zone, on the text that has the first run, where `recordPullZone` puts one: a new last key, or the entry inside a list that is there and empty.
+  const body = withoutMark(headed);
+  const filled = sectionOf(body);
+  if (filled === undefined) return undefined;
+  const list = property(filled, "pullZones")[0]?.children?.[1];
+  const insertion =
+    list === undefined
+      ? lastKeyInsertion(body, filled, zoneKey(created.zone))
+      : list.type === "array" && (list.children ?? []).length === 0
+        ? { at: list.offset + 1, run: entryText(created.zone) }
+        : undefined;
+  return insertion === undefined
+    ? undefined
+    : spliced(headed, insertion.at, insertion.run);
+}
+
+/**
+ * A `bunny.jsonc` with a script that was just created recorded in it: the
+ * id, and of the name, the type and the linked pull zone those handed in.
+ * One of three edits, by what `text` is:
+ *
+ * - **nothing** (no file): the whole text of a new file, `$schema` then
+ *   `version` then `scripts`, two-space indented, with a line break at the
+ *   end;
+ * - **an object with no `scripts` key**: the section, as the root's new
+ *   last key, spread over lines where the root's keys are. The file's
+ *   `version` is not touched, so a file whose version is missing, unknown
+ *   or written twice takes no section;
+ * - **a section with no `id`**: the id, the name and the type go first in
+ *   the section, where `recordScriptId` puts an id, and the zone goes
+ *   where `recordPullZone` puts one: `"pullZones": [<entry>]` as the last
+ *   key, or the entry alone inside a list that is there and empty.
+ *
+ * Nothing when that cannot be done: the text is blank or does not decode;
+ * the section has an `id`, or one of the keys handed in (a `pullZones`
+ * with entries, for a zone); what was handed in is not something a section
+ * can hold; or a place an insertion would go cannot be used (a comment
+ * after the last key on its line, a comment an insertion would land in).
+ * Whether it can be done does not depend on the values handed in, and
+ * where it can be done for some keys it can for every part of them that
+ * has the id.
+ *
+ * No formatter runs on a file that exists: comments, line ends, a
+ * byte-order mark and every other byte are as they were. Strings are
+ * written as JSON writes them. What it answers always satisfies
+ * `isCreatedScriptInsertionOf`: it checks, so no caller has to. Never
+ * throws.
+ */
+export function withCreatedScript(
+  text: string | undefined,
+  created: CreatedScript,
+): string | undefined {
+  try {
+    if (!isCreated(created)) return undefined;
+    let edited: string | undefined;
+    if (text === undefined) {
+      edited = `${JSON.stringify(
+        {
+          $schema: created.schema,
+          version: CURRENT_VERSION,
+          scripts: createdSection(created),
+        },
+        null,
+        2,
+      )}\n`;
+    } else {
+      const decoded = decodeScriptsConfig(text);
+      edited =
+        decoded.kind === "none"
+          ? withSectionAdded(text, created)
+          : decoded.kind === "config"
+            ? withSectionFilled(text, created)
+            : undefined;
+    }
+    return edited !== undefined &&
+      isCreatedScriptInsertionOf(text, edited, created)
       ? edited
       : undefined;
   } catch {

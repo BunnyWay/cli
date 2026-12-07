@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   chmodSync,
+  fstatSync,
   linkSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -33,6 +35,10 @@ const onDisk: Effect.Effect<ProjectConfigSubject, never, Scope.Scope> =
     const root = yield* temporaryDirectory("project-config");
     const nested = join(root, "packages", "app");
     mkdirSync(nested, { recursive: true });
+    // A case may have closed the directory to new files: opened again, so that it can be removed.
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => chmodSync(nested, 0o755)),
+    );
     return {
       config: liveProjectConfig({ cwd: () => nested }),
       root,
@@ -56,6 +62,12 @@ const onDisk: Effect.Effect<ProjectConfigSubject, never, Scope.Scope> =
         }),
       textAt: (path) => Effect.sync(() => readFileSync(path, "utf8")),
       refusalsHold: ME !== 0,
+      listing: (directory) => Effect.sync(() => readdirSync(directory).sort()),
+      refuseCreation: () =>
+        Effect.sync(() => {
+          chmodSync(nested, 0o555);
+          return "EACCES";
+        }),
     };
   });
 
@@ -545,6 +557,312 @@ describe("liveProjectConfig: rewrite, on the system's own files", () => {
           Buffer.from([0xef, 0xbb, 0xbf]),
         );
         expect(readFileSync(file, "utf8")).toBe(`${mark}{} `);
+      }),
+    ));
+});
+
+// Nothing is answered for the system here but, where a row says so, how many bytes one write takes and where the process is.
+describe("liveProjectConfig: createHere and creatableHere, on the system's own files", () => {
+  const directory = (host: Parameters<typeof liveProjectConfig>[0] = {}) =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectory("project-config-create");
+      const project = join(root, "project");
+      mkdirSync(project);
+      const file = join(project, PROJECT_CONFIG_FILE);
+      const config = liveProjectConfig({ cwd: () => project, ...host });
+      return { root, project, file, config };
+    });
+  const absent = (path: string) =>
+    lstatSync(path, { throwIfNoEntry: false }) === undefined;
+
+  // What has the name, and what must be as it was afterwards. Each is `EEXIST`: the one exclusive opening answers it, and nothing is made where a link leads.
+  const taken: ReadonlyArray<
+    readonly [
+      string,
+      (file: string, root: string) => void,
+      (file: string, root: string) => void,
+    ]
+  > = [
+    [
+      "a file",
+      (file) => writeFileSync(file, "theirs"),
+      (file) => expect(readFileSync(file, "utf8")).toBe("theirs"),
+    ],
+    [
+      "a directory",
+      (file) => mkdirSync(file),
+      (file) => expect(readdirSync(file)).toEqual([]),
+    ],
+    [
+      "a link that leads nowhere: nothing is made where it leads",
+      (file, root) => symlinkSync(join(root, "absent"), file),
+      (file, root) => {
+        expect(absent(join(root, "absent"))).toBe(true);
+        expect(lstatSync(file).isSymbolicLink()).toBe(true);
+      },
+    ],
+    [
+      "a link to a file: what it leads to is not written",
+      (file, root) => {
+        writeFileSync(join(root, "real.jsonc"), "theirs");
+        symlinkSync(join(root, "real.jsonc"), file);
+      },
+      (file, root) => {
+        expect(readFileSync(join(root, "real.jsonc"), "utf8")).toBe("theirs");
+        expect(lstatSync(file).isSymbolicLink()).toBe(true);
+      },
+    ],
+    [
+      "a link to a directory: nothing is made in it",
+      (file, root) => {
+        mkdirSync(join(root, "elsewhere"));
+        symlinkSync(join(root, "elsewhere"), file);
+      },
+      (file, root) => {
+        expect(readdirSync(join(root, "elsewhere"))).toEqual([]);
+        expect(lstatSync(file).isSymbolicLink()).toBe(true);
+      },
+    ],
+    [
+      "a link to itself",
+      (file) => symlinkSync(file, file),
+      (file) => expect(lstatSync(file).isSymbolicLink()).toBe(true),
+    ],
+  ];
+  for (const [name, plant, kept] of taken) {
+    test(`the name holds ${name}: EEXIST, from createHere and from creatableHere`, () =>
+      scoped(
+        Effect.gen(function* () {
+          const { root, project, file, config } = yield* directory();
+          plant(file, root);
+          const expected = {
+            _tag: "ProjectFileUnavailable",
+            path: file,
+            operation: "write",
+            code: "EEXIST",
+          };
+          expect(yield* Effect.flip(config.createHere("ours"))).toMatchObject(
+            expected,
+          );
+          expect(yield* Effect.flip(config.creatableHere())).toMatchObject(
+            expected,
+          );
+          kept(file, root);
+          expect(readdirSync(project)).toEqual([PROJECT_CONFIG_FILE]);
+        }),
+      ));
+  }
+
+  // The umask is the process's: set for the row and put back, and nothing else runs meanwhile, since the row yields to nothing between the two.
+  test.each([
+    [0o022, 0o644],
+    [0o077, 0o600],
+    [0o002, 0o664],
+  ])("the mode of the new file is 0o666 under the umask: under %o it is %o", (mask, mode) =>
+    scoped(
+      Effect.gen(function* () {
+        const { file, config } = yield* directory();
+        const before = process.umask(mask);
+        try {
+          Effect.runSync(config.createHere("{}"));
+        } finally {
+          process.umask(before);
+        }
+        expect(statSync(file).mode & 0o777).toBe(mode);
+      }),
+    ));
+
+  test("the text is written whole, as UTF-8, and a byte-order mark is written as it is handed in", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { file, config } = yield* directory();
+        const mark = String.fromCodePoint(0xfeff);
+        const made = yield* config.createHere(`${mark}é€ü`);
+        expect(made).toEqual({ text: `${mark}é€ü`, path: file });
+        expect(readFileSync(file)).toEqual(Buffer.from(`${mark}é€ü`, "utf8"));
+      }),
+    ));
+
+  test("an empty text makes an empty file", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { file, config } = yield* directory();
+        yield* config.createHere("");
+        expect(readFileSync(file, "utf8")).toBe("");
+      }),
+    ));
+
+  test("a system that takes one byte at a time is asked until it has taken them all, each write at the place the last one ended", () =>
+    scoped(
+      Effect.gen(function* () {
+        const calls: number[] = [];
+        const { file, config } = yield* directory({
+          write: (descriptor, bytes, offset, _length, position) => {
+            calls.push(position);
+            return writeSync(descriptor, bytes, offset, 1, position);
+          },
+        });
+        const text = "é€ a new file, written a byte at a time ü";
+        yield* config.createHere(text);
+        expect(readFileSync(file, "utf8")).toBe(text);
+        expect(calls).toEqual(
+          Array.from({ length: Buffer.byteLength(text) }, (_, index) => index),
+        );
+      }),
+    ));
+
+  test("a write the system cuts short: the failure has its code, the file is left with the bytes that were taken, and it is the service's to read next", () =>
+    scoped(
+      Effect.gen(function* () {
+        const text = `{ "scripts": { "id": 12345 } }`;
+        const stopAfter = 9;
+        const { project, file, config } = yield* directory({
+          write: (descriptor, bytes, offset, length, position) => {
+            if (position >= stopAfter) {
+              throw Object.assign(new Error("full"), { code: "ENOSPC" });
+            }
+            return writeSync(
+              descriptor,
+              bytes,
+              offset,
+              Math.min(length, stopAfter - position),
+              position,
+            );
+          },
+        });
+        expect(yield* Effect.flip(config.createHere(text))).toMatchObject({
+          _tag: "ProjectFileUnavailable",
+          path: file,
+          operation: "write",
+          code: "ENOSPC",
+        });
+        // Not removed: the name is there, with what was written of it.
+        expect(readdirSync(project)).toEqual([PROJECT_CONFIG_FILE]);
+        expect(readFileSync(file, "utf8")).toBe(text.slice(0, stopAfter));
+        expect(yield* config.readHere()).toEqual(
+          Option.some({ text: text.slice(0, stopAfter), path: file }),
+        );
+        // And it is not made a second time over what is left.
+        expect(yield* Effect.flip(config.createHere(text))).toMatchObject({
+          code: "EEXIST",
+        });
+      }),
+    ));
+
+  test("the descriptor the file is made through is closed when createHere ends, after a write that is made and after one the system refuses", () =>
+    scoped(
+      Effect.gen(function* () {
+        for (const refuse of [false, true]) {
+          const seen: number[] = [];
+          const open: boolean[] = [];
+          const { config } = yield* directory({
+            write: (descriptor, bytes, offset, length, position) => {
+              seen.push(descriptor);
+              // The control: while the text is being written the descriptor is a file's.
+              open.push(fstatSync(descriptor).isFile());
+              if (refuse) {
+                throw Object.assign(new Error("full"), { code: "ENOSPC" });
+              }
+              return writeSync(descriptor, bytes, offset, length, position);
+            },
+          });
+          // Run and looked at in one turn: nothing else of this process opens a file between the two and is handed the same number.
+          const exit = Effect.runSyncExit(config.createHere("made"));
+          const [descriptor] = seen;
+          if (descriptor === undefined) throw new Error("nothing was written");
+          expect(() => fstatSync(descriptor)).toThrow(
+            expect.objectContaining({ code: "EBADF" }),
+          );
+          expect([refuse, Exit.isSuccess(exit)]).toEqual([refuse, !refuse]);
+          expect(open).toEqual([true]);
+        }
+      }),
+    ));
+
+  test("a write that takes nothing at all leaves an empty file, and is a failure, not a wait", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { file, config } = yield* directory({ write: () => 0 });
+        expect(yield* Effect.flip(config.createHere("x"))).toMatchObject({
+          operation: "write",
+          code: "EIO",
+        });
+        expect(readFileSync(file, "utf8")).toBe("");
+      }),
+    ));
+
+  // `process.cwd()` throws when the directory the process is in was removed: the host's `cwd` stands in for it here, since the test process cannot be moved into a directory and have it removed without moving every other test.
+  test("a working directory that is gone is a failure with the system's code, from both, and never a defect", () =>
+    scoped(
+      Effect.gen(function* () {
+        const config = liveProjectConfig({
+          cwd: () => {
+            throw Object.assign(new Error("gone"), { code: "ENOENT" });
+          },
+        });
+        const expected = {
+          _tag: "ProjectFileUnavailable",
+          path: PROJECT_CONFIG_FILE,
+          operation: "write",
+          code: "ENOENT",
+        };
+        expect(yield* Effect.flip(config.createHere("x"))).toMatchObject(
+          expected,
+        );
+        expect(yield* Effect.flip(config.creatableHere())).toMatchObject(
+          expected,
+        );
+      }),
+    ));
+
+  test("a working directory that was removed while the process holds its path: ENOENT from both, and nothing is made", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { project, file, config } = yield* directory();
+        rmSync(project, { recursive: true });
+        const expected = { path: file, operation: "write", code: "ENOENT" };
+        expect(yield* Effect.flip(config.creatableHere())).toMatchObject(
+          expected,
+        );
+        expect(yield* Effect.flip(config.createHere("x"))).toMatchObject(
+          expected,
+        );
+        expect(absent(project)).toBe(true);
+      }),
+    ));
+
+  test.skipIf(ME === 0)(
+    "a directory the process may enter and not write: creatableHere says so before anything is tried, with the code createHere then gives",
+    () =>
+      scoped(
+        Effect.gen(function* () {
+          const { project, file, config } = yield* directory();
+          chmodSync(project, 0o555);
+          const asked = yield* Effect.flip(config.creatableHere());
+          const tried = yield* Effect.flip(config.createHere("x"));
+          chmodSync(project, 0o755);
+          expect(asked).toMatchObject({
+            path: file,
+            operation: "write",
+            code: "EACCES",
+          });
+          expect(tried).toEqual(asked);
+          expect(readdirSync(project)).toEqual([]);
+        }),
+      ),
+  );
+
+  test("what createHere answered can be rewritten, and the file keeps the mode it was made with", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { file, config } = yield* directory();
+        const made = yield* config.createHere("made");
+        const mode = statSync(file).mode;
+        yield* config.rewrite(made, (text) =>
+          Either.right(`${text}, then more`),
+        );
+        expect(readFileSync(file, "utf8")).toBe("made, then more");
+        expect(statSync(file).mode).toBe(mode);
       }),
     ));
 });

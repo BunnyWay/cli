@@ -11,7 +11,9 @@
  */
 export const PASCAL_DOCUMENTS: ReadonlySet<string> = new Set([
   "create/answer-200-json",
+  "create/config-defaults-json",
   "create/config-no-id-json",
+  "create/config-no-id-state-directory-is-a-file",
   "create/domain-add-500-json",
   "create/domain-add-text-answer-json",
   "create/domain-fails-json",
@@ -27,9 +29,11 @@ export const PASCAL_DOCUMENTS: ReadonlySet<string> = new Set([
   "create/name-taken-json",
   "create/no-pull-zone-no-link",
   "create/pull-zone-name",
-  "create/relinks-without-terminal",
   "create/standalone-json",
+  "create/state-directory-is-a-file",
+  "create/through-symlink",
   "create/type-from-manifest",
+  "create/type-from-manifest-no-link-json",
   "create/verbose-domain",
   "create/zone-name-without-zone-json",
   "delete/answers-200-json",

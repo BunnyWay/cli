@@ -1,0 +1,11 @@
+scenario: create/refused-section-invalid-logged-out
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc is not a valid scripts configuration (2 issues).
+- scripts.main: expected a path, as text
+- scripts: unknown key "colour"
+Fix it, or pass --no-link.
+
+--- end

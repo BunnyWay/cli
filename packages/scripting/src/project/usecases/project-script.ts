@@ -120,11 +120,26 @@ export const linkRefusal = (
   }
 };
 
-/** The script the link beside a configuration's file names; none when there is no link or it names none. A link that cannot be used is a failure, never an absence. */
-export const linkBeside = (
+/** Where the link beside a configuration's file is, whether one is there or not. */
+export const linkPathBeside = (
+  file: ProjectConfigFile,
+): Effect.Effect<string, never, ProjectConfig | ProjectDirectory> =>
+  Effect.gen(function* () {
+    const config = yield* ProjectConfig;
+    const directory = yield* ProjectDirectory;
+    return directory.pathOf(yield* config.directoryOf(file), SCRIPT_LINK_FILE);
+  });
+
+/**
+ * The link beside a configuration's file, read once, as text: where it is,
+ * and what it holds; none when no file is there. Only a plain file in a
+ * plain state directory is read: a link that cannot be used is a failure,
+ * never an absence.
+ */
+export const linkTextBeside = (
   file: ProjectConfigFile,
 ): Effect.Effect<
-  Option.Option<{ readonly id: ScriptId; readonly site: MergeSite }>,
+  { readonly site: MergeSite; readonly text: Option.Option<string> },
   ScriptLinkUnusable,
   ProjectConfig | ProjectDirectory
 > =>
@@ -145,11 +160,20 @@ export const linkBeside = (
           ),
         ),
       );
-    return Option.map(Option.flatMap(text, linkedScriptId), (id) => ({
-      id,
-      site,
-    }));
+    return { site, text };
   });
+
+/** The script the link beside a configuration's file names; none when there is no link or it names none. A link that cannot be used is a failure, never an absence. */
+export const linkBeside = (
+  file: ProjectConfigFile,
+): Effect.Effect<
+  Option.Option<{ readonly id: ScriptId; readonly site: MergeSite }>,
+  ScriptLinkUnusable,
+  ProjectConfig | ProjectDirectory
+> =>
+  Effect.map(linkTextBeside(file), ({ site, text }) =>
+    Option.map(Option.flatMap(text, linkedScriptId), (id) => ({ id, site })),
+  );
 
 /** Remove the link beside a configuration's file, and say what became of it. Never fails. */
 export const removeLinkBeside = (

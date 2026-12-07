@@ -1,0 +1,9 @@
+scenario: create/refused-config-unreadable-logged-out
+
+--- stdout
+
+--- stderr
+✖ Could not read bunny.jsonc (EISDIR).
+Remove bunny.jsonc, or pass --no-link.
+
+--- end

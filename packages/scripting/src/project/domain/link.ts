@@ -95,19 +95,3 @@ export const rememberedKind = (text: string): Option.Option<CreatableKind> => {
   if (scriptType === codeOfKind("middleware")) return Option.some("middleware");
   return Option.none();
 };
-
-/**
- * What to call the script a link file already points at, when it is not
- * `script`: its name, else its id. None when the file links nothing, or
- * links `script` itself. For the question asked before a link is replaced.
- */
-export const linkedElsewhere = (
-  text: string,
-  script: ScriptId,
-): Option.Option<string> => {
-  const { id, name } = fieldsOf(text);
-  // The file's script as every other command reads it: an id written as text of digits is that script too.
-  const same = Option.contains(linkedScriptId(text), script);
-  // Loosely beyond that: any id that is there counts as a link to something, whatever its form.
-  return id && !same ? Option.some(String(name ?? id)) : Option.none();
-};

@@ -34,17 +34,21 @@ export type MemoryConfigFile =
 export interface MemoryConfigHost {
   /** The working directory. */
   readonly cwd?: string;
+  /** The system's code for refusing to make a file in the working directory, asked on every call; nothing when one can be made. */
+  readonly uncreatable?: () => string | undefined;
 }
 
 /**
  * `ProjectConfig` over files held in memory. `files` maps an absolute path
- * to its file and may be changed between calls.
+ * to its file and may be changed between calls. A file `createHere` makes
+ * is put into the map as a plain text.
  */
 export const memoryProjectConfig = (
   files: Map<string, MemoryConfigFile>,
   host: MemoryConfigHost | string = {},
 ): ProjectConfigService => {
-  const { cwd = "/work" } = typeof host === "string" ? { cwd: host } : host;
+  const { cwd = "/work", uncreatable = () => undefined } =
+    typeof host === "string" ? { cwd: host } : host;
   const from = posix.resolve(cwd);
   const handed = handedOut<ProjectConfigFile, string>();
   const unavailable = (path: string, code: string) =>
@@ -93,6 +97,15 @@ export const memoryProjectConfig = (
       ),
     );
   };
+  /** Where the working directory's file would be made, or why it cannot be: the host's refusal first, then anything that has the name, whatever it is. */
+  const creatable = Effect.suspend(() => {
+    const path = posix.join(from, PROJECT_CONFIG_FILE);
+    const refusal = uncreatable();
+    if (refusal !== undefined) return Effect.fail(unavailable(path, refusal));
+    return files.has(path)
+      ? Effect.fail(unavailable(path, "EEXIST"))
+      : Effect.succeed(path);
+  });
   return {
     directory: () => Effect.succeed(from),
     read: () =>
@@ -115,6 +128,12 @@ export const memoryProjectConfig = (
       Effect.suspend(() => fileIn(from) ?? Effect.succeed(Option.none())),
     directoryOf: (file) => Effect.sync(() => posix.dirname(handed.known(file))),
     writable: (file) => Effect.asVoid(current(file)),
+    creatableHere: () => Effect.asVoid(creatable),
+    createHere: (text) =>
+      Effect.map(creatable, (path) => {
+        files.set(path, { text });
+        return handed.remember(Object.freeze({ text, path }), path);
+      }),
     rewrite: (file, change) =>
       Effect.map(current(file), ({ path, held }) =>
         Either.match(change(held.text), {

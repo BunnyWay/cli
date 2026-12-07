@@ -1,32 +1,25 @@
 scenario: create/relinks-without-terminal
 harness: spawned
 argv: scripts create my-script --type standalone --output json
-declared changes: D1, D20, D29
+declared changes: (none)
 
-exit: 0
+exit: 1
 
-writes, in order:
-  POST /compute/script
-    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":1}
+writes, in order: (none)
 reads, as a set: (none)
-credentials seen by the API:
-  env key, user agent bunny-cli/<VERSION>
+credentials seen by the API: (none)
 network refused: (none)
 processes started: (none)
 files:
   .bunny/script.json 600
       | {
-      |   "id": 9001,
-      |   "name": "my-script",
+      |   "id": 1003,
+      |   "name": "gamma-bare",
       |   "scriptType": 1
       | }
       | 
 json document, keys sorted:
   {
-    "CustomDomain": null,
-    "Hostname": "https://my-script-zone.bunny-run.test",
-    "Id": 9001,
-    "Linked": true,
-    "Name": "my-script",
-    "Type": "standalone"
+    "error": "<wording>",
+    "hint": "<wording>"
   }

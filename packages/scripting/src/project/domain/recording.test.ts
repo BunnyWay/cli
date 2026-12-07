@@ -1,12 +1,28 @@
 import { describe, expect, test } from "bun:test";
 import { Either, Option } from "effect";
+import { type CreatableKind, ScriptId } from "../../script/domain/script.ts";
+import { type ConfiguredName, configuredNameFrom } from "./deploy-target.ts";
+import type { LinkRefusal } from "./link.ts";
 import {
+  type CreatedKeysIn,
+  type CreationFacts,
+  type CreationPlan,
+  type CreationRecordRefusal,
+  type CreationRefusal,
+  type CreationWritten,
+  creationFileText,
+  creationRecord,
+  creationRecordChange,
+  type FileHere,
+  type LinkThatCounts,
   type ListedZone,
+  type RecordCreated,
   RecordedZoneId,
   type RecordZoneEntry,
   type RecordZoneId,
   recordableZoneName,
   recordedZoneIdFrom,
+  type VersionHere,
   type ZoneRecording,
   type ZoneRecordingRefusal,
   type ZonesIn,
@@ -288,5 +304,717 @@ describe("recordedZoneIdFrom", () => {
     for (const value of [0, -1, 1.5, Number.NaN, 2 ** 60]) {
       expect(recordedZoneIdFrom(value)).toEqual(Option.none());
     }
+  });
+});
+
+describe("creationRecord: whether and how create records here", () => {
+  // The caller's own reason and its own handle on the file: the rule carries both and reads neither.
+  type Why = "unreadable" | "blank" | "not-json" | "section";
+  type File = "the file here";
+  const FILE: File = "the file here";
+  const named = (name: string): ConfiguredName =>
+    Either.getOrThrow(configuredNameFrom(name));
+  const SEVEN = ScriptId.make(7);
+
+  const ABSENT: FileHere<Why, File> = { kind: "absent" };
+  const BROKEN: FileHere<Why, File> = { kind: "unusable", why: "not-json" };
+  const INVALID: FileHere<Why, File> = {
+    kind: "section-invalid",
+    why: "section",
+  };
+  const noSection = (version: VersionHere): FileHere<Why, File> => ({
+    kind: "no-section",
+    file: FILE,
+    version,
+  });
+  const section = (
+    given: {
+      readonly id?: number;
+      readonly name?: string;
+      readonly type?: CreatableKind;
+      readonly listed?: ReadonlyArray<unknown>;
+    } = {},
+  ): FileHere<Why, File> => ({
+    kind: "section",
+    file: FILE,
+    id: Option.map(Option.fromNullable(given.id), ScriptId.make),
+    name: Option.map(Option.fromNullable(given.name), named),
+    type: Option.fromNullable(given.type),
+    listed: given.listed ?? [],
+  });
+
+  const NO_LINK: LinkThatCounts = { kind: "none" };
+  const UNPLAIN: LinkRefusal = { kind: "not-plain", why: "link" };
+  const UNREADABLE: LinkThatCounts = { kind: "unusable", reason: UNPLAIN };
+  const link = (text: string, beside = true): LinkThatCounts => ({
+    kind: "read",
+    text,
+    beside,
+  });
+  const TO_SEVEN = link(`{"id":7,"name":"other","scriptType":1}`);
+  const KIND_ONLY = link(`{"scriptType":2}`);
+
+  const facts = (
+    file: FileHere<Why, File>,
+    counted: LinkThatCounts = NO_LINK,
+    given: { readonly name?: string; readonly kind?: CreatableKind } = {},
+  ): CreationFacts<Why, File> => ({
+    file,
+    link: counted,
+    given: {
+      name: Option.fromNullable(given.name),
+      kind: Option.fromNullable(given.kind),
+    },
+    directoryName: "the-directory",
+  });
+  const refused = (reason: CreationRefusal<Why>) => Either.left(reason);
+  /** A writable answer, compared apart from the function it carries for a list that has entries. */
+  const plan = (answer: ReturnType<typeof creationRecord<Why, File>>) => {
+    const { linked, ...rest } = Either.getOrThrow(answer);
+    return { ...rest, linked: linked.kind };
+  };
+  const DEFAULTS = {
+    name: { value: "the-directory", from: "directory" },
+    kind: Option.none(),
+    keys: { name: true, type: true },
+    kept: { name: Option.none(), type: Option.none() },
+    linked: "record",
+    linkBeside: false,
+  } as const;
+
+  describe("each row, true alone", () => {
+    test("the file here cannot say whether it has a section: unusable, with the caller's reason", () => {
+      for (const why of ["unreadable", "blank", "not-json"] as const) {
+        expect(creationRecord(facts({ kind: "unusable", why }))).toEqual(
+          refused({ kind: "unusable", why }),
+        );
+      }
+    });
+
+    test("the link that counts cannot be read: link-unusable, with its reason", () => {
+      expect(creationRecord(facts(ABSENT, UNREADABLE))).toEqual(
+        refused({ kind: "link-unusable", reason: UNPLAIN }),
+      );
+      const code: LinkRefusal = { kind: "unavailable", code: "EISDIR" };
+      expect(
+        creationRecord(facts(ABSENT, { kind: "unusable", reason: code })),
+      ).toEqual(refused({ kind: "link-unusable", reason: code }));
+    });
+
+    test("the link that counts names a script: linked-elsewhere, with the id and nothing else of the link", () => {
+      expect(creationRecord(facts(ABSENT, TO_SEVEN))).toEqual(
+        refused({ kind: "linked-elsewhere", id: SEVEN }),
+      );
+      // An id written as text of digits is that script, as every other command reads it.
+      expect(creationRecord(facts(ABSENT, link(`{"id":"1003"}`)))).toEqual(
+        refused({ kind: "linked-elsewhere", id: ScriptId.make(1003) }),
+      );
+    });
+
+    test("a section that does not decode: unusable, with the caller's reason", () => {
+      expect(creationRecord(facts(INVALID))).toEqual(
+        refused({ kind: "unusable", why: "section" }),
+      );
+    });
+
+    test("a section with an id: names-a-script", () => {
+      expect(creationRecord(facts(section({ id: 7 })))).toEqual(
+        refused({ kind: "names-a-script", id: SEVEN }),
+      );
+    });
+
+    const versions: ReadonlyArray<
+      readonly [string, VersionHere, Option.Option<unknown>]
+    > = [
+      ["missing", "missing", Option.none()],
+      ["unknown text", { unknown: "1999-01-01" }, Option.some("1999-01-01")],
+      ["a number", { unknown: 2 }, Option.some(2)],
+      ["null", { unknown: null }, Option.some(null)],
+    ];
+    test.each(
+      versions,
+    )("no section and a version that is %s: version, with what was found", (_name, version, found) => {
+      expect(creationRecord(facts(noSection(version)))).toEqual(
+        refused({ kind: "version", found }),
+      );
+    });
+
+    test("no section and a known version: add-section, on the file handed in", () => {
+      expect(plan(creationRecord(facts(noSection("known"))))).toEqual({
+        target: { row: "add-section", file: FILE },
+        ...DEFAULTS,
+      });
+    });
+
+    test("a section with no id: fill-section, on the file handed in", () => {
+      expect(plan(creationRecord(facts(section())))).toEqual({
+        target: { row: "fill-section", file: FILE },
+        ...DEFAULTS,
+      });
+    });
+
+    test("no file here: new-file", () => {
+      expect(plan(creationRecord(facts(ABSENT)))).toEqual({
+        target: { row: "new-file" },
+        ...DEFAULTS,
+      });
+    });
+  });
+
+  describe("two rows true at once: the first of the table answers", () => {
+    const rows: ReadonlyArray<
+      readonly [
+        string,
+        FileHere<Why, File>,
+        LinkThatCounts,
+        CreationRefusal<Why>,
+      ]
+    > = [
+      [
+        "a file that cannot say and a link that cannot be read: the file's own row, and no link is looked at",
+        BROKEN,
+        UNREADABLE,
+        { kind: "unusable", why: "not-json" },
+      ],
+      [
+        "a file that cannot say and a link that names a script",
+        BROKEN,
+        TO_SEVEN,
+        { kind: "unusable", why: "not-json" },
+      ],
+      [
+        "a link that cannot be read beside a section that does not decode",
+        INVALID,
+        UNREADABLE,
+        { kind: "link-unusable", reason: UNPLAIN },
+      ],
+      [
+        "a link that cannot be read beside a section with an id",
+        section({ id: 9 }),
+        UNREADABLE,
+        { kind: "link-unusable", reason: UNPLAIN },
+      ],
+      [
+        "a link that cannot be read and no usable version",
+        noSection("missing"),
+        UNREADABLE,
+        { kind: "link-unusable", reason: UNPLAIN },
+      ],
+      [
+        "a link that names a script beside a section that does not decode",
+        INVALID,
+        TO_SEVEN,
+        { kind: "linked-elsewhere", id: SEVEN },
+      ],
+      [
+        "a link that names a script beside a section with an id: the link's script, not the section's",
+        section({ id: 9 }),
+        TO_SEVEN,
+        { kind: "linked-elsewhere", id: SEVEN },
+      ],
+      [
+        "a link that names a script and no usable version",
+        noSection({ unknown: "x" }),
+        TO_SEVEN,
+        { kind: "linked-elsewhere", id: SEVEN },
+      ],
+      [
+        "a link that names a script beside a file that could take a section",
+        noSection("known"),
+        TO_SEVEN,
+        { kind: "linked-elsewhere", id: SEVEN },
+      ],
+      [
+        "a link that names a script beside a section that could be filled",
+        section(),
+        TO_SEVEN,
+        { kind: "linked-elsewhere", id: SEVEN },
+      ],
+      [
+        "a link that names a script and no file here",
+        ABSENT,
+        TO_SEVEN,
+        { kind: "linked-elsewhere", id: SEVEN },
+      ],
+      [
+        "a section that does not decode is said before anything of its keys",
+        INVALID,
+        KIND_ONLY,
+        { kind: "unusable", why: "section" },
+      ],
+    ];
+    test.each(rows)("%s", (_name, file, counted, expected) => {
+      expect(creationRecord(facts(file, counted))).toEqual(refused(expected));
+      // Whatever the flags give: a refusal is the directory's.
+      expect(
+        creationRecord(
+          facts(file, counted, { name: "given", kind: "middleware" }),
+        ),
+      ).toEqual(refused(expected));
+    });
+  });
+
+  describe("a link that names no script refuses nothing", () => {
+    test.each([
+      ["the kind alone, as init writes it", `{"scriptType":1}`],
+      ["not JSON", "not json"],
+      ["null", "null"],
+      ["a list", "[]"],
+      ["an empty object", "{}"],
+      ["an id that is no script's", `{"id":"abc"}`],
+      // A limit, recorded: this form of an id is not one `linkedScriptId` takes, so the link reads as naming no script, and is removed after the write.
+      ["an id of digits with a leading zero", `{"id":"007"}`],
+      ["an id of 0", `{"id":0}`],
+    ])("%s", (_name, text) => {
+      for (const file of [ABSENT, noSection("known"), section()]) {
+        expect(Either.isRight(creationRecord(facts(file, link(text))))).toBe(
+          true,
+        );
+      }
+    });
+  });
+
+  describe("the kind to create, as a full cross: the flag, then the section's type, then the kind the link remembers", () => {
+    // flag, section's type, link's kind -> the kind and what gave it.
+    const F = "standalone";
+    const S = "middleware";
+    const rows: ReadonlyArray<
+      readonly [
+        flag: CreatableKind | undefined,
+        section: CreatableKind | undefined,
+        link: 1 | 2 | undefined,
+        expected: CreationPlan<File>["kind"],
+      ]
+    > = [
+      [F, S, 1, Option.some({ value: "standalone", from: "flag" })],
+      [F, S, undefined, Option.some({ value: "standalone", from: "flag" })],
+      [F, undefined, 2, Option.some({ value: "standalone", from: "flag" })],
+      [
+        F,
+        undefined,
+        undefined,
+        Option.some({ value: "standalone", from: "flag" }),
+      ],
+      [undefined, S, 1, Option.some({ value: "middleware", from: "section" })],
+      [
+        undefined,
+        S,
+        undefined,
+        Option.some({ value: "middleware", from: "section" }),
+      ],
+      [
+        undefined,
+        undefined,
+        2,
+        Option.some({ value: "middleware", from: "link" }),
+      ],
+      [
+        undefined,
+        undefined,
+        1,
+        Option.some({ value: "standalone", from: "link" }),
+      ],
+      [undefined, undefined, undefined, Option.none()],
+    ];
+    test.each(
+      rows,
+    )("flag %p, section %p, link %p", (flag, type, remembered, expected) => {
+      const counted =
+        remembered === undefined
+          ? NO_LINK
+          : link(`{"scriptType":${remembered}}`);
+      const given = flag === undefined ? {} : { kind: flag };
+      const answer = creationRecord(
+        facts(section(type === undefined ? {} : { type }), counted, given),
+      );
+      expect(Either.getOrThrow(answer).kind).toEqual(expected);
+    });
+
+    test.each([
+      ["a file with no section", noSection("known")],
+      ["no file", ABSENT],
+    ])("%s has no type of its own: the flag, then the link's kind", (_name, file) => {
+      const kindOf = (counted: LinkThatCounts, kind?: CreatableKind) =>
+        Either.getOrThrow(
+          creationRecord(
+            facts(file, counted, kind === undefined ? {} : { kind }),
+          ),
+        ).kind;
+      expect(kindOf(KIND_ONLY, "standalone")).toEqual(
+        Option.some({ value: "standalone", from: "flag" }),
+      );
+      expect(kindOf(KIND_ONLY)).toEqual(
+        Option.some({ value: "middleware", from: "link" }),
+      );
+      expect(kindOf(NO_LINK)).toEqual(Option.none());
+    });
+
+    test("a link's kind the API has no creatable script for is no kind", () => {
+      for (const text of [
+        `{"scriptType":0}`,
+        `{"scriptType":"1"}`,
+        `{"scriptType":3}`,
+      ]) {
+        expect(
+          Either.getOrThrow(creationRecord(facts(ABSENT, link(text)))).kind,
+        ).toEqual(Option.none());
+      }
+    });
+  });
+
+  describe("the name to create under, as a full cross: the flag, then the section's name, then the directory's", () => {
+    const rows: ReadonlyArray<
+      readonly [
+        flag: string | undefined,
+        section: string | undefined,
+        expected: CreationPlan<File>["name"],
+      ]
+    > = [
+      ["flagged", "sectioned", { value: "flagged", from: "flag" }],
+      ["flagged", undefined, { value: "flagged", from: "flag" }],
+      [undefined, "sectioned", { value: "sectioned", from: "section" }],
+      [undefined, undefined, { value: "the-directory", from: "directory" }],
+    ];
+    test.each(rows)("flag %p, section %p", (flag, name, expected) => {
+      const answer = creationRecord(
+        facts(
+          section(name === undefined ? {} : { name }),
+          NO_LINK,
+          flag === undefined ? {} : { name: flag },
+        ),
+      );
+      expect(Either.getOrThrow(answer).name).toEqual(expected);
+    });
+
+    test("a file with no section and no file have no name of their own: the flag, then the directory's", () => {
+      for (const file of [noSection("known"), ABSENT]) {
+        const nameOf = (name?: string) =>
+          Either.getOrThrow(
+            creationRecord(
+              facts(file, NO_LINK, name === undefined ? {} : { name }),
+            ),
+          ).name;
+        expect(nameOf("flagged")).toEqual({ value: "flagged", from: "flag" });
+        expect(nameOf()).toEqual({ value: "the-directory", from: "directory" });
+      }
+    });
+
+    test("the link's name is never the script's: a link that names no script and holds a name gives none", () => {
+      expect(
+        Either.getOrThrow(
+          creationRecord(facts(ABSENT, link(`{"name":"from-the-link"}`))),
+        ).name,
+      ).toEqual({ value: "the-directory", from: "directory" });
+    });
+  });
+
+  describe("the keys to write: what the section has is kept", () => {
+    const rows: ReadonlyArray<
+      readonly [string | undefined, CreatableKind | undefined]
+    > = [
+      [undefined, undefined],
+      ["theirs", undefined],
+      [undefined, "middleware"],
+      ["theirs", "middleware"],
+    ];
+    test.each(rows)("a section with name %p and type %p", (name, type) => {
+      const answer = Either.getOrThrow(
+        creationRecord(
+          facts(
+            section({
+              ...(name === undefined ? {} : { name }),
+              ...(type === undefined ? {} : { type }),
+            }),
+            NO_LINK,
+            // The flags decide what is created, never what is written over.
+            { name: "flagged", kind: "standalone" },
+          ),
+        ),
+      );
+      expect(answer.keys).toEqual({
+        name: name === undefined,
+        type: type === undefined,
+      });
+      expect(answer.kept).toEqual({
+        name: Option.map(Option.fromNullable(name), named),
+        type: Option.fromNullable(type),
+      });
+    });
+  });
+
+  describe("the linked zone: zonesOfRun's answer for a run that creates", () => {
+    test("a list that is absent or empty: record", () => {
+      for (const file of [
+        ABSENT,
+        noSection("known"),
+        section(),
+        section({ listed: [] }),
+      ]) {
+        expect(Either.getOrThrow(creationRecord(facts(file))).linked).toEqual({
+          kind: "record",
+        });
+      }
+    });
+
+    test("a list that has entries: leave, and what is said of the zone once the creation has answered", () => {
+      const { linked } = Either.getOrThrow(
+        creationRecord(facts(section({ listed: [{ id: 4 }] }))),
+      );
+      if (linked.kind !== "leave") throw new Error(linked.kind);
+      expect(linked.after(Option.some("zone"))).toEqual({
+        kind: "left-alone",
+        zone: "zone",
+      });
+      expect(linked.after(Option.none())).toEqual({ kind: "nothing" });
+    });
+  });
+});
+
+describe("creationRecordChange: the one write to a file that exists", () => {
+  // The format here is the test's own and has nothing of `bunny.jsonc`: a text has a section when it holds a line `[scripts]`, a key is a line `key=value` (a zone is `zone=<id>:<name>`), and it takes an edit when it holds the word `takes`. The rule knows no format, only the two functions it is handed.
+  const keysIn: CreatedKeysIn = (text) => {
+    const lines = text.split("\n");
+    if (!lines.includes("[scripts]")) return Option.none();
+    const id = lines.find((line) => line.startsWith("id="));
+    return Option.some({
+      id: Option.map(Option.fromNullable(id), (line) =>
+        ScriptId.make(Number(line.slice(3))),
+      ),
+      name: lines.some((line) => line.startsWith("name=")),
+      type: lines.some((line) => line.startsWith("type=")),
+      zones: lines.filter((line) => line.startsWith("zone=")).length,
+    });
+  };
+  const keyLines = (written: CreationWritten): string[] => [
+    `id=${written.id}`,
+    ...Option.toArray(Option.map(written.name, (name) => `name=${name}`)),
+    ...Option.toArray(Option.map(written.type, (type) => `type=${type}`)),
+    ...Option.toArray(
+      Option.map(
+        written.zone,
+        (zone) => `zone=${zone.id}:${Option.getOrElse(zone.name, () => "")}`,
+      ),
+    ),
+  ];
+  const edit: RecordCreated = (text, written) =>
+    Option.match(text, {
+      onNone: () =>
+        Option.some(["new", "[scripts]", ...keyLines(written)].join("\n")),
+      onSome: (held) =>
+        held.includes("takes")
+          ? Option.some(
+              [
+                held,
+                ...(held.split("\n").includes("[scripts]")
+                  ? []
+                  : ["[scripts]"]),
+                ...keyLines(written),
+              ].join("\n"),
+            )
+          : Option.none(),
+    });
+  const how = { edit, keysIn };
+  const ID = ScriptId.make(12345);
+  const FULL: CreationWritten = {
+    id: ID,
+    name: Option.some("my-script"),
+    type: Option.some("standalone"),
+    zone: Option.some({
+      id: RecordedZoneId.make(678),
+      name: Option.some("my-zone"),
+    }),
+  };
+  const ID_ALONE: CreationWritten = {
+    id: ID,
+    name: Option.none(),
+    type: Option.none(),
+    zone: Option.none(),
+  };
+  /** The text was left as it is, with what the reader said of its list: how many zones it lists, or nothing when the reader found no section or threw. */
+  const changed = (
+    zones?: number,
+  ): Either.Either<string, CreationRecordRefusal> =>
+    Either.left({ kind: "changed", zones: Option.fromNullable(zones) });
+  const FULL_LINES =
+    "id=12345\nname=my-script\ntype=standalone\nzone=678:my-zone";
+
+  describe("a section to add", () => {
+    const change = (written: CreationWritten) =>
+      creationRecordChange({ row: "add-section", written }, how);
+    const rows: ReadonlyArray<
+      readonly [
+        string,
+        string,
+        CreationWritten,
+        ReturnType<ReturnType<typeof change>>,
+      ]
+    > = [
+      [
+        "a text with no section takes it, with exactly the keys written",
+        "takes",
+        FULL,
+        Either.right(`takes\n[scripts]\n${FULL_LINES}`),
+      ],
+      [
+        "the id alone",
+        "takes",
+        ID_ALONE,
+        Either.right("takes\n[scripts]\nid=12345"),
+      ],
+      [
+        "a section appeared, naming no script",
+        "takes\n[scripts]",
+        FULL,
+        changed(0),
+      ],
+      [
+        "a section appeared, naming a script",
+        "takes\n[scripts]\nid=9",
+        FULL,
+        Either.left({ kind: "has-id", found: ScriptId.make(9) }),
+      ],
+      [
+        "a section appeared, naming this very script: not overwritten either",
+        "takes\n[scripts]\nid=12345",
+        FULL,
+        Either.left({ kind: "has-id", found: ID }),
+      ],
+      ["a text the edit cannot place a section in", "refuses", FULL, changed()],
+    ];
+    test.each(rows)("%s", (_name, text, written, expected) => {
+      expect(change(written)(text)).toEqual(expected);
+    });
+  });
+
+  describe("a section to fill", () => {
+    const change = (written: CreationWritten) =>
+      creationRecordChange({ row: "fill-section", written }, how);
+    const NO_NAME: CreationWritten = { ...FULL, name: Option.none() };
+    const NO_TYPE: CreationWritten = { ...FULL, type: Option.none() };
+    const NO_ZONE: CreationWritten = { ...FULL, zone: Option.none() };
+    const rows: ReadonlyArray<
+      readonly [
+        string,
+        string,
+        CreationWritten,
+        ReturnType<ReturnType<typeof change>>,
+      ]
+    > = [
+      [
+        "a section that names no script takes exactly the keys written",
+        "takes\n[scripts]",
+        FULL,
+        Either.right(`takes\n[scripts]\n${FULL_LINES}`),
+      ],
+      [
+        "the id alone",
+        "takes\n[scripts]",
+        ID_ALONE,
+        Either.right("takes\n[scripts]\nid=12345"),
+      ],
+      [
+        "the text names a script by now",
+        "takes\n[scripts]\nid=9",
+        FULL,
+        Either.left({ kind: "has-id", found: ScriptId.make(9) }),
+      ],
+      [
+        "the text names this very script by now: not overwritten either",
+        "takes\n[scripts]\nid=12345",
+        ID_ALONE,
+        Either.left({ kind: "has-id", found: ID }),
+      ],
+      ["the section is gone", "takes", FULL, changed()],
+      [
+        "it gained a name, and a name was to be written",
+        "takes\n[scripts]\nname=theirs",
+        FULL,
+        changed(0),
+      ],
+      [
+        "control: it has a name, and none was to be written",
+        "takes\n[scripts]\nname=theirs",
+        NO_NAME,
+        Either.right(
+          "takes\n[scripts]\nname=theirs\nid=12345\ntype=standalone\nzone=678:my-zone",
+        ),
+      ],
+      [
+        "it gained a type, and a type was to be written",
+        "takes\n[scripts]\ntype=middleware",
+        FULL,
+        changed(0),
+      ],
+      [
+        "control: it has a type, and none was to be written",
+        "takes\n[scripts]\ntype=middleware",
+        NO_TYPE,
+        Either.right(
+          "takes\n[scripts]\ntype=middleware\nid=12345\nname=my-script\nzone=678:my-zone",
+        ),
+      ],
+      [
+        "its list has an entry by now, and a zone was to be written: the refusal says the list has one",
+        "takes\n[scripts]\nzone=4:",
+        FULL,
+        changed(1),
+      ],
+      [
+        "control: its list has entries, and no zone was to be written",
+        "takes\n[scripts]\nzone=4:",
+        NO_ZONE,
+        Either.right(
+          "takes\n[scripts]\nzone=4:\nid=12345\nname=my-script\ntype=standalone",
+        ),
+      ],
+      [
+        "a text the edit cannot place the keys in",
+        "refuses\n[scripts]",
+        FULL,
+        changed(0),
+      ],
+    ];
+    test.each(rows)("%s", (_name, text, written, expected) => {
+      expect(change(written)(text)).toEqual(expected);
+    });
+  });
+
+  describe("never throws: a rewrite runs it where a throw would be a defect, once the script exists", () => {
+    const boom = () => {
+      throw new Error("a defect of what was handed in");
+    };
+    test.each([
+      "add-section",
+      "fill-section",
+    ] as const)("%s: an edit that throws, and a reader that throws, are a text that does not take the keys", (row) => {
+      const text = row === "add-section" ? "takes" : "takes\n[scripts]";
+      expect(
+        creationRecordChange(
+          { row, written: FULL },
+          { edit: boom, keysIn },
+        )(text),
+        // What the reader said before the edit threw is still in the answer.
+      ).toEqual(row === "add-section" ? changed() : changed(0));
+      expect(
+        creationRecordChange(
+          { row, written: FULL },
+          { edit, keysIn: boom },
+        )(text),
+      ).toEqual(changed());
+      // Control: with what does not throw, the same text takes them.
+      expect(
+        Either.isRight(creationRecordChange({ row, written: FULL }, how)(text)),
+      ).toBe(true);
+    });
+
+    test("a file made new: the edit's text, or nothing when it gives none or throws", () => {
+      expect(creationFileText(ID_ALONE, how)).toEqual(
+        Option.some("new\n[scripts]\nid=12345"),
+      );
+      expect(creationFileText(FULL, { edit: () => Option.none() })).toEqual(
+        Option.none(),
+      );
+      expect(creationFileText(FULL, { edit: boom })).toEqual(Option.none());
+    });
   });
 });

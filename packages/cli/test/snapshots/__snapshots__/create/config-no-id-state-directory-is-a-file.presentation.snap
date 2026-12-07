@@ -1,10 +1,18 @@
 scenario: create/config-no-id-state-directory-is-a-file
 
 --- stdout
-{"error":"Created script \"my-script\" (9001), but did not link this directory: could not write <SANDBOX>/work/.bunny/script.json (EEXIST).","hint":"The script exists: do not create it again. bunny.jsonc names it (scripts.id)."}
+{
+  "Id": 9001,
+  "Name": "my-script",
+  "Type": "standalone",
+  "Hostname": "https://my-script-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": null
+}
 
 --- stderr
-✓ Wrote scripts.id to bunny.jsonc. Commit it: without it, deploy --force creates another script.
-✓ Wrote pull zone 9002 to scripts.pullZones in bunny.jsonc.
+✓ Wrote the scripts section of bunny.jsonc (script 9001). Commit it: without it, deploy --force creates another script.
+⚠ bunny.jsonc keeps "name": "site"; the script was created as "my-script".
+⚠ bunny.jsonc keeps "type": "middleware"; the script was created as "standalone".
 
 --- end

@@ -60,7 +60,7 @@ export class ScriptCreatedNotRecorded extends Data.TaggedError(
     | { readonly kind: "changed" }
     /** The text names a script now, written meanwhile. It is not overwritten. */
     | { readonly kind: "has-id"; readonly found: ScriptId }
-    /** The file had been found unfit before the script was created, and that failure was kept: nothing was tried and nothing changed. `why` is the preparation's own reason. */
+    /** The file had been found unfit before the script was created, and that failure was kept: nothing was tried and nothing changed. `why` is the preparation's own reason. No command hands `recordCreation` a kept failure since `create` records through `recordCreatedHere` (2026-12-04): the reason is reached through the package's entry alone. */
     | {
         readonly kind: "not-recordable";
         readonly why: ScriptIdNotRecordable["reason"];
@@ -82,10 +82,10 @@ const made = Symbol("Recordable");
  *   else before it creates: there a `Recordable` is the gate of the
  *   creation.
  * - `recordCreation` takes one for a script that exists already, or the
- *   failure of its preparation in its place. A command that creates
- *   whether or not the file can be written (`create`) goes on without
- *   one: there a `Recordable` gates nothing, and its absence is an id that
- *   was not written.
+ *   failure of its preparation in its place: there a `Recordable` gates
+ *   nothing, and its absence is an id that was not written. No command
+ *   creates without one any more: `create`, which did, has its own gate
+ *   (`CreationRecordable`) and its own single write.
  */
 export class Recordable {
   readonly #made = made;
@@ -130,10 +130,10 @@ export class Recordable {
  * while nothing has been done.
  *
  * What a failure means is the caller's: `deploy --force` refuses to create
- * on it, since without the record it would create a script on every run;
- * a second spender, `create`, keeps the failure, creates all the same and
- * hands the failure to `recordCreation`, which answers it as an id that
- * was not written.
+ * on it, since without the record it would create a script on every run.
+ * A caller that kept the failure and created all the same would hand it
+ * to `recordCreation`, which answers it as an id that was not written; no
+ * command does since `create` prepares with `prepareCreationRecord`.
  */
 export const prepareRecording = (
   file: ProjectConfigFile,
@@ -298,7 +298,8 @@ export type CreationRecorded =
 /**
  * Record a script that was just created in the configuration file: its
  * id, then its linked zone. The one place that holds the order of the two
- * writes, for every command that creates a script.
+ * writes, which are `deploy --force`'s (through `createRecorded`). `create`
+ * records in one write of its own, `recordCreatedHere`.
  *
  * - **The id first.** One `rewrite` of the file that was read: on the text
  *   as it is then, an id found there is not overwritten, and a text the

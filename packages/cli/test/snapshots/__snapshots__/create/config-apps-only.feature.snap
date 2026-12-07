@@ -1,13 +1,7 @@
-scenario: create/config-no-id-replace-accepted
-harness: in-process
+scenario: create/config-apps-only
+harness: spawned
 argv: scripts create my-script --type standalone
 declared changes: (none)
-terminal: yes
-answers: [true,"",false]
-prompts opened, in order:
-  confirm: Replace existing link to gamma-bare?
-  text: Custom domain (leave blank to skip):
-  confirm: Open script in browser?
 
 exit: 0
 
@@ -20,21 +14,18 @@ credentials seen by the API:
 network refused: (none)
 processes started: (none)
 files:
-  .bunny/script.json 600
-      | {
-      |   "id": 9001,
-      |   "name": "my-script",
-      |   "scriptType": 1
-      | }
-      | 
   bunny.jsonc 644
       | {
+      |   // the app this directory deploys
       |   "version": "2026-05-11",
+      |   "app": {
+      |     "name": "shop",
+      |     "containers": {}
+      |   },
       |   "scripts": {
       |     "id": 9001,
-      |     "name": "site",
-      |     "type": "middleware",
-      |     "main": "dist/index.js",
+      |     "name": "my-script",
+      |     "type": "standalone",
       |     "pullZones": [{ "id": 9002, "name": "my-script-zone" }]
       |   }
       | }

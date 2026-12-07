@@ -3,6 +3,7 @@ scenario: create/answer-text
 --- stdout
 
 --- stderr
+⚠ Script "my-script" may have been created: the API's answer could not be read. Run `bunny scripts list` before creating it again.
 ✖ bunny.net answered the creation of "my-script" with success, in a form this version of the CLI cannot read: the script may exist.
 Run `bunny scripts list` before creating it again: a second script of that name may be made.
 

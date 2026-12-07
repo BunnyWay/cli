@@ -2,17 +2,8 @@ scenario: create/config-unreadable-here
 
 --- stdout
 
- Key        Value                                
- ID         9001                                 
- Name       my-script                            
- Type       Standalone                           
- Hostname   https://my-script-zone.bunny-run.test
-
-
-
 --- stderr
-✓ Created script "my-script" (9001).
-✓ Linked .bunny/script.json → 9001.
-  Deploy:  bunny scripts deploy <file>
+✖ Could not read bunny.jsonc (EISDIR).
+Remove bunny.jsonc, or pass --no-link.
 
 --- end

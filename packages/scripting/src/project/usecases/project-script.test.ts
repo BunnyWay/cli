@@ -32,6 +32,7 @@ import {
 } from "./delete-script-forgetting.ts";
 import {
   type ConfigurationRead,
+  linkTextBeside,
   type MergeOutcome,
   projectScript,
 } from "./project-script.ts";
@@ -433,6 +434,75 @@ describe("projectScript, in a project with a configuration", () => {
         expect(w.heard).toEqual([
           { kind: "merged", id: SEVEN, link: { removed: true } },
         ]);
+      }),
+  );
+});
+
+describe("linkTextBeside", () => {
+  const beside = (w: ReturnType<typeof world>) =>
+    Effect.gen(function* () {
+      const { file } = yield* w.read;
+      return yield* Effect.either(linkTextBeside(file));
+    }).pipe(Effect.provide(w.layer));
+
+  effectTest(
+    "the text as it is, whatever it holds, with where the two files are; none when nothing is there",
+    () =>
+      Effect.gen(function* () {
+        const site = { path: PATH, link: LINK };
+        for (const text of [linkTo(7), "not json", ""]) {
+          expect(yield* beside(world({ link: text }))).toEqual(
+            Either.right({ site, text: Option.some(text) }),
+          );
+        }
+        expect(yield* beside(world())).toEqual(
+          Either.right({ site, text: Option.none() }),
+        );
+      }),
+  );
+
+  effectTest(
+    "a link that is not a plain file, or that the system will not read, is a failure with the reason, never an absence",
+    () =>
+      Effect.gen(function* () {
+        const linked = world();
+        linked.files.write(`${ROOT}/kept.json`, linkTo(7));
+        linked.files.link(LINK, `${ROOT}/kept.json`);
+        expect(yield* beside(linked)).toEqual(
+          Either.left(
+            new ScriptLinkUnusable({
+              path: PATH,
+              link: LINK,
+              reason: { kind: "not-plain", why: "link" },
+            }),
+          ),
+        );
+        const refused = world({ link: linkTo(7) });
+        refused.refusals.read = "EACCES";
+        expect(yield* beside(refused)).toEqual(
+          Either.left(
+            new ScriptLinkUnusable({
+              path: PATH,
+              link: LINK,
+              reason: { kind: "unavailable", code: "EACCES" },
+            }),
+          ),
+        );
+      }),
+  );
+
+  effectTest(
+    "a link above the configuration's directory is not looked at",
+    () =>
+      Effect.gen(function* () {
+        const w = world();
+        w.files.write("/work/.bunny/script.json", linkTo(7));
+        expect(yield* beside(w)).toEqual(
+          Either.right({
+            site: { path: PATH, link: LINK },
+            text: Option.none(),
+          }),
+        );
       }),
   );
 });

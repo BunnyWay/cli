@@ -1,9 +1,9 @@
 scenario: create/config-no-id-state-directory-is-a-file
 harness: spawned
 argv: scripts create my-script --type standalone --output json
-declared changes: (none)
+declared changes: D1, D29
 
-exit: 1
+exit: 0
 
 writes, in order:
   POST /compute/script
@@ -30,6 +30,10 @@ files:
       | 
 json document, keys sorted:
   {
-    "error": "<wording>",
-    "hint": "<wording>"
+    "CustomDomain": null,
+    "Hostname": "https://my-script-zone.bunny-run.test",
+    "Id": 9001,
+    "Linked": true,
+    "Name": "my-script",
+    "Type": "standalone"
   }

@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { jsonSchemaText } from "./json-schema.ts";
-import { CURRENT_VERSION } from "./schema.ts";
-import { decodeScriptsConfig, SCRIPTS_EXPECTED } from "./scripts-config.ts";
+import { CURRENT_VERSION, KNOWN_VERSIONS } from "./schema.ts";
+import {
+  decodeScriptsConfig,
+  SCRIPTS_EXPECTED,
+  type ScriptsRoot,
+  scriptsRootOf,
+} from "./scripts-config.ts";
 
 const file = (scripts: string, version = `"version": "${CURRENT_VERSION}",`) =>
   `{ ${version} "scripts": ${scripts} }`;
@@ -575,5 +581,302 @@ describe("decodeScriptsConfig: pull zones and assets", () => {
     const decoded = decodeScriptsConfig(file(scripts));
     expect(decoded.kind).toBe("invalid");
     expect(JSON.stringify(decoded).split(CANARY).length - 1).toBe(0);
+  });
+});
+
+/**
+ * The value of what the parser read is walked a second time
+ * (`getNodeValue`), and that walk overflows at depths the parser still
+ * took. Measured on 2026-12-04 (Bun 1.4.4, macOS), one process per depth:
+ * a `RangeError` from both readers from 16000 to 22500, the parser's own
+ * refusal from 24000. The throw shows only while the code is cold: in this
+ * process, after the rows above, every depth here answers, so each row
+ * runs in a process of its own, which is what one run of the CLI is.
+ *
+ * Where the walk overflows is the runtime's to decide, so a row holds that
+ * the reader answered, and with one of the two answers there are: the
+ * parser's refusal, or what the text says when the walk got through.
+ *
+ * **So these rows hold the catch only where the runtime overflows at the
+ * depths tried.** On Bun 1.4.4 on macOS it does at all four (a reader whose
+ * catch is taken out fails every row). On a runtime with a deeper stack
+ * every row can take the second answer, and the catch is then held by
+ * nothing here. The control row shows that a throw fails a row; it does
+ * not show that a throw happens.
+ */
+describe("a value the parser read and that is nested too deep to walk: an answer, never a throw, in a process of its own", () => {
+  /** What a reader answers in a new process, as that process printed it. The value found for a `version` is the nest itself and is printed as the word `found`: printing it would be a third walk. */
+  const cold = (call: string): unknown => {
+    const probe = `
+      import { decodeScriptsConfig, scriptsRootOf } from ${JSON.stringify(join(import.meta.dir, "scripts-config.ts"))};
+      const nest = (depth) => "[".repeat(depth) + "]".repeat(depth);
+      const answer = ${call};
+      console.log(JSON.stringify(
+        answer.kind === "object" && typeof answer.version === "object"
+          ? { ...answer, version: "found" }
+          : answer,
+      ));
+    `;
+    const child = Bun.spawnSync(
+      [process.execPath, "--no-install", "-e", probe],
+      { cwd: import.meta.dir, stdout: "pipe", stderr: "pipe", timeout: 20_000 },
+    );
+    expect([child.exitCode, child.stderr.toString()]).toEqual([0, ""]);
+    const answer: unknown = JSON.parse(child.stdout.toString());
+    return answer;
+  };
+  const DEPTHS = [16_000, 18_000, 20_000, 22_000];
+  const V = JSON.stringify(`"version": "${CURRENT_VERSION}"`);
+
+  test.each(DEPTHS)("scriptsRootOf, a version nested %d deep", (depth) => {
+    const answers: unknown[] = [
+      { kind: "invalid", issue: { code: "too-deep" } },
+      { kind: "object", version: "found" },
+    ];
+    expect(answers).toContainEqual(
+      cold(`scriptsRootOf('{ "version": ' + nest(${depth}) + ' }')`),
+    );
+  });
+
+  test.each(
+    DEPTHS,
+  )("decodeScriptsConfig, a key of the section nested %d deep", (depth) => {
+    const answers: unknown[] = [
+      { kind: "invalid", of: "file", issues: [{ code: "too-deep" }] },
+      {
+        kind: "invalid",
+        of: "section",
+        issues: [{ code: "unknown-key", path: "scripts", key: "x" }],
+      },
+    ];
+    expect(answers).toContainEqual(
+      cold(
+        `decodeScriptsConfig('{ ' + ${V} + ', "scripts": { "x": ' + nest(${depth}) + ' } }')`,
+      ),
+    );
+  });
+
+  test("control: the same process answers a text that is not deep, and a reader that throws there fails the row", () => {
+    expect(cold(`scriptsRootOf('{ "version": [] }')`)).toEqual({
+      kind: "object",
+      version: "found",
+    });
+    expect(() => cold(`(() => { throw new RangeError("deep"); })()`)).toThrow();
+  });
+});
+
+describe("scriptsRootOf: the root, judged whether or not there is a section", () => {
+  const V = `"version": "${CURRENT_VERSION}"`;
+  const MARK = String.fromCodePoint(0xfeff);
+  /** A row's answer, and for a root that is an object whether the text has a section: what the decoder is held to below. `scriptsRootOf` does not say it. */
+  type Expected =
+    | Exclude<ScriptsRoot, { kind: "object" }>
+    | (Extract<ScriptsRoot, { kind: "object" }> & {
+        readonly section: "present" | "absent";
+      });
+  const root = (
+    section: "present" | "absent",
+    version: Extract<ScriptsRoot, { kind: "object" }>["version"],
+  ): Expected => ({ kind: "object", section, version });
+  /** What `scriptsRootOf` answers for a row: the answer without the row's word on the section. */
+  const answerOf = (expected: Expected): ScriptsRoot =>
+    expected.kind === "object"
+      ? { kind: "object", version: expected.version }
+      : expected;
+
+  const rows: ReadonlyArray<readonly [string, string, Expected]> = [
+    ["an empty file", "", { kind: "blank" }],
+    [
+      "white space and comments",
+      " \n// nothing\n/* yet */\n",
+      { kind: "blank" },
+    ],
+    ["a byte-order mark and nothing else", MARK, { kind: "blank" }],
+    [
+      "a file cut short: the decoder's issue, with its place",
+      `{\n  ${V},`,
+      { kind: "invalid", issue: { code: "syntax", line: 2, column: 27 } },
+    ],
+    [
+      "a lone closing brace is broken, not blank",
+      "}",
+      { kind: "invalid", issue: { code: "syntax", line: 1, column: 1 } },
+    ],
+    [
+      "nesting the parser cannot follow",
+      `${"[".repeat(20000)}${"]".repeat(20000)}`,
+      { kind: "invalid", issue: { code: "too-deep" } },
+    ],
+    ["a list", "[]", { kind: "invalid", issue: { code: "root-not-object" } }],
+    [
+      "a string",
+      `"scripts"`,
+      { kind: "invalid", issue: { code: "root-not-object" } },
+    ],
+    ["null", "null", { kind: "invalid", issue: { code: "root-not-object" } }],
+    [
+      "no section, a known version",
+      `{ ${V}, "app": {} }`,
+      root("absent", "known"),
+    ],
+    ["no section and no version", `{ "app": {} }`, root("absent", "missing")],
+    ["an empty object", "{}", root("absent", "missing")],
+    [
+      "no section, a version this CLI does not know: the value found",
+      `{ "version": "1999-01-01" }`,
+      root("absent", { unknown: "1999-01-01" }),
+    ],
+    [
+      "no section, a version that is not text",
+      `{ "version": 2 }`,
+      root("absent", { unknown: 2 }),
+    ],
+    [
+      "no section, a version that is null",
+      `{ "version": null }`,
+      root("absent", { unknown: null }),
+    ],
+    [
+      "no section, a version that is an object",
+      `{ "version": { "is": "${CURRENT_VERSION}" } }`,
+      root("absent", { unknown: { is: CURRENT_VERSION } }),
+    ],
+    [
+      "no section, the version written twice, the last one known: unknown, with the last",
+      `{ "version": "1999-01-01", ${V} }`,
+      root("absent", { unknown: CURRENT_VERSION }),
+    ],
+    [
+      "no section, the version written twice, the first one known",
+      `{ ${V}, "version": "1999-01-01" }`,
+      root("absent", { unknown: "1999-01-01" }),
+    ],
+    [
+      "no section, the same known version written twice",
+      `{ ${V}, ${V} }`,
+      root("absent", { unknown: CURRENT_VERSION }),
+    ],
+    [
+      "a section and a known version",
+      `{ ${V}, "scripts": {} }`,
+      root("present", "known"),
+    ],
+    [
+      "a section and no version",
+      `{ "scripts": {} }`,
+      root("present", "missing"),
+    ],
+    [
+      "a section and an unknown version",
+      `{ "version": "x", "scripts": { "id": 1 } }`,
+      root("present", { unknown: "x" }),
+    ],
+    [
+      "a section and the version written twice",
+      `{ ${V}, ${V}, "scripts": {} }`,
+      root("present", { unknown: CURRENT_VERSION }),
+    ],
+    [
+      "a scripts that is null is a section",
+      `{ ${V}, "scripts": null }`,
+      root("present", "known"),
+    ],
+    [
+      "a scripts that is a number is a section",
+      `{ ${V}, "scripts": 4 }`,
+      root("present", "known"),
+    ],
+    [
+      "scripts written twice is a section",
+      `{ ${V}, "scripts": {}, "scripts": {} }`,
+      root("present", "known"),
+    ],
+    [
+      "scripts written twice, the last one null",
+      `{ ${V}, "scripts": { "id": 1 }, "scripts": null }`,
+      root("present", "known"),
+    ],
+    [
+      "a section that would not decode is a section: nothing of it is judged here",
+      `{ ${V}, "scripts": { "nope": 1 } }`,
+      root("present", "known"),
+    ],
+    [
+      "the word in a comment, in a string and inside another block is no section",
+      `{ ${V}, /* "scripts": {} */ "app": { "scripts": {}, "name": "scripts" } }`,
+      root("absent", "known"),
+    ],
+    [
+      "a version inside another block is not the file's",
+      `{ "app": { ${V} } }`,
+      root("absent", "missing"),
+    ],
+    [
+      "comments, a trailing comma and a byte-order mark",
+      `${MARK}// the project\n{\n  ${V}, // v\n  "scripts": {},\n}\n`,
+      root("present", "known"),
+    ],
+  ];
+
+  test.each(rows)("%s", (_name, text, expected) => {
+    expect(scriptsRootOf(text)).toEqual(answerOf(expected));
+  });
+
+  test("every known version is known", () => {
+    for (const version of KNOWN_VERSIONS) {
+      expect(scriptsRootOf(`{ "version": "${version}" }`)).toEqual(
+        answerOf(root("absent", "known")),
+      );
+    }
+  });
+
+  // What the decoder answers for the same text, as far as it says whether a section is there: `none` for a blank file and for one with no section, the file's own issue for a text that is not an object, anything else with a section. `create` learns whether there is a section from the decoder alone.
+  test.each(
+    rows,
+  )("decodeScriptsConfig finds a section exactly where the row has one: %s", (_name, text, expected) => {
+    const decoded = decodeScriptsConfig(text);
+    switch (expected.kind) {
+      case "blank":
+        expect(decoded).toEqual({ kind: "none" });
+        break;
+      case "invalid":
+        expect(decoded).toEqual({
+          kind: "invalid",
+          of: "file",
+          issues: [expected.issue],
+        });
+        break;
+      case "object":
+        if (expected.section === "absent") {
+          expect(decoded).toEqual({ kind: "none" });
+        } else {
+          expect(decoded.kind === "config" || decoded.kind === "invalid").toBe(
+            true,
+          );
+          expect(decoded.kind === "invalid" && decoded.of).not.toBe("file");
+        }
+        break;
+    }
+  });
+
+  test("beside a section, the version is judged as the decoder judges it: known exactly when the decoder has no issue with it", () => {
+    for (const [, text, expected] of rows) {
+      if (expected.kind !== "object" || expected.section !== "present")
+        continue;
+      const decoded = decodeScriptsConfig(text);
+      const versionIssues =
+        decoded.kind === "invalid"
+          ? decoded.issues.filter(
+              (issue) =>
+                issue.code === "version-missing" ||
+                issue.code === "version-unknown" ||
+                (issue.code === "duplicate-key" && issue.path === "version"),
+            )
+          : [];
+      expect([text, versionIssues.length === 0]).toEqual([
+        text,
+        expected.version === "known",
+      ]);
+    }
   });
 });

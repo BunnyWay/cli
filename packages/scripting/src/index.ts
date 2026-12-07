@@ -61,13 +61,17 @@ export {
 export { isInvisible } from "./project/domain/invisible.ts";
 export {
   type LinkRefusal,
-  linkedElsewhere,
   NoLinkedScript,
   rememberedKind,
   ScriptLinkUnusable,
 } from "./project/domain/link.ts";
 export {
+  type CreationFacts,
+  type CreationRefusal,
+  type CreationWritten,
+  type FileHere,
   type IdIn,
+  type LinkThatCounts,
   type ListedZone,
   RecordedZoneId,
   type RecordId,
@@ -122,11 +126,13 @@ export {
   linkDirectoryAt,
   linkedScript,
   linkFileText,
+  nearestLinkFile,
   rememberKindAt,
 } from "./project/usecases/project-link.ts";
 export {
   type ConfigurationRead,
   type LinkFate,
+  linkTextBeside,
   type MergeOutcome,
   type MergeSite,
   type ProjectScript,
@@ -136,6 +142,14 @@ export {
   type ChosenOutcome,
   recordChosenScript,
 } from "./project/usecases/record-chosen-script.ts";
+export {
+  type CreatedHere,
+  type CreationRecordHow,
+  type CreationUnpreparable,
+  NewScriptNotRecorded,
+  prepareCreationRecord,
+  recordCreatedHere,
+} from "./project/usecases/record-created-here.ts";
 export {
   type CreatedZoneRecording,
   type CreationPrepared,

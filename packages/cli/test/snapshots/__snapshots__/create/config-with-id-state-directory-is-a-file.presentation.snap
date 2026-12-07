@@ -1,7 +1,7 @@
 scenario: create/config-with-id-state-directory-is-a-file
 
 --- stdout
-{"error":"Created script \"my-script\" (9001), but did not link this directory: could not write <SANDBOX>/work/.bunny/script.json (EEXIST).","hint":"The script exists: do not create it again. bunny.jsonc names another script (scripts.id), and was left as it is."}
+{"error":"bunny.jsonc names script 1003 already (scripts.id).","hint":"Pass --no-link to create a script without recording it here, or run create in another directory."}
 
 --- stderr
 

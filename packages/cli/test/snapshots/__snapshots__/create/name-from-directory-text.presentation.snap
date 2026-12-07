@@ -9,10 +9,9 @@ scenario: create/name-from-directory-text
  Hostname   https://dir-named-script-zone.bunny-run.test
 
 
-
 --- stderr
 ✓ Created script "dir-named-script" (9001).
-✓ Linked .bunny/script.json → 9001.
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
   Deploy:  bunny scripts deploy <file>
 
 --- end

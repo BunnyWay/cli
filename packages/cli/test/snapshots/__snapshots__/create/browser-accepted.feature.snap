@@ -20,10 +20,20 @@ network refused: (none)
 processes started:
   <browser opener> https://my-script-zone.bunny-run.test | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=absent
 files:
-  .bunny/script.json 600
+  bunny.jsonc 644
       | {
-      |   "id": 9001,
-      |   "name": "my-script",
-      |   "scriptType": 1
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 9001,
+      |     "name": "my-script",
+      |     "type": "standalone",
+      |     "pullZones": [
+      |       {
+      |         "id": 9002,
+      |         "name": "my-script-zone"
+      |       }
+      |     ]
+      |   }
       | }
       | 

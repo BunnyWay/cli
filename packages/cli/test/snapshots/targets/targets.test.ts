@@ -29,6 +29,9 @@ const DOCUMENT_ADDED_LATER =
 const ADDED_WITH_THE_RECORDING =
   "Added when the fake API was aligned with a recording, after the targets were written: the answer it prints did not exist in the fake before. Its document is held to its schema by the test of every migrated document below.";
 
+const ERROR_UNTIL_THE_FILE =
+  "Its run ended in an error while `create` wrote the link file, and prints the document since 2026-12-04, when `create` began to record in `bunny.jsonc` instead. No target was written for it: a target pins the old command's document, and the old command never reached this one. Its document is held to its schema by the test of every migrated document below.";
+
 /**
  * D1 scenarios with no target document, and why. Everything else that
  * declares D1 and prints JSON has one.
@@ -44,6 +47,11 @@ const NO_TARGET: Record<string, string> = {
   "create/link-not-json": ADDED_LATER,
   "create/zone-name-without-zone-json": ADDED_LATER,
   "create/domain-zone-drift-json": ADDED_LATER,
+  "create/through-symlink": ERROR_UNTIL_THE_FILE,
+  "create/state-directory-is-a-file": ERROR_UNTIL_THE_FILE,
+  "create/config-no-id-state-directory-is-a-file": ERROR_UNTIL_THE_FILE,
+  "create/config-defaults-json": ADDED_LATER,
+  "create/type-from-manifest-no-link-json": ADDED_LATER,
   "init/install-fails-json": ADDED_LATER,
   "docs/json": DOCUMENT_ADDED_LATER,
   "stats/not-hourly": ADDED_LATER,
@@ -56,6 +64,12 @@ const NO_TARGET: Record<string, string> = {
 /**
  * Scenarios whose command has migrated: the snapshot's document equals the
  * target. Empty until the first command moves; an entry never leaves.
+ *
+ * One exception, 2026-12-04: `create/relinks-without-terminal` left, with
+ * its target. `create` no longer replaces a link to another script: it
+ * refuses before creating, so the scenario prints an error, and a target
+ * is parsed as the command's document and cannot hold one. The owner,
+ * asked whether to delete the target: "Yes, delete it".
  */
 const REACHED: ReadonlyArray<string> = [
   "list/json",
@@ -86,7 +100,6 @@ const REACHED: ReadonlyArray<string> = [
   "create/type-from-manifest",
   "create/no-pull-zone-no-link",
   "create/pull-zone-name",
-  "create/relinks-without-terminal",
   "create/name-taken-json",
   "create/domain-json",
   "create/domain-fails-json",

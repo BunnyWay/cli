@@ -9,11 +9,10 @@ scenario: create/type-asked
  Hostname   https://my-script-zone.bunny-run.test
 
 
-
 --- stderr
 - Creating script "my-script"...
 ✓ Created script "my-script" (9001).
-✓ Linked .bunny/script.json → 9001.
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
   Make changes locally, then run `bunny scripts deploy <file>` to publish.
 
 --- prompts

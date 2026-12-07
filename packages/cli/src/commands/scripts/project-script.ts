@@ -141,6 +141,10 @@ export const linkRefusalText = (reason: LinkRefusal): string => {
   }
 };
 
+/** A link file that is no longer read and could not be removed, with why. */
+export const linkNotRemovedLine = (link: string, reason: LinkRefusal): string =>
+  `Could not remove ${link} (${linkRefusalText(reason)}). It is no longer read: remove it.`;
+
 /** The lines of a merge, in order. Every word is written here; the two paths are the person's own, as read from where they are. */
 export const mergeLines = (
   outcome: MergeOutcome,
@@ -148,10 +152,7 @@ export const mergeLines = (
   link: string,
 ): ReadonlyArray<readonly ["success" | "warn", string]> => {
   const notRemoved = (reason: LinkRefusal) =>
-    [
-      "warn",
-      `Could not remove ${link} (${linkRefusalText(reason)}). It is no longer read: remove it.`,
-    ] as const;
+    ["warn", linkNotRemovedLine(link, reason)] as const;
   switch (outcome.kind) {
     case "merged":
       return outcome.link.removed

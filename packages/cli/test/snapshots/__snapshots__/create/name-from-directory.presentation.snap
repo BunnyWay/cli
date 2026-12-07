@@ -11,5 +11,6 @@ scenario: create/name-from-directory
 }
 
 --- stderr
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
 
 --- end

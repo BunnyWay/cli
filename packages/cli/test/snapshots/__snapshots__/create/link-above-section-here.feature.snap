@@ -1,13 +1,7 @@
-scenario: create/config-no-id-replace-declined
-harness: in-process
+scenario: create/link-above-section-here
+harness: spawned
 argv: scripts create my-script --type standalone
 declared changes: (none)
-terminal: yes
-answers: [false,"",false]
-prompts opened, in order:
-  confirm: Replace existing link to gamma-bare?
-  text: Custom domain (leave blank to skip):
-  confirm: Open script in browser?
 
 exit: 0
 
@@ -27,13 +21,15 @@ files:
       |   "scriptType": 1
       | }
       | 
-  bunny.jsonc 644
+  app/bunny.jsonc 644
       | {
       |   "version": "2026-05-11",
       |   "scripts": {
+      |     "id": 9001,
       |     "name": "site",
       |     "type": "middleware",
-      |     "main": "dist/index.js"
+      |     "main": "dist/index.js",
+      |     "pullZones": [{ "id": 9002, "name": "my-script-zone" }]
       |   }
       | }
       | 

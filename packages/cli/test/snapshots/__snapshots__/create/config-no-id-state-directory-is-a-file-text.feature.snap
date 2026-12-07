@@ -3,7 +3,7 @@ harness: spawned
 argv: scripts create my-script --type standalone
 declared changes: (none)
 
-exit: 1
+exit: 0
 
 writes, in order:
   POST /compute/script

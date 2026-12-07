@@ -8,8 +8,8 @@ export const PROJECT_CONFIG_FILE = "bunny.jsonc";
  * A configuration file as it was found. Nothing of it is parsed here.
  *
  * The object is the service's own: `writable` and `rewrite` take the very
- * object a `read` or a `readHere` answered and act on the path the service
- * remembered for it, never on its fields. A copy, a literal or another
+ * object a `read`, a `readHere` or a `createHere` answered and act on the
+ * path the service remembered for it, never on its fields. A copy, a literal or another
  * service's object given to them is a defect.
  */
 export interface ProjectConfigFile {
@@ -94,6 +94,50 @@ export interface ProjectConfigService {
     file: ProjectConfigFile,
     change: (text: string) => Either.Either<string, Refusal>,
   ) => Effect.Effect<Option.Option<Refusal>, ProjectFileUnavailable>;
+  /**
+   * Whether a `bunny.jsonc` can be made in the working directory, as the
+   * system says now: the directory is there, the process may make a file
+   * in it, and nothing has the name. It changes nothing there: no file is
+   * made to find out. It can be stale by the time of a `createHere`: it is
+   * for refusing early, before something that cannot be undone.
+   *
+   * A failure has `operation: "write"` and the path the file would have.
+   * Something under the name, in any form, is `EEXIST`. A working
+   * directory that is gone is a failure with the system's code, and its
+   * path is then the file's bare name: no directory is known to put
+   * before it.
+   */
+  readonly creatableHere: () => Effect.Effect<void, ProjectFileUnavailable>;
+  /**
+   * Make the working directory's `bunny.jsonc`, holding `text`, and answer
+   * it as a `readHere` would: the object is the service's own, and
+   * `directoryOf`, `writable` and `rewrite` take it.
+   *
+   * - **Exclusively, in one opening.** The name is made and opened in one
+   *   step that fails when anything has it; nothing is looked at first.
+   *   A file, a directory, a symbolic link wherever it leads, one that
+   *   leads nowhere included: each is a failure with `EEXIST`, what is
+   *   there is as it was, and nothing is made where a link leads.
+   * - Never replaces and never empties: a file that appeared since a
+   *   `readHere` found none, or since `creatableHere` answered, is kept.
+   * - The file gets the default mode, `0o666` less the process's umask:
+   *   it is meant to be committed and holds no secret.
+   * - The text is written through that one opening, as UTF-8, from the
+   *   start, as many times as the system needs to take it all.
+   * - **A write the system cuts short leaves the file in place**, empty
+   *   or holding the bytes it took, and the failure has the write's code.
+   *   The file is not removed: removing is by name, and the name may be
+   *   another file's by then. Whoever reads it next finds a text that is
+   *   blank or does not parse.
+   * - No directory above is looked in, and a `bunny.jsonc` further up
+   *   neither refuses this nor is touched.
+   * - Every failure has `operation: "write"`. A working directory that is
+   *   gone is a failure with the system's code, never a defect; its path
+   *   is then the file's bare name.
+   */
+  readonly createHere: (
+    text: string,
+  ) => Effect.Effect<ProjectConfigFile, ProjectFileUnavailable>;
 }
 
 /**

@@ -1,0 +1,30 @@
+scenario: create/type-from-manifest-no-link-json
+harness: spawned
+argv: scripts create my-script --no-link --output json
+declared changes: D1, D29
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":2}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "scriptType": 2
+      | }
+      | 
+json document, keys sorted:
+  {
+    "CustomDomain": null,
+    "Hostname": "https://my-script-zone.bunny-run.test",
+    "Id": 9001,
+    "Linked": false,
+    "Name": "my-script",
+    "Type": "middleware"
+  }

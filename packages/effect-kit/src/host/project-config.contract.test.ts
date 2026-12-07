@@ -13,8 +13,12 @@ import {
 const inMemory: Effect.Effect<ProjectConfigSubject> = Effect.sync(() => {
   const files = new Map<string, MemoryConfigFile>();
   const nested = "/work/project/packages/app";
+  let uncreatable: string | undefined;
   return {
-    config: memoryProjectConfig(files, { cwd: nested }),
+    config: memoryProjectConfig(files, {
+      cwd: nested,
+      uncreatable: () => uncreatable,
+    }),
     root: "/work/project",
     nested,
     join: posix.join,
@@ -41,6 +45,19 @@ const inMemory: Effect.Effect<ProjectConfigSubject> = Effect.sync(() => {
         return file.text;
       }),
     refusalsHold: true,
+    listing: (directory) =>
+      Effect.sync(() =>
+        [...files.keys()]
+          .filter((path) => posix.dirname(path) === directory)
+          .map((path) => posix.basename(path))
+          .sort(),
+      ),
+    // The code is this adapter's own answer given back to it, as for `refuseWrites`.
+    refuseCreation: () =>
+      Effect.sync(() => {
+        uncreatable = "EACCES";
+        return "EACCES";
+      }),
   };
 });
 

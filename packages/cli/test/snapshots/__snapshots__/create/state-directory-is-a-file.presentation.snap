@@ -1,8 +1,16 @@
 scenario: create/state-directory-is-a-file
 
 --- stdout
-{"error":"Created script \"my-script\" (9001), but did not link this directory: could not write <SANDBOX>/work/.bunny/script.json (EEXIST).","hint":"The script exists: do not create it again. Run `bunny scripts link --id 9001` once the directory can be linked."}
+{
+  "Id": 9001,
+  "Name": "my-script",
+  "Type": "standalone",
+  "Hostname": "https://my-script-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": null
+}
 
 --- stderr
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
 
 --- end

@@ -45,7 +45,9 @@ export {
   VolumeConfigSchema,
 } from "./schema.ts";
 export {
+  type CreatedScript,
   decodeScriptsConfig,
+  isCreatedScriptInsertionOf,
   isPullZoneIdRecordingOf,
   isPullZoneRecordingOf,
   isRecordingOf,
@@ -57,4 +59,8 @@ export {
   removeScriptId,
   type ScriptsConfigDecoded,
   type ScriptsConfigIssue,
+  type ScriptsRoot,
+  type ScriptsRootIssue,
+  scriptsRootOf,
+  withCreatedScript,
 } from "./scripts-config.ts";

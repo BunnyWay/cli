@@ -55,7 +55,9 @@ export const mainFileFrom = (
 /**
  * The name a project's configuration gives the script to create when it
  * names none by id. A value of the configuration, like `MainFile`: it is
- * not the name of the script an `id` names, and nothing compares the two.
+ * not the name of the script an `id` names. `create` writes it with the
+ * script it makes, and says so when a section keeps a name that is not the
+ * new script's; nothing else compares the two.
  */
 export type ConfiguredName = string & Brand.Brand<"ConfiguredName">;
 const ConfiguredName = Brand.nominal<ConfiguredName>();
@@ -111,8 +113,10 @@ export interface ScriptCreation {
  *   script is, is not said here, since it takes a read: a link beside the
  *   configuration's file, else nothing. `creation` is what the
  *   configuration names to create: `deploy --force` creates from it.
- *   `create` does not read it: it creates from its own arguments, and
- *   records the new script in a section that names none.
+ *   `create` does not ask this function: it has a rule of its own
+ *   (`creationRecord`), which takes the section's name and kind as the
+ *   defaults of its arguments and records the new script in a section
+ *   that names none.
  */
 export type ScriptTarget<Configuration extends ScriptsConfiguration> =
   | {

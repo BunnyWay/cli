@@ -9,7 +9,6 @@ scenario: create/domain-at-terminal-wait-declined
  Hostname   https://my-script-zone.bunny-run.test
 
 
-
 Point your DNS at bunny.net to activate it:
 
 Then enable HTTPS once DNS is live:
@@ -18,7 +17,7 @@ Then enable HTTPS once DNS is live:
 --- stderr
 - Creating script "my-script"...
 ✓ Created script "my-script" (9001).
-✓ Linked .bunny/script.json → 9001.
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
 - Adding shop.example.net...
 ✓ Added shop.example.net to pull zone 9002.
 - Checking nameservers...

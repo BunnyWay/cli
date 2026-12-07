@@ -4,7 +4,7 @@ All Edge Script commands live under `bunny scripts`. Most accept an optional `SC
 
 1. Explicit `SCRIPT_ID` — a trailing `[id]` positional on most commands, or the `--id` flag on `env set` / `env remove` / `env push` (which already use positionals for the variable name/value or the file)
 2. `scripts.id` of the nearest `bunny.jsonc` (working directory, then upward), when that file has a `scripts` section. A nearer `bunny.jsonc` without the section hides one further up that has it
-3. A link: `.bunny/script.json` (written by `bunny scripts link`, `bunny scripts create`, or `bunny scripts init --deploy`). Without a `scripts` section, the nearest one. With a section that has no `id`, only the one in the directory of that `bunny.jsonc`, and it is merged (below)
+3. A link: `.bunny/script.json` (written by `bunny scripts link` or `bunny scripts init --deploy`; `bunny scripts create` writes `scripts.id` into `bunny.jsonc` and no link). Without a `scripts` section, the nearest one. With a section that has no `id`, only the one in the directory of that `bunny.jsonc`, and it is merged (below)
 4. Interactive prompt (suppressed in `--output json` mode: pass an ID, or set `scripts.id` in a committed `bunny.jsonc`)
 
 This holds for `show`, `stats`, `delete`, `deploy` and every `env`, `deployments` and `domains` command. In a project whose `bunny.jsonc` has a `scripts` section (a "configured" project):
@@ -33,8 +33,8 @@ cd my-script
 bunny scripts deploy dist/index.js
 
 # Existing project: create the remote script, then deploy
-bunny scripts create            # links .bunny/script.json + creates a pull zone
-bunny scripts deploy dist/index.js
+bunny scripts create            # writes bunny.jsonc (scripts.id, name, type, pull zone) + creates a pull zone
+bunny scripts deploy dist/index.js   # commit bunny.jsonc
 
 # Existing remote script, no scripts section in bunny.jsonc: link the directory first
 bunny scripts link
@@ -44,7 +44,7 @@ bunny scripts deploy dist/index.js
 bunny scripts deploy
 ```
 
-`init` does not write `bunny.jsonc`. `create` does, in one case: when the `bunny.jsonc` of the working directory (never one above) has a `scripts` section with no `id` and the directory is to be linked to the new script, it writes `scripts.id` and then the new pull zone as `scripts.pullZones`, one line on stderr each. `scripts.name` and `scripts.type` are not read by `create`: pass the name and `--type`. It still writes a link, which no command takes its script from once the id is in the file (`delete` removes it with the script); `--no-link` writes neither. Beside a section that has an `id`, or in a directory below the file, `create` leaves `bunny.jsonc` alone and its link is not used. A link merged by another command is gone afterwards, and with it the type `create` took as its default: pass `--type`.
+`init` does not write `bunny.jsonc`; `create` does, always, unless `--no-link` is passed. It writes the `bunny.jsonc` of the working directory (never one above) in one write: a new file with `$schema`, `version` and a `scripts` section; the section added to a file that has none; or the keys a section with no `id` lacks (`id`, `name`, `type`, `pullZones`). It writes no `.bunny/script.json`, and removes one in that directory that names no script (the type-only file `init` leaves). So after `create` the directory is a configured project: commit `bunny.jsonc`, deploy without `--force`, and do not run `bunny scripts link` there (it refuses). `create` refuses, before creating anything, in a directory that is already another script's or whose `bunny.jsonc` cannot take the record: see its entry.
 
 ---
 
@@ -84,21 +84,30 @@ bunny scripts init --template-repo https://github.com/owner/my-template         
 Creates the script on bunny.net without scaffolding a project. Use when a local project already exists and needs a remote script before `deploy`.
 
 ```bash
-bunny scripts create                                  # current directory name + link
+bunny scripts create                                  # named by scripts.name of bunny.jsonc, else by the directory; recorded in bunny.jsonc
 bunny scripts create my-script --type middleware
 bunny scripts create my-script --no-pull-zone --no-link
 bunny scripts create my-script --domain shop.example.com
 ```
 
-| Flag               | Description                                                                              |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| `--type`           | Script type: `standalone` or `middleware` (defaults to manifest, prompts if interactive) |
-| `--pull-zone`      | Create a linked pull zone (default: true). Use `--no-pull-zone` to skip.                 |
-| `--pull-zone-name` | Name for the linked pull zone                                                            |
-| `--link`           | Link this directory to the new script (default: true). Use `--no-link` to skip.          |
-| `--domain`         | Add a custom domain to the new script's pull zone (prompted when interactive)            |
+| Flag               | Description                                                                                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--type`           | Script type: `standalone` or `middleware` (default: `scripts.type` of `bunny.jsonc`, else the type `.bunny/script.json` remembers; asked in a terminal) |
+| `--pull-zone`      | Create a linked pull zone (default: true). Use `--no-pull-zone` to skip.                                                                                |
+| `--pull-zone-name` | Name for the linked pull zone                                                                                                                           |
+| `--link`           | Record the new script in this directory's `bunny.jsonc` (default: true). Use `--no-link` to skip.                                                       |
+| `--domain`         | Add a custom domain to the new script's pull zone (prompted when interactive)                                                                           |
 
-`create --output json` asks nothing and prints `Id`, `Name`, `Type` (`standalone` or `middleware`), `Hostname`, `Linked`, `CustomDomain`. No key says whether `bunny.jsonc` was written: read stderr (`Wrote scripts.id to <path>.`, `Wrote pull zone <id> to scripts.pullZones in <path>.`). A file that could not take a write does not fail the command: a warning gives what to add by hand (`Set scripts.id to <id> there by hand`, `List it in scripts.pullZones there as { "id": <id> }`). If the link file could not be written the exit code is 1 and the script exists: the hint starts `The script exists: do not create it again.` and, beside a `scripts` section, says whether the file names the script, where to set `scripts.id`, or that the file names another script; it names `bunny scripts link --id` only outside a configured project. It needs a type: `--type`, or the one `bunny scripts init` wrote to `.bunny/script.json`; with neither it fails before creating anything. With `--domain` the domain is added and nothing more; if that fails the document gains `CustomDomainError` and the exit code is 1, and the script exists: do not create it again. An error saying the script "may exist" means the API's answer could not be read: check `bunny scripts list` before retrying, since a second `create` may make a second script of the same name.
+`create --output json` asks nothing and prints `Id`, `Name`, `Type` (`standalone` or `middleware`), `Hostname`, `Linked`, `CustomDomain`. `Linked` is `true` when `bunny.jsonc` was written, and stderr says it: `Wrote bunny.jsonc (script <id>). Commit it: …` for a new file, `Wrote the scripts section of <path> (script <id>). Commit it: …` otherwise. The name is the one typed, else `scripts.name` of a section with no `id`, else the directory's name. It needs a type: `--type`, else `scripts.type` of that section, else the one `bunny scripts init` wrote to `.bunny/script.json`; with none it fails with `Script type is required.` before creating anything. When the section gave a default, stderr says `Using <path> (scripts.name, scripts.type)` first, naming the keys used: in a repository you did not write, that file chose the script's name and type. With `--domain` the domain is added and nothing more; if that fails the document gains `CustomDomainError` and the exit code is 1, and the script exists: do not create it again.
+
+- **`create` refuses before creating anything** (exit 1, no request sent, no file changed) when the working directory cannot be this script's project. It never asks to replace a link and never replaces one. Read `hint` and do what it says; `--no-link` creates the script and records nothing, where the hint names it:
+  - `This directory is linked to script <id> (<link>).` (a `.bunny/script.json` names a script; with no `scripts` section here, one in a directory above counts too) and `<path> names script <id> already (scripts.id).`: the directory is another script's. Ask the user whether they mean a second script before passing `--no-link`.
+  - `<path> has no version this CLI can add a scripts section under (…).`, `Could not read <path> (<code>).`, `<path> holds no configuration.` (empty, or comments only), `<path> cannot be used (…)` or `is not a valid scripts configuration (…)`, `<path> cannot take the new script (the file is read-only | a comment is where it would go).`, `bunny.jsonc cannot be created in this directory (<code>).`: the file is in the way. Do what the hint says to the file; ask the user before passing `--no-link`, which leaves the new script recorded nowhere.
+  - `Could not read <link> (<code>).` or `<link> cannot be used: <why>.`: the hint is `Remove <link>.`, or `Make <link> readable, or remove it.` when the file may not be read (`EACCES`, `EPERM`: it may name a script, so make it readable and run `create` again before removing it), or `Make .bunny a directory, or pass --no-link.` `--no-link` does not get past an unreadable link file: it reads it too, for the type.
+- **If the write fails after the creation** the exit code is 1, the script exists, and the domain step is skipped: `Created script "<name>" (<id>), but could not record it in <path>.` with the hint `The script exists: do not create it again.` The warning before it, on stderr, gives the id and exactly what to put in the file (`Write it with: …`, `Replace it with: …` for a new file that may be there, incomplete, `Add to it: …`, `Add to its scripts section: …`, `Put <path> back with …` for a file that is gone, or `Set scripts.id to <id> in it`). Do that by hand; do not run `create` again. When the warning says the file names another script now, write nothing: tell the user that the new script, `<id>`, is recorded nowhere.
+- **If stderr says the script "may have been created"** (``Script "<name>" may have been created: <why>. Run `bunny scripts list` before creating it again.``), the API's answer was lost or could not be read: check `bunny scripts list` before retrying, since a second `create` may make a second script of the same name.
+- Do not interrupt `create` while it says `Creating script…`: the first Ctrl-C waits for the creation and the write, and a second can leave a script whose id is written nowhere.
+- After `create` and then `delete`, `bunny.jsonc` keeps `scripts.name`, `scripts.type` and `scripts.pullZones` without an `id`: the next `create` there fills the section again, and `deploy --force` creates a script under that name.
 
 ---
 

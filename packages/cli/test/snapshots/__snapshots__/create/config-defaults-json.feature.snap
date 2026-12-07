@@ -1,0 +1,37 @@
+scenario: create/config-defaults-json
+harness: spawned
+argv: scripts create --output json
+declared changes: D1, D29
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"site","ScriptType":2}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 9001,
+      |     "name": "site",
+      |     "type": "middleware",
+      |     "main": "dist/index.js",
+      |     "pullZones": [{ "id": 9002, "name": "site-zone" }]
+      |   }
+      | }
+      | 
+json document, keys sorted:
+  {
+    "CustomDomain": null,
+    "Hostname": "https://site-zone.bunny-run.test",
+    "Id": 9001,
+    "Linked": true,
+    "Name": "site",
+    "Type": "middleware"
+  }

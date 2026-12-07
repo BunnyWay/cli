@@ -181,6 +181,47 @@ export const scriptsProjectFrom = (
     : Either.right({ id, name, kind, main });
 };
 
+/** A `scripts` section as a text holds it: decoded, and in the model's values. */
+export interface ScriptsSectionRead {
+  /** The section as the codec decoded it: what the model has no value for is read from here (`assets`, `pullZones`). */
+  readonly decoded: ScriptsConfig;
+  readonly project: ScriptsConfiguration;
+}
+
+/**
+ * The `scripts` section of a `bunny.jsonc`'s text: none when the text has
+ * none, and the family's failure, worded once, when the text cannot be
+ * read as a configuration or its section does not decode. `path` is the
+ * file as the person reads it, and goes into the failure as it is.
+ */
+export const scriptsSectionIn = (
+  text: string,
+  path: string,
+): Either.Either<Option.Option<ScriptsSectionRead>, ScriptsConfigInvalid> => {
+  const decoded = decodeScriptsConfig(text);
+  switch (decoded.kind) {
+    case "none":
+      return Either.right(Option.none());
+    case "invalid":
+      return Either.left(
+        new ScriptsConfigInvalid({
+          path,
+          of: decoded.of,
+          issues: decoded.issues.map(issueLine),
+        }),
+      );
+    case "config":
+      return Either.match(scriptsProjectFrom(decoded.value), {
+        onLeft: (issues) =>
+          Either.left(
+            new ScriptsConfigInvalid({ path, of: "section", issues }),
+          ),
+        onRight: (project) =>
+          Either.right(Option.some({ decoded: decoded.value, project })),
+      });
+  }
+};
+
 /**
  * The project's `scripts` section, or none when the nearest `bunny.jsonc`
  * has none or there is no `bunny.jsonc`.
@@ -207,34 +248,21 @@ export const readScriptsProject: Effect.Effect<
   );
   if (Option.isNone(found)) return Option.none();
   const path = relative(from, found.value.path);
-  const decoded = decodeScriptsConfig(found.value.text);
-  if (decoded.kind === "none") return Option.none();
-  if (decoded.kind === "invalid") {
-    return yield* Effect.fail(
-      new ScriptsConfigInvalid({
-        path,
-        of: decoded.of,
-        issues: decoded.issues.map(issueLine),
-      }),
-    );
-  }
-  const project = scriptsProjectFrom(decoded.value);
-  if (Either.isLeft(project)) {
-    return yield* Effect.fail(
-      new ScriptsConfigInvalid({ path, of: "section", issues: project.left }),
-    );
-  }
+  const section = scriptsSectionIn(found.value.text, path);
+  if (Either.isLeft(section)) return yield* Effect.fail(section.left);
+  if (Option.isNone(section.right)) return Option.none();
+  const { decoded, project } = section.right.value;
   // Where the file is: the kit's answer, the same one the link beside the file is looked for in.
   const directory = yield* config.directoryOf(found.value);
   return Option.some({
-    ...project.right,
+    ...project,
     path,
     from,
     here: directory === from,
     directory,
     file: found.value,
-    assets: Option.fromNullable(decoded.value.assets),
-    pullZones: decoded.value.pullZones ?? [],
+    assets: Option.fromNullable(decoded.assets),
+    pullZones: decoded.pullZones ?? [],
   });
 });
 

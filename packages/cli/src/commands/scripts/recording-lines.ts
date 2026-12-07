@@ -1,9 +1,11 @@
 import type {
+  CreatedHere,
   PullZoneNotRecordable,
   PullZoneNotRecorded,
   RecordedZone,
   RecordedZoneId,
   ScriptCreatedNotRecorded,
+  ScriptId,
   ScriptIdNotRecordable,
 } from "@bunny.net/scripting";
 import { printableKey } from "./project-config.ts";
@@ -68,6 +70,49 @@ export const zoneNotRecordedReason = (
 /** The id of a script just created is in the file. */
 export const wroteIdLine = (path: string): string =>
   `Wrote scripts.id to ${path}. Commit it: without it, deploy --force creates another script.`;
+
+/** What the line of a write says of the link beside the file: where one was removed, it names it, and then "Commit it" would follow the removed file, so the file to commit is named, as the merge's line does. A link that could not be removed has a warning of its own. */
+const removedLinkWords = (
+  link: CreatedHere["link"],
+  written: string,
+  shown: (path: string) => string,
+): { readonly removed: string; readonly commit: string } => {
+  switch (link.kind) {
+    case "removed":
+      return {
+        removed: ` and removed ${shown(link.path)}`,
+        commit: `Commit ${written}`,
+      };
+    case "not-removed":
+    case "none-seen":
+      return { removed: "", commit: "Commit it" };
+  }
+};
+
+/** A script `create` just made is in the file: a file made new, or the `scripts` section of one that was there. One write holds everything, so one line says it, with the link file removed beside it. `shown` words an absolute path for the person. */
+export const wroteCreatedLine = (
+  id: ScriptId,
+  file: Pick<CreatedHere, "path" | "wrote" | "link">,
+  shown: (path: string) => string,
+): string => {
+  const path = shown(file.path);
+  const { removed, commit } = removedLinkWords(file.link, path, shown);
+  switch (file.wrote) {
+    // A file made new had no section before, so without it `deploy --force` would create nothing, and the other case's reason would be false: the line says what the file is for.
+    case "file":
+      return `Wrote ${path} (script ${id})${removed}. ${commit}: it is what names the script for deploy.`;
+    case "section":
+      return `Wrote the scripts section of ${path} (script ${id})${removed}. ${commit}: without it, deploy --force creates another script.`;
+  }
+};
+
+/** What to do about a file that was to be written and is no longer there, with what it is to hold: the form both commands give. */
+export const putBackWith = (path: string, what: string): string =>
+  `Put ${path} back with ${what}`;
+
+/** The same for keys of the file's `scripts` section. */
+export const putBackWithKeys = (path: string, keys: string): string =>
+  `${putBackWith(path, keys)} in its scripts section`;
 
 /** The linked zone of a script just created is in the file. */
 export const wroteZoneLine = (zone: RecordedZoneId, path: string): string =>

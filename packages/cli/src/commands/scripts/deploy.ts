@@ -152,6 +152,7 @@ import {
 import {
   linkedZoneNotAddedLine,
   notRecordableReason,
+  putBackWithKeys,
   wroteIdLine,
   wroteZoneLine,
   zoneNotRecordedReason,
@@ -2772,7 +2773,7 @@ export const deployErrors = {
       case "gone":
         return {
           message: `${made}, but could not write its id to ${failure.path}: the file is no longer there.`,
-          hint: `Put ${failure.path} back with ${keys} in its scripts section, then deploy again. ${without}`,
+          hint: `${putBackWithKeys(failure.path, keys)}, then deploy again. ${without}`,
         };
       case "changed":
         return {

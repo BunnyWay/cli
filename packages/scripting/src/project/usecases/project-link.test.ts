@@ -15,6 +15,7 @@ import {
   linkDirectoryAt,
   linkedScript,
   linkFileText,
+  nearestLinkFile,
   rememberKindAt,
 } from "./project-link.ts";
 
@@ -171,5 +172,55 @@ effectTest(
         expect(exit._tag === "Failure" && exit.cause._tag).toBe("Die");
       }
       expect(files.exists("/elsewhere")).toBe(false);
+    }),
+);
+
+effectTest(
+  "the nearest link file with its path: here, above, and where it would be when there is none",
+  () =>
+    Effect.gen(function* () {
+      const here = new MemoryFiles("/work/project");
+      here.write("/work/project/.bunny/script.json", LINK);
+      here.write("/work/.bunny/script.json", '{"id":5}');
+      expect(yield* within(here)(nearestLinkFile)).toEqual({
+        root: "/work/project",
+        path: "/work/project/.bunny/script.json",
+        text: Option.some(LINK),
+      });
+      const above = new MemoryFiles("/work/project/src");
+      above.write("/work/.bunny/script.json", '{"id":5}');
+      expect(yield* within(above)(nearestLinkFile)).toEqual({
+        root: "/work",
+        path: "/work/.bunny/script.json",
+        text: Option.some('{"id":5}'),
+      });
+      expect(yield* within(above)(linkFileText)).toEqual(
+        Option.some('{"id":5}'),
+      );
+      expect(
+        yield* within(new MemoryFiles("/work/project"))(nearestLinkFile),
+      ).toEqual({
+        root: "/work/project",
+        path: "/work/project/.bunny/script.json",
+        text: Option.none(),
+      });
+    }),
+);
+
+effectTest(
+  "a nearest link file that cannot be read is a failure with its path",
+  () =>
+    Effect.gen(function* () {
+      const files = new MemoryFiles("/work/project");
+      files.write("/work/project/.bunny/script.json/inside", "");
+      const exit = yield* Effect.either(within(files)(nearestLinkFile));
+      expect(exit).toMatchObject({
+        _tag: "Left",
+        left: {
+          _tag: "ProjectFileUnavailable",
+          path: "/work/project/.bunny/script.json",
+          code: "EISDIR",
+        },
+      });
     }),
 );

@@ -10,10 +10,9 @@ scenario: create/domain-add-500
 
 
 
-
 --- stderr
 ✓ Created script "my-script" (9001).
-✓ Linked .bunny/script.json → 9001.
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
 ⚠ Couldn't add shop.example.net: Internal server error.
   Retry: bunny scripts domains add shop.example.net
   Deploy:  bunny scripts deploy <file>

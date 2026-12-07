@@ -79,6 +79,37 @@ const refusalOf = (path: string): string | undefined => {
 };
 
 /**
+ * Write `bytes` to an open file from its start, each write at the place
+ * the last one ended, as many times as the system needs to take them all.
+ * Throws with the system's code, or with `EIO` for a write that takes
+ * nothing, which would otherwise be asked for ever.
+ */
+const writeWhole = (
+  write: ProjectConfigHost["write"],
+  descriptor: number,
+  bytes: Uint8Array,
+): void => {
+  let done = 0;
+  while (done < bytes.length) {
+    const count = write(descriptor, bytes, done, bytes.length - done, done);
+    if (!(count > 0)) {
+      throw Object.assign(new Error(), { code: "EIO" });
+    }
+    done += count;
+  }
+};
+
+/**
+ * How a new file is opened: made and opened for writing in one step, which
+ * fails when anything has the name (`O_WRONLY | O_CREAT | O_EXCL`). A
+ * symbolic link of that name is not followed: it has the name.
+ */
+const CREATE = "wx";
+
+/** The mode a new `bunny.jsonc` is asked for; the process's umask takes its part of it. */
+const CREATE_MODE = 0o666;
+
+/**
  * `ProjectConfig` on the file system.
  *
  * Each candidate is looked at before it is opened:
@@ -103,6 +134,16 @@ const refusalOf = (path: string): string | undefined => {
  * is frozen and remembered with its path, and the path remembered is the
  * one used. `readHere` looks at the one name in the working directory, the
  * same way, and at no directory above.
+ *
+ * `createHere` looks at nothing: it opens the working directory's name
+ * once, with create-and-exclusive, and `EEXIST` is that open's own answer.
+ * The text goes through that descriptor with the loop `rewrite` writes
+ * with, and what a write cut short leaves is left: nothing is removed by
+ * name. Its answer is remembered as a read's is. `creatableHere` asks the
+ * system whether the process may write and enter the directory, and
+ * whether anything has the name, and makes nothing. Both read the working
+ * directory inside `look`: `process.cwd()` throws when the directory is
+ * gone, and that is a failure of the file, not a defect.
  */
 export const liveProjectConfig = (
   host: Partial<ProjectConfigHost> = {},
@@ -167,6 +208,43 @@ export const liveProjectConfig = (
         );
         return "code" in asked ? refused(path, asked.code) : Effect.void;
       }),
+    creatableHere: () =>
+      Effect.suspend(() => {
+        const where = look(() => resolve(cwd()));
+        if ("code" in where) return refused(PROJECT_CONFIG_FILE, where.code);
+        const path = join(where.facts, PROJECT_CONFIG_FILE);
+        const asked = look(() =>
+          accessSync(where.facts, constants.W_OK | constants.X_OK),
+        );
+        if ("code" in asked) return refused(path, asked.code);
+        // The name itself, never where it leads: a link to nothing has the name.
+        const name = look(() => lstatSync(path));
+        if (!("code" in name)) return refused(path, "EEXIST");
+        return ABSENT.has(name.code) ? Effect.void : refused(path, name.code);
+      }),
+    createHere: (text) =>
+      Effect.suspend(
+        (): Effect.Effect<ProjectConfigFile, ProjectFileUnavailable> => {
+          const where = look(() => resolve(cwd()));
+          if ("code" in where) return refused(PROJECT_CONFIG_FILE, where.code);
+          const path = join(where.facts, PROJECT_CONFIG_FILE);
+          // One open that makes the name or fails: nothing is looked at first, so nothing can take the name between a look and this.
+          const opened = look(() => openSync(path, CREATE, CREATE_MODE));
+          if ("code" in opened) return refused(path, opened.code);
+          const descriptor = opened.facts;
+          try {
+            const bytes = Buffer.from(text, "utf8");
+            const written = look(() => writeWhole(write, descriptor, bytes));
+            // The file stays as far as it was written: removing is by name, and the name may be another file's by now.
+            if ("code" in written) return refused(path, written.code);
+            return Effect.succeed(
+              handed.remember(Object.freeze({ text, path }), path),
+            );
+          } finally {
+            look(() => closeSync(descriptor));
+          }
+        },
+      ),
     rewrite: <Refusal>(
       file: ProjectConfigFile,
       change: (text: string) => Either.Either<string, Refusal>,
@@ -194,21 +272,7 @@ export const liveProjectConfig = (
             }
             const bytes = Buffer.from(changed.right, "utf8");
             const written = look(() => {
-              let done = 0;
-              while (done < bytes.length) {
-                const count = write(
-                  descriptor,
-                  bytes,
-                  done,
-                  bytes.length - done,
-                  done,
-                );
-                // A write that takes nothing would be asked for ever.
-                if (!(count > 0)) {
-                  throw Object.assign(new Error(), { code: "EIO" });
-                }
-                done += count;
-              }
+              writeWhole(write, descriptor, bytes);
               // Last, and in bytes: until here the file is never shorter than it was.
               ftruncateSync(descriptor, bytes.length);
               return fstatSync(descriptor).nlink;
