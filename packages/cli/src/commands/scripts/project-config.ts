@@ -1,0 +1,220 @@
+import { dirname, relative, resolve } from "node:path";
+import {
+  decodeScriptsConfig,
+  type ScriptsConfig,
+  type ScriptsConfigIssue,
+} from "@bunny.net/config";
+import { ProjectConfig, ProjectFileUnavailable } from "@bunny.net/effect-kit";
+import {
+  isInvisible,
+  type MainFile,
+  type MainFileRefusal,
+  mainFileFrom,
+  type ScriptsConfiguration,
+  scriptIdFrom,
+} from "@bunny.net/scripting";
+import { Data, Effect, Either, Option } from "effect";
+
+/** The project's `bunny.jsonc` cannot be used. Nothing was sent. */
+export class ScriptsConfigInvalid extends Data.TaggedError(
+  "ScriptsConfigInvalid",
+)<{
+  /** The file, as the person would name it from where they are. */
+  readonly path: string;
+  /** `file` when the file itself cannot be read, so whether it holds a `scripts` section is not known; `section` when the section is wrong. */
+  readonly of: "file" | "section";
+  /** One line per issue: where, and what was expected. Built here, never from the file's own text. */
+  readonly issues: ReadonlyArray<string>;
+}> {}
+
+/** A project's `scripts` section, in the model's values, with what the command knows of the file it came from. */
+export interface ScriptsProjectFile extends ScriptsConfiguration {
+  /** The file, relative to the working directory. */
+  readonly path: string;
+  /** The working directory: where the search for the file started, and what a path is printed relative to. */
+  readonly from: string;
+  /** Whether the file is in the working directory itself. */
+  readonly here: boolean;
+  /** The directory `main` is relative to: where the file's name was found. */
+  readonly directory: string;
+}
+
+/** The keys of the model that later versions deploy and this one does not. */
+const NOT_YET = new Set(["assets", "pullZone"]);
+
+/** How much of a key's name is printed. */
+const KEY_LENGTH = 60;
+
+/**
+ * A key's name as it may be printed: it is the file's own text, and the file
+ * may come from a cloned repository. Quoted, cut short, and with every
+ * character that is not seen or that changes how a line reads written as
+ * its code point.
+ */
+export const printableKey = (key: string): string => {
+  const characters = [...key];
+  const cut =
+    characters.length > KEY_LENGTH
+      ? `${characters.slice(0, KEY_LENGTH).join("")}…`
+      : key;
+  // JSON's own escapes cover the quote, the backslash and everything below a space; the rest of what is not seen is written out here.
+  return [...JSON.stringify(cut)]
+    .map((character) =>
+      isInvisible(character)
+        ? `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`
+        : character,
+    )
+    .join("");
+};
+
+/** Why a `main` is refused, as a sentence. */
+export const MAIN_REFUSED: Record<MainFileRefusal, string> = {
+  empty: "expected a path, as text",
+  "invisible-character":
+    "a path may not hold an invisible or control character",
+  backslash: 'write "/" between directories, not "\\"',
+  absolute: "the path is relative to bunny.jsonc; it may not start with /",
+  drive: "the path is relative to bunny.jsonc; it may not name a drive",
+  parent: 'the file must be inside the project; ".." is not allowed',
+  directory: "expected a file, not a directory",
+  "trailing-dot-or-space": "a name may not end with a dot or a space",
+};
+
+const quoted = (values: ReadonlyArray<string>): string =>
+  values.map((value) => JSON.stringify(value)).join(" or ");
+
+/** One issue as a line. Every word of it is written here or comes from the schema, a key's name aside, which is printed through `printableKey`. */
+export const issueLine = (issue: ScriptsConfigIssue): string => {
+  switch (issue.code) {
+    case "syntax":
+      return `line ${issue.line}, column ${issue.column}: not valid JSONC`;
+    case "too-deep":
+      return "the file is nested too deeply to read";
+    case "root-not-object":
+      return "the file must hold an object";
+    case "duplicate-key":
+      return issue.key === undefined
+        ? `${issue.path}: written more than once`
+        : `${issue.path}: key ${printableKey(issue.key)} is written more than once`;
+    case "version-missing":
+      return "version: required beside a scripts section";
+    case "version-unknown":
+      return `version: expected ${quoted(issue.known)}`;
+    case "unknown-key":
+      return `${issue.path}: unknown key ${printableKey(issue.key)}${
+        issue.path === "scripts" && NOT_YET.has(issue.key)
+          ? " (not read by this version)"
+          : ""
+      }`;
+    case "invalid":
+      return `${issue.path}: expected ${issue.expected}`;
+  }
+};
+
+/** Where `main` is on this machine. The one place the configuration's directory and the path meet. */
+export const mainPath = (file: ScriptsProjectFile, main: MainFile): string =>
+  resolve(file.directory, main);
+
+/**
+ * A decoded section in the model's own values. The model's constructors
+ * have the last word: what they refuse is an issue, worded as the codec's
+ * are. For `id` the schema and the model agree today on what a script id
+ * is; the branch is here so that they cannot come to disagree in silence.
+ */
+export const scriptsProjectFrom = (
+  section: ScriptsConfig,
+): Either.Either<ScriptsConfiguration, ReadonlyArray<string>> => {
+  const issues: string[] = [];
+  const id =
+    section.id === undefined ? Option.none() : scriptIdFrom(section.id);
+  if (section.id !== undefined && Option.isNone(id)) {
+    issues.push("scripts.id: expected a positive whole number");
+  }
+  const main =
+    section.main === undefined
+      ? Option.none<MainFile>()
+      : Either.match(mainFileFrom(section.main), {
+          onRight: Option.some,
+          onLeft: (reason) => {
+            issues.push(`scripts.main: ${MAIN_REFUSED[reason]}`);
+            return Option.none<MainFile>();
+          },
+        });
+  return issues.length > 0 ? Either.left(issues) : Either.right({ id, main });
+};
+
+/**
+ * The project's `scripts` section, or none when the nearest `bunny.jsonc`
+ * has none or there is no `bunny.jsonc`.
+ *
+ * A file that is there and is broken or unreadable fails
+ * here whether or not it has a section: that cannot be known.
+ */
+export const readScriptsProject: Effect.Effect<
+  Option.Option<ScriptsProjectFile>,
+  ProjectFileUnavailable | ScriptsConfigInvalid,
+  ProjectConfig
+> = Effect.gen(function* () {
+  const config = yield* ProjectConfig;
+  const from = yield* config.directory();
+  const found = yield* config.read().pipe(
+    // A failure is worded from its own fields, so the path the person reads is put in it here.
+    Effect.mapError(
+      (failure) =>
+        new ProjectFileUnavailable({
+          ...failure,
+          path: relative(from, failure.path),
+        }),
+    ),
+  );
+  if (Option.isNone(found)) return Option.none();
+  const path = relative(from, found.value.path);
+  const decoded = decodeScriptsConfig(found.value.text);
+  if (decoded.kind === "none") return Option.none();
+  if (decoded.kind === "invalid") {
+    return yield* Effect.fail(
+      new ScriptsConfigInvalid({
+        path,
+        of: decoded.of,
+        issues: decoded.issues.map(issueLine),
+      }),
+    );
+  }
+  const project = scriptsProjectFrom(decoded.value);
+  if (Either.isLeft(project)) {
+    return yield* Effect.fail(
+      new ScriptsConfigInvalid({ path, of: "section", issues: project.left }),
+    );
+  }
+  const directory = dirname(found.value.path);
+  return Option.some({
+    ...project.right,
+    path,
+    from,
+    here: directory === from,
+    directory,
+  });
+});
+
+/** How many issues are listed. A file can hold any number of wrong keys, and the list is for a person. */
+const LISTED = 20;
+
+const count = (issues: ReadonlyArray<string>): string =>
+  issues.length === 1 ? "1 issue" : `${issues.length} issues`;
+
+const listed = (issues: ReadonlyArray<string>): string =>
+  [
+    ...issues.slice(0, LISTED).map((issue) => `- ${issue}`),
+    ...(issues.length > LISTED ? [`- and ${issues.length - LISTED} more`] : []),
+  ].join("\n");
+
+/** How the configuration's own failures read, for the table of a command that reads it. */
+export const scriptsConfigErrors = {
+  ScriptsConfigInvalid: (failure: ScriptsConfigInvalid) => ({
+    message:
+      failure.of === "file"
+        ? `${failure.path} cannot be used (${count(failure.issues)}).`
+        : `${failure.path} is not a valid scripts configuration (${count(failure.issues)}).`,
+    hint: listed(failure.issues),
+  }),
+};
