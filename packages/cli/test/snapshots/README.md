@@ -90,7 +90,7 @@ The harness replaces `prompts` and `node:os` for the whole test process, and pin
 - **A failed `git clone`.** Git's wording differs by version.
 - **The message of an unexpected error under `--output json`.** It is the JavaScript engine's and differs by Bun version. The text form, which is fixed, is pinned.
 - **The `./tpl` template shorthand**, which becomes a GitHub URL today.
-- **`sites domains` beyond its help.** A site's state lives in a storage zone on another host, which the fake does not serve.
+- **`sites domains` beyond its help.** A site's state lives in a storage zone on another host, which the fake API does not serve. The scripting package has a fake storage host for its own tests; the harness does not start it.
 
 Each scenario file repeats what it leaves out, and why.
 

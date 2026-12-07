@@ -23,6 +23,7 @@ const REPO = join(import.meta.dir, "../../../../..");
 const CLI_SRC = "packages/cli/src";
 const KIT_SRC = "packages/effect-kit/src";
 const SCRIPTING_SRC = "packages/scripting/src";
+const STORAGE_CLIENT_SRC = "packages/storage-client-effect/src";
 const EDGE = `${CLI_SRC}/core/effect`;
 
 interface SourceFile {
@@ -87,7 +88,7 @@ const packageOf = (path: string): string =>
  * no file is left as written.
  */
 const withExtension = (file: SourceFile, module: string): string => {
-  // A package's entry (`@bunny.net/scripting/pullzone`) is a name, not a path: only the CLI's alias and a relative path are files.
+  // A package's entry (`@bunny.net/scripting/pullzone`, `@bunny.net/scripting/storage`) is a name, not a path: only the CLI's alias and a relative path are files.
   if (
     !module.startsWith("@/") &&
     !module.startsWith(".") &&
@@ -374,6 +375,35 @@ const scriptingLayer = (
 
 const MODEL_LAYERS: ReadonlyArray<string> = ["domain", "ports", "usecases"];
 
+/** A context housed in the scripting package beside the scripting model, behind an entry of its own. */
+interface HousedContext {
+  /** Its directory under the package's `src/`, which is also its entry's name. */
+  readonly module: string;
+  /** What a finding calls it. */
+  readonly name: string;
+}
+
+/**
+ * The contexts the scripting package houses beside its model: pull zones
+ * and storage. Neither imports the model, the model imports neither, and
+ * they do not import each other; a command joins them.
+ */
+const CONTEXTS: ReadonlyArray<HousedContext> = [
+  { module: "pullzone", name: "pull-zone" },
+  { module: "storage", name: "storage" },
+];
+
+/** Whether `module`, as `file` names it, is a file or the entry of the context. */
+const isOfContext = (
+  file: SourceFile,
+  module: string,
+  context: HousedContext,
+): boolean =>
+  resolved(file, module)?.startsWith(`${SCRIPTING_SRC}/${context.module}/`) ===
+    true ||
+  module === `@bunny.net/scripting/${context.module}` ||
+  module.startsWith(`@bunny.net/scripting/${context.module}/`);
+
 /** The scripting package is headless, and its layers point inward only. */
 const scriptingRule = (file: SourceFile): ReadonlyArray<string> => {
   const found: string[] = [];
@@ -398,15 +428,11 @@ const scriptingRule = (file: SourceFile): ReadonlyArray<string> => {
         `${file.path}: the scripting package imports the prompts library`,
       );
     }
-    if (
-      file.path === `${SCRIPTING_SRC}/index.ts` &&
-      (resolved(file, module)?.startsWith(`${SCRIPTING_SRC}/pullzone/`) ===
-        true ||
-        module === "@bunny.net/scripting/pullzone" ||
-        module.startsWith("@bunny.net/scripting/pullzone/"))
-    ) {
+    // The context a module belongs to, when it is one of a context that has an entry of its own.
+    const context = CONTEXTS.find((one) => isOfContext(file, module, one));
+    if (file.path === `${SCRIPTING_SRC}/index.ts` && context !== undefined) {
       found.push(
-        `${file.path}: the package's entry file names ${module}, of the pull-zone context, which has an entry of its own`,
+        `${file.path}: the package's entry file names ${module}, of the ${context.name} context, which has an entry of its own`,
       );
     }
     if (here === undefined || isTest(file.path)) continue;
@@ -441,27 +467,27 @@ const scriptingRule = (file: SourceFile): ReadonlyArray<string> => {
         );
       }
     }
-    if (here.module === "pullzone") {
-      // Anything of the package outside `pullzone/`: another module, or the package's own entry file, which re-exports them.
+    const own = CONTEXTS.find((one) => one.module === here.module);
+    if (own !== undefined) {
+      // Anything of the package outside the context's directory: another module, the other context, or the package's own entry file, which re-exports them.
       const other =
         (target?.startsWith(`${SCRIPTING_SRC}/`) === true &&
-          !target.startsWith(`${SCRIPTING_SRC}/pullzone/`)) ||
-        module === "@bunny.net/scripting";
+          !target.startsWith(`${SCRIPTING_SRC}/${own.module}/`)) ||
+        module === "@bunny.net/scripting" ||
+        (context !== undefined && context !== own);
       if (other) {
         found.push(
-          `${file.path}: the pull-zone context imports ${module}, another module of the package`,
+          `${file.path}: the ${own.name} context imports ${module}, another module of the package`,
         );
       }
     }
     if (
       [...MODEL_LAYERS, "adapters"].includes(here.layer) &&
-      here.module !== "pullzone" &&
-      (target?.startsWith(`${SCRIPTING_SRC}/pullzone/`) === true ||
-        module === "@bunny.net/scripting/pullzone" ||
-        module.startsWith("@bunny.net/scripting/pullzone/"))
+      own === undefined &&
+      context !== undefined
     ) {
       found.push(
-        `${file.path}: the scripting model imports ${module}, of the pull-zone context; a command joins the two`,
+        `${file.path}: the scripting model imports ${module}, of the ${context.name} context; a command joins the two`,
       );
     }
   }
@@ -528,6 +554,143 @@ const revealsIn = (file: SourceFile): number =>
 const revealRule = (file: SourceFile): ReadonlyArray<string> =>
   revealsIn(file) === 0 ? [] : [`${file.path}: reveals a redacted value`];
 
+/** What the storage client may import: Effect, the platform's HTTP client, the test runner in a test, and its own files. */
+const STORAGE_CLIENT_MAY_IMPORT = /^(effect|@effect\/platform)(\/|$)/;
+
+/** The helper every test of the storage client builds its transport with: the platform's fetch client behind a guard that refuses any host but a loopback literal. */
+const STORAGE_CLIENT_GUARD = `${STORAGE_CLIENT_SRC}/testing/guarded.ts`;
+
+/**
+ * The storage client is a dependency that can be swapped for a published
+ * one: it imports nothing of the workspace, tests included, so that
+ * nothing of `bunny scripts`, the kit or the CLI can come to depend on
+ * how it is built. It is headless like the packages that use it, and a
+ * test of it never builds a transport of its own: the client's table of
+ * hosts is production's, and only the guarded transport refuses them.
+ */
+const storageClientRule = (file: SourceFile): ReadonlyArray<string> => {
+  const found: string[] = [];
+  if (/\bBun\b/.test(code(file)) && !isTest(file.path)) {
+    found.push(`${file.path}: the storage client uses Bun outside a test`);
+  }
+  if (hasComputedImport(file)) {
+    found.push(`${file.path}: a dynamic import with a computed specifier`);
+  }
+  for (const module of specifiersIn(file)) {
+    if (module.startsWith(".")) {
+      if (leavesPackage(file, module, "packages/storage-client-effect")) {
+        found.push(
+          `${file.path}: the storage client imports ${module}, outside the package`,
+        );
+      }
+      continue;
+    }
+    if (STORAGE_CLIENT_MAY_IMPORT.test(module)) continue;
+    if (module === "bun:test" && isTest(file.path)) continue;
+    found.push(`${file.path}: the storage client imports ${module}`);
+  }
+  if (
+    isTest(file.path) &&
+    file.path !== `${STORAGE_CLIENT_SRC}/testing/guarded.test.ts`
+  ) {
+    const text = code(file);
+    const buildsAClient = /\bmake\s*\(/.test(text);
+    const guarded = specifiersIn(file).some(
+      (module) => targetOf(file, module) === STORAGE_CLIENT_GUARD,
+    );
+    if (buildsAClient && !guarded) {
+      found.push(
+        `${file.path}: a test builds a storage client without the loopback guard`,
+      );
+    }
+    if (/\bFetchHttpClient\b/.test(text)) {
+      found.push(`${file.path}: a test builds a transport of its own`);
+    }
+  }
+  return found;
+};
+
+/** Whether `module`, as `file` names it, is the storage client: by its package name, an entry of it, or a relative path into it. `SPELLINGS` has no entry for the package, so the relative form is resolved here. */
+const isStorageClient = (file: SourceFile, module: string): boolean =>
+  module === "@bunny.net/storage-client-effect" ||
+  module.startsWith("@bunny.net/storage-client-effect/") ||
+  (module.startsWith(".") &&
+    targetOf(file, module)?.startsWith("packages/storage-client-effect/") ===
+      true);
+
+/**
+ * The files outside the storage client's own package that may import it:
+ * the one adapter built on it, that adapter's test (which holds the
+ * context's rule on names to the client's, and plants the client's
+ * failures), and the helper that builds a transport behind the client's
+ * loopback guard.
+ */
+const STORAGE_CLIENT_IMPORTERS: ReadonlyArray<string> = [
+  `${SCRIPTING_SRC}/storage/adapters/http-stored-assets.ts`,
+  `${SCRIPTING_SRC}/storage/adapters/http-stored-assets.test.ts`,
+  `${SCRIPTING_SRC}/testing/storage.ts`,
+];
+
+/**
+ * The storage client is behind one adapter, so that it can be swapped for
+ * a published one by changing that file: nothing else of the workspace
+ * imports it, a type included. Read from the source text
+ * (`specifiersIn`), which sees a type-only import and a dynamic one with a
+ * literal specifier; this file is left out, since the offenders it plants
+ * are strings that name the package.
+ */
+const storageClientImporterRule = (file: SourceFile): ReadonlyArray<string> => {
+  if (file.path.startsWith("packages/storage-client-effect/")) return [];
+  if (STORAGE_CLIENT_IMPORTERS.includes(file.path)) return [];
+  if (file.path === `${EDGE}/boundary.test.ts`) return [];
+  return [
+    ...new Set(
+      specifiersIn(file).filter((module) => isStorageClient(file, module)),
+    ),
+  ].map(
+    (module) =>
+      `${file.path}: imports the storage client (${module}); only the storage adapter may`,
+  );
+};
+
+/** The helper every test of the storage context builds its HTTP adapter, its layer or a client with: the CLI's transport behind the loopback guard, and the fake storage host's listener. */
+const SCRIPTING_STORAGE_HELPER = `${SCRIPTING_SRC}/testing/storage.ts`;
+
+/**
+ * A test of the storage context never sends a request to a host that is
+ * not a loopback literal: the client's table of hosts is production's. So
+ * a test that builds the HTTP adapter or the storage layer, or that
+ * imports the client at all, imports one of the two helpers that put a
+ * transport behind the guard (the scripting side's, or the client's own),
+ * and none names a transport of its own.
+ *
+ * What it does not see, and is known: a test that imports the helper and
+ * still hands the adapter another `HttpClient` it was given from
+ * elsewhere, and a request made with `fetch` itself.
+ */
+const storageTestRule = (file: SourceFile): ReadonlyArray<string> => {
+  const text = code(file);
+  const found: string[] = [];
+  const builds =
+    /\b(?:httpStoredAssets|storageLayer)\s*\(/.test(text) ||
+    specifiersIn(file).some((module) => isStorageClient(file, module));
+  const helped = specifiersIn(file).some(
+    (module) =>
+      targetOf(file, module) === SCRIPTING_STORAGE_HELPER ||
+      targetOf(file, module) === STORAGE_CLIENT_GUARD ||
+      module === "@bunny.net/storage-client-effect/testing",
+  );
+  if (builds && !helped) {
+    found.push(
+      `${file.path}: a test builds the storage adapter, the storage layer or a storage client without a loopback helper`,
+    );
+  }
+  if (/\b(?:FetchHttpClient|bunnyHttpClient)\b/.test(text)) {
+    found.push(`${file.path}: a test builds a transport of its own`);
+  }
+  return found;
+};
+
 /**
  * A contract is run by each file that should run it: the file exists and
  * hands this contract, by name, to `runContract`. The kit cannot import the
@@ -589,7 +752,66 @@ const HOST_PORTS: ReadonlyArray<HostPort> = [
     names: ["gitTemplateSource", "liveProcessRunner"],
     label: "over git, on the CLI's process runner",
   },
+  {
+    port: `${SCRIPTING_SRC}/storage/ports/local-assets.ts`,
+    adapterRun: `${SCRIPTING_SRC}/storage/ports/local-assets.contract.test.ts`,
+    names: ["fsLocalAssets"],
+    label: "on disk",
+  },
 ];
+
+/**
+ * A port of the scripting package whose HTTP adapter does not speak to the
+ * API: its contract cannot run over the fake API's two mounts, and runs
+ * over a listener of its own instead (the owner's ruling, 2026-12-03).
+ */
+interface ListenerPort {
+  /** The port's file. */
+  readonly port: string;
+  /** What the test beside it must name: the helper that builds the HTTP adapter over the listener. */
+  readonly names: ReadonlyArray<string>;
+  /** The key the adapter's subject has in that test's `runContract` call. */
+  readonly label: string;
+}
+
+/**
+ * The ports tested over a listener of their own. `StoredAssets` speaks to
+ * a storage host, which is another host with another credential: its
+ * adapter runs over the fake storage host's listener, built by the
+ * loopback helper, and over nothing else.
+ */
+const LISTENER_PORTS: ReadonlyArray<ListenerPort> = [
+  {
+    port: `${SCRIPTING_SRC}/storage/ports/stored-assets.ts`,
+    names: ["storedAssetsOverListener"],
+    label: "over the storage listener",
+  },
+];
+
+/** The key every in-memory subject has in a `runContract` call that also names another run by its key. */
+const IN_MEMORY_LABEL = "in memory";
+
+/**
+ * The `runContract` call of a contract in a test's source, with its
+ * comments taken out: an entry commented out in place is not an entry.
+ * Read from the source and not from `code()`: a label is a string, which
+ * `code()` blanks.
+ */
+const liveCallOf = (
+  contract: SourceFile,
+  run: SourceFile | undefined,
+): string | undefined => {
+  const name = contract.source.match(/export const (\w+Contract)\b/)?.[1];
+  if (run === undefined || name === undefined) return undefined;
+  return run.source
+    .match(
+      new RegExp(
+        `\\brunContract\\(\\s*${name}\\b[\\s\\S]*?\\n\\}\\);|\\brunContract\\(\\s*${name}\\b[^;]*;`,
+      ),
+    )?.[0]
+    ?.replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
+};
 
 /**
  * Every port of the scripting package has a contract, run by the test
@@ -610,11 +832,22 @@ const HOST_PORTS: ReadonlyArray<HostPort> = [
  * The list is no way round the HTTP run: a port that has an HTTP adapter
  * (`<module>/adapters/http-<port>.ts`) is refused on it.
  * `others` holds the files outside the package that such a test may be.
+ *
+ * A third case, named in `listenerPorts` (the owner's ruling of
+ * 2026-12-03): a port whose HTTP adapter speaks to a host that is not the
+ * API. Its contract runs in memory and over that host's own listener, in
+ * the test beside it: the `runContract` call must have an entry under
+ * `"in memory"` and one under the label the list gives, the test must name
+ * the helper that builds the adapter over the listener, and it must not
+ * loop over the fake API's mounts. A port on that list must have an HTTP
+ * adapter. What it does not see is what the host case does not see: what
+ * stands under a label.
  */
 const portContractRule = (
   files: ReadonlyArray<SourceFile>,
   hostPorts: ReadonlyArray<HostPort> = [],
   others: ReadonlyArray<SourceFile> = [],
+  listenerPorts: ReadonlyArray<ListenerPort> = [],
 ): ReadonlyArray<string> =>
   files
     .filter(
@@ -666,20 +899,7 @@ const portContractRule = (
                   (name) =>
                     `${host.adapterRun} does not run the contract on ${name}`,
                 );
-        const name = contract.source.match(/export const (\w+Contract)\b/)?.[1];
-        const call =
-          adapterRun === undefined || name === undefined
-            ? undefined
-            : // The source, not `code()`: the label is a string, which `code()` blanks.
-              adapterRun.source.match(
-                new RegExp(
-                  `\\brunContract\\(\\s*${name}\\b[\\s\\S]*?\\n\\}\\);|\\brunContract\\(\\s*${name}\\b[^;]*;`,
-                ),
-              )?.[0];
-        // Comments out: an entry commented out in place is not an entry.
-        const live = call
-          ?.replace(/\/\*[\s\S]*?\*\//g, "")
-          .replace(/^\s*\/\/.*$/gm, "");
+        const live = liveCallOf(contract, adapterRun);
         const unlabelled =
           live === undefined || live.includes(JSON.stringify(host.label))
             ? []
@@ -694,6 +914,43 @@ const portContractRule = (
             ]
           : [];
         return [...inMemory, ...unrun, ...unnamed, ...unlabelled, ...dodging];
+      }
+      const listener = listenerPorts.find((entry) => entry.port === port.path);
+      if (listener !== undefined) {
+        const stem = posix.basename(port.path, ".ts");
+        const httpAdapter = `${posix.dirname(posix.dirname(port.path))}/adapters/http-${stem}.ts`;
+        // The list is no way round the fake API's mounts for a port that has no HTTP adapter of its own to run.
+        const adapterless = files.some((file) => file.path === httpAdapter)
+          ? []
+          : [
+              `${port.path} is listed as tested over its own listener and has no HTTP adapter, ${httpAdapter}`,
+            ];
+        const unnamed = listener.names
+          .filter((name) => !new RegExp(`\\b${name}\\b`).test(code(run)))
+          .map(
+            (name) =>
+              `${runPath} does not run the contract on what ${name} builds`,
+          );
+        const live = liveCallOf(contract, run);
+        const unlabelled = [IN_MEMORY_LABEL, listener.label]
+          .filter((label) => live?.includes(JSON.stringify(label)) !== true)
+          .map(
+            (label) =>
+              `${runPath} does not run the contract under ${JSON.stringify(label)}`,
+          );
+        // Its runs are the two named, and no storage test loops over the fake API's mounts.
+        const mounted = /\bMOUNTS\b/.test(code(run))
+          ? [
+              `${runPath} loops over the fake API's mounts: the port's adapter does not speak to the API`,
+            ]
+          : [];
+        return [
+          ...inMemory,
+          ...adapterless,
+          ...unnamed,
+          ...unlabelled,
+          ...mounted,
+        ];
       }
       return [
         ...inMemory,
@@ -952,10 +1209,11 @@ const processRule = (file: SourceFile): ReadonlyArray<string> => {
   return found;
 };
 
-/** The files the process guard reads. */
+/** The files the process guard reads. The storage client is among them: it holds a storage zone's password. */
 const processGuarded = (): ReadonlyArray<SourceFile> => [
   ...filesUnder(`${CLI_SRC}/commands/scripts`),
   ...filesUnder(SCRIPTING_SRC),
+  ...filesUnder(STORAGE_CLIENT_SRC),
 ];
 
 // ---------------------------------------------------------------------------
@@ -977,6 +1235,14 @@ const commandFiles = (): ReadonlyArray<SourceFile> =>
   filesUnder(`${CLI_SRC}/commands`).filter(
     (file) => !file.path.endsWith(".test.ts"),
   );
+
+/** Every `.ts` file of every package of the workspace, whatever directory it is in (`src`, `test`, `scripts`, `bin`, `examples`), and the repository's own scripts. What a build left under `dist` is not the workspace's own writing. */
+const workspaceFiles = (): ReadonlyArray<SourceFile> => [
+  ...filesUnder("packages").filter(
+    (file) => !/\/dist\//.test(file.path) && !file.path.endsWith(".d.ts"),
+  ),
+  ...filesUnder("scripts"),
+];
 
 describe("the tree", () => {
   test("commands import no generated client, no transport and not the kit's api entry", () => {
@@ -1001,6 +1267,29 @@ describe("the tree", () => {
     const files = [...filesUnder(KIT_SRC), ...filesUnder(SCRIPTING_SRC)];
     expect(files.length).toBeGreaterThan(30);
     expect(files.flatMap(schemaLibraryRule)).toEqual([]);
+  });
+
+  test("the storage client imports nothing of the workspace, uses no Bun outside tests, and every test of it goes through the loopback guard", () => {
+    const files = filesUnder(STORAGE_CLIENT_SRC);
+    expect(files.length).toBeGreaterThan(6);
+    expect(files.flatMap(storageClientRule)).toEqual([]);
+  });
+
+  test("the storage client reveals a redacted value in one file, once: where the zone's password goes into its header", () => {
+    const files = filesUnder(STORAGE_CLIENT_SRC);
+    expect(files.flatMap(revealRule)).toEqual([
+      `${STORAGE_CLIENT_SRC}/client.ts: reveals a redacted value`,
+    ]);
+    expect(
+      revealsIn(
+        files.find(
+          (file) => file.path === `${STORAGE_CLIENT_SRC}/client.ts`,
+        ) ?? {
+          path: "",
+          source: "",
+        },
+      ),
+    ).toBe(1);
   });
 
   test("each host service's contract is run in memory by the kit and against the live implementation by the CLI", () => {
@@ -1039,14 +1328,59 @@ describe("the tree", () => {
         files,
         HOST_PORTS,
         filesUnder(`${CLI_SRC}/commands/scripts`),
+        LISTENER_PORTS,
       ),
     ).toEqual([]);
     // Every host port named is a port that exists: a stale entry would exempt nothing and say nothing.
     expect(
-      HOST_PORTS.filter(
+      [...HOST_PORTS, ...LISTENER_PORTS].filter(
         (entry) => !files.some((file) => file.path === entry.port),
       ),
     ).toEqual([]);
+    // No port is on both lists: each has one way its contract meets its adapter.
+    expect(
+      LISTENER_PORTS.filter((entry) =>
+        HOST_PORTS.some((host) => host.port === entry.port),
+      ),
+    ).toEqual([]);
+  });
+
+  test("the storage client is imported by the storage adapter, its test and the loopback helper, and by no other file of the workspace", () => {
+    const files = workspaceFiles();
+    expect(files.length).toBeGreaterThan(500);
+    expect(files.flatMap(storageClientImporterRule)).toEqual([]);
+    // An exception that names no file, or a file that no longer imports the client, has to go.
+    expect(
+      STORAGE_CLIENT_IMPORTERS.filter(
+        (path) =>
+          !files.some(
+            (file) =>
+              file.path === path &&
+              specifiersIn(file).some((module) =>
+                isStorageClient(file, module),
+              ),
+          ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("a test of the storage context that builds the HTTP adapter, the layer or a client goes through the loopback helper, and none builds a transport of its own", () => {
+    // Tests and contracts alike: a contract file is run by a test and can build a transport as well as one.
+    const tests = filesUnder(`${SCRIPTING_SRC}/storage`).filter((file) =>
+      isTest(file.path),
+    );
+    expect(tests.length).toBeGreaterThan(10);
+    expect(
+      tests.filter((file) => file.path.endsWith(".contract.ts")).length,
+    ).toBe(2);
+    expect(tests.flatMap(storageTestRule)).toEqual([]);
+    // The helper is there, and is what builds the guarded transport.
+    const helper = filesUnder(`${SCRIPTING_SRC}/testing`).find(
+      (file) => file.path === SCRIPTING_STORAGE_HELPER,
+    );
+    expect(code(helper ?? { path: "", source: "" })).toMatch(
+      /\bisLoopback\s*\(/,
+    );
   });
 
   test("bunfig.toml holds the release age and excludes exactly the three client packages the owner named", () => {
@@ -1544,6 +1878,91 @@ describe("kitRule", () => {
   });
 });
 
+describe("storageClientRule", () => {
+  const clean = `import { HttpClient } from "@effect/platform";\nimport { Effect } from "effect";\nimport { baseOf } from "./regions.ts";\nexport const x = [HttpClient, Effect, baseOf];`;
+
+  test("a file that imports Effect, the platform and its own files passes", () => {
+    expect(
+      storageClientRule(planted(`${STORAGE_CLIENT_SRC}/client.ts`, clean)),
+    ).toEqual([]);
+    expect(
+      storageClientRule(
+        planted(
+          `${STORAGE_CLIENT_SRC}/client.test.ts`,
+          `import { test } from "bun:test";\nimport { make } from "./index.ts";\nimport { guardedHttp } from "./testing/guarded.ts";\ntest("x", () => { make({} as never); void guardedHttp; });`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    [
+      "the kit",
+      `import { settledOnce } from "@bunny.net/effect-kit/api";\nexport const x = settledOnce;`,
+      "imports @bunny.net/effect-kit/api",
+    ],
+    [
+      "the scripting package",
+      `import type { ScriptId } from "@bunny.net/scripting";\nexport type X = ScriptId;`,
+      "imports @bunny.net/scripting",
+    ],
+    [
+      "a file of another package, by a relative path",
+      `import { x } from "../../scripting/src/index.ts";\nexport const y = x;`,
+      "outside the package",
+    ],
+    ["Zod", `import { z } from "zod";\nexport const x = z;`, "imports zod"],
+    [
+      "the storage SDK",
+      `import * as sdk from "@bunny.net/storage-sdk";\nexport const x = sdk;`,
+      "imports @bunny.net/storage-sdk",
+    ],
+    [
+      "a node builtin",
+      `import { readFileSync } from "node:fs";\nexport const x = readFileSync;`,
+      "imports node:fs",
+    ],
+    [
+      "the test runner outside a test",
+      `import { test } from "bun:test";\nexport const x = test;`,
+      "imports bun:test",
+    ],
+    [
+      "Bun",
+      `export const x = () => Bun.serve({ fetch: () => new Response() });`,
+      "uses Bun outside a test",
+    ],
+    [
+      "a computed import",
+      `export const x = (name: string) => import(name);`,
+      "computed specifier",
+    ],
+  ])("a source file that reaches %s is refused", (_what, source, said) => {
+    const found = storageClientRule(
+      planted(`${STORAGE_CLIENT_SRC}/planted.ts`, source),
+    );
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.join("\n")).toContain(said);
+  });
+
+  test("a test that builds a client without the guard, or a transport of its own, is refused; the guard's own test is not asked", () => {
+    const unguarded = `import { test } from "bun:test";\nimport { make } from "./index.ts";\ntest("x", () => { make({} as never); });`;
+    expect(
+      storageClientRule(
+        planted(`${STORAGE_CLIENT_SRC}/planted.test.ts`, unguarded),
+      ),
+    ).toEqual([
+      `${STORAGE_CLIENT_SRC}/planted.test.ts: a test builds a storage client without the loopback guard`,
+    ]);
+    const own = `import { test } from "bun:test";\nimport { FetchHttpClient } from "@effect/platform";\nimport { guardedHttp } from "./testing/guarded.ts";\ntest("x", () => { void FetchHttpClient; void guardedHttp; });`;
+    expect(
+      storageClientRule(planted(`${STORAGE_CLIENT_SRC}/planted.test.ts`, own)),
+    ).toEqual([
+      `${STORAGE_CLIENT_SRC}/planted.test.ts: a test builds a transport of its own`,
+    ]);
+  });
+});
+
 describe("schemaLibraryRule", () => {
   const homes = [
     ["the kit", `${KIT_SRC}/host/thing.ts`],
@@ -1669,6 +2088,19 @@ describe("scriptingRule", () => {
         at(
           "pullzone/domain/hostname.ts",
           `import { Schema } from "effect";\nimport { zone } from "./zone.ts";\nexport const x = [Schema, zone];`,
+        ),
+        at(
+          "storage/domain/asset.ts",
+          `import { Option } from "effect";\nimport { path } from "./asset-path.ts";\nexport const x = [Option, path];`,
+        ),
+        at(
+          "storage/usecases/sync.ts",
+          `import { assets } from "../ports/stored-assets.ts";\nimport { plan } from "../domain/sync-plan.ts";\nexport const x = [assets, plan];`,
+        ),
+        // A test of the storage context may read the scripting model: the parity test of the copied rule does.
+        at(
+          "storage/domain/invisible.test.ts",
+          `import { isInvisible } from "../../project/domain/invisible.ts";\nexport const x = isInvisible;`,
         ),
         at(
           "script/domain/script.test.ts",
@@ -1808,6 +2240,87 @@ describe("scriptingRule", () => {
       "pullzone/adapters/http.ts",
       `import { script } from "../../index.ts";\nexport const x = script;`,
       "the pull-zone context imports ../../index.ts",
+    ],
+    // The storage context, under each rule that names the pull-zone context.
+    [
+      "storage/domain/asset.ts",
+      `import { id } from "../../script/domain/id.ts";\nexport const x = id;`,
+      "the storage context imports ../../script/domain/id.ts",
+    ],
+    [
+      "storage/domain/invisible.ts",
+      `export { isInvisible } from "../../project/domain/invisible.ts";`,
+      "the storage context imports ../../project/domain/invisible.ts",
+    ],
+    [
+      "storage/adapters/http.ts",
+      `import { id } from "@bunny.net/scripting";\nexport const x = id;`,
+      "the storage context imports @bunny.net/scripting",
+    ],
+    [
+      "storage/adapters/http.ts",
+      `import { script } from "../../index.ts";\nexport const x = script;`,
+      "the storage context imports ../../index.ts",
+    ],
+    [
+      "storage/usecases/sync.ts",
+      `import type { PullZoneId } from "../../pullzone/domain/hostname.ts";\nexport type Zone = PullZoneId;`,
+      "the storage context imports ../../pullzone/domain/hostname.ts, another module of the package",
+    ],
+    [
+      "storage/usecases/sync.ts",
+      `import { PullZoneId } from "@bunny.net/scripting/pullzone";\nexport const x = PullZoneId;`,
+      "the storage context imports @bunny.net/scripting/pullzone, another module of the package",
+    ],
+    [
+      "pullzone/usecases/hostnames.ts",
+      `import type { ZoneName } from "../../storage/domain/access.ts";\nexport type Zone = ZoneName;`,
+      "the pull-zone context imports ../../storage/domain/access.ts, another module of the package",
+    ],
+    [
+      "pullzone/usecases/hostnames.ts",
+      `import { ownsName } from "@bunny.net/scripting/storage";\nexport const x = ownsName;`,
+      "the pull-zone context imports @bunny.net/scripting/storage, another module of the package",
+    ],
+    [
+      "script/domain/script.ts",
+      `import type { ZoneName } from "../../storage/domain/access.ts";\nexport type Zone = ZoneName;`,
+      "the scripting model imports ../../storage/domain/access.ts, of the storage context",
+    ],
+    [
+      "release/usecases/list.ts",
+      `import { syncPlan } from "../../storage/domain/sync-plan.ts";\nexport const x = syncPlan;`,
+      "the scripting model imports ../../storage/domain/sync-plan.ts, of the storage context",
+    ],
+    [
+      "script/adapters/wire.ts",
+      `import { ownsName } from "../../storage/index.ts";\nexport const x = ownsName;`,
+      "the scripting model imports ../../storage/index.ts, of the storage context",
+    ],
+    [
+      "script/adapters/wire.ts",
+      `import { ownsName } from "@bunny.net/scripting/storage";\nexport const x = ownsName;`,
+      "the scripting model imports @bunny.net/scripting/storage, of the storage context",
+    ],
+    [
+      "release/usecases/list.ts",
+      `import type { AssetPath } from "@bunny.net/scripting/storage/domain/asset-path.ts";\nexport type X = AssetPath;`,
+      "the scripting model imports @bunny.net/scripting/storage/domain/asset-path.ts, of the storage context",
+    ],
+    [
+      "index.ts",
+      `export { ownsName } from "./storage/domain/asset.ts";`,
+      "the package's entry file names ./storage/domain/asset.ts, of the storage context",
+    ],
+    [
+      "index.ts",
+      `export { ownsName } from "@bunny.net/scripting/storage";`,
+      "the package's entry file names @bunny.net/scripting/storage, of the storage context",
+    ],
+    [
+      "storage/domain/asset.ts",
+      `import { Redacted } from "@bunny.net/effect-kit/api";\nexport const x = Redacted;`,
+      "a domain file imports @bunny.net/effect-kit/api",
     ],
   ])("fails %s: %s", (path, source, expected) => {
     expect(scriptingRule(at(path, source)).join("\n")).toContain(expected);
@@ -2208,6 +2721,322 @@ describe("portContractRule", () => {
         "\n",
       ),
     ).toContain("declares a service outside <module>/ports/");
+  });
+});
+
+describe("portContractRule, a port tested over a listener of its own", () => {
+  const PORT = `${SCRIPTING_SRC}/thing/ports/thing-store.ts`;
+  const RUN = `${SCRIPTING_SRC}/thing/ports/thing-store.contract.test.ts`;
+  const port = planted(
+    PORT,
+    `export class ThingStore extends Context.Tag("ThingStore")<ThingStore, {}>() {}`,
+  );
+  const contract = planted(
+    `${SCRIPTING_SRC}/thing/ports/thing-store.contract.ts`,
+    `export const thingStoreContract = defineContract("ThingStore", {});`,
+  );
+  const adapter = planted(
+    `${SCRIPTING_SRC}/thing/adapters/http-thing-store.ts`,
+    `export const httpThingStore = 1;`,
+  );
+  const run = (source: string) => planted(RUN, source);
+  const listed: ListenerPort = {
+    port: PORT,
+    names: ["thingsOverListener"],
+    label: "over the thing listener",
+  };
+  const BOTH = `runContract(thingStoreContract, {\n  "in memory": memoryThings(state),\n  "over the thing listener": thingsOverListener(),\n});`;
+  const found = (
+    source: string,
+    files: ReadonlyArray<SourceFile> = [adapter],
+  ) =>
+    portContractRule(
+      [port, contract, run(source), ...files],
+      [],
+      [],
+      [listed],
+    ).join("\n");
+
+  test("passes with its contract run in memory and over the listener, by the helper named", () => {
+    expect(found(BOTH)).toBe("");
+  });
+
+  test("fails without the run over the listener, and with that entry commented out in place", () => {
+    const MEMORY = `runContract(thingStoreContract, { "in memory": memoryThings(state) });\nconst unused = thingsOverListener;`;
+    expect(found(MEMORY)).toContain(
+      'does not run the contract under "over the thing listener"',
+    );
+    for (const commented of [
+      `// "over the thing listener": thingsOverListener(),`,
+      `/* "over the thing listener": thingsOverListener(), */`,
+    ]) {
+      expect(
+        found(
+          `const over = thingsOverListener;\nrunContract(thingStoreContract, {\n  "in memory": memoryThings(state),\n  ${commented}\n});`,
+        ),
+      ).toContain('does not run the contract under "over the thing listener"');
+    }
+  });
+
+  test("fails without the in-memory run: no in-memory adapter, or none under its label", () => {
+    expect(
+      found(
+        `runContract(thingStoreContract, { "over the thing listener": thingsOverListener() });`,
+      ),
+    ).toContain("against an in-memory adapter");
+    expect(
+      found(
+        `const memory = memoryThings(state);\nrunContract(thingStoreContract, { "over the thing listener": thingsOverListener() });`,
+      ),
+    ).toContain('does not run the contract under "in memory"');
+  });
+
+  test("fails a run over the listener that the helper did not build", () => {
+    expect(
+      found(
+        `// thingsOverListener is named in a comment only\nrunContract(thingStoreContract, { "in memory": memoryThings(state), "over the thing listener": ownTransport() });`,
+      ),
+    ).toContain("does not run the contract on what thingsOverListener builds");
+  });
+
+  test("fails a run that loops over the fake API's mounts", () => {
+    expect(
+      found(
+        `runContract(thingStoreContract, { "in memory": memoryThings(state), "over the thing listener": thingsOverListener(), ...Object.fromEntries(MOUNTS.map((mount) => [mount, scriptingOverFake(mount)])) });`,
+      ),
+    ).toContain("loops over the fake API's mounts");
+  });
+
+  test("fails a port put on the list that has no HTTP adapter: the list is no way round the two mounts", () => {
+    expect(found(BOTH, [])).toContain(
+      "is listed as tested over its own listener and has no HTTP adapter",
+    );
+  });
+
+  test("a port that is not on the list still owes the HTTP run on both mounts", () => {
+    expect(
+      portContractRule([port, contract, run(BOTH), adapter]).join("\n"),
+    ).toContain("against the HTTP adapter on both mounts");
+  });
+
+  test("the list names the storage port, with the helper that builds its adapter over the storage listener", () => {
+    expect(LISTENER_PORTS).toEqual([
+      {
+        port: `${SCRIPTING_SRC}/storage/ports/stored-assets.ts`,
+        names: ["storedAssetsOverListener"],
+        label: "over the storage listener",
+      },
+    ]);
+  });
+});
+
+describe("storageClientImporterRule", () => {
+  const CLIENT = "@bunny.net/storage-client-effect";
+
+  test("passes the adapter, its test and the helper, and the client's own files", () => {
+    for (const path of [
+      ...STORAGE_CLIENT_IMPORTERS,
+      `${STORAGE_CLIENT_SRC}/client.test.ts`,
+    ]) {
+      expect(
+        storageClientImporterRule(
+          planted(
+            path,
+            `import { make } from "${CLIENT}";\nimport { guardedHttp } from "${CLIENT}/testing";\nexport const x = [make, guardedHttp];`,
+          ),
+        ),
+      ).toEqual([]);
+    }
+  });
+
+  test("passes a file that names the client only in prose, or imports the context that is built on it", () => {
+    expect(
+      storageClientImporterRule(
+        planted(
+          `${CLI_SRC}/commands/scripts/storage-regions.test.ts`,
+          `// Not ${CLIENT}: the context hands its table on.\nimport { STORAGE_REGIONS } from "@bunny.net/scripting/storage";\nexport const x = STORAGE_REGIONS;`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    [
+      "a command",
+      `${CLI_SRC}/commands/scripts/deploy.ts`,
+      `import { make } from "${CLIENT}";\nexport const x = make;`,
+    ],
+    [
+      "a command, for a type alone",
+      `${CLI_SRC}/commands/scripts/deploy.ts`,
+      `import type { StorageClient } from "${CLIENT}";\nexport type X = StorageClient;`,
+    ],
+    [
+      "the edge",
+      `${EDGE}/host/storage.ts`,
+      `import { regions } from "${CLIENT}";\nexport const x = regions;`,
+    ],
+    [
+      "the kit",
+      `${KIT_SRC}/api/storage.ts`,
+      `export { make } from "${CLIENT}";`,
+    ],
+    [
+      "a use case of the storage context",
+      `${SCRIPTING_SRC}/storage/usecases/plan-assets.ts`,
+      `import { baseOf } from "${CLIENT}";\nexport const x = baseOf;`,
+    ],
+    [
+      "the storage context's other adapter",
+      `${SCRIPTING_SRC}/storage/adapters/fs-local-assets.ts`,
+      `import { segmentRefusal } from "${CLIENT}";\nexport const x = segmentRefusal;`,
+    ],
+    [
+      "a test of the storage context that is not the adapter's",
+      `${SCRIPTING_SRC}/storage/adapters/base-for.test.ts`,
+      `import { baseOf } from "${CLIENT}";\nexport const x = baseOf;`,
+    ],
+    [
+      "the test of the regions in the CLI",
+      `${CLI_SRC}/commands/scripts/storage-regions.test.ts`,
+      `import { regions } from "${CLIENT}";\nexport const x = regions;`,
+    ],
+    [
+      "a file that takes the client's testing entry",
+      `${SCRIPTING_SRC}/testing/over-fake.ts`,
+      `import { guardedHttp } from "${CLIENT}/testing";\nexport const x = guardedHttp;`,
+    ],
+    [
+      "a file that reaches it by a relative path",
+      `${SCRIPTING_SRC}/storage/domain/asset-path.ts`,
+      `import { segmentsOf } from "../../../../storage-client-effect/src/path.ts";\nexport const x = segmentsOf;`,
+    ],
+    [
+      "a file that loads it dynamically",
+      `${SCRIPTING_SRC}/live.ts`,
+      `export const load = () => import("${CLIENT}");`,
+    ],
+    [
+      "another package of the workspace",
+      "packages/sandbox/src/index.ts",
+      `import { make } from "${CLIENT}";\nexport const x = make;`,
+    ],
+    [
+      "a script of a package, outside its src",
+      "packages/config/scripts/probe.ts",
+      `import { make } from "${CLIENT}";\nexport const x = make;`,
+    ],
+    [
+      "a file of the CLI's bin",
+      "packages/cli/bin/probe.ts",
+      `import { make } from "${CLIENT}";\nexport const x = make;`,
+    ],
+  ])("fails %s", (_what, path, source) => {
+    const found = storageClientImporterRule(planted(path, source));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("imports the storage client");
+    expect(found[0]).toContain("only the storage adapter may");
+  });
+});
+
+describe("storageTestRule", () => {
+  const at = (source: string) =>
+    planted(`${SCRIPTING_SRC}/storage/adapters/planted.test.ts`, source);
+  const UNHELPED =
+    "a test builds the storage adapter, the storage layer or a storage client without a loopback helper";
+
+  test("passes a test that builds nothing: a domain table, a use case on the in-memory ports", () => {
+    expect(
+      storageTestRule(
+        at(
+          `import { test } from "bun:test";\nimport { memoryStoredAssets } from "../../testing/memory/stored-assets.ts";\nimport { syncPlan } from "../domain/sync-plan.ts";\n// httpStoredAssets( and bunnyHttpClient are named in a comment only.\ntest("x", () => { void memoryStoredAssets; void syncPlan; });`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test("passes a test that builds the adapter through the scripting helper, or a client through the client's own guard", () => {
+    expect(
+      storageTestRule(
+        at(
+          `import { test } from "bun:test";\nimport { segmentsOf } from "@bunny.net/storage-client-effect";\nimport { storedAssetsOverListener } from "../../testing/storage.ts";\ntest("x", () => { void segmentsOf; void storedAssetsOverListener; });`,
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      storageTestRule(
+        at(
+          `import { test } from "bun:test";\nimport { make } from "@bunny.net/storage-client-effect";\nimport { guardedHttp } from "@bunny.net/storage-client-effect/testing";\ntest("x", () => { void make; void guardedHttp; });`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test.each([
+    [
+      "the HTTP adapter",
+      `import { httpStoredAssets } from "./http-stored-assets.ts";\nexport const x = (e: never, h: never) => httpStoredAssets(e, h);`,
+    ],
+    [
+      "the storage layer",
+      `import { storageLayer } from "../live.ts";\nexport const x = (e: never) => storageLayer(e);`,
+    ],
+    [
+      "a storage client",
+      `import { make } from "@bunny.net/storage-client-effect";\nexport const x = make;`,
+    ],
+    [
+      "a storage client, reached by a relative path",
+      `import { make } from "../../../../storage-client-effect/src/index.ts";\nexport const x = make;`,
+    ],
+  ])("fails a test that builds %s without a helper", (_what, source) => {
+    expect(storageTestRule(at(source))).toEqual([
+      `${SCRIPTING_SRC}/storage/adapters/planted.test.ts: ${UNHELPED}`,
+    ]);
+  });
+
+  test.each([
+    [
+      "the platform's fetch client",
+      `import { FetchHttpClient } from "@effect/platform";\nimport { storedAssetsOverListener } from "../../testing/storage.ts";\nexport const x = [FetchHttpClient.layer, storedAssetsOverListener];`,
+    ],
+    [
+      "the CLI's transport, unguarded",
+      `import { bunnyHttpClient } from "@bunny.net/effect-kit/api";\nimport { storedAssetsOverListener } from "../../testing/storage.ts";\nexport const x = [bunnyHttpClient({ userAgent: "x" }), storedAssetsOverListener];`,
+    ],
+  ])("fails a test that builds a transport of its own, with %s, though it imports the helper", (_what, source) => {
+    expect(storageTestRule(at(source))).toEqual([
+      `${SCRIPTING_SRC}/storage/adapters/planted.test.ts: a test builds a transport of its own`,
+    ]);
+  });
+
+  test("a contract file is read as a test is: one that builds a transport of its own is refused", () => {
+    const source = `import { FetchHttpClient } from "@effect/platform";\nexport const x = FetchHttpClient.layer;`;
+    expect(
+      storageTestRule(
+        planted(`${SCRIPTING_SRC}/storage/ports/planted.contract.ts`, source),
+      ),
+    ).toEqual([
+      `${SCRIPTING_SRC}/storage/ports/planted.contract.ts: a test builds a transport of its own`,
+    ]);
+  });
+
+  test("the tree's files the importer rule reads are every package's, in any directory, and not a build's output", () => {
+    const paths = workspaceFiles().map((file) => file.path);
+    for (const root of [
+      "packages/cli/src/",
+      "packages/cli/test/",
+      "packages/config/scripts/",
+      "scripts/",
+    ]) {
+      expect([root, paths.some((path) => path.startsWith(root))]).toEqual([
+        root,
+        true,
+      ]);
+    }
+    expect(
+      paths.filter((path) => /\/(dist|node_modules)\//.test(path)),
+    ).toEqual([]);
   });
 });
 

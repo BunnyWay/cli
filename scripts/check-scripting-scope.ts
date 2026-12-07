@@ -74,6 +74,8 @@ const LOCKFILE = "bun.lock";
 export const TRIGGER_PATHS: ReadonlyArray<string> = [
   "packages/scripting/",
   "packages/effect-kit/",
+  // The storage client the scripting model's storage context is built on (owner, 2026-12-03): a change to it is scripting work.
+  "packages/storage-client-effect/",
   "packages/cli/src/core/effect/",
   "packages/cli/src/commands/scripts/",
   SNAPSHOTS,

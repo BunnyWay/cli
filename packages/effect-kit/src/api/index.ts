@@ -28,6 +28,7 @@ export {
   withApiFailures,
 } from "./mapper.ts";
 export { redactBody, redactText, withheldNames } from "./redact.ts";
+export { settledOnce } from "./settled-once.ts";
 export {
   type BunnyHttpClientOptions,
   bunnyHttpClient,

@@ -23,7 +23,8 @@ const widgetsLayer = Layer.effect(
 );
 ```
 
-- `apiClient(Client, access)` is yielded once, where the layer is built, and gives the client as an effect to run at each call. `access` yields the credential and the base URL together; it runs when the client is first used, and its result is kept.
+- `apiClient(Client, access)` is yielded once, where the layer is built, and gives the client as an effect to run at each call. `access` yields the credential and the base URL together; it runs when the client is first used, and its result is kept, through `settledOnce`.
+- `settledOnce(effect)` gives an effect that runs `effect` when it is first used and keeps its success or its failure for every use after that. Concurrent first uses run it once between them. A first use interrupted from outside (a timeout, Ctrl-C) keeps nothing, and the next use runs it again; `Effect.cached` would keep the interruption and fail every later use with it. It takes an effect with no requirements, so the caller provides them first. It is for what is asked once per run: `apiClient` keeps a credential with it, and the storage layer of `@bunny.net/scripting/storage` keeps where storage is reached.
 - `withApiFailures(effect)` maps what a generated operation fails with to `ApiRejected`, `ApiDrift`, `ApiGarbled`, `ApiUnreachable` or `ApiInputRejected`. `NotLoggedIn` and `ProfileNotFound` are the failures of an `access` with no credential to give.
 - `doneOnAnySuccess(effect)` is for a write whose answer is not read: any 2xx whose body is empty or JSON is done, whatever status the spec declares, and a 2xx carrying text stays the failure it is.
 - `undeclaredSuccessBody(failure)` is for a write whose answer is read (a creation's): the JSON body sent under a success status the spec does not declare, undecoded, for the adapter to read with its own schema; none for anything else.

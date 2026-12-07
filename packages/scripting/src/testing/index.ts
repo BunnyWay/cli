@@ -26,12 +26,26 @@ export {
 } from "./fake-api/handler.ts";
 export * from "./fake-api/seed.ts";
 export {
+  createFakeStorage,
+  type FakeStorage,
+  type FakeStorageState,
+  type FakeStorageZone,
+  type FakeStoredFile,
+  STORAGE_INFERENCES,
+  type StorageFault,
+  type StorageLoggedRequest,
+  seedStorage,
+  sha256Of,
+  UNSUPPORTED_REGION,
+} from "./fake-api/storage.ts";
+export {
   type MemoryAccount,
   type MemoryStore,
   memoryStore,
 } from "./memory/account.ts";
 export { memoryEnvironmentRepository } from "./memory/environment-repository.ts";
 export { memoryScripting } from "./memory/layer.ts";
+export { MemoryAssetTree, memoryLocalAssets } from "./memory/local-assets.ts";
 export {
   type MemoryProjectFilesOptions,
   type MemoryTemplates,
@@ -52,9 +66,24 @@ export { memoryScriptCode } from "./memory/script-code.ts";
 export { memoryScriptRepository } from "./memory/script-repository.ts";
 export { memoryStatisticsRepository } from "./memory/statistics-repository.ts";
 export {
+  type MemoryStorageFault,
+  type MemoryStorageRequest,
+  type MemoryStoredAssets,
+  type MemoryStoredAssetsOptions,
+  memoryStoredAssets,
+} from "./memory/stored-assets.ts";
+export {
   MOUNTS,
   type Mount,
   type ScriptingOverFake,
   scriptingOverFake,
   TEST_KEY,
 } from "./over-fake.ts";
+export {
+  guardedStorageHttp,
+  guardedStoredAssets,
+  type StoredAssetsOverListener,
+  storageEndpointAt,
+  storageListener,
+  storedAssetsOverListener,
+} from "./storage.ts";

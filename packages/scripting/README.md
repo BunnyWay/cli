@@ -1,6 +1,6 @@
 # @bunny.net/scripting
 
-The Edge Scripting model behind `bunny scripts`: what a script, its releases, its environment, its statistics and a project link are, the ports that reach the account, the ports that reach the machine to make a new project, and the use cases over them. It also houses a second, separate context: pull zones and their hostnames, behind an entry point of its own. It is headless: no prompt, no printing, no `yargs`, no `Bun` API. It is private to this repository, and the CLI consumes it as source.
+The Edge Scripting model behind `bunny scripts`: what a script, its releases, its environment, its statistics and a project link are, the ports that reach the account, the ports that reach the machine to make a new project, and the use cases over them. It also houses two separate contexts, each behind an entry point of its own: pull zones and their hostnames, and storage, the sync of a directory's files to a storage zone. It is headless: no prompt, no printing, no `yargs`, no `Bun` API. It is private to this repository, and the CLI consumes it as source.
 
 It holds what the commands of `bunny scripts` run on. `scripts docs` is the one that uses none of it: it only opens the documentation.
 
@@ -33,11 +33,11 @@ For `deploy`, `fileTarget` says where the file comes from (`FileTarget`), and `m
 
 `project/` also holds making a new project: the template catalogue, and the ports `TemplateSource`, `ProjectFiles` and `PackageManagers`.
 
-`pullzone/` is not a module of that context. It is the pull-zone context, laid out by the same layers; see below.
+`pullzone/` and `storage/` are not modules of that context. They are the pull-zone context and the storage context, each laid out by the same layers; see below. The adapters of `pullzone/` are over the bunny.net API, as the table says; those of `storage/` are not, and import the storage client, `@effect/platform` and built-in modules (`node:fs`, `node:crypto`).
 
-`packages/cli/src/core/effect/boundary.test.ts` holds part of that table, and reading holds the rest. It fails when a `domain/` file imports anything but `effect` and domain files; when a `ports/` or `usecases/` file imports a generated client, `@effect/platform`, a built-in module, an adapter, or a file of the package outside the three model layers; and it counts type-only imports. It also fails when a file under `pullzone/` imports another module of the package or the package's main entry, and when a model or adapter file of the scripting modules imports `pullzone/`, by a relative path or as `@bunny.net/scripting/pullzone`. It does not stop a port from importing a use case.
+`packages/cli/src/core/effect/boundary.test.ts` holds part of that table, and reading holds the rest. It fails when a `domain/` file imports anything but `effect` and domain files; when a `ports/` or `usecases/` file imports a generated client, `@effect/platform`, a built-in module, an adapter, or a file of the package outside the three model layers; and it counts type-only imports. It also fails when a file under `pullzone/` or `storage/` imports another module of the package, the other of the two or the package's main entry, and when a model or adapter file of the scripting modules imports either, by a relative path or by its entry's name (`@bunny.net/scripting/pullzone`, `@bunny.net/scripting/storage`). It does not stop a port from importing a use case.
 
-The package's entry file does not name the pull-zone context: that context has an entry of its own, `@bunny.net/scripting/pullzone`, and the boundary test fails an entry file that re-exports from it.
+The package's entry file names neither of those contexts: each has an entry of its own, `@bunny.net/scripting/pullzone` and `@bunny.net/scripting/storage`, and the boundary test fails an entry file that re-exports from one.
 
 ## Using it
 
@@ -97,6 +97,88 @@ const addresses = (zones: ReadonlyArray<PullZoneId>) =>
 - `ZoneHostname` says whether a hostname has a certificate and of what sort. It holds no certificate and no key: the answer is declared without them, so they are not decoded.
 - `hostnameUrl` and `liveAddresses` say where a hostname answers and which address is the primary one. A hostname's URL is `https://` only when it has a certificate; forcing SSL does not make it so.
 
+## `@bunny.net/scripting/storage`
+
+The files of a storage zone, the assets of a project's directory, and the sync that makes the first hold the second. It is a context of its own, housed here under the same rule as pull zones: it imports nothing from the scripting model or from the pull-zone context, and they import nothing from it. **No command uses it yet**: the family's layer does not provide it, and nothing a user runs reaches it.
+
+An **asset** is a file of the project's directory, or its copy in the zone. The ports are `LocalAssets` and `StoredAssets`.
+
+```typescript
+import {
+  carryOutSync,
+  planAssets,
+  type AssetsDirectory,
+  type StorageAccess,
+} from "@bunny.net/scripting/storage";
+import { Effect } from "effect";
+
+const sync = (access: StorageAccess, directory: AssetsDirectory) =>
+  Effect.gen(function* () {
+    const planned = yield* planAssets(access, directory); // reads only
+    const outcome = yield* carryOutSync(planned); // uploads, lists again, then removes
+    return outcome.unverified.length === 0 && outcome.failedUploads.length === 0;
+  });
+// Requires `StoredAssets` and `LocalAssets`: `storageLayer(endpoint)` over an `HttpClient` layer, and `localAssetsLayer`.
+```
+
+**The domain.**
+
+- `AssetSegment` and `AssetPath`, made by `assetSegmentFrom` and `assetPathFrom`. A segment is refused when it is empty, `.` or `..`, holds a separator of either kind, holds a character that is not seen, or is not well-formed text (a lone surrogate, `ill-formed`), each a reason of `SegmentRefusal`; a path is segments joined by `/`, so an empty path, a leading or trailing `/` and a doubled `/` are refused, and the directory form of a path (`a/`) is never an asset's. This is what the storage client refuses, and `http-stored-assets.test.ts` holds the two rules to each other. The rule for a character that is not seen is a declared copy of `project/domain/invisible.ts`, since a domain file of this context may import neither the scripting model nor the kit; `storage/domain/invisible.test.ts` runs both over one table.
+- `ZoneName` (`zoneNameFrom`) is one segment by the same rule. `RegionCode` (`regionCodeFrom`) is the account's text trimmed and in lower case, two or three letters; whether a host exists for it is the adapter's to say. `ZonePassword` (`zonePasswordFrom`) is a brand over `Redacted<string>`. `StorageAccess` is the three together.
+- `Sha256`, made by `sha256From`: 64 hexadecimal characters, in upper case. It is the one place the case of a checksum is folded, since the case storage lists one in is not known.
+- `LocalAsset { path, length, sha256 }` and `StoredAsset { path, length, sha256 }`, where a stored asset's checksum is an `Option`: none when the listing gives no checksum or one that is not a SHA-256.
+- `StorageEndpoint`, where storage is reached in a run, made only by `storageEndpointFrom({ override, apiElsewhere })`. With no override and the API at its production address, it is the region table. With no override and the API's address given for the run, by the variable or by a profile, it is refused (`StorageEndpointRefused`, reason `api-elsewhere`): a zone password from another API never goes to the production storage hosts. This is decided by whether an address was given at all, never by comparing addresses. An override is accepted when the URL parser reads it as `http`, host `127.0.0.1` or `[::1]`, with a port that survives parsing (`:80` does not), no credentials, no path, no query and no fragment; what is held is the parsed origin, as text, so a spelling the parser reads as the loopback literal (`127.1`) is accepted and held as `127.0.0.1`. `localhost` is a name and is refused. Any other override is refused (`override-refused`), and nothing of its text is kept. `STORAGE_REGIONS` is the storage client's table of hosts under this context's name.
+
+**What the sync owns.** `ownsName(name)` is the one rule, on both sides: false for a name that starts with a dot, `.well-known` aside. It takes the raw name and is asked before anything else is looked at, so a dot-named entry is skipped whatever else is wrong with it (a name that is no segment, a symbolic link). The local walk and the remote listing do not enter what it refuses, and a plan holds nothing it refuses, to upload or to remove: a `.env` is never uploaded, and what is in the zone under a dot name is never listed, counted or removed.
+
+**The plan and its two fences.** `syncPlan` and `unverified` are the domain's functions behind `planAssets` and `carryOutSync`; the entry exports neither, only `folded` and the type `SyncPlan`. `syncPlan(local, stored)` answers a `SyncPlan { upload, remove, unchanged, keptForFolding, keptAsDirectory, foldedTogether }`, every list in order of path.
+
+- A local asset is `unchanged` when the same path is stored with the same length and checksum, and uploaded otherwise; a stored asset with no checksum is uploaded.
+- A stored path that is not local is removed, with two exceptions, the two fences.
+- The folding fence: a stored path that equals an uploaded or unchanged path under `folded` (NFC, then lower case with no locale) is not removed. Whether storage folds names by case or by Unicode form is not known, and if it does, that removal would delete the file just uploaded. What the fence spares is in `keptForFolding`; a stale copy may remain there. `folded` is not full case folding: `ß` and `SS` stay apart.
+- The directory fence: a stored file whose path is, under `folded`, a directory of a local path (`docs`, when `docs/index.html` is local) is not removed either, and is listed in `keptAsDirectory`. What a host does with a deletion of a name that is by then a directory is not known, and it could take the file just uploaded. A path both fences would spare is in `keptForFolding`.
+- Two local paths equal under `folded` are each planned as any other path, and the group is reported in `foldedTogether`. A server that folds names would hold one file for the group.
+- `unverified(uploaded, listed)` is the uploaded assets a listing does not show with their length and checksum: absent, another length, another checksum, or none.
+
+**The ports.**
+
+- `StoredAssets.list(access, owns)` reads the zone directory by directory, one request at a time, and returns the files `owns` accepts, in order of path. A directory `owns` refuses is not entered; a name that is entered or returned must be one segment, else `StoredNameRefused` (the name bounded to 60 characters and escaped). Directory entries are never returned, so a stored directory that holds nothing is neither seen nor removed. It returns at most `STORED_ENTRIES_LIMIT` owned files (10 000) and enters at most `STORED_DIRECTORIES_LIMIT` owned directories (1 000), the root not among them, else `StoredListingTooLarge`.
+- `StoredAssets.upload(access, asset, body)` sends the body with the asset's checksum. It is typed over the body's error: a body that fails is the upload's failure, as it failed (the fakes then store nothing; what a real host keeps of a body cut short is not known). **Succeeding means the storage host answered with a 2xx, and no more.** Nothing says of storage that an accepted upload is stored; whoever needs the file to be there lists the zone and compares.
+- `StoredAssets.remove(access, path)` answers `true`, or `false` when nothing was there. Never a directory.
+- Its failures are the context's own (`StorageFailure`), not the kit's API failures, which are worded for the account's API: `ZonePasswordRefused { zone }` (a 401 or a 403), `StorageRefused { status }`, `StorageUnreachable { code }`, `StorageAnswerUnread`, `StorageRegionUnsupported { region }`, `StoredListingTooLarge`, `StoredNameRefused`, `StorageEndpointRefused { reason }`. None keeps a cause, a header, a URL or a body.
+- `LocalAssets.walk(directory, owns)` returns the regular files under the directory that `owns` accepts, in order of path, each with its length and checksum from one reading, hashed one at a time. What `owns` refuses is not entered, not hashed and not counted. Of what is owned, the name must be one segment (`AssetNameRefused`) before the entry is looked at. **Every symbolic link fails the walk** (`AssetLinkRefused`): the directory's own last component, a directory below and a file alike, wherever it leads. A link among the directory's parents is not looked at. Something that is neither a file, a directory nor a link fails it with `AssetNotAFile`. At most `LOCAL_FILES_LIMIT` files (10 000), else `AssetsTooMany`.
+- `LocalAssets.read(directory, asset)` streams a walked asset's bytes up to its walked length and no further. The name is opened without following a link and without waiting, and must be a regular file when it is opened. A file that is shorter than it was walked ends the stream with `AssetChanged`; a file changed at the same length is read as it is now. What was opened is closed when the stream ends, fails or is interrupted.
+- `AssetsFailure` is `AssetsUnreadable { path, code }`, `AssetLinkRefused`, `AssetNotAFile`, `AssetsTooMany`, `AssetNameRefused` and `AssetChanged`. A `code` is the system's when it is a word of capitals, digits and underscores of at most 40 characters, and `UNKNOWN` otherwise.
+- `AssetsDirectory` is a brand made by `assetsDirectoryFrom(absolute)`, which checks nothing yet: what the directory may be within a project is not decided.
+
+**The use cases.**
+
+- `planAssets(access, directory)` walks the directory, then lists the zone, each under `ownsName`, and plans. It reads only. It answers a `PlannedSync`: the access, the directory and the plan, frozen down to its lists. Only `planAssets` makes one. A cast still typechecks, and what refuses a forged one is `carryOutSync`, which dies on anything else before it sends a request. So a plan cannot be carried out on another zone, and a list made by hand cannot reach a removal.
+- `carryOutSync(planned)` answers a `SyncOutcome` or fails with `SyncStopped`:
+  1. The uploads, 8 at a time. Each failure is kept and the others are tried, except three that every further request would meet too: `ZonePasswordRefused`, `StorageEndpointRefused` and `StorageRegionUnsupported` stop the rest, as `SyncStopped`.
+  2. Any failed upload: no second listing, nothing removed. The outcome's `failedUploads` says which, and its `unverified` is empty for that reason alone, since no listing was made.
+  3. The zone is listed again. An upload it does not show with its length and checksum is in `unverified`, and nothing is removed. A listing that fails is `SyncStopped`. A plan with nothing to upload makes no second listing.
+  4. The removals, 8 at a time, every one tried: `removed` for an answer of `true`, which nothing verifies, `alreadyGone` for `false`, `failedRemovals` for the rest.
+- **Nothing is removed from a zone until a listing shows every uploaded file there with its length and checksum.** Interrupted, the uploads under way are cut and nothing is removed.
+- A plan with nothing to upload goes straight to its removals. An empty or mistaken assets directory therefore removes everything the sync owns in the zone, up to the listing's bound. Nothing asks before that: the confirmation is the caller's.
+- `SyncStopped { cause, accepted }` is the use case's own failure: `cause` is the `StorageFailure` that stopped it, and `accepted` the uploads storage had accepted by then, in order of path. `accepted` is a lower bound, since uploads under way when the sync stops are interrupted and may have arrived. Uploads that had failed before the stop for another reason are not in it. Only an error table reads `cause`.
+
+**The adapters and the layers.**
+
+- `storageLayer(endpoint)` provides `StoredAssets` over the storage hosts and needs an `HttpClient`. `endpoint` is an effect that answers a `StorageEndpoint` or a `StorageEndpointRefused`; it is asked on first use and once per run (the kit's `settledOnce`), and a refusal is the failure of whichever operation asked, so the layer itself cannot fail. The address of a zone is chosen in one function, `baseFor(endpoint, region)`: it throws on an endpoint `storageEndpointFrom` did not make, then refuses a region that is not in the table whichever endpoint is in force, then answers the override's address or the table's.
+- The HTTP adapter (`storage/adapters/http-stored-assets.ts`) is the one source file of the workspace built on `@bunny.net/storage-client-effect` (its test and the test helper `testing/storage.ts` import it too, and a guard refuses a fourth), so that the client can be swapped for a published one there. A 404 on a listing of the root is `StorageRefused`; on a directory below, the directory is taken to hold nothing; on a removal it is `false`.
+- `localAssetsLayer` provides `LocalAssets` on the file system (`node:fs`). It needs no endpoint.
+
+**What is not known, and what follows from it.** The wire is the source of `@bunny.net/storage-sdk` 0.3.1; no session with a storage host was recorded.
+
+- A redirect carries the zone's password to the host it names, and a streamed upload answered 301, 302, 307 or 308 fails after the first host received the password and the whole file. Through the CLI's transport a 307 is `StorageUnreachable` with code `UNKNOWN`. The listing that verifies an upload is itself a request that follows redirects: it guards against an upload that was lost, not against a host that lies. The storage client's README has the measured rows.
+- The listed checksum is taken to be computed by the server from what it stored.
+- Whether the server folds names is not known. On a server that does not, renaming `Logo.png` to `logo.png` leaves both stored, and `keptForFolding` names the old one.
+- A local file where the zone has a directory of that name is planned as any other path: the file is uploaded and what is stored under the directory is removed. The reverse, a local directory where the zone has a file of that name, uploads what is under the directory and keeps the stored file (`keptAsDirectory`). What the server does in either case is not known; if an upload leaves nothing, the sync reports it in `unverified` on every run and removes nothing.
+- One stored name that is not a segment, in a directory the sync owns, fails every listing of that zone until it is removed by other means.
+- The open without following covers the last component of a path: a parent directory swapped for a link between the walk and the read is followed. Windows has no open without following, and the look at the name before each open is what it has.
+- Nothing was measured on Linux or on Windows.
+
 ## Making a project
 
 `bunny scripts init` makes a directory from a template. What it needs of the machine is three ports, each with a contract; none has an HTTP side, so each contract runs in memory and on its real adapter.
@@ -141,9 +223,12 @@ The same file declares the certificate request again, with the body of its 200 r
 - The in-memory adapters of one `memoryScripting` layer share one account (`MemoryStore`), so a write through one port is read through another, as with the ports of one API. The store holds the pull zones too: `memoryStore(account, zones)` makes one, and `memoryPullZoneHostnames(store)` gives the hostnames port over it (`memoryPullZones(store)` gives the same port as `.hostnames`, with its faults and its call log), so a script created with a pull zone has a zone that port reads.
 - `createFakeApi()` is a stateful fake of the bunny.net routes `bunny scripts` calls, as a plain request handler. The snapshots of the CLI and this package's contracts run against the same one. Its routes answer as recordings of the API did, and the CLI's conformance test holds them to it; a route still written from the OpenAPI spec would be listed in `FROM_SPEC`, which is empty since the pull-zone session was recorded on 2026-11-25, on staging and then production. Answers no session asked for are written by inference, and the handler's header lists them. It also serves `DELETE /pullzone/{id}`, which no command sends: the CLI's recorder uses it to remove the pull zone its own session creates.
 - The fake's answers are typed by the generated clients, Compute and Core. `testing/fake-api/wire.ts` derives what the fake holds from the generated schemas and names where it differs. Each success answer with a body is written against the schema of its operation and status, and `spec.test.ts` decodes every one of them with that schema, refusing unknown keys, over a session that reaches every route of the fake. No value disagrees today; one that did on purpose would be named there. This holds the fake to the spec: when a client upgrade changes a schema, the answer that no longer fits fails there. What holds the fake to the API is the conformance test in the CLI's snapshots. A key left out of an answer is not caught this way, since the spec makes every key optional; `fake-api.test.ts` holds each answer's content. Of a pull zone, a storage zone and a DNS zone the fake holds a few keys of the many the spec lists, each typed by the spec. Error answers are not typed (the spec leaves them open).
-- `scriptingOverFake(mount)` gives the ports of both contexts over that fake, through the real transport, in memory or over a loopback socket.
+- `scriptingOverFake(mount)` gives the ports of the scripting model and of pull zones over that fake, through the real transport, in memory or over a loopback socket, and the storage ports beside them. For storage the mounts differ in kind: `"in memory"` gives the in-memory `StoredAssets` over the fake storage host's store, with no listener and no HTTP adapter, and `"over a loopback socket"` starts a second listener and gives the HTTP adapter over it, its endpoint made by `storageEndpointFrom`. `LocalAssets` is the file-system adapter on both. The result's `storage` is the fake storage host.
+- `createFakeStorage()` is a stateful fake of a storage host, as a plain request handler with a request log and faults: the three routes the storage client sends, over the storage zones of the seeded account (`seedStorage()`). It accepts a zone's password and nothing else, the account's key included. It is written from the source of `@bunny.net/storage-sdk` 0.3.1 and tied to no recording, so `spec.test.ts` and the CLI's conformance test do not see it; `STORAGE_INFERENCES` lists what it does that the SDK's source does not say, and `fake-api/storage.test.ts` holds one test to each line.
+- `memoryStoredAssets(state, options)` gives `StoredAssets` over that fake's store as `.assets`, with its own faults, request log and `hold`. `foldsNames` makes it hold one file for all the names equal under `folded`, and `ignoresChecksum` makes it take a body that is not what its checksum says. `memoryLocalAssets(tree)` is `LocalAssets` over a `MemoryAssetTree`, this package's own file tree in memory, with links that are never followed and entries that are neither a file, a directory nor a link.
+- `testing/storage.ts` is the loopback helper of the storage tests: `guardedStorageHttp` (the CLI's transport behind a guard that fails a request whose first hop is not a loopback literal), `storageListener(fake)`, `storageEndpointAt(baseUrl)`, `guardedStoredAssets(endpoint)` and `storedAssetsOverListener(fake?)`. A test of the storage context that builds the HTTP adapter or the storage layer builds it through this file, and the boundary test fails one that does not.
 - `seededAccount()` is the account the fake starts with, written as the model reads it: its scripts, their releases and their statistics. `memoryScripting(account)` gives the scripting ports over an account held in memory.
 - `seededPullZones()` is the same for the pull zones the fake starts with, and `memoryPullZoneHostnames(zones)` is the pull-zone port over them.
 - The in-memory adapters are fixtures: they live under `testing/`, not `adapters/`.
 
-Each port has a `<port>.contract.ts` beside it, run by a `*.contract.test.ts` against the in-memory adapter and against the HTTP adapter on both mounts. The three project ports have no HTTP adapter: theirs run in memory and on the real adapter, as "Making a project" says.
+Each port has a `<port>.contract.ts` beside it, run by a `*.contract.test.ts` against the in-memory adapter and against the HTTP adapter on both mounts. The three project ports and `LocalAssets` have no HTTP adapter: theirs run in memory and on the real adapter, as "Making a project" says. `StoredAssets` has an HTTP adapter that does not speak to the API: its contract runs in memory and over the fake storage host's own listener, under the labels `"in memory"` and `"over the storage listener"`, and not over the fake API's mounts. The bounds of the two storage ports (`storedAssetsBounds`, `localAssetsBounds`) are tests beside the contracts and outside `defineContract`, run on each implementation with a timeout of their own.

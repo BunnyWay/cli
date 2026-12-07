@@ -272,6 +272,15 @@
         "@bunny.net/api-client-effect-core": "^1.4.202611231408",
         "@bunny.net/api-client-effect-runtime": "^1.2.2",
         "@bunny.net/effect-kit": "workspace:*",
+        "@bunny.net/storage-client-effect": "workspace:*",
+        "@effect/platform": "^0.97.1",
+        "effect": "^3",
+      },
+    },
+    "packages/storage-client-effect": {
+      "name": "@bunny.net/storage-client-effect",
+      "version": "0.0.0",
+      "dependencies": {
         "@effect/platform": "^0.97.1",
         "effect": "^3",
       },
@@ -529,6 +538,8 @@
     "@bunny.net/scriptable-dns-types": ["@bunny.net/scriptable-dns-types@workspace:packages/scriptable-dns-types"],
 
     "@bunny.net/scripting": ["@bunny.net/scripting@workspace:packages/scripting"],
+
+    "@bunny.net/storage-client-effect": ["@bunny.net/storage-client-effect@workspace:packages/storage-client-effect"],
 
     "@bunny.net/storage-sdk": ["@bunny.net/storage-sdk@0.3.1", "", { "dependencies": { "dotenv": "^16.4.7", "zod": "^3.24.2" } }, "sha512-nHD+e+CxYBcSoZERkxI/7Qir/kZaCfBTT+ULgZNUitNSyZ4mWD3DbTy+sHwVfRyc6wQ0XYD//6LImi2PU9JoWg=="],
 

@@ -3,8 +3,9 @@ import {
   type ClientOptions,
 } from "@bunny.net/api-client-effect-runtime";
 import type { HttpClient } from "@effect/platform";
-import { Effect, type Exit, Option, Ref } from "effect";
+import { Effect } from "effect";
 import type { ApiAccess } from "./access.ts";
+import { settledOnce } from "./settled-once.ts";
 
 /** What every generated client class offers: a way to build its service for one host. */
 export interface ClientFactory<Service> {
@@ -44,17 +45,6 @@ export const apiClient = <Service, E, R>(
       ),
       context,
     );
-    // Not `Effect.cached`: it keeps an interruption too, so a first use cut short by a timeout would fail every later one.
-    // Here an interrupted use never reaches the line that stores the result.
-    const settled = yield* Ref.make(Option.none<Exit.Exit<Service, E>>());
-    const one = yield* Effect.makeSemaphore(1);
-    return one.withPermits(1)(
-      Effect.flatMap(Ref.get(settled), (known) =>
-        Option.isSome(known)
-          ? known.value
-          : Effect.flatMap(Effect.exit(build), (exit) =>
-              Effect.zipRight(Ref.set(settled, Option.some(exit)), exit),
-            ),
-      ),
-    );
+    // Kept once it has settled, and nothing kept of a use that was interrupted: see `settledOnce`.
+    return yield* settledOnce(build);
   });
