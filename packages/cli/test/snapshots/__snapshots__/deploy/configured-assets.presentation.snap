@@ -1,0 +1,10 @@
+scenario: deploy/configured-assets
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc is not a valid scripts configuration (2 issues).
+- scripts: unknown key "pullZone" (not read by this version)
+- scripts: unknown key "assets" (not read by this version)
+
+--- end

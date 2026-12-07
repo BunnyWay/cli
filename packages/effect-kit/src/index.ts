@@ -19,6 +19,12 @@ export {
   type ProgressStep,
 } from "./host/progress.ts";
 export {
+  PROJECT_CONFIG_FILE,
+  ProjectConfig,
+  type ProjectConfigFile,
+  type ProjectConfigService,
+} from "./host/project-config.ts";
+export {
   isPlainFileName,
   PROJECT_STATE_DIRECTORY,
   ProjectDirectory,

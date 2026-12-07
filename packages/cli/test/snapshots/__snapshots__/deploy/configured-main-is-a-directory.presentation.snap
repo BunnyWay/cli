@@ -1,0 +1,9 @@
+scenario: deploy/configured-main-is-a-directory
+
+--- stdout
+
+--- stderr
+✖ scripts.main in bunny.jsonc names a directory: dist
+Name the built file.
+
+--- end

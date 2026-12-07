@@ -1,0 +1,8 @@
+scenario: deploy/id-flag-twice
+
+--- stdout
+{"error":"1001,1003 is not an Edge Script ID.","hint":"An ID is a positive whole number; `bunny scripts list` shows them."}
+
+--- stderr
+
+--- end

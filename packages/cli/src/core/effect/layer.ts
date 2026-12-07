@@ -2,6 +2,7 @@ import {
   EnvFile,
   ProcessRunner,
   Progress,
+  ProjectConfig,
   ProjectDirectory,
 } from "@bunny.net/effect-kit";
 import type { HttpClient } from "@effect/platform";
@@ -12,6 +13,7 @@ import { type ApiCredential, apiCredentialLayer } from "./credential.ts";
 import { liveEnvFile } from "./host/env-file.ts";
 import { liveProcessRunner } from "./host/process-runner.ts";
 import { liveProgress } from "./host/progress.ts";
+import { liveProjectConfig } from "./host/project-config.ts";
 import { liveProjectDirectory } from "./host/project-directory.ts";
 import { httpLayer } from "./http.ts";
 import type { Interactivity } from "./interactivity.ts";
@@ -21,12 +23,13 @@ import type { Prompt } from "./prompt.ts";
 
 /** The kit's host services, as this CLI provides them. */
 export const hostLayer: Layer.Layer<
-  ProjectDirectory | ProcessRunner | Progress | EnvFile
+  ProjectDirectory | ProjectConfig | ProcessRunner | Progress | EnvFile
 > = Layer.mergeAll(
   Layer.succeed(ProjectDirectory, liveProjectDirectory()),
   Layer.succeed(ProcessRunner, liveProcessRunner),
   Layer.succeed(Progress, liveProgress),
   Layer.succeed(EnvFile, liveEnvFile()),
+  Layer.succeed(ProjectConfig, liveProjectConfig()),
 );
 
 /** Everything the CLI's edge provides to any command family. */
@@ -36,6 +39,7 @@ export type EdgeServices =
   | Browser
   | Interactivity
   | ProjectDirectory
+  | ProjectConfig
   | ProcessRunner
   | Progress
   | EnvFile

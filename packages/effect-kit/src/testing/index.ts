@@ -11,6 +11,10 @@ export {
   progressContract,
 } from "../host/progress.contract.ts";
 export {
+  type ProjectConfigSubject,
+  projectConfigContract,
+} from "../host/project-config.contract.ts";
+export {
   type ProjectDirectorySubject,
   projectDirectoryContract,
 } from "../host/project-directory.contract.ts";
@@ -53,4 +57,9 @@ export {
   type RecordingProgress,
   recordingProgress,
 } from "./progress.ts";
+export {
+  type MemoryConfigFile,
+  type MemoryConfigHost,
+  memoryProjectConfig,
+} from "./project-config.ts";
 export { memoryProjectDirectory } from "./project-directory.ts";

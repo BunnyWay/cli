@@ -2,7 +2,7 @@
 
 > **Experimental**: the `bunny.jsonc` format is extremely experimental and can change at any time, including in patch releases.
 
-Shared Zod schemas, inferred types, JSON Schema, and API conversion functions for `bunny.jsonc`, the single bunny.net project config file. It holds an optional `app` block (Magic Containers) and an optional `sites` block (static sites); both are optional, so app-only, sites-only, and combined files all validate.
+Shared Zod schemas, inferred types, JSON Schema, and API conversion functions for `bunny.jsonc`, the single bunny.net project config file. It holds an optional `app` block (Magic Containers), an optional `sites` block (static sites) and an optional `scripts` block (Edge Scripts); all are optional, so a file with any of them validates.
 
 ## Installation
 
@@ -48,16 +48,19 @@ Zod schemas define the config structure. Types are inferred from schemas (single
 
 | Schema                  | Type              | Description                                            |
 | ----------------------- | ----------------- | ------------------------------------------------------ |
-| `BunnyConfigSchema`     | `BunnyConfig`     | The whole file; `app` and `sites` both optional        |
+| `BunnyConfigSchema`     | `BunnyConfig`     | The whole file; `app`, `sites`, `scripts` all optional |
 | `AppConfigSchema`       | `AppConfig`       | The `app` block: name, scaling, regions, containers    |
 | `SiteConfigSchema`      | `SiteConfig`      | The `sites` block: `name`, `dir`, `build`              |
+| `ScriptsConfigSchema`   | `ScriptsConfig`   | The `scripts` block, strict: `id`, `main`, `engine`    |
 | `BunnyAppConfigSchema`  | `BunnyAppConfig`  | `BunnyConfigSchema` narrowed to require an `app` block |
 | `ContainerConfigSchema` | `ContainerConfig` | Container: image, env, probes, etc.                    |
 | `EndpointConfigSchema`  | `EndpointConfig`  | CDN or Anycast endpoint                                |
 | `VolumeConfigSchema`    | `VolumeConfig`    | Persistent volume mount                                |
 | `ProbeConfigSchema`     | `ProbeConfig`     | Health check probe (http/tcp/grpc)                     |
 
-`BunnyConfigSchema` is the permissive root the generated JSON Schema is built from. `BunnyAppConfigSchema` is the same shape with `app` required, used by the apps commands and the API conversion functions.
+`BunnyConfigSchema` is the permissive root. It carries a `scripts` block without judging it, so the apps and sites commands keep the block when they save and cannot fail on it. `BunnyConfigDocumentSchema` is the root with the strict `scripts` block, and the generated JSON Schema is built from that one (`jsonSchemaText()`; a test compares it with `generated/schema.json`). `BunnyAppConfigSchema` is the root with `app` required, used by the apps commands and the API conversion functions.
+
+`decodeScriptsConfig(text)` reads the `scripts` block from the file's text: `none` when the file has no such block (nothing else of the file is judged then), the typed block, or a list of issues. An issue is a code, a path and what was expected, never a sentence that quotes the file; the caller words it. A file that does not parse whole is refused; `scripts`, `version` or a key inside the block written twice is an issue; and `version` must be one of `KNOWN_VERSIONS`.
 
 ```typescript
 import { BunnyConfigSchema, type BunnyConfig } from "@bunny.net/config";

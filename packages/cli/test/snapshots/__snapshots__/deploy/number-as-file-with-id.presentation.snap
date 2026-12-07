@@ -1,0 +1,8 @@
+scenario: deploy/number-as-file-with-id
+
+--- stdout
+
+--- stderr
+✖ File not found: 1001
+
+--- end

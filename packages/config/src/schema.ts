@@ -2,6 +2,9 @@ import { z } from "zod";
 
 export const CURRENT_VERSION = "2026-05-11";
 
+/** The versions of `bunny.jsonc` this CLI can read a `scripts` section under. */
+export const KNOWN_VERSIONS: ReadonlyArray<string> = [CURRENT_VERSION];
+
 const VersionSchema = z
   .string()
   .regex(
@@ -91,12 +94,33 @@ export const AppConfigSchema = z.object({
   containers: z.record(z.string(), ContainerConfigSchema),
 });
 
-// The whole `bunny.jsonc` file; every resource block is optional so app-only, sites-only, and combined files all validate.
+const DateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+// The runtime a script is written for. One kind today; nothing is sent to the API for it yet.
+export const ScriptsEngineSchema = z.strictObject({
+  kind: z.literal("bunny-deno"),
+  compatibilityDate: DateSchema.optional(),
+});
+
+// The `scripts` block (`bunny scripts`), strict: `id` is the Edge Script `deploy` deploys to, `main` the built file it uploads. A key lands with the command that acts on it, so an unknown key is refused.
+export const ScriptsConfigSchema = z.strictObject({
+  id: z.number().int().positive().optional(),
+  main: z.string().min(1).optional(),
+  engine: ScriptsEngineSchema.optional(),
+});
+
+// The whole `bunny.jsonc` file; every resource block is optional so app-only, sites-only, and combined files all validate. `scripts` is carried and never judged here: the apps and sites commands keep the section when they save and cannot fail on it. `decodeScriptsConfig` applies the strict schema.
 export const BunnyConfigSchema = z.object({
   $schema: z.string().optional(),
   version: VersionSchema,
   app: AppConfigSchema.optional(),
   sites: SiteConfigSchema.optional(),
+  scripts: z.unknown().optional(),
+});
+
+// The file as an editor should see it: the root, with the strict `scripts` block. The JSON Schema is generated from this one.
+export const BunnyConfigDocumentSchema = BunnyConfigSchema.extend({
+  scripts: ScriptsConfigSchema.optional(),
 });
 
 // `BunnyConfigSchema` narrowed to require the `app` block; used by the apps commands and API conversion.
@@ -108,6 +132,7 @@ export type BunnyConfig = z.infer<typeof BunnyConfigSchema>;
 export type AppConfig = z.infer<typeof AppConfigSchema>;
 export type BunnyAppConfig = z.infer<typeof BunnyAppConfigSchema>;
 export type SiteConfig = z.infer<typeof SiteConfigSchema>;
+export type ScriptsConfig = z.infer<typeof ScriptsConfigSchema>;
 export type ContainerConfig = z.infer<typeof ContainerConfigSchema>;
 export type EndpointConfig = z.infer<typeof EndpointConfigSchema>;
 export type VolumeConfig = z.infer<typeof VolumeConfigSchema>;

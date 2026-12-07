@@ -8,7 +8,7 @@ Manage Edge Scripts.
 Commands:
   bunny scripts create [name]       Create a new Edge Script on bunny.net.
   bunny scripts delete [id]         Delete an Edge Script.         [aliases: rm]
-  bunny scripts deploy <file> [id]  Deploy code to an Edge Script.
+  bunny scripts deploy [file] [id]  Deploy code to an Edge Script.
   bunny scripts deployments         Manage Edge Script deployments.
   bunny scripts docs                Open Edge Scripts documentation in the
                                     browser.

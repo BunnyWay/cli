@@ -1,0 +1,30 @@
+scenario: deploy/configured-in-parent-both-arguments
+harness: spawned
+argv: scripts deploy ../../dist/index.js 1003
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  POST /compute/script/1003/code
+    body: {"Code":"export default { fetch() {} };\n"}
+  POST /compute/script/1003/publish
+    body: {}
+reads, as a set:
+  GET /compute/script/1003
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": { "id": 1001, "main": "dist/index.js" }
+      | }
+      | 
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 
+  src/deep/keep 644
+      | 

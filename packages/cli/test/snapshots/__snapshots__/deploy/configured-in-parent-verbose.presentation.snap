@@ -1,0 +1,27 @@
+scenario: deploy/configured-in-parent-verbose
+
+--- stdout
+{
+  "Id": 1001,
+  "File": "../../dist/index.js",
+  "Published": true
+}
+
+--- stderr
+ℹ Using ../../bunny.jsonc (script 1001)
+[debug] Configuration: ../../bunny.jsonc
+[debug] API key loaded from BUNNYNET_API_KEY
+[debug] → POST <API>/compute/script/1001/code
+[debug] → Body: {
+  "Code": "[redacted]"
+}
+[debug] ← 204 No Content
+[debug] ← Body (no content-type): 
+✓ Code uploaded.
+[debug] → POST <API>/compute/script/1001/publish
+[debug] → Body: {}
+[debug] ← 204 No Content
+[debug] ← Body (no content-type): 
+✓ Deployment published.
+
+--- end

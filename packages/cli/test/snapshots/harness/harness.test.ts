@@ -276,6 +276,37 @@ describe("in-process harness", () => {
     expect(run.result.exitCode).toBe(1);
   });
 
+  test("a sandbox refuses to exist below a bunny.jsonc, which would decide every scenario; the control is the same directory without one", async () => {
+    const { createSandbox, configAbove } = await import("./sandbox.ts");
+    const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import(
+      "node:fs"
+    );
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const above = mkdtempSync(join(tmpdir(), "bunny-harness-above-"));
+    const base = join(above, "deep", "tmp");
+    mkdirSync(base, { recursive: true });
+    try {
+      // Control: nothing above, the sandbox is made.
+      expect(configAbove(base)).toBeUndefined();
+      createSandbox({}, "http://127.0.0.1:1", base).cleanup();
+
+      // A file two directories up, as a developer's home might hold one.
+      writeFileSync(join(above, "bunny.jsonc"), '{ "scripts": {} }');
+      expect(() => createSandbox({}, "http://127.0.0.1:1", base)).toThrow(
+        /bunny\.jsonc is above the sandboxes/,
+      );
+      // A directory of that name counts too: the command would fail on it.
+      rmSync(join(above, "bunny.jsonc"));
+      mkdirSync(join(above, "deep", "bunny.jsonc"));
+      expect(() => createSandbox({}, "http://127.0.0.1:1", base)).toThrow(
+        /bunny\.jsonc is above the sandboxes/,
+      );
+    } finally {
+      rmSync(above, { recursive: true, force: true });
+    }
+  });
+
   test("a child gets the environment the CLI gives it, so a stripped key is seen as stripped", async () => {
     const { createSandbox } = await import("./sandbox.ts");
     const { sandboxedSpawn } = await import("./run.ts");

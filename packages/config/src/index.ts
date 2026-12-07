@@ -8,6 +8,7 @@ export {
   configToPatchRequest,
   type RegistryMap,
 } from "./convert.ts";
+export { jsonSchemaText } from "./json-schema.ts";
 // Utilities
 export { parseImageRef } from "./parse-image-ref.ts";
 // Types
@@ -19,19 +20,29 @@ export type {
   EndpointConfig,
   ProbeConfig,
   RegionsConfig,
+  ScriptsConfig,
   SiteConfig,
   VolumeConfig,
 } from "./schema.ts";
 export {
   AppConfigSchema,
   BunnyAppConfigSchema,
+  BunnyConfigDocumentSchema,
   BunnyConfigSchema,
   ContainerConfigSchema,
   CURRENT_VERSION,
   EndpointConfigSchema,
+  KNOWN_VERSIONS,
   normalizeRegions,
   ProbeConfigSchema,
   RegionsConfigSchema,
+  ScriptsConfigSchema,
+  ScriptsEngineSchema,
   SiteConfigSchema,
   VolumeConfigSchema,
 } from "./schema.ts";
+export {
+  decodeScriptsConfig,
+  type ScriptsConfigDecoded,
+  type ScriptsConfigIssue,
+} from "./scripts-config.ts";

@@ -289,6 +289,36 @@
         }
       },
       "additionalProperties": false
+    },
+    "scripts": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "main": {
+          "type": "string",
+          "minLength": 1
+        },
+        "engine": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "bunny-deno"
+            },
+            "compatibilityDate": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            }
+          },
+          "required": ["kind"],
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     }
   },
   "required": ["version"],

@@ -1,0 +1,8 @@
+scenario: deploy/configured-typed-file-missing
+
+--- stdout
+
+--- stderr
+✖ File not found: dist/absent.js
+
+--- end

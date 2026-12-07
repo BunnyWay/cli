@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  ALLOWED_CONFIG_KEYS,
   ALLOWED_HOSTNAMES,
   isReservedDomain,
   renderFinding,
@@ -151,6 +152,7 @@ describe("the scan lets through what records legitimately hold", () => {
     ],
     ["an e-mail on a reserved domain", "dana@example.com lee@mail.example.org"],
     ["the CLI's own hostnames", ALLOWED_HOSTNAMES.join(" ")],
+    ["the configuration's key paths", ALLOWED_CONFIG_KEYS.join(" ")],
     [
       "file names",
       ".bunny/script.json dist/worker.js bunny.jsonc index.ts README.md",
@@ -198,6 +200,19 @@ describe("the scan lets through what records legitimately hold", () => {
       expect(scanText(text)).toEqual([]);
     });
   }
+});
+
+describe("configuration key paths", () => {
+  test("are exact: a dotted token that only starts like one is still a hostname", () => {
+    for (const text of [
+      dotted("scripts", "other"),
+      dotted("scripts", "id", "io"),
+      dotted("scripts", "main", "example-cdn", "net"),
+      dotted("my", "scripts", "id"),
+    ]) {
+      expect([text, patternsIn(text)]).toEqual([text, ["hostname"]]);
+    }
+  });
 });
 
 describe("reserved domains", () => {

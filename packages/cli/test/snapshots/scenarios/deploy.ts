@@ -4,13 +4,36 @@ import {
   fault,
   GAMMA,
   LINKED_ALPHA,
+  linkedTo,
   MISSING,
   spawned,
 } from "./helpers.ts";
 
 const BUILD = { "dist/index.js": "export default { fetch() {} };\n" };
 
-export const deployScenarios = [
+/** A `bunny.jsonc` whose `scripts` section is `scripts`, as JSON text. */
+const config = (scripts: string, version = '"version": "2026-05-11",') =>
+  `{\n  ${version}\n  "scripts": ${scripts}\n}\n`;
+const CONFIGURED = {
+  "bunny.jsonc": config(`{ "id": ${IDS.alpha}, "main": "dist/index.js" }`),
+};
+// A link to another script than the configuration's: beside a configuration it is never read.
+const LINKED_GAMMA_TOO = linkedTo(IDS.gamma, "gamma-bare");
+
+/** Recorded on the command as it was before it read `bunny.jsonc`, and moved by that change (D30). */
+const MOVED_BY_CONFIGURATION: ReadonlySet<string> = new Set([
+  "deploy/no-file-unlinked",
+  "deploy/no-file-linked",
+  "deploy/id-flag-no-file",
+  "deploy/file-flag-alone",
+  "deploy/empty-file-linked",
+  "deploy/empty-file-with-id",
+  "deploy/config-truncated",
+  "deploy/config-root-not-an-object",
+  "deploy/config-is-a-directory",
+]);
+
+const scenarios = [
   spawned(
     "deploy/publish",
     `scripts deploy dist/index.js ${ALPHA}`,
@@ -120,4 +143,542 @@ export const deployScenarios = [
       }),
     },
   ),
+  // Recorded on the command as it was before `bunny.jsonc` was read, so that what moved is seen against it.
+  spawned(
+    "deploy/no-file-unlinked",
+    "scripts deploy",
+    "No file, no configuration, no link.",
+  ),
+  spawned(
+    "deploy/no-file-linked",
+    "scripts deploy --output json",
+    "No file and no configuration, in a linked directory.",
+    { files: LINKED_ALPHA },
+  ),
+  spawned(
+    "deploy/number-as-file",
+    `scripts deploy ${ALPHA}`,
+    "One positional is the file, whatever it looks like.",
+  ),
+  spawned(
+    "deploy/id-flag-no-file",
+    `scripts deploy --id ${ALPHA}`,
+    "`--id` is the positional `id` to the parser: an id and no file.",
+    { files: BUILD },
+  ),
+  spawned(
+    "deploy/id-flag-with-file",
+    `scripts deploy dist/index.js --id ${ALPHA} --output json`,
+    "`--id` beside a file names the script.",
+    { files: BUILD },
+  ),
+  spawned(
+    "deploy/id-positional-and-flag",
+    `scripts deploy dist/index.js ${ALPHA} --id ${GAMMA} --output json`,
+    "A positional id and `--id`: what the parser keeps.",
+    { files: BUILD },
+  ),
+  spawned(
+    "deploy/id-flag-twice",
+    `scripts deploy dist/index.js --id ${ALPHA} --id ${GAMMA} --output json`,
+    "`--id` twice.",
+    { files: BUILD },
+  ),
+  spawned(
+    "deploy/file-flag",
+    `scripts deploy --file dist/index.js ${ALPHA} --output json`,
+    "`--file` in place of the positional; the positional that follows is read as the file.",
+    { files: BUILD },
+  ),
+  spawned(
+    "deploy/file-flag-alone",
+    "scripts deploy --file dist/index.js --output json",
+    "`--file` and nothing else, in a linked directory.",
+    { files: { ...BUILD, ...LINKED_ALPHA } },
+  ),
+  spawned(
+    "deploy/file-positional-and-flag",
+    `scripts deploy dist/index.js --file dist/other.js --id ${ALPHA} --output json`,
+    "A positional file and `--file`: the positional is kept.",
+    { files: BUILD },
+  ),
+  spawned(
+    "deploy/file-flag-negated",
+    `scripts deploy dist/index.js --no-file --id ${ALPHA} --output json`,
+    "`--no-file` beside a positional file.",
+    { files: BUILD },
+  ),
+  spawned(
+    "deploy/file-flag-bare",
+    `scripts deploy dist/index.js --id ${ALPHA} --output json --file`,
+    "A bare `--file` beside a positional file.",
+    { files: BUILD },
+  ),
+  spawned(
+    "deploy/empty-file-linked",
+    ["scripts", "deploy", "", "--output", "json"],
+    "An empty file argument in a linked directory.",
+    { files: LINKED_ALPHA },
+  ),
+  spawned(
+    "deploy/empty-file-with-id",
+    ["scripts", "deploy", "", ALPHA, "--output", "json"],
+    "An empty file argument beside an id.",
+  ),
+  // A `bunny.jsonc` without a `scripts` section beside a file argument: the link decides.
+  spawned(
+    "deploy/config-sites-only",
+    "scripts deploy dist/index.js --output json",
+    "A `bunny.jsonc` with `sites` only and no `version`: not a scripts configuration; the linked script is deployed.",
+    {
+      files: {
+        ...BUILD,
+        ...LINKED_ALPHA,
+        "bunny.jsonc": '{\n  // a site\n  "sites": {}\n}\n',
+      },
+    },
+  ),
+  spawned(
+    "deploy/config-trailing-comma",
+    "scripts deploy dist/index.js --output json",
+    "A trailing comma in `bunny.jsonc` is not a broken file.",
+    {
+      files: {
+        ...BUILD,
+        ...LINKED_ALPHA,
+        "bunny.jsonc": '{\n  "sites": {},\n}\n',
+      },
+    },
+  ),
+  spawned(
+    "deploy/config-byte-order-mark",
+    "scripts deploy dist/index.js --output json",
+    "A byte-order mark at the head of `bunny.jsonc` is not a broken file.",
+    {
+      files: {
+        ...BUILD,
+        ...LINKED_ALPHA,
+        "bunny.jsonc": '\uFEFF{ "sites": {} }\n',
+      },
+    },
+  ),
+  spawned(
+    "deploy/config-empty",
+    "scripts deploy dist/index.js --output json",
+    "An empty `bunny.jsonc` has no `scripts` section.",
+    { files: { ...BUILD, ...LINKED_ALPHA, "bunny.jsonc": "" } },
+  ),
+  spawned(
+    "deploy/config-truncated",
+    "scripts deploy dist/index.js --output json",
+    "A `bunny.jsonc` cut short beside a file argument.",
+    {
+      files: {
+        ...BUILD,
+        ...LINKED_ALPHA,
+        "bunny.jsonc": '{\n  "scripts": {\n    "main": "dist/index.js"',
+      },
+    },
+  ),
+  spawned(
+    "deploy/config-root-not-an-object",
+    "scripts deploy dist/index.js --output json",
+    "A `bunny.jsonc` whose root is a list beside a file argument.",
+    { files: { ...BUILD, ...LINKED_ALPHA, "bunny.jsonc": "[1, 2]\n" } },
+  ),
+  spawned(
+    "deploy/config-is-a-directory",
+    "scripts deploy dist/index.js --output json",
+    "`bunny.jsonc` is a directory beside a file argument: it is there and cannot be read.",
+    {
+      files: { ...BUILD, ...LINKED_ALPHA, "bunny.jsonc/inside": "" },
+    },
+  ),
+  // A `bunny.jsonc` with a `scripts` section: the configuration decides, and nothing under `.bunny/` is read.
+  spawned(
+    "deploy/configured",
+    "scripts deploy",
+    "The script and the file both come from `bunny.jsonc`.",
+    { files: { ...BUILD, ...CONFIGURED } },
+  ),
+  spawned(
+    "deploy/configured-json",
+    "scripts deploy --output json",
+    "The same under JSON: `File` is the path as it would have been typed.",
+    { files: { ...BUILD, ...CONFIGURED } },
+  ),
+  spawned(
+    "deploy/configured-ignores-link",
+    "scripts deploy --output json",
+    "A link file naming another script is not read: the configuration's script is deployed.",
+    { files: { ...BUILD, ...CONFIGURED, ...LINKED_GAMMA_TOO } },
+  ),
+  spawned(
+    "deploy/configured-link-unreadable",
+    "scripts deploy --output json",
+    "A link file that would fail any read does not fail the deploy: it is not read. Its control is `show/link-file-is-a-directory`.",
+    {
+      files: { ...BUILD, ...CONFIGURED, ".bunny/script.json/inside": "" },
+    },
+  ),
+  spawned(
+    "deploy/configured-file-argument",
+    "scripts deploy dist/other.js --output json",
+    "The file argument wins over `scripts.main`.",
+    {
+      files: {
+        ...BUILD,
+        ...CONFIGURED,
+        "dist/other.js": "export default {};\n",
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-id-argument",
+    `scripts deploy dist/index.js ${GAMMA} --output json`,
+    "The id argument wins over `scripts.id`.",
+    { files: { ...BUILD, ...CONFIGURED } },
+  ),
+  spawned(
+    "deploy/configured-id-flag",
+    `scripts deploy --id ${GAMMA} --output json`,
+    "`--id` with the file from `scripts.main`.",
+    { files: { ...BUILD, ...CONFIGURED } },
+  ),
+  spawned(
+    "deploy/configured-empty-file",
+    ["scripts", "deploy", "", "--output", "json"],
+    "An empty file argument is no file: `scripts.main` is deployed.",
+    { files: { ...BUILD, ...CONFIGURED } },
+  ),
+  spawned(
+    "deploy/configured-no-id",
+    "scripts deploy",
+    "No `scripts.id` and no id given: an error naming both. The link, which names a script, is not used.",
+    {
+      files: {
+        ...BUILD,
+        ...LINKED_ALPHA,
+        "bunny.jsonc": config('{ "main": "dist/index.js" }'),
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-no-main",
+    "scripts deploy --output json",
+    "No `scripts.main` and no file given.",
+    { files: { ...BUILD, "bunny.jsonc": config(`{ "id": ${IDS.alpha} }`) } },
+  ),
+  spawned(
+    "deploy/configured-main-missing-file",
+    "scripts deploy",
+    "`scripts.main` names a file that is not there.",
+    { files: CONFIGURED },
+  ),
+  spawned(
+    "deploy/configured-in-parent",
+    "scripts deploy",
+    "The configuration is found in a directory above: one line on stderr names it and the script it selects, and `main` is relative to it.",
+    {
+      files: { ...BUILD, ...CONFIGURED, "src/deep/keep": "" },
+      cwd: "src/deep",
+    },
+  ),
+  spawned(
+    "deploy/configured-in-parent-verbose",
+    "scripts deploy --verbose --output json",
+    "The same under JSON and `--verbose`: the line and the path are on stderr.",
+    {
+      files: { ...BUILD, ...CONFIGURED, "src/deep/keep": "" },
+      cwd: "src/deep",
+    },
+  ),
+  spawned(
+    "deploy/configured-in-parent-both-arguments",
+    `scripts deploy ../../dist/index.js ${GAMMA}`,
+    "With both arguments the configuration decides nothing, and is still named: the line follows the mode.",
+    {
+      files: { ...BUILD, ...CONFIGURED, "src/deep/keep": "" },
+      cwd: "src/deep",
+    },
+  ),
+  spawned(
+    "deploy/configured-nearest-without-section",
+    "scripts deploy dist/index.js --output json",
+    "The nearest `bunny.jsonc` has no `scripts` section: the one above, which has, is not looked for; the linked script is deployed.",
+    {
+      files: {
+        ...CONFIGURED,
+        "app/bunny.jsonc": '{ "sites": {} }\n',
+        "app/dist/index.js": "export default {};\n",
+        "app/.bunny/script.json": JSON.stringify({ id: IDS.gamma }),
+      },
+      cwd: "app",
+    },
+  ),
+  spawned(
+    "deploy/configured-invalid",
+    "scripts deploy dist/index.js",
+    "An invalid section fails the deploy even with a file argument: one error, the issues as lines of the hint.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(
+          '{ "id": "1001", "main": 7, "engine": { "kind": "node" } }',
+        ),
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-invalid-json",
+    `scripts deploy dist/index.js ${ALPHA} --output json`,
+    "The same under JSON, with both arguments: `error` and `hint`, no `status`, no `validationErrors`.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(
+          '{ "id": "1001", "main": 7, "engine": { "kind": "node" } }',
+        ),
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-unknown-key",
+    "scripts deploy",
+    "A key the section does not have, its name printed with its control characters escaped.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(
+          `{ "id": ${IDS.alpha}, "ma\\u001b[2Kin\\nError: forged": "dist/index.js" }`,
+        ),
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-assets",
+    "scripts deploy",
+    "`assets` and `pullZone` are keys of a later version: refused, and said to be not read by this version.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(
+          `{ "id": ${IDS.alpha}, "main": "dist/index.js", "pullZone": "my-script", "assets": { "directory": "./public" } }`,
+        ),
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-main-leaves-project",
+    "scripts deploy dist/index.js",
+    "A `main` that leaves the project is an invalid configuration, also when the file argument wins.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(
+          `{ "id": ${IDS.alpha}, "main": "../outside.js" }`,
+        ),
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-main-backslash",
+    "scripts deploy",
+    "A backslash in `main`: refused, and told to write a slash.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(
+          `{ "id": ${IDS.alpha}, "main": "dist\\\\index.js" }`,
+        ),
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-no-version",
+    "scripts deploy",
+    "A `scripts` section in a file with no `version`.",
+    {
+      files: { ...BUILD, "bunny.jsonc": config(`{ "id": ${IDS.alpha} }`, "") },
+    },
+  ),
+  spawned(
+    "deploy/configured-unknown-version",
+    "scripts deploy",
+    "A `version` this CLI does not know; the file's own value is not printed.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(
+          `{ "id": ${IDS.alpha} }`,
+          '"version": "2031-01-01",',
+        ),
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-section-twice",
+    "scripts deploy",
+    "The section written twice: refused, where the parser would keep the last and say nothing.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": `{ "version": "2026-05-11", "scripts": { "id": ${IDS.gamma} }, "scripts": { "id": ${IDS.alpha}, "main": "dist/index.js" } }\n`,
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-section-null",
+    "scripts deploy dist/index.js",
+    "A `scripts` that is `null` is a section, and an invalid one.",
+    { files: { ...BUILD, ...LINKED_ALPHA, "bunny.jsonc": config("null") } },
+  ),
+  spawned(
+    "deploy/configured-invalid-id-first",
+    "scripts deploy dist/index.js 0",
+    "Order of checks, first: the id argument, before the configuration is looked for.",
+    { files: { ...BUILD, "bunny.jsonc": config("null") }, auth: "none" },
+  ),
+  spawned(
+    "deploy/configured-file-flag-twice-first",
+    "scripts deploy --file a.js --file b.js",
+    "`--file` twice is refused before the configuration is looked for.",
+    { files: { ...BUILD, "bunny.jsonc": config("null") }, auth: "none" },
+  ),
+  spawned(
+    "deploy/configured-invalid-logged-out",
+    "scripts deploy",
+    "Order of checks, second: the configuration, before the script and the login.",
+    { files: { "bunny.jsonc": config("null") }, auth: "none" },
+  ),
+  spawned(
+    "deploy/configured-no-id-logged-out",
+    "scripts deploy",
+    "Order of checks, third: the script, before the file.",
+    {
+      files: { "bunny.jsonc": config('{ "main": "dist/absent.js" }') },
+      auth: "none",
+    },
+  ),
+  spawned(
+    "deploy/configured-missing-file-logged-out",
+    "scripts deploy",
+    "Order of checks, fourth: the file, before the login.",
+    { files: CONFIGURED, auth: "none" },
+  ),
+  spawned(
+    "deploy/configured-logged-out",
+    "scripts deploy",
+    "Order of checks, last: the login; no request is sent. The configuration in a parent directory is named before it.",
+    {
+      files: { ...BUILD, ...CONFIGURED, "src/keep": "" },
+      cwd: "src",
+      auth: "none",
+    },
+  ),
+  spawned(
+    "deploy/configured-main-is-a-directory",
+    "scripts deploy",
+    "`scripts.main` names a directory: an error that names the key, exit 1. A directory typed as the argument is still refused when it is read.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(`{ "id": ${IDS.alpha}, "main": "dist" }`),
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-main-is-a-directory-json",
+    "scripts deploy --output json",
+    "The same under JSON.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(`{ "id": ${IDS.alpha}, "main": "dist" }`),
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-numeric-main",
+    "scripts deploy",
+    "A `scripts.main` that is a whole number and is not there: no hint naming `--id`, which is for a number that was typed; the hint says where the name came from.",
+    {
+      files: {
+        "bunny.jsonc": config(`{ "id": ${IDS.alpha}, "main": "1001" }`),
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-unknown-key-twice",
+    "scripts deploy",
+    "An unknown key written twice is named; it is not the section written twice.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(`{ "id": ${IDS.alpha}, "x": 1, "x": 2 }`),
+      },
+    },
+  ),
+  spawned(
+    "deploy/configured-many-issues",
+    "scripts deploy",
+    "More issues than are listed: the first twenty, and how many more.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(
+          `{ ${Array.from({ length: 25 }, (_, n) => `"k${n}": 0`).join(", ")} }`,
+        ),
+      },
+    },
+  ),
+  spawned(
+    "deploy/config-single-quotes",
+    "scripts deploy dist/index.js --output json",
+    "A `bunny.jsonc` with no `scripts` section that does not parse: the file cannot be used, and is not called a scripts configuration.",
+    {
+      files: { ...BUILD, ...LINKED_ALPHA, "bunny.jsonc": "{ 'sites': {} }\n" },
+    },
+  ),
+  spawned(
+    "deploy/config-above-unreadable",
+    "scripts deploy dist/index.js",
+    "An unreadable `bunny.jsonc` in a directory above: the path printed leads up to it.",
+    {
+      files: {
+        "bunny.jsonc/inside": "",
+        "app/dist/index.js": "export default {};\n",
+      },
+      cwd: "app",
+    },
+  ),
+  spawned(
+    "deploy/configured-typed-file-missing",
+    "scripts deploy dist/absent.js",
+    "A typed file that is not there, beside a configuration: the file was not named by `scripts.main`, and the error does not say it was.",
+    { files: { ...BUILD, ...CONFIGURED } },
+  ),
+  spawned(
+    "deploy/configured-typed-directory",
+    "scripts deploy dist --output json",
+    "A typed directory beside a configuration is refused when it is read, as without one: exit 2.",
+    { files: { ...BUILD, ...CONFIGURED } },
+  ),
+  spawned(
+    "deploy/number-as-file-with-id",
+    `scripts deploy ${ALPHA} --id ${ALPHA}`,
+    "A file argument that is a whole number beside an id: no hint, an id was given.",
+  ),
+  spawned(
+    "deploy/configured-number-as-file",
+    `scripts deploy ${GAMMA}`,
+    "One positional is the file, also beside a configuration: it is not there, and the hint names `--id`.",
+    { files: { ...BUILD, ...CONFIGURED } },
+  ),
 ];
+
+export const deployScenarios = scenarios.map((scenario) =>
+  MOVED_BY_CONFIGURATION.has(scenario.id)
+    ? { ...scenario, declared: [...(scenario.declared ?? []), "D30"] }
+    : scenario,
+);

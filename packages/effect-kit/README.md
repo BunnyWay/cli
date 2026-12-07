@@ -41,8 +41,9 @@ Host services, as `Context.Tag`s with typed failures. Each has a contract.
 | `ProcessRunner`    | Runs a command from an argument array, without the host's credentials, killed if its fiber is interrupted |
 | `Progress`         | Shows a labelled step until its scope closes                                                              |
 | `EnvFile`          | Finds a dotenv file and returns its entries                                                               |
+| `ProjectConfig`    | Finds the nearest `bunny.jsonc` upward and returns its text and its path; says where the search starts    |
 
-`ProjectDirectory.write` fails with `UnsafeProjectPath` when a symbolic link would take the write out of the project, or when the name given is not one file name. `read`, `write` and `remove` fail with `ProjectFileUnavailable` when the system refuses the file: a directory in its place, no permission, or a link to itself. A file where the state directory should be fails a `write` the same way, and is an absence for `read` and `remove`. The failure carries the path, the operation and the system's code, never its message. A file that does not exist is still an absence, not a failure. `serialiseEnvEntries` gives the text of a dotenv file; writing it is the job of whoever owns the destination. The live implementations are the host's: this package uses no `Bun` API outside `testing`.
+`ProjectDirectory.write` fails with `UnsafeProjectPath` when a symbolic link would take the write out of the project, or when the name given is not one file name. `read`, `write` and `remove` fail with `ProjectFileUnavailable` when the system refuses the file: a directory in its place, no permission, or a link to itself. A file where the state directory should be fails a `write` the same way, and is an absence for `read` and `remove`. The failure carries the path, the operation and the system's code, never its message. A file that does not exist is still an absence, not a failure. `ProjectConfig.read` knows no section of the file and parses nothing. The nearest `bunny.jsonc` that is there and cannot be read fails with `ProjectFileUnavailable` and is never passed over for one further up; who the file belongs to is not asked. `directory` is where the search starts. `serialiseEnvEntries` gives the text of a dotenv file; writing it is the job of whoever owns the destination. The live implementations are the host's: this package uses no `Bun` API outside `testing`.
 
 ## `@bunny.net/effect-kit/testing`
 
@@ -60,6 +61,6 @@ effectTest("reads a widget", () =>
 - `effectTest(name, () => effect)` is `test` for an effect. A failure and a defect both fail the test; flip the effect to assert on an expected failure. `effectTest.clocked` runs under `TestClock`.
 - `defineContract(port, cases)` states a port's behaviour once, and `runContract(contract, implementations)` runs it against each implementation, with a fresh subject per case.
 - `fakeApi(handler)` mounts one `(Request) => Response` handler two ways, `inMemory` and `served` (a loopback socket), both behind `bunnyHttpClient`.
-- In-memory host services: `memoryProjectDirectory`, `memoryProcessRunner`, `memoryEnvFile`, `recordingProgress`, and `MemoryFiles`, a file tree with symbolic links.
+- In-memory host services: `memoryProjectDirectory`, `memoryProcessRunner`, `memoryEnvFile`, `memoryProjectConfig`, `recordingProgress`, and `MemoryFiles`, a file tree with symbolic links.
 - The host services' contracts (`projectDirectoryContract` and the others), for a host to run against its live implementations.
 - `ExampleApi` and `exampleFake`: a small client built on the same runtime as the generated ones, and its stateful fake, for testing what is built on clients without a generated package.

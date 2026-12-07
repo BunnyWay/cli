@@ -1,0 +1,13 @@
+scenario: deploy/no-file-unlinked
+harness: spawned
+argv: scripts deploy
+declared changes: D30
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files: (none)

@@ -325,6 +325,36 @@ const kitRule = (file: SourceFile): ReadonlyArray<string> => {
   return found;
 };
 
+const SCHEMA_LIBRARIES = /^(zod|@bunny\.net\/config)(\/|$)/;
+
+/**
+ * Zod stops at the command. A family's package and the kit decode with
+ * Effect `Schema`; a configuration is decoded by `@bunny.net/config` at the
+ * CLI's edge and handed to the package as the package's own values. A
+ * type-only import is refused too: a Zod type in a port's signature is the
+ * library in the model. Read from the source text with its comments taken
+ * out, since transpiling drops a type-only import. What that reading does
+ * not see: a dynamic import whose specifier is a template literal or is
+ * computed, and an import that follows a `/*` written inside a string on
+ * an earlier line, which is taken for a comment's opening.
+ */
+const schemaLibraryRule = (file: SourceFile): ReadonlyArray<string> => {
+  const specifiers = [
+    // The source with its comments taken out, not the transpiled code: transpiling drops a type-only import, which is refused here.
+    ...file.source
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "")
+      .matchAll(
+        /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["']([^"']+)["']/g,
+      ),
+  ].map((match) => match[1] ?? "");
+  return specifiers
+    .filter((module) => SCHEMA_LIBRARIES.test(module))
+    .map(
+      (module) => `${file.path}: imports ${module}; Zod stops at the command`,
+    );
+};
+
 const scriptingLayer = (
   path: string,
 ): { module: string; layer: string } | undefined => {
@@ -948,6 +978,12 @@ describe("the tree", () => {
     expect(files.flatMap(scriptingRule)).toEqual([]);
   });
 
+  test("neither the kit nor the scripting package imports Zod or the configuration package, tests included", () => {
+    const files = [...filesUnder(KIT_SRC), ...filesUnder(SCRIPTING_SRC)];
+    expect(files.length).toBeGreaterThan(30);
+    expect(files.flatMap(schemaLibraryRule)).toEqual([]);
+  });
+
   test("each host service's contract is run in memory by the kit and against the live implementation by the CLI", () => {
     const contracts = filesUnder(`${KIT_SRC}/host`).filter((file) =>
       file.path.endsWith(".contract.ts"),
@@ -1486,6 +1522,67 @@ describe("kitRule", () => {
     ],
   ])("fails %s", (source, expected) => {
     expect(kitRule(host(source)).join("\n")).toContain(expected);
+  });
+});
+
+describe("schemaLibraryRule", () => {
+  const homes = [
+    ["the kit", `${KIT_SRC}/host/thing.ts`],
+    ["the scripting package", `${SCRIPTING_SRC}/project/adapters/thing.ts`],
+    [
+      "a test of the scripting package",
+      `${SCRIPTING_SRC}/project/domain/thing.test.ts`,
+    ],
+  ] as const;
+
+  test.each(
+    homes,
+  )("passes a file of %s on effect, with Zod named only in prose", (_name, path) => {
+    expect(
+      schemaLibraryRule(
+        planted(
+          path,
+          `// Not zod: Schema.\nimport { Schema } from "effect";\nimport { zodiac } from "./zodiac.ts";\nexport const x = [Schema, zodiac];`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  test.each(
+    homes,
+  )("fails a file of %s that takes a value from Zod or from the configuration package", (_name, path) => {
+    expect(
+      schemaLibraryRule(
+        planted(
+          path,
+          `import { z } from "zod";\nimport { decodeScriptsConfig } from "@bunny.net/config";\nexport const x = [z, decodeScriptsConfig];`,
+        ),
+      ).length,
+    ).toBe(2);
+  });
+
+  test.each(
+    homes,
+  )("fails a file of %s that takes only a type", (_name, path) => {
+    expect(
+      schemaLibraryRule(
+        planted(
+          path,
+          `import type { ZodType } from "zod/v4";\nimport type { ScriptsConfig } from "@bunny.net/config";\nexport type X = [ZodType, ScriptsConfig];`,
+        ),
+      ).length,
+    ).toBe(2);
+  });
+
+  test("fails a re-export, a dynamic import and an import for effect", () => {
+    const path = `${KIT_SRC}/host/thing.ts`;
+    for (const source of [
+      `export { z } from "zod";`,
+      `export const load = () => import("zod");`,
+      `import "zod";`,
+    ]) {
+      expect(schemaLibraryRule(planted(path, source)).length).toBe(1);
+    }
   });
 });
 

@@ -805,11 +805,67 @@ bunny scripts deploy dist/index.js --skip-publish
 
 # Deploy to a specific script
 bunny scripts deploy dist/index.js 12345
+
+# Deploy the script and the file that bunny.jsonc names
+bunny scripts deploy
+
+# The file from bunny.jsonc, to another script
+bunny scripts deploy --id 12345
 ```
 
 | Flag             | Description                    |
 | ---------------- | ------------------------------ |
 | `--skip-publish` | Upload code without publishing |
+
+A single argument is always the file, so `bunny scripts deploy 12345` looks for a file named `12345`; name a script without a file with `--id`.
+
+##### The `scripts` section of `bunny.jsonc`
+
+A project can say which script it deploys to, and which file, in `bunny.jsonc`:
+
+```jsonc
+{
+  "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+  "version": "2026-05-11",
+  "scripts": {
+    "id": 12345,
+    "main": "dist/index.js",
+    "engine": { "kind": "bunny-deno", "compatibilityDate": "2026-12-01" },
+  },
+}
+```
+
+| Key                                | Description                                                                                           |
+| ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `scripts.id`                       | The Edge Script to deploy to. `bunny scripts list` shows the ids                                      |
+| `scripts.main`                     | The built file to upload, relative to `bunny.jsonc`, inside the project, with `/` between directories |
+| `scripts.engine.kind`              | The runtime the script is written for: `"bunny-deno"`. Checked; nothing is sent yet                   |
+| `scripts.engine.compatibilityDate` | The date whose runtime behaviour the script expects (`YYYY-MM-DD`). Checked; nothing is sent yet      |
+
+`id`, `main` and `engine` are each optional; an `engine` must say its `kind`. A key the section does not have is refused. `version` is required beside a `scripts` section.
+
+**With a `scripts` section, `deploy` is decided by `bunny.jsonc` alone.** The script is `scripts.id` and the file is `scripts.main`, an argument winning over each. Nothing under `.bunny/` is read: a directory linked to another script with `bunny scripts link` is still deployed to `scripts.id`, and `bunny scripts link --id` does not change what `deploy` does. Without `scripts.id` and without an id, the command stops and says so; it does not fall back to the link. A `bunny.jsonc` without a `scripts` section (one that only holds `app` or `sites`) changes nothing: the linked script is deployed and the file is required.
+
+The other `bunny scripts` commands that take a script (`show`, `stats`, `delete`, `env`, `domains`, `deployments`) still follow the link in `.bunny/`. In a directory that has both, and where they name different scripts, `deploy` and those commands act on different scripts.
+
+`bunny.jsonc` is looked for in the working directory and then in each directory above it, and the nearest one is used, whether or not it has a `scripts` section. Two things follow:
+
+- A `bunny.jsonc` at the top of a repository decides the deploy of every directory below it that has none of its own. When the file used is not in the working directory, `deploy` names it on stderr, with the script when the file chose it: `Using ../bunny.jsonc (script 12345)`. `--verbose` prints its path in every case.
+- A nearer `bunny.jsonc` without a `scripts` section hides one further up that has it.
+
+`scripts.id` is committed with the file, and an id belongs to one account: everyone who deploys from the repository, a CI job included, deploys to that script with their own credentials. With another account the deploy fails, or reaches a script of that account that happens to have the same id.
+
+A `bunny.jsonc` that cannot be used stops `deploy`, with or without arguments:
+
+- a file that does not parse (comments, trailing commas and a byte-order mark are fine; an empty file is a file with no section);
+- an invalid `scripts` section: the error lists each issue on its own line (under `--output json`, in `hint`), the first twenty when there are more;
+- a file that is there and cannot be read.
+
+For a file that does not parse or cannot be read, the command cannot know whether it holds a `scripts` section, so it stops in every project.
+
+A `bunny.jsonc` is read whoever it belongs to, here or in a directory above: who owns it is not checked. Deploy from directories whose parents you trust.
+
+A `scripts.main` that names a directory, something that is not a file, a file that cannot be read, or a file that is not there, stops the deploy with an error that names the key.
 
 After publishing, the live URL and any custom domains are printed. A pull zone whose hostnames cannot be read gives a warning; when no address could be read at all, the default hostname of the script's first pull zone is printed instead. Under `--output json` the command prints `{ "Id": …, "File": …, "Published": … }` and no address.
 

@@ -1,0 +1,8 @@
+scenario: deploy/configured-no-main
+
+--- stdout
+{"error":"bunny.jsonc names no file to deploy.","hint":"Set scripts.main in it, or pass the built file."}
+
+--- stderr
+
+--- end

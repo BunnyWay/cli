@@ -1,0 +1,13 @@
+scenario: deploy/configured-in-parent
+
+--- stdout
+  http://plain.example.org
+  https://shop.example.com
+
+--- stderr
+ℹ Using ../../bunny.jsonc (script 1001)
+✓ Code uploaded.
+✓ Deployment published.
+ℹ Live at: https://alpha-zone.b-cdn.test
+
+--- end

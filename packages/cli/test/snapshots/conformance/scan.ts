@@ -5,9 +5,9 @@
  * It reports where a match is and how long it is, never the match itself: a
  * test log is not a place for a value that may be real.
  *
- * Extending it: a hostname the CLI itself prints goes in `ALLOWED_HOSTNAMES`;
+ * Extending it: a hostname the CLI itself prints goes in `ALLOWED_HOSTNAMES`, and a configuration key it names by its path in `ALLOWED_CONFIG_KEYS`;
  * a file extension that reads like a top-level domain goes in
- * `FILE_EXTENSIONS`. Both lists are exact and both fail closed.
+ * `FILE_EXTENSIONS`. All three lists are exact and fail closed.
  */
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -102,6 +102,19 @@ export const ALLOWED_FILE_NAMES: ReadonlyArray<string> = [
   "skill.md",
 ];
 
+/**
+ * Keys of `bunny.jsonc` the CLI names by their path, in help text, hints and
+ * the issues of an invalid configuration. Exact paths, in lower case: a
+ * dotted token that is not one of these is still judged as a hostname.
+ */
+export const ALLOWED_CONFIG_KEYS: ReadonlyArray<string> = [
+  "scripts.id",
+  "scripts.main",
+  "scripts.engine",
+  "scripts.engine.kind",
+  "scripts.engine.compatibilitydate",
+];
+
 export function isReservedDomain(domain: string): boolean {
   const name = domain.toLowerCase().replace(/\.$/, "");
   if (RESERVED_TLDS.includes(name)) return true;
@@ -116,6 +129,7 @@ function isAllowedHostname(candidate: string): boolean {
   if (isReservedDomain(name)) return true;
   if (ALLOWED_HOSTNAMES.includes(name)) return true;
   if (ALLOWED_FILE_NAMES.includes(name)) return true;
+  if (ALLOWED_CONFIG_KEYS.includes(name)) return true;
   const ending = name.slice(name.lastIndexOf(".") + 1);
   return FILE_EXTENSIONS.includes(ending);
 }

@@ -19,8 +19,11 @@ import {
 import { APP_MANIFEST, type AppManifest } from "./constants.ts";
 import { BUNNY_REGISTRY_ID, listRegistries } from "./docker.ts";
 
-// Never write live env (often secrets) into a committed file; keep the local env block, sites, and build settings instead.
-function keepLocalIntent(remote: BunnyAppConfig, path: string): BunnyAppConfig {
+// Never write live env (often secrets) into a committed file; keep the local env block, sites, scripts, and build settings instead.
+export function keepLocalIntent(
+  remote: BunnyAppConfig,
+  path: string,
+): BunnyAppConfig {
   for (const container of Object.values(remote.app.containers)) {
     delete container.env;
   }
@@ -30,6 +33,8 @@ function keepLocalIntent(remote: BunnyAppConfig, path: string): BunnyAppConfig {
 
   const local = parsed.data;
   if (local.sites) remote.sites = local.sites;
+  // Carried as it is: the section belongs to `bunny scripts`, which alone judges it.
+  if (local.scripts !== undefined) remote.scripts = local.scripts;
 
   const localApp = BunnyAppConfigSchema.safeParse(local);
   if (!localApp.success) return remote;

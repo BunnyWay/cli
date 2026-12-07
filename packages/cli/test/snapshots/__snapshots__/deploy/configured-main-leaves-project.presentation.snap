@@ -1,0 +1,9 @@
+scenario: deploy/configured-main-leaves-project
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc is not a valid scripts configuration (1 issue).
+- scripts.main: the file must be inside the project; ".." is not allowed
+
+--- end

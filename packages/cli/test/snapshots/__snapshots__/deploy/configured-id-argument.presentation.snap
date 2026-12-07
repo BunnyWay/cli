@@ -1,0 +1,14 @@
+scenario: deploy/configured-id-argument
+
+--- stdout
+{
+  "Id": 1003,
+  "File": "dist/index.js",
+  "Published": true
+}
+
+--- stderr
+✓ Code uploaded.
+✓ Deployment published.
+
+--- end

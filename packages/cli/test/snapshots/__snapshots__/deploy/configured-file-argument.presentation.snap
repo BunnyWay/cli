@@ -1,0 +1,14 @@
+scenario: deploy/configured-file-argument
+
+--- stdout
+{
+  "Id": 1001,
+  "File": "dist/other.js",
+  "Published": true
+}
+
+--- stderr
+✓ Code uploaded.
+✓ Deployment published.
+
+--- end

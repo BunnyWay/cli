@@ -1,0 +1,9 @@
+scenario: deploy/id-flag-no-file
+
+--- stdout
+
+--- stderr
+✖ No file to deploy.
+Pass the built file, or name it as scripts.main in bunny.jsonc.
+
+--- end

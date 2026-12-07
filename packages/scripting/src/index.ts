@@ -38,6 +38,15 @@ export {
   scriptingLayer,
 } from "./live.ts";
 export {
+  type DeployTarget,
+  deployTarget,
+  type MainFile,
+  type MainFileRefusal,
+  mainFileFrom,
+  type ScriptsConfiguration,
+} from "./project/domain/deploy-target.ts";
+export { isInvisible } from "./project/domain/invisible.ts";
+export {
   linkedElsewhere,
   NoLinkedScript,
   rememberedKind,

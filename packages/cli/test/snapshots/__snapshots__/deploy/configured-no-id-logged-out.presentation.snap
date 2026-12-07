@@ -1,0 +1,9 @@
+scenario: deploy/configured-no-id-logged-out
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc names no script.
+Set scripts.id in it, or pass --id. The linked script is not used beside a scripts section.
+
+--- end

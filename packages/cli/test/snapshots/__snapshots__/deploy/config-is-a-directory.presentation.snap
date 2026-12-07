@@ -1,0 +1,8 @@
+scenario: deploy/config-is-a-directory
+
+--- stdout
+{"error":"Could not read bunny.jsonc (EISDIR)."}
+
+--- stderr
+
+--- end

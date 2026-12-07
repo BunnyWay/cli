@@ -1,0 +1,29 @@
+scenario: deploy/configured-many-issues
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc is not a valid scripts configuration (25 issues).
+- scripts: unknown key "k0"
+- scripts: unknown key "k1"
+- scripts: unknown key "k2"
+- scripts: unknown key "k3"
+- scripts: unknown key "k4"
+- scripts: unknown key "k5"
+- scripts: unknown key "k6"
+- scripts: unknown key "k7"
+- scripts: unknown key "k8"
+- scripts: unknown key "k9"
+- scripts: unknown key "k10"
+- scripts: unknown key "k11"
+- scripts: unknown key "k12"
+- scripts: unknown key "k13"
+- scripts: unknown key "k14"
+- scripts: unknown key "k15"
+- scripts: unknown key "k16"
+- scripts: unknown key "k17"
+- scripts: unknown key "k18"
+- scripts: unknown key "k19"
+- and 5 more
+
+--- end
