@@ -1,0 +1,25 @@
+scenario: create/config-unreadable-above
+harness: spawned
+argv: scripts create my-script --type standalone
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":1}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  app/.bunny/script.json 600
+      | {
+      |   "id": 9001,
+      |   "name": "my-script",
+      |   "scriptType": 1
+      | }
+      | 
+  bunny.jsonc/inside 644
+      | 

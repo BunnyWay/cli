@@ -51,6 +51,7 @@ scenario: deploy/create-forced-verbose
 }
 ✓ Created script "my-script" (9001).
 ✓ Wrote scripts.id to bunny.jsonc. Commit it: without it, deploy --force creates another script.
+✓ Wrote pull zone 9002 to scripts.pullZones in bunny.jsonc.
 [debug] → POST <API>/compute/script/9001/code
 [debug] → Body: {
   "Code": "[redacted]"

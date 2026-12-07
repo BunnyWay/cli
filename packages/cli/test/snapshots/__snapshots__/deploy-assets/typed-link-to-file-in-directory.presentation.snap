@@ -1,0 +1,9 @@
+scenario: deploy-assets/typed-link-to-file-in-directory
+
+--- stdout
+
+--- stderr
+✖ scripts.assets.directory in bunny.jsonc holds the script's own file (entry.js).
+Point it at a directory that holds only what is to be public.
+
+--- end

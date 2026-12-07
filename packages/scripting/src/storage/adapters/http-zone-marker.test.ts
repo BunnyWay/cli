@@ -384,7 +384,7 @@ describe("the marker's bytes are in no failure", () => {
     [
       "a marker of another script",
       bytesOf('{"version":1,"script":424242}\n'),
-      new ZoneMarkedForAnother({ zone: ACCESS.zone, script: SCRIPT }),
+      new ZoneMarkedForAnother({ zone: ACCESS.zone }),
     ],
   ];
 

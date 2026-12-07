@@ -1,0 +1,16 @@
+scenario: deploy-assets/pull-zone-name-taken
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+ℹ This deploy, from bunny.jsonc:
+  creates storage zone "site-assets"
+  creates pull zone "stray-zone" and writes its id to bunny.jsonc
+✓ Created storage zone "site-assets".
+✓ Assets: 1 uploaded, 0 removed, 0 unchanged.
+⚠ The assets are synced; no code was uploaded.
+✖ Pull zone "stray-zone" was not created: The pull zone name is already taken.
+If a pull zone of the account has that name, list it by its id in scripts.pullZones in bunny.jsonc; otherwise set "pullZones": [{ "name": "<another name>" }] there.
+
+--- end

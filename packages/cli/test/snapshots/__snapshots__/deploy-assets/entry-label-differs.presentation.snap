@@ -1,0 +1,13 @@
+scenario: deploy-assets/entry-label-differs
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+⚠ scripts.pullZones[0] names pull zone 9002 "marketing-site"; the API calls it "alpha-standalone".
+✓ Assets: 0 uploaded, 0 removed, 1 unchanged.
+✓ Code uploaded.
+✓ Deployment published.
+ℹ Live at: https://alpha-standalone.b-cdn.test
+
+--- end

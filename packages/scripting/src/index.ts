@@ -38,12 +38,16 @@ export {
   scriptingLayer,
 } from "./live.ts";
 export {
+  type AssetsZones,
   type ConfiguredName,
   type ConfiguredNameRefusal,
   configuredNameFrom,
   DEFAULT_CREATED_KIND,
   type FileTarget,
   fileTarget,
+  type LinkedInFile,
+  type LinkedLeft,
+  type LinkedTarget,
   type MainFile,
   type MainFileRefusal,
   mainFileFrom,
@@ -51,6 +55,8 @@ export {
   type ScriptsConfiguration,
   type ScriptTarget,
   scriptTarget,
+  type ZonesOfRun,
+  zonesOfRun,
 } from "./project/domain/deploy-target.ts";
 export { isInvisible } from "./project/domain/invisible.ts";
 export {
@@ -60,10 +66,18 @@ export {
   rememberedKind,
   ScriptLinkUnusable,
 } from "./project/domain/link.ts";
-export type {
-  IdIn,
-  RecordId,
-  RemoveId,
+export {
+  type IdIn,
+  type ListedZone,
+  RecordedZoneId,
+  type RecordId,
+  type RecordZoneEntry,
+  type RecordZoneId,
+  type RemoveId,
+  recordableZoneName,
+  recordedZoneIdFrom,
+  type ZoneRecording,
+  type ZonesIn,
 } from "./project/domain/recording.ts";
 export {
   catalogueConsent,
@@ -123,13 +137,28 @@ export {
   recordChosenScript,
 } from "./project/usecases/record-chosen-script.ts";
 export {
+  type CreatedZoneRecording,
+  type CreationPrepared,
+  type CreationRecorded,
+  type CreationSaid,
   createRecorded,
   prepareRecording,
   type Recordable,
+  type RecordedZone,
   type RecordingSaid,
+  recordableLinkedZone,
+  recordCreation,
   ScriptCreatedNotRecorded,
   ScriptIdNotRecordable,
+  said,
 } from "./project/usecases/record-created-script.ts";
+export {
+  PullZoneNotRecordable,
+  PullZoneNotRecorded,
+  prepareZoneRecording,
+  recordZone,
+  ZoneRecordable,
+} from "./project/usecases/record-zone.ts";
 export {
   chooseManager,
   fetchTemplate,
@@ -164,6 +193,7 @@ export {
   type Integration,
   type LinkedPullZone,
   type ListedScript,
+  linkedZoneOf,
   type NewScript,
   NoLinkedPullZone,
   PullZoneNotLinked,

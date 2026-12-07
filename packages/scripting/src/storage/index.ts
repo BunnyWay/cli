@@ -36,6 +36,7 @@ export {
   assetSegmentFrom,
   type SegmentRefusal,
   type ShownName,
+  shownName,
 } from "./domain/asset-path.ts";
 // `judged` is left out on purpose: an assets directory comes from the use case `judgedDirectory`, which has just looked at the machine.
 export {

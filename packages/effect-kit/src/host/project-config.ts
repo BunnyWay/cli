@@ -8,9 +8,9 @@ export const PROJECT_CONFIG_FILE = "bunny.jsonc";
  * A configuration file as it was found. Nothing of it is parsed here.
  *
  * The object is the service's own: `writable` and `rewrite` take the very
- * object a `read` answered and act on the path the service remembered for
- * it, never on its fields. A copy, a literal or another service's object
- * given to them is a defect.
+ * object a `read` or a `readHere` answered and act on the path the service
+ * remembered for it, never on its fields. A copy, a literal or another
+ * service's object given to them is a defect.
  */
 export interface ProjectConfigFile {
   readonly text: string;
@@ -33,6 +33,19 @@ export interface ProjectConfigService {
    *   read (the owner's ruling, 2026-12-02).
    */
   readonly read: () => Effect.Effect<
+    Option.Option<ProjectConfigFile>,
+    ProjectFileUnavailable
+  >;
+  /**
+   * The `bunny.jsonc` of the working directory itself, or none when
+   * nothing there has that name. No directory above is looked in: a file
+   * further up is not this one, and is not answered.
+   *
+   * - What is there and cannot be read is a failure, as for `read`.
+   * - The object answered is the service's own, as `read`'s is:
+   *   `directoryOf`, `writable` and `rewrite` take it.
+   */
+  readonly readHere: () => Effect.Effect<
     Option.Option<ProjectConfigFile>,
     ProjectFileUnavailable
   >;

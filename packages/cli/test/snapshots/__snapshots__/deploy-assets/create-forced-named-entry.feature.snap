@@ -1,0 +1,74 @@
+scenario: deploy-assets/create-forced-named-entry
+harness: spawned
+argv: scripts deploy --force
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":1}
+  POST /storagezone
+    body: {"Name":"site-assets","Region":"DE"}
+  POST /pullzone
+    body: {"Name":"my-site","OriginType":2,"StorageZoneId":9005}
+  POST /pullzone/9006/edgerules/addOrUpdate
+    body: {"ActionParameter1":"9001","ActionParameter2":"my-script","ActionType":21,"Description":"","Enabled":true,"ExtraActions":[{"ActionType":24}],"TriggerMatchingType":0,"Triggers":[{"PatternMatches":["404"],"PatternMatchingType":0,"Type":8}]}
+  POST /pullzone/9006/edgerules/addOrUpdate
+    body: {"ActionParameter1":"9001","ActionParameter2":"my-script","ActionType":21,"Description":"","Enabled":true,"ExtraActions":[{"ActionType":24}],"TriggerMatchingType":0,"Triggers":[{"PatternMatches":["POST"],"PatternMatchingType":0,"Type":9}]}
+  POST /compute/script/9001/code
+    body: {"Code":"export default { fetch() {} };\n"}
+  POST /compute/script/9001/publish
+    body: {}
+reads, as a set:
+  GET /pullzone?search=my-site
+  GET /storagezone/9005
+  GET /storagezone?search=site-assets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+storage:
+  marker, its reads and writes in order:
+    GET /site-assets/.bunny/assets.json -> 404
+    PUT /site-assets/.bunny/assets.json -> 201
+  reads, as a set:
+    GET /site-assets/ -> 200 (2 times)
+  uploads, as a sorted set:
+    PUT /site-assets/index.html (14 bytes) -> 201
+  removals, as a sorted set: (none)
+  credentials seen by the storage host:
+    requests with the password of the zone they name: 5
+    requests with anything else: 0
+  requests to the API with a storage zone's password: 0
+  stored after the run:
+    zone "assets":
+      ".bunny/assets.json" (3 bytes)
+        bytes: "{}\n"
+      "empty/" (empty directory)
+      "img/logo.png" (6 bytes)
+      "index.html" (16 bytes)
+      "legacy.txt" (12 bytes)
+    zone "site-assets":
+      ".bunny/assets.json" (28 bytes)
+        bytes: "{\"version\":1,\"script\":9001}\n"
+      "index.html" (14 bytes)
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 9001,
+      |     "name": "my-script",
+      |     "main": "dist/index.js",
+      |     "assets": { "directory": "./public", "binding": "site-assets" },
+      |     "pullZones": [{ "id": 9006, "name": "my-site" }]
+      |   }
+      | }
+      | 
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 
+  public/index.html 644
+      | <h1>site</h1>
+      | 

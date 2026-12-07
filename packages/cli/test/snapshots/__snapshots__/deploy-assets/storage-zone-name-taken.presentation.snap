@@ -1,0 +1,13 @@
+scenario: deploy-assets/storage-zone-name-taken
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+ℹ This deploy, from bunny.jsonc:
+  creates storage zone "site-assets"
+  makes pull zone 2004 ("stray-zone") serve from storage zone "site-assets", replacing its origin
+✖ Storage zone "site-assets" was not created: The storage zone name is already taken.
+Set scripts.assets.binding in bunny.jsonc to another name: that one is taken, or was by a zone since deleted.
+
+--- end

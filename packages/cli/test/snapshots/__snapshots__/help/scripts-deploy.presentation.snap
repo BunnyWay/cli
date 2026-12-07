@@ -10,9 +10,9 @@ Positionals:
   id    Edge Script ID (default: scripts.id; no section: the link)      [number]
 
 Options:
-      --skip-publish  Upload code without publishing                   [boolean]
-  -f, --force         Create the script bunny.jsonc names, with a pull zone,
-                      when it has no id                                [boolean]
+      --skip-publish  Upload code without publishing or syncing assets [boolean]
+  -f, --force         Create the script bunny.jsonc names, and answer yes to
+                      what a deploy with assets asks                   [boolean]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

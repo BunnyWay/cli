@@ -4,11 +4,12 @@ import {
 } from "@bunny.net/effect-kit";
 import { Effect } from "effect";
 
-/** The variables that carry the CLI's own credentials and configuration. A child process gets none of them. */
+/** The variables that carry the CLI's own credentials and configuration, the address storage requests go to among them. A child process gets none of them. */
 export const WITHHELD_VARIABLES: ReadonlyArray<string> = [
   "BUNNYNET_API_KEY",
   "BUNNYNET_API_URL",
   "BUNNY_API_KEY",
+  "BUNNYNET_STORAGE_URL",
 ];
 
 /** The environment a child inherits: the caller's, minus the withheld names. */

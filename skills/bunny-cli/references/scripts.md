@@ -18,7 +18,7 @@ This holds for `show`, `stats`, `delete`, `deploy` and every `env`, `deployments
 - An invalid or unreadable `bunny.jsonc` fails these commands, and `link`, when no ID is typed, and `deploy` always. With an ID typed, the others pass over the file and act on that script, touching nothing of the project, and `link --id` links.
 - When the script comes from a `bunny.jsonc` above the working directory, stderr says `Using <path> (script <id>)`, or `Using <path>` with no id when it comes from a link beside that file. With an ID typed there is no such line, except on `deploy`, which also takes its file from `bunny.jsonc`.
 
-`bunny scripts deploy` also takes its file from the section: `scripts.main`, an argument winning over it. `bunny scripts deploy` with no argument then deploys what the file names; `bunny scripts deploy --id <id>` deploys `scripts.main` to another script. A single positional is always the file. A section with `scripts.name`, no `scripts.id` and no link beside the file names a script to create: `bunny scripts deploy --force` creates it with a pull zone (`scripts.type`: `standalone` by default, or `middleware`), writes `"id"` into that `bunny.jsonc`, and deploys to it; without `--force` it stops with exit 1 and creates nothing. A deploy that created its script adds `Created` (`Id`, `Name`, `Type`, `Hostname`, `ConfigFile`) to `Id`, `File`, `Published` under `--output json`. `deploy --force` never prompts. Run it once and commit the file: every `deploy --force` without the id creates another script, so never put `--force` in CI. If stderr says a script "may have been created" (the API's answer was lost: no network, a 5xx, an answer that could not be read), do not run `deploy --force` again: the JSON document then holds only the failure, and a retry creates a second script and pull zone. Run `bunny scripts list`, and if a new script of that name is there, write its id as `scripts.id` first.
+`bunny scripts deploy` also takes its file from the section: `scripts.main`, an argument winning over it. `bunny scripts deploy` with no argument then deploys what the file names; `bunny scripts deploy --id <id>` deploys `scripts.main` to another script. A single positional is always the file. A section with `scripts.name`, no `scripts.id` and no link beside the file names a script to create: `bunny scripts deploy --force` creates it with a pull zone (`scripts.type`: `standalone` by default, or `middleware`), writes `"id"` into that `bunny.jsonc`, then the new pull zone as `"pullZones": [{ "id", "name" }]` when the section lists none, and deploys to it; without `--force` it stops with exit 1 and creates nothing. A deploy that created its script adds `Created` (`Id`, `Name`, `Type`, `Hostname`, `ConfigFile`) to `Id`, `File`, `Published` under `--output json`. The creation is never asked about: `--force` is the only yes it takes. Run it once and commit the file: every `deploy --force` without the id creates another script, so never put `--force` in a pipeline that starts from a file without `scripts.id`. If stderr says a script "may have been created" (the API's answer was lost: no network, a 5xx, an answer that could not be read), do not run `deploy --force` again: the JSON document then holds only the failure, and a retry creates a second script and pull zone. Run `bunny scripts list`, and if a new script of that name is there, write its id as `scripts.id` first.
 
 Under `--output json` every key of a command's document is PascalCase. An error keeps the CLI's lower-case keys: `{ "error", "hint", "status", "field", "validationErrors" }` (all but the first only when they apply).
 
@@ -44,7 +44,7 @@ bunny scripts deploy dist/index.js
 bunny scripts deploy
 ```
 
-`create` and `init` do not write `bunny.jsonc`. In a configured project `create` still writes a link: in the directory of `bunny.jsonc` the next command merges it when the section has no `id`; in a directory below it is not used. After a merge the link is gone, and with it the type `create` took as its default: pass `--type`.
+`init` does not write `bunny.jsonc`. `create` does, in one case: when the `bunny.jsonc` of the working directory (never one above) has a `scripts` section with no `id` and the directory is to be linked to the new script, it writes `scripts.id` and then the new pull zone as `scripts.pullZones`, one line on stderr each. `scripts.name` and `scripts.type` are not read by `create`: pass the name and `--type`. It still writes a link, which no command takes its script from once the id is in the file (`delete` removes it with the script); `--no-link` writes neither. Beside a section that has an `id`, or in a directory below the file, `create` leaves `bunny.jsonc` alone and its link is not used. A link merged by another command is gone afterwards, and with it the type `create` took as its default: pass `--type`.
 
 ---
 
@@ -98,7 +98,7 @@ bunny scripts create my-script --domain shop.example.com
 | `--link`           | Link this directory to the new script (default: true). Use `--no-link` to skip.          |
 | `--domain`         | Add a custom domain to the new script's pull zone (prompted when interactive)            |
 
-`create --output json` asks nothing and prints `Id`, `Name`, `Type` (`standalone` or `middleware`), `Hostname`, `Linked`, `CustomDomain`. It needs a type: `--type`, or the one `bunny scripts init` wrote to `.bunny/script.json`; with neither it fails before creating anything. With `--domain` the domain is added and nothing more; if that fails the document gains `CustomDomainError` and the exit code is 1, and the script exists: do not create it again. An error saying the script "may exist" means the API's answer could not be read: check `bunny scripts list` before retrying, since a second `create` may make a second script of the same name.
+`create --output json` asks nothing and prints `Id`, `Name`, `Type` (`standalone` or `middleware`), `Hostname`, `Linked`, `CustomDomain`. No key says whether `bunny.jsonc` was written: read stderr (`Wrote scripts.id to <path>.`, `Wrote pull zone <id> to scripts.pullZones in <path>.`). A file that could not take a write does not fail the command: a warning gives what to add by hand (`Set scripts.id to <id> there by hand`, `List it in scripts.pullZones there as { "id": <id> }`). If the link file could not be written the exit code is 1 and the script exists: the hint starts `The script exists: do not create it again.` and, beside a `scripts` section, says whether the file names the script, where to set `scripts.id`, or that the file names another script; it names `bunny scripts link --id` only outside a configured project. It needs a type: `--type`, or the one `bunny scripts init` wrote to `.bunny/script.json`; with neither it fails before creating anything. With `--domain` the domain is added and nothing more; if that fails the document gains `CustomDomainError` and the exit code is 1, and the script exists: do not create it again. An error saying the script "may exist" means the API's answer could not be read: check `bunny scripts list` before retrying, since a second `create` may make a second script of the same name.
 
 ---
 
@@ -110,12 +110,38 @@ bunny scripts deploy dist/index.js --skip-publish     # upload without publishin
 bunny scripts deploy dist/index.js 12345              # target a specific script
 ```
 
-| Flag             | Description                                                                |
-| ---------------- | -------------------------------------------------------------------------- |
-| `--skip-publish` | Upload code without publishing                                             |
-| `--force`, `-f`  | Create the script `bunny.jsonc` names, with a pull zone, when it has no id |
+| Flag             | Description                                                                             |
+| ---------------- | --------------------------------------------------------------------------------------- |
+| `--skip-publish` | Upload code without publishing or syncing assets                                        |
+| `--force`, `-f`  | Create the script `bunny.jsonc` names, and answer yes to what a deploy with assets asks |
 
 After publishing, the live URL and any custom domains are printed. The last deployment always wins, whether triggered by GitHub Actions or a manual CLI deploy.
+
+### Static assets (`scripts.assets`, `scripts.pullZones`)
+
+```jsonc
+"scripts": {
+  "id": 12345,
+  "main": "dist/index.js",
+  "pullZones": [{ "id": 67890, "name": "my-script" }],
+  "assets": { "directory": "./public", "binding": "my-script-assets" }
+}
+```
+
+- `assets.directory` (required beside `assets`): the directory to serve, relative to `bunny.jsonc`, inside the project, not the directory of `main` nor one that holds it (the deployed file is placed where it really is: a symbolic link to a file inside the directory is refused too). `assets.binding`: the storage zone's name (used when the account has it, created otherwise); left out, the name is `sz-<8 hex>-<script name>`, made from the account's id and the script's name.
+- `pullZones`: each entry has an `id`, a `name`, or both. With an `id`, that pull zone is set up and the `name` is a label. With a `name` alone, a pull zone of that name is created and its id written into the entry. With no list, one pull zone named after the script is created and written to the file. `pullZones` without `assets` is accepted and unused.
+- With `assets`, `bunny scripts deploy` creates the storage zone when missing, uploads the files that differ, removes stored files that are not in the directory, creates the missing pull zones, makes every listed pull zone serve from the storage zone and adds or updates two edge rules on each (the script answers a path that is no file, and every `POST`), then uploads and publishes the code. Files are synced before any pull zone is touched; a failure stops what follows, and no code is uploaded after a failed sync or pull zone. Deploying again resumes.
+- Names beginning with a dot are neither uploaded nor removed (`.env`, `.git`), `.well-known` aside. A symbolic link under the directory fails the deploy; a hard link is uploaded as a file.
+- **It asks one question** (`Go ahead?`) when it would create a zone, sync into a storage zone that holds files and was never synced by a deploy, remove every stored file while uploading none, replace a pull zone's origin, or make a rule run this script where it runs another. The lines before the question, on stderr, say which. When none applies, nothing is asked (a second deploy of an unchanged project asks nothing). Under `--output json`, or without a terminal, it does not ask: without `--force` it prints the lines and fails with `This deploy needs a confirmation.` and the hint `Pass --force to go ahead.`, having done nothing. Read the lines, then pass `--force` if they are what the user wants. A storage zone whose marker (`.bunny/assets.json`) names another script is refused even with `--force`.
+- `--output json` adds `PullZones` (array of `Id`, `Name`, `Hostname`, `Created`, `OriginChanged`), `StorageZone` (`Id`, `Name`, `Created`) and `Assets` (`Synced`, `Uploaded`, `Removed`, `Unchanged`, `NotRemoved`). When the assets were not synced, `Assets` is `{ "Synced": false }` and the two zone keys are absent. Without `scripts.assets` none of the three is there. With assets, no `Live at` line goes to stdout and custom domains are not printed; the addresses are in `PullZones`.
+- **Exit code 1 with the result document** (not an error document) means everything was done except some removals: `Assets.NotRemoved` lists the stored files still served. Deploy again to remove them.
+- **An error document may have no `hint`.** Under `--output json`, when the API could not be reached (exit code 2, `error` holds `Could not reach the bunny.net API`), the document has no `hint` and the remedy is on stderr only, in the warning before the error: `Pull zone "<name>" may have been created. Look for it on the dashboard; if it is there, add its id to scripts.pullZones in <path>.`, `Storage zone "<name>" may have been created. Deploy again: …`, `The assets are synced; no code was uploaded. Deploy again.` Read stderr before retrying a deploy with assets: retried blind after a pull zone that may exist, the retry tries to create a second zone of the same name.
+- `--skip-publish` with assets uploads the code and nothing else: no zone is read or changed, the assets directory is not checked, stderr says `Assets not synced: --skip-publish.`, and the document has `Assets: { "Synced": false }`.
+- `bunny scripts deployments publish` (a rollback) never syncs assets: the stored files stay those of the last deploy.
+- `bunny scripts deploy --id <other>` with assets: with `assets.binding` set it is refused when the storage zone is marked for a script that is not the typed one, which it is once the project's own script was deployed there (`Storage zone "<name>" is marked for a script other than <typed id>, the id given.`, hint `Deploy without that id: the storage zone a project names serves one script.`). Do not change `assets.binding` to get past it: that moves the project's own script to another zone on its next deploy. With `binding` left out, a storage zone named after the typed script is used or created and the listed pull zones are re-pointed to it and made to run the typed script. Do this only on purpose.
+- `bunny scripts delete` leaves the storage zone, its files, its marker and `scripts.pullZones`. A later `deploy --force` that creates a new script sets up the zones the list still names.
+- The file is not checked for trust: with `--force`, whatever `bunny.jsonc` names is published, emptied or re-pointed on the account of whoever runs the deploy.
+- `BUNNYNET_STORAGE_URL` (a loopback address only) sends storage requests to a fake; when it is in effect stderr says `Storage requests go to <address> (BUNNYNET_STORAGE_URL).` If that line appears on a real deploy, a `.env` in the working directory sets the variable: stop and tell the user.
 
 ---
 
@@ -199,7 +225,7 @@ Without `--limit` it shows what the API returns in one request. With it, it show
 
 ### `bunny scripts deployments publish` — Roll back to a past release
 
-Re-publishes an earlier release by its release ID (from `deployments list`) without touching the current code. Confirms unless `--force`; under `--output json`, or with no terminal, `--force` is required.
+Re-publishes an earlier release by its release ID (from `deployments list`) without touching the current code. It does not sync static assets. Confirms unless `--force`; under `--output json`, or with no terminal, `--force` is required.
 
 ```bash
 bunny scripts deployments publish <release-id>

@@ -35,14 +35,28 @@ import { seededAccount } from "../../testing/account.ts";
 import { memoryStore } from "../../testing/memory/account.ts";
 import { memoryScriptRepository } from "../../testing/memory/script-repository.ts";
 import { configuredNameFrom } from "../domain/deploy-target.ts";
-import type { IdIn, RecordId } from "../domain/recording.ts";
+import type {
+  IdIn,
+  ListedZone,
+  RecordId,
+  RecordZoneEntry,
+  ZoneRecording,
+  ZonesIn,
+} from "../domain/recording.ts";
+import { recordedZoneIdFrom } from "../domain/recording.ts";
 import {
   createRecorded,
   prepareRecording,
   Recordable,
+  type RecordedZone,
   type RecordingSaid,
   ScriptCreatedNotRecorded,
 } from "./record-created-script.ts";
+import {
+  PullZoneNotRecordable,
+  type PullZoneNotRecorded,
+  prepareZoneRecording,
+} from "./record-zone.ts";
 
 // The format here is the test's own and has nothing of `bunny.jsonc`: a text names a script by a line `id=<n>`, and takes one when it holds the word `takes`. The use case knows no format, only the two functions it is handed.
 const edit: RecordId = (text, id) =>
@@ -803,6 +817,312 @@ describe("createRecorded: an interrupt does not cut it", () => {
         yield* Fiber.interrupt(fiber);
         yield* Deferred.succeed(release, undefined);
         expect(yield* w.scripts).toBe(0);
+      }),
+    ));
+});
+
+// Added with the zone of a created script: every row above is as it was, and passes no zone.
+describe("createRecorded: the linked zone of the script it creates", () => {
+  // The same kind of format as above, for a zone: a line `zone=<id>:<name>`.
+  const zonesIn: ZonesIn = (text) =>
+    text.split("\n").flatMap((line): ListedZone[] => {
+      const found = /^zone=(\d*):(.*)$/.exec(line);
+      if (found === null) return [];
+      return [
+        {
+          id:
+            found[1] === ""
+              ? Option.none()
+              : recordedZoneIdFrom(Number(found[1])),
+          name: found[2] === "" ? Option.none() : Option.some(found[2] ?? ""),
+        },
+      ];
+    });
+  const entry: RecordZoneEntry = (text, zone) =>
+    text.includes("takes")
+      ? Option.some(
+          `${text}\nzone=${zone.id}:${Option.getOrElse(zone.name, () => "")}`,
+        )
+      : Option.none();
+  const HOW: ZoneRecording = { kind: "entry", edit: entry, zonesIn };
+
+  const zoneSays = (heard: string[]) => ({
+    zoneRecorded: (zone: RecordedZone, path: string) =>
+      Effect.sync(() => void heard.push(`zone ${zone.id} in ${path}`)),
+    zoneNotRecorded: (failure: PullZoneNotRecorded) =>
+      Effect.sync(
+        () =>
+          void heard.push(
+            `zone ${failure.id} not recorded ${failure.reason.kind}`,
+          ),
+      ),
+  });
+  const recordBoth = (
+    w: ReturnType<typeof world>,
+    says: Partial<ReturnType<typeof zoneSays>> = {},
+  ) =>
+    Effect.gen(function* () {
+      const file = yield* w.read;
+      const recordable = yield* prepared(file);
+      const zone = yield* prepareZoneRecording(file, HOW);
+      return yield* createRecorded(
+        recordable,
+        { name: NAME, kind: "standalone" },
+        w.says,
+        { prepared: Either.right(zone), ...zoneSays(w.heard), ...says },
+      );
+    }).pipe(Effect.provide(w.layer));
+  /** Change the world when the rewrite numbered `at` is asked: 0 is the id's, 1 the zone's. */
+  const before = (
+    at: number,
+    then: (files: Map<string, MemoryConfigFile>) => void,
+  ) => {
+    const w = world();
+    let rewrites = 0;
+    const config: typeof w.config = {
+      ...w.config,
+      rewrite: (file, change) =>
+        Effect.suspend(() => {
+          if (rewrites === at) then(w.files);
+          rewrites += 1;
+          return w.config.rewrite(file, change);
+        }),
+    };
+    return {
+      ...w,
+      layer: Layer.merge(w.layer, Layer.succeed(ProjectConfig, config)),
+    };
+  };
+
+  test("with no zone handed in, the zone is answered as not prepared and the file holds the id alone", () =>
+    runEffect(
+      Effect.gen(function* () {
+        const w = world();
+        const made = yield* record(w);
+        expect(made.zone).toBe("not-prepared");
+        expect(made.script.pullZones.length).toBe(1);
+        expect(textAt(w.files, PATH)).toBe(`takes\nid=${made.script.id}`);
+      }),
+    ));
+
+  test("the id is written, then the zone, and each is said once it is in the file", () =>
+    runEffect(
+      Effect.gen(function* () {
+        const w = world();
+        const made = yield* recordBoth(w);
+        const [zone] = made.script.pullZones;
+        expect(made.zone).toBe("written");
+        expect(made.path).toBe(PATH);
+        expect(textAt(w.files, PATH)).toBe(
+          `takes\nid=${made.script.id}\nzone=${zone?.id}:${zone?.name}`,
+        );
+        expect(textAt(w.files, ABOVE)).toBe("above takes");
+        expect(yield* w.scripts).toBe(1);
+        expect(w.heard).toEqual([
+          "creating",
+          `created ${made.script.id}`,
+          `recorded ${made.script.id} in ${PATH}`,
+          `zone ${zone?.id} in ${PATH}`,
+        ]);
+      }),
+    ));
+
+  test("the id is not written: the failure is the id's, and the zone is neither written nor said", () =>
+    runEffect(
+      Effect.gen(function* () {
+        const w = before(0, (files) =>
+          files.set(PATH, { text: "takes\nid=77" }),
+        );
+        const failure = yield* Effect.flip(recordBoth(w));
+        expect(failure).toMatchObject({
+          _tag: "ScriptCreatedNotRecorded",
+          path: PATH,
+          reason: { kind: "has-id", found: ScriptId.make(77) },
+        });
+        // The zone that was to follow the id is named by the failure: the use case's word, which no caller works out again.
+        expect(
+          failure._tag === "ScriptCreatedNotRecorded" &&
+            Option.isSome(failure.linkedZone),
+        ).toBe(true);
+        expect(textAt(w.files, PATH)).toBe("takes\nid=77");
+        expect(w.heard.map((line) => line.split(" ")[0])).toEqual([
+          "creating",
+          "created",
+          "not",
+        ]);
+      }),
+    ));
+
+  test("the zone is not written: the creation succeeds all the same, and the zone's fate is its answer", () =>
+    runEffect(
+      Effect.gen(function* () {
+        const w = before(1, (files) => {
+          const text = files.get(PATH)?.text ?? "";
+          files.set(PATH, { text: `${text}\nzone=7:listed meanwhile` });
+        });
+        const made = yield* recordBoth(w);
+        const [zone] = made.script.pullZones;
+        expect(made.zone).toEqual({ not: { kind: "changed" } });
+        expect(textAt(w.files, PATH)).toBe(
+          `takes\nid=${made.script.id}\nzone=7:listed meanwhile`,
+        );
+        expect(w.heard.slice(2)).toEqual([
+          `recorded ${made.script.id} in ${PATH}`,
+          `zone ${zone?.id} not recorded changed`,
+        ]);
+      }),
+    ));
+
+  test.each([
+    ["a text the zone cannot be placed in", { kind: "edit" }],
+    ["a file that may not be written", { kind: "unavailable", code: "EROFS" }],
+  ] as const)("the zone's preparation had failed, %s: the failure is kept with its own reason, the script is created and its id written, and the zone is said as not written", (_name, reason) =>
+    runEffect(
+      Effect.gen(function* () {
+        const w = world();
+        const made = yield* Effect.gen(function* () {
+          const file = yield* w.read;
+          return yield* createRecorded(
+            yield* prepared(file),
+            { name: NAME, kind: "standalone" },
+            w.says,
+            {
+              prepared: Either.left(
+                new PullZoneNotRecordable({ path: PATH, reason }),
+              ),
+              ...zoneSays(w.heard),
+            },
+          );
+        }).pipe(Effect.provide(w.layer));
+        const [zone] = made.script.pullZones;
+        const not = { kind: "not-recordable", why: reason } as const;
+        expect(made.zone).toEqual({ not });
+        expect(yield* w.scripts).toBe(1);
+        expect(textAt(w.files, PATH)).toBe(`takes\nid=${made.script.id}`);
+        expect(w.heard).toEqual([
+          "creating",
+          `created ${made.script.id}`,
+          `recorded ${made.script.id} in ${PATH}`,
+          `zone ${zone?.id} not recorded ${not.kind}`,
+        ]);
+      }),
+    ));
+
+  test("nothing of the zone's answer reaches the file but its id and a name that can be read there", () =>
+    runEffect(
+      Effect.gen(function* () {
+        const hidden = `zone${String.fromCodePoint(0x202e)}name`;
+        const w = world({
+          create: (real) => (script) =>
+            Effect.map(
+              real(script),
+              (created): Script => ({
+                ...created,
+                pullZones: created.pullZones.map((zone) => ({
+                  ...zone,
+                  name: hidden,
+                  hostname: "canary-7f3a.example",
+                })),
+              }),
+            ),
+        });
+        const made = yield* recordBoth(w);
+        const [zone] = made.script.pullZones;
+        expect(made.zone).toBe("written");
+        expect(textAt(w.files, PATH)).toBe(
+          `takes\nid=${made.script.id}\nzone=${zone?.id}:`,
+        );
+      }),
+    ));
+
+  test("a zone recording that prepareZoneRecording did not make: a copy dies, and nothing is created", () =>
+    runEffect(
+      Effect.gen(function* () {
+        const w = world();
+        const exit = yield* Effect.gen(function* () {
+          const file = yield* w.read;
+          const recordable = yield* prepared(file);
+          const zone = yield* prepareZoneRecording(file, HOW);
+          return yield* Effect.exit(
+            createRecorded(
+              recordable,
+              { name: NAME, kind: "standalone" },
+              w.says,
+              {
+                prepared: Either.right(Object.assign({}, zone)),
+                ...zoneSays(w.heard),
+              },
+            ),
+          );
+        }).pipe(Effect.provide(w.layer));
+        expect(Exit.isFailure(exit) && Cause.isDie(exit.cause)).toBe(true);
+        expect(yield* w.scripts).toBe(0);
+        expect(w.heard).toEqual([]);
+        expect(textAt(w.files, PATH)).toBe("takes");
+      }),
+    ));
+
+  test("zoneRecorded dying changes nothing of the answer", () =>
+    runEffect(
+      Effect.gen(function* () {
+        const w = world();
+        const made = yield* recordBoth(w, {
+          zoneRecorded: () => Effect.dieMessage("died"),
+        });
+        expect(made.zone).toBe("written");
+        expect(textAt(w.files, PATH)).toMatch(/^takes\nid=\d+\nzone=\d+:.+$/);
+      }),
+    ));
+
+  test("zoneNotRecorded dying changes nothing of the answer", () =>
+    runEffect(
+      Effect.gen(function* () {
+        const w = before(1, (files) => {
+          const text = files.get(PATH)?.text ?? "";
+          files.set(PATH, { text: `${text}\nzone=7:` });
+        });
+        const made = yield* recordBoth(w, {
+          zoneNotRecorded: () => Effect.dieMessage("died"),
+        });
+        expect(made.zone).toEqual({ not: { kind: "changed" } });
+        expect(textAt(w.files, PATH)).toBe(
+          `takes\nid=${made.script.id}\nzone=7:`,
+        );
+      }),
+    ));
+
+  test("interrupted while the creation is under way: the script is created, its id and its zone are written and said, and only then does the run end, interrupted", () =>
+    runEffect(
+      Effect.gen(function* () {
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const w = world({
+          create: (real) => (script) =>
+            Effect.zipRight(
+              Effect.zipRight(
+                Deferred.succeed(started, undefined),
+                Deferred.await(release),
+              ),
+              real(script),
+            ),
+        });
+        const fiber = yield* Effect.fork(recordBoth(w));
+        yield* Deferred.await(started);
+        yield* Fiber.interruptFork(fiber);
+        expect(textAt(w.files, PATH)).toBe("takes");
+        yield* Deferred.succeed(release, undefined);
+        const exit = yield* Fiber.await(fiber);
+        expect(Exit.isFailure(exit) && Cause.isInterrupted(exit.cause)).toBe(
+          true,
+        );
+        expect(yield* w.scripts).toBe(1);
+        expect(textAt(w.files, PATH)).toMatch(/^takes\nid=\d+\nzone=\d+:.+$/);
+        expect(w.heard.map((line) => line.split(" ")[0])).toEqual([
+          "creating",
+          "created",
+          "recorded",
+          "zone",
+        ]);
       }),
     ));
 });

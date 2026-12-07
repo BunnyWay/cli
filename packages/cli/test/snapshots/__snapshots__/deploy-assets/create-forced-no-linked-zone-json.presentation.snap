@@ -1,0 +1,28 @@
+scenario: deploy-assets/create-forced-no-linked-zone-json
+
+--- stdout
+{
+  "Id": 1003,
+  "File": "dist/index.js",
+  "Published": true,
+  "Created": {
+    "Id": 1003,
+    "Name": "my-script",
+    "Type": "standalone",
+    "Hostname": null,
+    "ConfigFile": "bunny.jsonc"
+  },
+  "Assets": {
+    "Synced": false
+  }
+}
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+✓ Created script "my-script" (1003).
+✓ Wrote scripts.id to bunny.jsonc. Commit it: without it, deploy --force creates another script.
+⚠ The new script has no pull zone, so its assets were not deployed. Add a pull zone to scripts.pullZones in bunny.jsonc and deploy again.
+✓ Code uploaded.
+✓ Deployment published.
+
+--- end

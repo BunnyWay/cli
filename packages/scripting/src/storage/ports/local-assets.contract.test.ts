@@ -1,6 +1,7 @@
 import { describe } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -49,6 +50,8 @@ const inMemory: Effect.Effect<LocalAssetsSubject> = Effect.gen(function* () {
       Effect.sync(() => tree.plantLink(path, target)),
     plantOther: (path) => Effect.sync(() => tree.plantOther(path)),
     remove: (path) => Effect.sync(() => tree.remove(path)),
+    // The tree keeps cases apart, and does not model a file system that folds them.
+    foldsCase: false,
     forbid: Option.some((path) => Effect.sync(() => tree.forbid(path))),
   };
   return subject;
@@ -88,7 +91,11 @@ const onDisk: Effect.Effect<LocalAssetsSubject, never, Scope.Scope> =
         mkdirSync(outside);
         writeFileSync(join(outside, "secret.txt"), "secret");
         const assets = fsLocalAssets();
+        // Asked of the disk the sandbox is on: a name planted in lower case is found in upper case, or is not.
+        writeFileSync(join(sandbox, "case-probe"), "");
+        const foldsCase = existsSync(join(sandbox, "CASE-PROBE"));
         const subject: LocalAssetsSubject = {
+          foldsCase,
           assets,
           root,
           directory: yield* judged(assets, root),

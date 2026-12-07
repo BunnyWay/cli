@@ -1,0 +1,9 @@
+scenario: deploy-assets/storage-refused-api-elsewhere
+
+--- stdout
+
+--- stderr
+✖ Assets cannot be deployed while the API address is not the default (set by BUNNYNET_API_URL).
+Deploy with the default API address.
+
+--- end

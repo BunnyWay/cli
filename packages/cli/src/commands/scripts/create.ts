@@ -1,14 +1,30 @@
-import { basename, resolve } from "node:path";
-import { Progress } from "@bunny.net/effect-kit";
+import { basename, relative, resolve } from "node:path";
+import { decodeScriptsConfig } from "@bunny.net/config";
+import {
+  Progress,
+  ProjectConfig,
+  type ProjectConfigFile,
+} from "@bunny.net/effect-kit";
 import {
   CREATABLE_KINDS,
+  type CreationPrepared,
+  type CreationRecorded,
+  type LinkedInFile,
   linkDirectory,
   linkedElsewhere,
+  linkedZoneOf,
   linkFileText,
+  type PullZoneNotRecorded,
+  prepareRecording,
+  prepareZoneRecording,
   pullZoneNamed,
+  recordableLinkedZone,
+  recordCreation,
   rememberedKind,
+  type ScriptCreatedNotRecorded,
   type ScriptCreationUnread,
   ScriptRepository,
+  zonesOfRun,
 } from "@bunny.net/scripting";
 import {
   addHostname,
@@ -32,6 +48,15 @@ import {
 } from "./domains/flow.ts";
 import { failureMessage, scripts } from "./family.ts";
 import { askKind, kindNamed } from "./kind-question.ts";
+import { printableKey } from "./project-config.ts";
+import { ENTRY_RECORDING, idIn, recordId } from "./project-script.ts";
+import {
+  idNotRecordedReason,
+  linkedZoneNotAddedLine,
+  wroteIdLine,
+  wroteZoneLine,
+  zoneNotRecordedReason,
+} from "./recording-lines.ts";
 import {
   type FlagGivenTwice,
   flagGivenTwiceError,
@@ -86,6 +111,12 @@ export class ScriptTypeRequired extends Data.TaggedError(
  * The script was created, and the directory was not linked to it: the link
  * file would have been written outside the project, or the system refused
  * the write, and then `code` is its code for that.
+ *
+ * `beside` is there when the working directory's `bunny.jsonc` has a
+ * `scripts` section: the file as the person reads it, and what the section
+ * says of the new script once the link was tried. Its id was written
+ * there, or was not, or the section names another script and was left as
+ * it is. One field for both, so that neither is there without the other.
  */
 export class ScriptCreatedNotLinked extends Data.TaggedError(
   "ScriptCreatedNotLinked",
@@ -94,7 +125,138 @@ export class ScriptCreatedNotLinked extends Data.TaggedError(
   readonly name: string;
   readonly path: string;
   readonly code?: string;
+  readonly beside?: SectionSaid;
 }> {}
+
+/** A `scripts` section beside a link that could not be written: its file, and what it says of the new script. */
+interface SectionSaid {
+  readonly config: string;
+  readonly section: "id-written" | "id-not-written" | "names-another";
+}
+
+/** What a section says of the new script, by what became of the id's write. A file that came to name a script between the read and the write is one that names another script. */
+const sectionSaidOf = (id: CreationRecorded["id"]): SectionSaid["section"] => {
+  if (id === "written") return "id-written";
+  switch (id.not.kind) {
+    case "has-id":
+      return "names-another";
+    case "unavailable":
+    case "gone":
+    case "changed":
+    case "not-recordable":
+      return "id-not-written";
+  }
+};
+
+/** The working directory's `bunny.jsonc`, when it has a `scripts` section. One that names no script is what `create` writes the new script's id to; one that names a script is left as it is. */
+interface SectionHere {
+  /** The file as the service handed it out. */
+  readonly file: ProjectConfigFile;
+  /** The file as the person reads it, from the working directory. */
+  readonly path: string;
+  /** What becomes of the new script's linked zone in this file, by the model's rule (`zonesOfRun`): recorded in a section that lists no zone, left alone beside a list that has entries. */
+  readonly linked: LinkedInFile;
+  /** Whether the section has an `id`: then nothing is written to the file. */
+  readonly namesScript: boolean;
+}
+
+/**
+ * The working directory's own `bunny.jsonc`, when it has a `scripts`
+ * section. That one name, never a file further up, since the link is
+ * written here too. `create` writes to a section with no `id`; of one that
+ * has an `id` it only keeps the path, for the hint after a link that could
+ * not be written.
+ *
+ * Everything else is nothing to do, and none: no file, one that cannot be
+ * read, one that does not decode, one with no section. The error channel
+ * is `never` on purpose: `create` does not fail because of a
+ * `bunny.jsonc`, and a failure let through here would not compile. The
+ * section's `name` and `type` are not looked at.
+ */
+const sectionHere: Effect.Effect<
+  Option.Option<SectionHere>,
+  never,
+  ProjectConfig
+> = Effect.gen(function* () {
+  const config = yield* ProjectConfig;
+  const found = yield* Effect.orElseSucceed(config.readHere(), () =>
+    Option.none<ProjectConfigFile>(),
+  );
+  if (Option.isNone(found)) return Option.none();
+  const file = found.value;
+  const decoded = decodeScriptsConfig(file.text);
+  if (decoded.kind !== "config") return Option.none();
+  const from = yield* config.directory();
+  return Option.some({
+    file,
+    path: relative(from, file.path),
+    // `create` creates the script and deploys no assets: of the rule's answer, the linked zone's part is all it reads.
+    linked: zonesOfRun({
+      creates: true,
+      assets: Option.none(),
+      listed: decoded.value.pullZones ?? [],
+    }).linked,
+    namesScript: decoded.value.id !== undefined,
+  });
+});
+
+/**
+ * What `create` found fit, before it creates, for the two writes to the
+ * section: each preparation's answer or its failure, kept. Nothing here
+ * refuses the creation: a file that cannot take the id is a warning once
+ * the script exists.
+ */
+const prepareSection = (
+  section: SectionHere,
+  wantsZone: boolean,
+): Effect.Effect<CreationPrepared, never, ProjectConfig> =>
+  Effect.gen(function* () {
+    const id = yield* Effect.either(
+      prepareRecording(section.file, { edit: recordId, idIn }),
+    );
+    let zone: CreationPrepared["zone"];
+    switch (section.linked.kind) {
+      case "record":
+        // With `--no-pull-zone` no linked zone is to come, and nothing is tried for one.
+        zone = wantsZone
+          ? Option.some(
+              yield* Effect.either(
+                prepareZoneRecording(section.file, ENTRY_RECORDING),
+              ),
+            )
+          : Option.none();
+        break;
+      case "leave":
+      case "no-creation":
+        zone = Option.none();
+        break;
+    }
+    return { id, zone };
+  });
+
+/** The warning for a script whose id is not in the section. The linked zone that would have been written after the id, which the failure names, is to be listed by hand with it. */
+const idNotWrittenLine = (
+  failure: ScriptCreatedNotRecorded,
+  path: string,
+): string => {
+  const notWritten = `The id of script ${printableKey(failure.name)} (${failure.id}) was not written to ${path}`;
+  if (failure.reason.kind === "has-id") {
+    return `${notWritten}. ${path} names script ${failure.reason.found} now; it was left as it is.`;
+  }
+  const byHand = Option.match(failure.linkedZone, {
+    onNone: () => `Set scripts.id to ${failure.id} there by hand.`,
+    onSome: (zoneId) =>
+      `Set scripts.id to ${failure.id} there by hand, and "pullZones": [{ "id": ${zoneId} }].`,
+  });
+  return `${notWritten} (${idNotRecordedReason(failure.reason, "the creation")}). ${byHand}`;
+};
+
+/** The warning for a linked zone that is not in the section though the id is. */
+const zoneNotWrittenLine = (
+  failure: PullZoneNotRecorded,
+  path: string,
+): string =>
+  `Pull zone ${failure.id} (${printableKey(failure.zone)}) was not written to ${path} (${zoneNotRecordedReason(failure.reason, "the creation")}). List it in scripts.pullZones there as { "id": ${failure.id} }.`;
 
 /** What `create` leaves: the document `--output json` prints, and whether a custom domain that was asked for could not be added. */
 export interface CreateResult {
@@ -113,6 +275,16 @@ export interface CreateResult {
  * still fail the command after the creation: a link file that would be
  * written outside the project, and, under JSON, a custom domain that could
  * not be added (the document is printed, with exit code 1).
+ *
+ * In a directory whose own `bunny.jsonc` has a `scripts` section with no
+ * id, a directory that is linked to the new script also gets the script's
+ * id, then its linked zone, written to that section, before the link file.
+ * Neither write can fail the command: what was not written is a warning
+ * with what to write by hand.
+ *
+ * A limit: the id is first printed after the link is decided, so an
+ * interrupt at the question on replacing a link leaves a script whose id
+ * was never shown.
  */
 export const runCreate = (
   args: CreateArgs & Pick<GlobalArgs, "output" | "verbose">,
@@ -163,6 +335,20 @@ export const runCreate = (
       },
     );
 
+    // The section this directory's `bunny.jsonc` may have, and, when it names no script, whether it can take the two writes: tried before anything is created, and kept whatever it answers. Not looked at when the directory is not to be linked.
+    const section =
+      args[ARG_LINK] === false
+        ? Option.none<SectionHere>()
+        : yield* sectionHere;
+    const prepared = yield* Effect.transposeMapOption(
+      Option.filter(section, (here) => !here.namesScript),
+      (here) =>
+        Effect.map(prepareSection(here, wantsZone), (slots) => ({
+          ...here,
+          slots,
+        })),
+    );
+
     // A missing login is said before anything is shown to be under way.
     yield* requireLogin;
     const created = yield* Progress.step(`Creating script "${name}"...`)(
@@ -192,7 +378,68 @@ export const runCreate = (
               }),
             )
           : true;
+    // The zone of a script just created, by the model's one rule for it: the first, where `pullZoneOf` would call several ambiguous and leave none, and the command would then act as if the script had no zone.
+    const zone = linkedZoneOf(created);
+    const announce = output.success(
+      `Created script "${created.name}" (${created.id}).`,
+    );
+    // For a person, that the script exists is said before what is written of it to the file, in the order `deploy --force` has. The writes stay where they are, before the link; only this line moves, and only when a line of the file follows. Under JSON it is not printed at all, as before.
+    const announcedFirst =
+      linked && args.output !== "json" && Option.isSome(prepared);
+    if (announcedFirst) yield* announce;
     if (linked) {
+      // The section first, then the link: the id, and the zone only once the id is written. A directory that is not linked to the new script leaves the file as it is.
+      const recorded = yield* Effect.transposeMapOption(
+        prepared,
+        ({ path, slots, linked: inFile }) =>
+          Effect.gen(function* () {
+            // Every reason is the use case's own, a preparation that had failed included, and so is the zone that was to follow the id.
+            const answer = yield* recordCreation(slots, created, {
+              recorded: () => output.success(wroteIdLine(path)),
+              notRecorded: (failure) =>
+                output.warn(idNotWrittenLine(failure, path)),
+              zoneRecorded: (written) =>
+                output.success(wroteZoneLine(written.id, path)),
+              zoneNotRecorded: (failure) =>
+                output.warn(zoneNotWrittenLine(failure, path)),
+            });
+            // Beside a list that has entries the linked zone is left alone, as `deploy --force` leaves it, and said once the id is written.
+            if (answer.id === "written") {
+              switch (inFile.kind) {
+                case "leave": {
+                  const left = inFile.after(recordableLinkedZone(created));
+                  switch (left.kind) {
+                    case "left-alone":
+                      yield* output.warn(
+                        linkedZoneNotAddedLine(left.zone, path),
+                      );
+                      break;
+                    case "nothing":
+                      break;
+                  }
+                  break;
+                }
+                case "record":
+                case "no-creation":
+                  break;
+              }
+            }
+            return {
+              config: path,
+              section: sectionSaidOf(answer.id),
+            } satisfies SectionSaid;
+          }),
+      );
+      // What the hint after a link that cannot be written says of the section: what was just done to it, or that it names a script already.
+      const sectionSaid = Option.orElse(recorded, () =>
+        Option.map(
+          section,
+          ({ path }): SectionSaid => ({
+            config: path,
+            section: "names-another",
+          }),
+        ),
+      );
       // The kind asked for, not the one answered. A link file that leads out of the project, or that the system will not write, leaves no link: the script exists by now, and the error says so.
       yield* Effect.mapError(
         linkDirectory({ id: created.id, name: created.name, kind }),
@@ -204,12 +451,14 @@ export const runCreate = (
             ...(refused._tag === "ProjectFileUnavailable"
               ? { code: refused.code }
               : {}),
+            ...Option.match(sectionSaid, {
+              onNone: () => ({}),
+              onSome: (beside) => ({ beside }),
+            }),
           }),
       );
     }
 
-    // A script just created has one pull zone at most. Should the API answer with more, the first is taken: `pullZoneOf` would call that ambiguous and leave none, and the command would then act as if the script had no zone.
-    const zone = Option.fromNullable(created.pullZones[0]);
     // The address as sent, for the document; and, for a person, as an address only when it is not empty.
     const hostnameSent = Option.map(zone, (linkedZone) => linkedZone.hostname);
     const hostname = Option.filter(hostnameSent, (address) => address !== "");
@@ -247,7 +496,7 @@ export const runCreate = (
         : document(Option.none(), Option.some(addFailureMessage(added.left)));
     }
 
-    yield* output.success(`Created script "${created.name}" (${created.id}).`);
+    if (!announcedFirst) yield* announce;
     yield* output.log();
     yield* output.log(
       formatKeyValue(
@@ -335,6 +584,26 @@ const addFailureMessage = (failure: AddFailure): string =>
     ? addedButUnreadMessage(failure)
     : failureMessage(failure);
 
+/**
+ * What to do about a script that exists and a directory that is not linked
+ * to it. Beside a `scripts` section the link is not what names the script,
+ * and `scripts link --id` refuses there: the remedy speaks of the section.
+ */
+const notLinkedRemedy = (failure: ScriptCreatedNotLinked): string => {
+  const { beside } = failure;
+  if (beside === undefined) {
+    return `Run \`bunny scripts link --id ${failure.id}\` once the directory can be linked.`;
+  }
+  switch (beside.section) {
+    case "id-written":
+      return `${beside.config} names it (scripts.id).`;
+    case "id-not-written":
+      return `Set scripts.id to ${failure.id} in ${beside.config}.`;
+    case "names-another":
+      return `${beside.config} names another script (scripts.id), and was left as it is.`;
+  }
+};
+
 /** How the failures of `create` read, beside the family's. */
 export const createErrors = {
   ScriptNameRequired: { message: "Script name is required." },
@@ -352,7 +621,7 @@ export const createErrors = {
       failure.code === undefined
         ? `Created script "${failure.name}" (${failure.id}), but did not link this directory: refusing to write ${failure.path}, which leads outside the project.`
         : `Created script "${failure.name}" (${failure.id}), but did not link this directory: could not write ${failure.path} (${failure.code}).`,
-    hint: `The script exists: do not create it again. Run \`bunny scripts link --id ${failure.id}\` once the directory can be linked.`,
+    hint: `The script exists: do not create it again. ${notLinkedRemedy(failure)}`,
   }),
   ScriptCreationUnread: (failure: ScriptCreationUnread) => ({
     message: `bunny.net answered the creation of "${failure.name}" with success, in a form this version of the CLI cannot read: the script may exist.`,

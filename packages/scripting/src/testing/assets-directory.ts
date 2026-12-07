@@ -33,8 +33,12 @@ export const assetsDirectoryForTest = (
         "directory",
         ...directoryNames(checked).map((): ComponentKind => "directory"),
       ];
-      return Effect.succeed({ components });
+      return Effect.succeed({
+        components,
+        real: Option.some(directoryNames(checked)),
+      });
     },
+    realPlace: () => Effect.dieMessage("assetsDirectoryForTest only inspects."),
     walk: () => Effect.dieMessage("assetsDirectoryForTest only inspects."),
     read: () => Stream.dieMessage("assetsDirectoryForTest only inspects."),
   };

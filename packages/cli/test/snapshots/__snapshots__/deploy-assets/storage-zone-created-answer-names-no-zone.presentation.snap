@@ -1,0 +1,14 @@
+scenario: deploy-assets/storage-zone-created-answer-names-no-zone
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+ℹ This deploy, from bunny.jsonc:
+  creates storage zone "site-assets"
+  makes pull zone 2004 ("stray-zone") serve from storage zone "site-assets", replacing its origin
+⚠ Storage zone "site-assets" was created, and the API's answer did not say which zone it is. Deploy again: a zone of that name is found and used.
+✖ Storage zone "site-assets" was created, and the API's answer did not say which zone it is.
+Deploy again: a zone of that name is found and used.
+
+--- end

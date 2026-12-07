@@ -1,0 +1,20 @@
+scenario: create/config-comment-after-last-key
+
+--- stdout
+
+ Key        Value                                
+ ID         9001                                 
+ Name       my-script                            
+ Type       Standalone                           
+ Hostname   https://my-script-zone.bunny-run.test
+
+
+
+--- stderr
+✓ Created script "my-script" (9001).
+✓ Wrote scripts.id to bunny.jsonc. Commit it: without it, deploy --force creates another script.
+⚠ Pull zone 9002 ("my-script-zone") was not written to bunny.jsonc (a comment is where it would go). List it in scripts.pullZones there as { "id": 9002 }.
+✓ Linked .bunny/script.json → 9001.
+  Deploy:  bunny scripts deploy <file>
+
+--- end

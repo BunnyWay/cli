@@ -105,6 +105,83 @@ export const projectConfigContract = defineContract<ProjectConfigSubject>(
         expect(Object.isFrozen(yield* found(s))).toBe(true);
       }),
 
+    "readHere answers the bunny.jsonc of the working directory, as read does": (
+      s,
+    ) =>
+      Effect.gen(function* () {
+        const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+        const text = '{\n\t// kept\n\t"scripts": {},\n}\n';
+        yield* s.plant(path, text);
+        const here = yield* s.config.readHere();
+        expect(here).toEqual(Option.some({ text, path }));
+        expect(here).toEqual(yield* s.config.read());
+        expect(Object.isFrozen(Option.getOrThrow(here))).toBe(true);
+      }),
+
+    "readHere has nothing when the working directory has no bunny.jsonc, though one is above":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plant(s.join(s.root, PROJECT_CONFIG_FILE), "above");
+          expect(yield* s.config.readHere()).toEqual(Option.none());
+          // Control: the search upward does find the one above.
+          expect(Option.getOrThrow(yield* s.config.read()).text).toBe("above");
+        }),
+
+    "readHere has nothing when no bunny.jsonc exists up to the top": (s) =>
+      Effect.gen(function* () {
+        expect(yield* s.config.readHere()).toEqual(Option.none());
+      }),
+
+    "readHere fails on a bunny.jsonc here that cannot be read, as read does": (
+      s,
+    ) =>
+      Effect.gen(function* () {
+        yield* s.plant(s.join(s.root, PROJECT_CONFIG_FILE), "{}");
+        const here = s.join(s.nested, PROJECT_CONFIG_FILE);
+        const code = yield* s.plantUnreadable(here);
+        const failure = yield* Effect.flip(s.config.readHere());
+        expect(failure).toMatchObject({
+          _tag: "ProjectFileUnavailable",
+          path: here,
+          operation: "read",
+          code,
+        });
+        expect(failure).toEqual(yield* Effect.flip(s.config.read()));
+      }),
+
+    "what readHere hands out is the service's own: writable, rewrite and directoryOf take it":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          yield* s.plant(s.join(s.root, PROJECT_CONFIG_FILE), "above");
+          yield* s.plant(path, "here");
+          const file = Option.getOrThrow(yield* s.config.readHere());
+          yield* s.config.writable(file);
+          expect(yield* s.config.directoryOf(file)).toBe(s.nested);
+          const answer = yield* s.config.rewrite(file, (text) =>
+            keep(`${text}, rewritten`),
+          );
+          expect(answer).toEqual(Option.none());
+          expect(yield* s.textAt(path)).toBe("here, rewritten");
+          expect(yield* s.textAt(s.join(s.root, PROJECT_CONFIG_FILE))).toBe(
+            "above",
+          );
+        }),
+
+    "readHere reads the file again on every call, and every object it answered stays known":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, PROJECT_CONFIG_FILE);
+          yield* s.plant(path, "1");
+          const first = Option.getOrThrow(yield* s.config.readHere());
+          yield* s.plant(path, "2");
+          const second = Option.getOrThrow(yield* s.config.readHere());
+          expect([first.text, second.text]).toEqual(["1", "2"]);
+          yield* s.config.rewrite(first, () => keep("a"));
+          yield* s.config.rewrite(second, () => keep("b"));
+          expect(yield* s.textAt(path)).toBe("b");
+        }),
+
     "rewrite writes what change answers, and read then answers it at the same path":
       (s) =>
         Effect.gen(function* () {

@@ -15,6 +15,8 @@ import {
   mainFileFrom,
   type ScriptTarget,
   scriptTarget,
+  type ZonesOfRun,
+  zonesOfRun,
 } from "./deploy-target.ts";
 import { isInvisible } from "./invisible.ts";
 
@@ -348,5 +350,175 @@ describe("configuredNameFrom", () => {
         Either.left("invisible-character"),
       );
     }
+  });
+});
+
+describe("zonesOfRun: which pull zones a run sets up, and what becomes of a new script's linked zone", () => {
+  // The caller's own values, opaque to the rule: its assets, its entries (with an id or without) and the zone a creation answered.
+  const ASSETS = { directory: "dist" } as const;
+  const BY_ID = { id: 7 } as const;
+  const BY_NAME = { name: "to-create" } as const;
+  const ZONE = { id: 42, name: "linked" } as const;
+  type Entry = typeof BY_ID | typeof BY_NAME;
+
+  /** The answer with what it says after the creation worked out for `linked`, so that a row is literal data. */
+  const settled = (
+    answer: ZonesOfRun<typeof ASSETS, Entry>,
+    linked: Option.Option<typeof ZONE>,
+  ) => ({
+    assets:
+      answer.assets.kind === "linked"
+        ? { kind: "linked", once: answer.assets.after(linked) }
+        : answer.assets,
+    linked:
+      answer.linked.kind === "leave"
+        ? { kind: "leave", once: answer.linked.after(linked) }
+        : answer.linked,
+  });
+
+  const yes = Option.some(ASSETS);
+  const no = Option.none<typeof ASSETS>();
+  const zone = Option.some(ZONE);
+  const none = Option.none<typeof ZONE>();
+  const empty: ReadonlyArray<Entry> = [];
+
+  // Every row the commands' tests and scenarios show. `linked` is asked only after a creation: for a run that creates nothing it is none, and changes nothing.
+  test.each([
+    [
+      "deploy to a script that exists, no assets: nothing of a pull zone",
+      { creates: false, assets: no, listed: empty },
+      none,
+      { assets: { kind: "not-deployed" }, linked: { kind: "no-creation" } },
+    ],
+    [
+      "the same beside a list with entries (assets left alone by --skip-publish)",
+      { creates: false, assets: no, listed: [BY_ID, BY_NAME] },
+      none,
+      { assets: { kind: "not-deployed" }, linked: { kind: "no-creation" } },
+    ],
+    [
+      "assets, a script that exists, no zone listed: one zone is created under the derived name",
+      { creates: false, assets: yes, listed: empty },
+      none,
+      {
+        assets: { kind: "derived", assets: ASSETS },
+        linked: { kind: "no-creation" },
+      },
+    ],
+    [
+      "assets, a script that exists, a zone listed by its id: that one",
+      { creates: false, assets: yes, listed: [BY_ID] },
+      none,
+      {
+        assets: { kind: "listed", assets: ASSETS, entries: [BY_ID] },
+        linked: { kind: "no-creation" },
+      },
+    ],
+    [
+      "assets, a script that exists, an entry with a name alone: that one, to create",
+      { creates: false, assets: yes, listed: [BY_NAME] },
+      none,
+      {
+        assets: { kind: "listed", assets: ASSETS, entries: [BY_NAME] },
+        linked: { kind: "no-creation" },
+      },
+    ],
+    [
+      "assets, a script that exists, several entries: all of them, in the file's order",
+      { creates: false, assets: yes, listed: [BY_NAME, BY_ID] },
+      none,
+      {
+        assets: { kind: "listed", assets: ASSETS, entries: [BY_NAME, BY_ID] },
+        linked: { kind: "no-creation" },
+      },
+    ],
+    [
+      "a script created, no assets, no zone listed: its linked zone is recorded (deploy/create-forced, create/config-no-id)",
+      { creates: true, assets: no, listed: empty },
+      zone,
+      { assets: { kind: "not-deployed" }, linked: { kind: "record" } },
+    ],
+    [
+      "the same with a creation that answered no zone: the recording was prepared all the same (create/config-no-id-no-pull-zone)",
+      { creates: true, assets: no, listed: empty },
+      none,
+      { assets: { kind: "not-deployed" }, linked: { kind: "record" } },
+    ],
+    [
+      "a script created, no assets, a list with entries: the linked zone is left alone, and said",
+      { creates: true, assets: no, listed: [BY_ID] },
+      zone,
+      {
+        assets: { kind: "not-deployed" },
+        linked: { kind: "leave", once: { kind: "left-alone", zone: ZONE } },
+      },
+    ],
+    [
+      "the same with no linked zone: nothing to say",
+      { creates: true, assets: no, listed: [BY_ID] },
+      none,
+      {
+        assets: { kind: "not-deployed" },
+        linked: { kind: "leave", once: { kind: "nothing" } },
+      },
+    ],
+    [
+      "a script created, assets, no zone listed: the linked zone is the one target, and is recorded (deploy-assets/create-forced-empty-list)",
+      { creates: true, assets: yes, listed: empty },
+      zone,
+      {
+        assets: { kind: "linked", once: { kind: "linked", zone: ZONE } },
+        linked: { kind: "record" },
+      },
+    ],
+    [
+      "the same with no linked zone: the assets are not deployed (deploy-assets/create-forced-no-linked-zone-json)",
+      { creates: true, assets: yes, listed: empty },
+      none,
+      {
+        assets: { kind: "linked", once: { kind: "no-linked-zone" } },
+        linked: { kind: "record" },
+      },
+    ],
+    [
+      "a script created, assets, a zone listed by its id: the entries are the targets and the linked zone is left alone (deploy-assets/create-forced-listed-entry)",
+      { creates: true, assets: yes, listed: [BY_ID] },
+      zone,
+      {
+        assets: { kind: "listed", assets: ASSETS, entries: [BY_ID] },
+        linked: { kind: "leave", once: { kind: "left-alone", zone: ZONE } },
+      },
+    ],
+    [
+      "the same with an entry to create (deploy-assets/create-forced-named-entry)",
+      { creates: true, assets: yes, listed: [BY_NAME] },
+      zone,
+      {
+        assets: { kind: "listed", assets: ASSETS, entries: [BY_NAME] },
+        linked: { kind: "leave", once: { kind: "left-alone", zone: ZONE } },
+      },
+    ],
+    [
+      "the same with no linked zone: the entries are still the targets (deploy-assets/create-forced-listed-entry-no-linked-zone)",
+      { creates: true, assets: yes, listed: [BY_ID] },
+      none,
+      {
+        assets: { kind: "listed", assets: ASSETS, entries: [BY_ID] },
+        linked: { kind: "leave", once: { kind: "nothing" } },
+      },
+    ],
+  ] as const)("%s", (_name, given, linked, expected) => {
+    expect(settled(zonesOfRun<typeof ASSETS, Entry>(given), linked)).toEqual(
+      expected,
+    );
+  });
+
+  test("the assets handed in are carried to the answer that deploys them, the linked target included", () => {
+    const answer = zonesOfRun({
+      creates: true,
+      assets: yes,
+      listed: empty,
+    });
+    expect(answer.assets).toMatchObject({ kind: "linked", assets: ASSETS });
   });
 });

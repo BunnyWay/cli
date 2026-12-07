@@ -127,7 +127,7 @@ export const planZoneSync = (
     switch (read) {
       case "another":
         return yield* Effect.fail(
-          new ZoneMarkedForAnother({ zone: access.zone, script }),
+          new ZoneMarkedForAnother({ zone: access.zone }),
         );
       case "unreadable":
         return yield* Effect.fail(

@@ -1,0 +1,15 @@
+scenario: deploy-assets/removal-fails
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+✓ Assets: 0 uploaded, 0 removed, 1 unchanged.
+✓ Code uploaded.
+✓ Deployment published.
+ℹ Live at: https://stray-zone.b-cdn.test
+✖ 1 file could not be removed from storage zone "site-assets":
+"old.css"
+ℹ Deploy again to remove it.
+
+--- end

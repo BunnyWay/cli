@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   chmodSync,
   closeSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -29,7 +30,7 @@ import {
   AssetsDirectory,
   AssetsDirectoryRefused,
   assetsDirectoryTextFrom,
-  type DirectoryRefusal,
+  type DirectoryFacts,
 } from "../domain/assets-directory.ts";
 import {
   AssetChanged,
@@ -447,6 +448,11 @@ describe("inspect on a disk", () => {
             path: Option.none(),
             code: "EACCES",
           });
+          // The control, before the lock: the directory is looked at from its parent, and placed.
+          expect(yield* found(join(base, "project"), "locked")).toEqual({
+            components: ["directory", "directory"],
+            real: Option.some(["locked"]),
+          });
           // The mode is given back whatever happens, so that the sandbox can be removed.
           yield* Effect.acquireRelease(
             Effect.sync(() => chmodSync(locked, 0o000)),
@@ -463,10 +469,20 @@ describe("inspect on a disk", () => {
           );
           expect(onTheWay).toEqual(refused);
           expect(JSON.stringify([asRoot, onTheWay])).not.toContain(base);
-          // The control: the locked directory itself is looked at from its parent, which may be read.
-          expect(yield* found(join(base, "project"), "locked")).toEqual({
-            components: ["directory", "directory"],
-          });
+          // The locked directory itself is seen as a directory from its parent. Its real place is then asked of the system, which on some systems opens what it resolves: there it is refused with the same code, and elsewhere it is placed. Either way nothing of it is read as absent.
+          const itself = yield* Effect.either(
+            found(join(base, "project"), "locked"),
+          );
+          const either: ReadonlyArray<
+            Either.Either<DirectoryFacts, AssetsUnreadable>
+          > = [
+            Either.right({
+              components: ["directory", "directory"],
+              real: Option.some(["locked"]),
+            }),
+            Either.left(refused),
+          ];
+          expect(either).toContainEqual(itself);
         }),
       );
     },
@@ -481,14 +497,168 @@ describe("inspect on a disk", () => {
         writeFileSync(file, "a file");
         expect(yield* found(join(file, "below"), "public")).toEqual({
           components: ["absent"],
+          real: Option.none(),
         });
         expect(yield* found(join(file, "below", "deeper"), "public")).toEqual({
           components: ["absent"],
+          real: Option.none(),
         });
         // The control: the file under its own name.
         expect(yield* found(file, "public")).toEqual({
           components: ["other"],
+          real: Option.none(),
         });
+      }),
+  );
+});
+
+/** Whether the file system under `directory` holds one entry for a name in two cases: a name planted in lower case is found in upper case. */
+const foldsCase = (directory: string): boolean => {
+  writeFileSync(join(directory, "case-probe"), "");
+  const folds = existsSync(join(directory, "CASE-PROBE"));
+  rmSync(join(directory, "case-probe"));
+  return folds;
+};
+
+describe("realPlace on a disk", () => {
+  const placed = (root: string, file: string) =>
+    fsLocalAssets().realPlace(root, file);
+
+  effectTest(
+    "a file is placed where it really is, whatever link it is reached through, on the way or at its name",
+    () =>
+      Effect.gen(function* () {
+        const base = yield* sandbox;
+        const real = join(base, "real");
+        mkdirSync(join(real, "dist"), { recursive: true });
+        mkdirSync(join(base, "elsewhere"));
+        writeFileSync(join(real, "dist", "index.js"), "export default {}");
+        writeFileSync(join(base, "elsewhere", "out.js"), "export default {}");
+        symlinkSync(real, join(base, "rootlink"));
+        symlinkSync(join("dist", "index.js"), join(real, "entry.js"));
+        symlinkSync(join(real, "dist"), join(real, "alias"));
+        symlinkSync(join(base, "elsewhere", "out.js"), join(real, "out.js"));
+        symlinkSync(join(base, "elsewhere"), join(real, "away"));
+        const inside = Option.some(["dist", "index.js"]);
+        const rows: ReadonlyArray<
+          readonly [
+            what: string,
+            root: string,
+            file: string,
+            place: Option.Option<ReadonlyArray<string>>,
+          ]
+        > = [
+          ["by its own path", real, join(real, "dist", "index.js"), inside],
+          ["a link at its name", real, join(real, "entry.js"), inside],
+          [
+            "a directory link on the way",
+            real,
+            join(real, "alias", "index.js"),
+            inside,
+          ],
+          [
+            "a link to the project on the way",
+            real,
+            join(base, "rootlink", "dist", "index.js"),
+            inside,
+          ],
+          [
+            "the root reached through a link too",
+            join(base, "rootlink"),
+            join(real, "entry.js"),
+            inside,
+          ],
+          [
+            "`..` on the way",
+            real,
+            join(real, "dist", "..", "entry.js"),
+            inside,
+          ],
+          [
+            "a link inside that leads outside",
+            real,
+            join(real, "out.js"),
+            Option.none(),
+          ],
+          [
+            "a directory link inside that leads outside",
+            real,
+            join(real, "away", "out.js"),
+            Option.none(),
+          ],
+          [
+            "a file outside",
+            real,
+            join(base, "elsewhere", "out.js"),
+            Option.none(),
+          ],
+          ["the root itself", real, real, Option.some([])],
+          // A name that starts as the root's does is not below it.
+          ["a sibling of the root", join(base, "re"), real, Option.none()],
+        ];
+        mkdirSync(join(base, "re"));
+        for (const [what, root, file, place] of rows) {
+          expect([what, yield* placed(root, file)]).toEqual([what, place]);
+        }
+      }),
+  );
+
+  effectTest(
+    "nothing at the path, a link to nothing and a link to itself are AssetsUnreadable with the system's code and no path",
+    () =>
+      Effect.gen(function* () {
+        const base = yield* sandbox;
+        symlinkSync(join(base, "nothing"), join(base, "dangling"));
+        symlinkSync("self", join(base, "self"));
+        const failed = (code: string) =>
+          new AssetsUnreadable({ path: Option.none(), code });
+        expect(yield* Effect.flip(placed(base, join(base, "absent")))).toEqual(
+          failed("ENOENT"),
+        );
+        expect(
+          yield* Effect.flip(placed(base, join(base, "dangling"))),
+        ).toEqual(failed("ENOENT"));
+        expect(yield* Effect.flip(placed(base, join(base, "self")))).toEqual(
+          failed("ELOOP"),
+        );
+        expect(
+          yield* Effect.flip(placed(join(base, "absent"), join(base, "self"))),
+        ).toEqual(failed("ENOENT"));
+      }),
+  );
+
+  effectTest(
+    "on a file system that folds case, a path typed in another case is placed under the names the file system holds",
+    () =>
+      Effect.gen(function* () {
+        const base = yield* sandbox;
+        // Said, not skipped in silence: where names in two cases are two entries, there is no other spelling of a path to place, and the control below is all that can be held.
+        const folds = foldsCase(base);
+        const real = join(base, "Project");
+        mkdirSync(join(real, "Dist"), { recursive: true });
+        writeFileSync(join(real, "Dist", "Index.js"), "export default {}");
+        expect(yield* placed(real, join(real, "Dist", "Index.js"))).toEqual(
+          Option.some(["Dist", "Index.js"]),
+        );
+        if (!folds) {
+          expect(
+            (yield* Effect.flip(placed(real, join(real, "dist", "index.js"))))
+              .code,
+          ).toBe("ENOENT");
+          return;
+        }
+        for (const [root, file] of [
+          [real, join(real, "dist", "index.js")],
+          [real, join(base, "PROJECT", "DIST", "INDEX.JS")],
+          [join(base, "project"), join(real, "Dist", "Index.js")],
+          [join(base, "PROJECT"), join(base, "project", "dist", "index.js")],
+        ] as const) {
+          expect([root, file, yield* placed(root, file)]).toEqual([
+            root,
+            file,
+            Option.some(["Dist", "Index.js"]),
+          ]);
+        }
       }),
   );
 });
@@ -506,13 +676,13 @@ describe("judgedDirectory on a disk", () => {
     const judged = (
       root: string,
       text: string,
-      mainDirectory: Option.Option<string>,
+      deployed: Option.Option<string>,
     ) =>
       Effect.provideService(
         judgedDirectory(
           root,
           Either.getOrThrow(assetsDirectoryTextFrom(text)),
-          mainDirectory,
+          deployed,
         ),
         LocalAssets,
         fsLocalAssets(),
@@ -521,50 +691,119 @@ describe("judgedDirectory on a disk", () => {
   });
 
   effectTest(
-    "the directory of the deployed file is refused under each spelling of it, and never walked",
+    "the directory of the deployed file is refused however the file is reached, and never walked",
     () =>
       Effect.gen(function* () {
-        const { real, judged } = yield* project;
-        const holdsMain: DirectoryRefusal = { kind: "holds-main" };
-        const notPlaced: DirectoryRefusal = { kind: "main-not-placed" };
-        const rows: ReadonlyArray<
-          readonly [text: string, main: string, reason: DirectoryRefusal]
-        > = [
-          ["Src", "Src", holdsMain],
-          ["src", "Src", holdsMain],
-          // Not the plain relative form: compared name by name, each would have been accepted and `main.ts` walked.
-          ["Src", join(real, "Src"), notPlaced],
-          ["Src", "x/../Src", notPlaced],
-          ["Src", "./Src", notPlaced],
-          ["Src", "Src/", notPlaced],
+        const { base, real, judged } = yield* project;
+        symlinkSync(join("Src", "main.ts"), join(real, "entry.ts"));
+        symlinkSync(join(real, "Src"), join(real, "alias"));
+        const rows: ReadonlyArray<readonly [text: string, file: string]> = [
+          ["Src", join(real, "Src", "main.ts")],
+          // The directory in another case: one directory where the file system folds, and refused under `folded` where it does not, since it is not there.
+          ...(foldsCase(base)
+            ? ([["src", join(real, "Src", "main.ts")]] as const)
+            : []),
+          // A link at the file's name: as text, the file is in the root.
+          ["Src", join(real, "entry.ts")],
+          // A directory link on the way: as text, the file is in `alias`.
+          ["Src", join(real, "alias", "main.ts")],
+          // A link to the project on the way: as text, the file is outside the root.
+          ["Src", join(base, "rootlink", "Src", "main.ts")],
+          ["Src", join(base, "rootlink", "entry.ts")],
+          ["Src", join(real, "public", "..", "Src", "main.ts")],
         ];
-        for (const [text, main, reason] of rows) {
+        for (const [text, file] of rows) {
           const refused = yield* Effect.flip(
-            judged(real, text, Option.some(main)),
+            judged(real, text, Option.some(file)),
           );
-          expect([text, main, refused]).toEqual([
+          expect([text, file, refused]).toEqual([
             text,
-            main,
-            new AssetsDirectoryRefused({ reason }),
+            file,
+            new AssetsDirectoryRefused({ reason: { kind: "holds-main" } }),
           ]);
         }
       }),
   );
 
   effectTest(
-    "the control: the same project with the deployed file's directory beside the assets, or outside the root",
+    "on a file system that folds case, the project's directory or the file spelled in another case is refused the same",
     () =>
       Effect.gen(function* () {
-        const { real, judged } = yield* project;
-        expect(
-          AssetsDirectory.is(yield* judged(real, "public", Option.some("Src"))),
-        ).toBe(true);
+        const { base, real, judged } = yield* project;
+        // Where the file system keeps cases apart, those spellings name nothing: there is no row to hold, and the rows of the test above are the whole of it.
+        if (!foldsCase(base)) return;
+        for (const file of [
+          join(base, "REAL", "Src", "main.ts"),
+          join(real, "SRC", "MAIN.TS"),
+          join(base, "Real", "src", "Main.ts"),
+        ]) {
+          for (const root of [real, join(base, "REAL")]) {
+            expect([
+              root,
+              file,
+              yield* Effect.flip(judged(root, "Src", Option.some(file))),
+            ]).toEqual([
+              root,
+              file,
+              new AssetsDirectoryRefused({ reason: { kind: "holds-main" } }),
+            ]);
+          }
+        }
+      }),
+  );
+
+  effectTest(
+    "the control: the same project with the deployed file beside the assets, outside the root, or reached through a link that leads out of the assets",
+    () =>
+      Effect.gen(function* () {
+        const { base, real, judged } = yield* project;
+        writeFileSync(join(base, "out.ts"), "export default {}");
+        // In the assets directory by its text, and really in the root: what counts is where it is.
+        symlinkSync(join(base, "out.ts"), join(real, "public", ".entry.ts"));
+        for (const file of [
+          join(real, "Src", "main.ts"),
+          join(base, "out.ts"),
+          join(real, "public", ".entry.ts"),
+        ]) {
+          expect([
+            file,
+            AssetsDirectory.is(
+              yield* judged(real, "public", Option.some(file)),
+            ),
+          ]).toEqual([file, true]);
+        }
         const whole = yield* judged(real, "Src", Option.none());
         expect(
           (yield* fsLocalAssets().walk(whole, ownsName)).map(
             (asset) => `${asset.path}`,
           ),
         ).toEqual(["main.ts"]);
+      }),
+  );
+
+  effectTest(
+    "a deployed file that is not there is AssetsUnreadable, and a root that is no directory is refused before the file is placed",
+    () =>
+      Effect.gen(function* () {
+        const { base, real, judged } = yield* project;
+        expect(
+          yield* Effect.flip(
+            judged(real, "public", Option.some(join(real, "absent.ts"))),
+          ),
+        ).toEqual(
+          new AssetsUnreadable({ path: Option.none(), code: "ENOENT" }),
+        );
+        expect(
+          yield* Effect.flip(
+            judged(
+              join(base, "absent"),
+              "public",
+              Option.some(join(real, "absent.ts")),
+            ),
+          ),
+        ).toEqual(
+          new AssetsDirectoryRefused({ reason: { kind: "absent", at: [] } }),
+        );
       }),
   );
 

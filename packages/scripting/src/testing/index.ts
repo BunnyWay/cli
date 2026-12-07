@@ -41,6 +41,8 @@ export {
   sha256Of,
   UNSUPPORTED_REGION,
 } from "./fake-api/storage.ts";
+export * as MARKED_PULL_ZONE from "./marked-pull-zone.ts";
+export * as MARKED_STORAGE_ZONE from "./marked-storage-zone.ts";
 export {
   type MemoryAccount,
   type MemoryStore,

@@ -15,9 +15,11 @@ const issues = (text: string) => {
 };
 
 describe("the table of what each key holds", () => {
-  // Every property path of the section, read from the schema as it is generated.
+  // Every property path of the section, read from the schema as it is generated. The elements of a list are one path, spelled `[]`.
   const pathsOf = (schema: unknown, at: string): string[] => {
     if (typeof schema !== "object" || schema === null) return [at];
+    const items: unknown = "items" in schema ? schema.items : undefined;
+    if (items !== undefined) return [at, ...pathsOf(items, `${at}[]`)];
     const properties: unknown =
       "properties" in schema ? schema.properties : undefined;
     if (typeof properties !== "object" || properties === null) return [at];
@@ -157,7 +159,6 @@ describe("decodeScriptsConfig: what it refuses", () => {
   });
 
   test.each([
-    ["assets", '{ "assets": { "directory": "./public" } }'],
     ["pullZone", '{ "pullZone": "my-script" }'],
     ["mian", '{ "mian": "a.js" }'],
   ])("an unknown key, named: %s", (key, scripts) => {
@@ -329,5 +330,250 @@ describe("decodeScriptsConfig: an issue quotes nothing of the file", () => {
       { code: "duplicate-key", path: "scripts", key: CANARY },
       { code: "unknown-key", path: "scripts", key: CANARY },
     ]);
+  });
+});
+
+describe("decodeScriptsConfig: pull zones and assets", () => {
+  test("both keys, whole", () => {
+    expect(
+      decodeScriptsConfig(
+        file(
+          '{ "id": 1001, "pullZones": [{ "id": 4242, "name": "my-script" }], "assets": { "directory": "./public", "binding": "my-script-assets", "uploadMode": "in-sync" } }',
+        ),
+      ),
+    ).toEqual({
+      kind: "config",
+      value: {
+        id: 1001,
+        pullZones: [{ id: 4242, name: "my-script" }],
+        assets: {
+          directory: "./public",
+          binding: "my-script-assets",
+          uploadMode: "in-sync",
+        },
+      },
+    });
+  });
+
+  test.each([
+    ["an empty list", '{ "pullZones": [] }'],
+    ["an id alone", '{ "pullZones": [{ "id": 1 }] }'],
+    ["a name alone", '{ "pullZones": [{ "name": "a" }] }'],
+    [
+      "pull zones without assets",
+      '{ "pullZones": [{ "id": 1, "name": "a" }] }',
+    ],
+    [
+      "one name under two ids: the name beside an id is a label",
+      '{ "pullZones": [{ "id": 1, "name": "a" }, { "id": 2, "name": "a" }] }',
+    ],
+    [
+      "a name to create that is also the label of a zone with an id",
+      '{ "pullZones": [{ "id": 1, "name": "a" }, { "name": "a" }] }',
+    ],
+    ["a directory alone", '{ "assets": { "directory": "public" } }'],
+    [
+      "comments and trailing commas inside both",
+      '{ "pullZones": [{ "id": 1, /* the zone */ }, ], "assets": { "directory": "public", }, }',
+    ],
+  ])("accepted: %s", (_name, scripts) => {
+    expect(decodeScriptsConfig(file(scripts)).kind).toBe("config");
+  });
+
+  const LIST = "a list";
+  const ENTRY = "an object with an id, a name, or both";
+  const ID = "a positive whole number";
+  const NAME = "a non-empty string";
+  test.each([
+    ['{ "pullZones": {} }', "scripts.pullZones", LIST],
+    ['{ "pullZones": null }', "scripts.pullZones", LIST],
+    ['{ "pullZones": "a" }', "scripts.pullZones", LIST],
+    ['{ "pullZones": [{}] }', "scripts.pullZones[0]", ENTRY],
+    ['{ "pullZones": [{ "id": 1 }, 5] }', "scripts.pullZones[1]", ENTRY],
+    ['{ "pullZones": [{ "id": 1 }, null] }', "scripts.pullZones[1]", ENTRY],
+    ['{ "pullZones": [{ "id": 1 }, "a"] }', "scripts.pullZones[1]", ENTRY],
+    ['{ "pullZones": [{ "id": 1 }, []] }', "scripts.pullZones[1]", ENTRY],
+    ['{ "pullZones": [{ "id": 0 }] }', "scripts.pullZones[0].id", ID],
+    [
+      '{ "pullZones": [{ "id": 1 }, { "id": 1.5 }] }',
+      "scripts.pullZones[1].id",
+      ID,
+    ],
+    ['{ "pullZones": [{ "id": "1" }] }', "scripts.pullZones[0].id", ID],
+    [
+      '{ "pullZones": [{ "id": null, "name": "a" }] }',
+      "scripts.pullZones[0].id",
+      ID,
+    ],
+    ['{ "pullZones": [{ "name": "" }] }', "scripts.pullZones[0].name", NAME],
+    [
+      '{ "pullZones": [{ "id": 1, "name": 4 }] }',
+      "scripts.pullZones[0].name",
+      NAME,
+    ],
+    [
+      '{ "pullZones": [{ "id": 7 }, { "name": "a" }, { "id": 7 }] }',
+      "scripts.pullZones[2].id",
+      "an id that no earlier entry has",
+    ],
+    [
+      '{ "pullZones": [{ "name": "a" }, { "id": 7 }, { "name": "a" }] }',
+      "scripts.pullZones[2].name",
+      "a name that no earlier entry without an id has",
+    ],
+    ['{ "assets": [] }', "scripts.assets", "an object"],
+    ['{ "assets": null }', "scripts.assets", "an object"],
+    ['{ "assets": "public" }', "scripts.assets", "an object"],
+    ['{ "assets": {} }', "scripts.assets.directory", "a path, as text"],
+    [
+      '{ "assets": { "directory": "" } }',
+      "scripts.assets.directory",
+      "a path, as text",
+    ],
+    [
+      '{ "assets": { "directory": 7 } }',
+      "scripts.assets.directory",
+      "a path, as text",
+    ],
+    [
+      '{ "assets": { "directory": "a", "binding": "" } }',
+      "scripts.assets.binding",
+      NAME,
+    ],
+    [
+      '{ "assets": { "directory": "a", "binding": 3 } }',
+      "scripts.assets.binding",
+      NAME,
+    ],
+    [
+      '{ "assets": { "directory": "a", "uploadMode": "replace" } }',
+      "scripts.assets.uploadMode",
+      '"in-sync"',
+    ],
+    [
+      '{ "assets": { "directory": "a", "uploadMode": "In-Sync" } }',
+      "scripts.assets.uploadMode",
+      '"in-sync"',
+    ],
+    [
+      '{ "assets": { "directory": "a", "uploadMode": true } }',
+      "scripts.assets.uploadMode",
+      '"in-sync"',
+    ],
+  ])("%s is one issue at %s", (scripts, path, expected) => {
+    expect(issues(file(scripts))).toEqual([
+      { code: "invalid", path, expected },
+    ]);
+  });
+
+  test("an id listed three times is an issue at each later entry", () => {
+    expect(
+      issues(file('{ "pullZones": [{ "id": 7 }, { "id": 7 }, { "id": 7 }] }')),
+    ).toEqual([
+      {
+        code: "invalid",
+        path: "scripts.pullZones[1].id",
+        expected: "an id that no earlier entry has",
+      },
+      {
+        code: "invalid",
+        path: "scripts.pullZones[2].id",
+        expected: "an id that no earlier entry has",
+      },
+    ]);
+  });
+
+  test("an unknown key is placed in the entry, or in assets", () => {
+    expect(
+      issues(
+        file('{ "pullZones": [{ "id": 1 }, { "id": 2, "hostname": "x" }] }'),
+      ),
+    ).toEqual([
+      { code: "unknown-key", path: "scripts.pullZones[1]", key: "hostname" },
+    ]);
+    expect(
+      issues(file('{ "assets": { "directory": "a", "exclude": [] } }')),
+    ).toEqual([
+      { code: "unknown-key", path: "scripts.assets", key: "exclude" },
+    ]);
+  });
+
+  test("a key written twice inside an entry, inside assets, and each of the two keys itself", () => {
+    expect(
+      issues(file('{ "pullZones": [{ "id": 1 }, { "id": 2, "id": 2 }] }')),
+    ).toEqual([{ code: "duplicate-key", path: "scripts.pullZones[1].id" }]);
+    expect(
+      issues(file('{ "pullZones": [{ "name": "a", "name": "a" }] }')),
+    ).toEqual([{ code: "duplicate-key", path: "scripts.pullZones[0].name" }]);
+    expect(
+      issues(file('{ "assets": { "directory": "a", "directory": "a" } }')),
+    ).toEqual([{ code: "duplicate-key", path: "scripts.assets.directory" }]);
+    expect(issues(file('{ "pullZones": [], "pullZones": [] }'))).toEqual([
+      { code: "duplicate-key", path: "scripts.pullZones" },
+    ]);
+    expect(
+      issues(
+        file(
+          '{ "assets": { "directory": "a" }, "assets": { "directory": "a" } }',
+        ),
+      ),
+    ).toEqual([{ code: "duplicate-key", path: "scripts.assets" }]);
+  });
+
+  test("an unknown key written twice inside an entry is named, and its name is in no path", () => {
+    expect(
+      issues(file('{ "pullZones": [{ "id": 1, "x": 1, "x": 2 }] }')),
+    ).toEqual([
+      { code: "duplicate-key", path: "scripts.pullZones[0]", key: "x" },
+      { code: "unknown-key", path: "scripts.pullZones[0]", key: "x" },
+    ]);
+  });
+
+  test.each([
+    "engine.kind",
+    "assets.directory",
+    "pullZones[]",
+    "pullZones[0]",
+    "pullZones[].id",
+  ])("a key written %s is that key, not the path it spells: written twice, it is named, and its name is in no path", (key) => {
+    expect(issues(file(`{ "${key}": 1, "${key}": 2 }`))).toEqual([
+      { code: "duplicate-key", path: "scripts", key },
+      { code: "unknown-key", path: "scripts", key },
+    ]);
+  });
+
+  test("a list inside a list is not looked into: the element is not an object", () => {
+    expect(issues(file('{ "pullZones": [[{ "id": 1, "id": 1 }]] }'))).toEqual([
+      {
+        code: "invalid",
+        path: "scripts.pullZones[0]",
+        expected: "an object with an id, a name, or both",
+      },
+    ]);
+  });
+
+  const CANARY = "canary-3f9a";
+  test.each([
+    ["an entry", `{ "pullZones": ["${CANARY}"] }`],
+    ["an entry's id", `{ "pullZones": [{ "id": "${CANARY}" }] }`],
+    ["an entry's name", `{ "pullZones": [{ "name": ["${CANARY}"] }] }`],
+    [
+      "a name listed twice",
+      `{ "pullZones": [{ "name": "${CANARY}" }, { "name": "${CANARY}" }] }`,
+    ],
+    ["assets", `{ "assets": "${CANARY}" }`],
+    ["assets.directory", `{ "assets": { "directory": ["${CANARY}"] } }`],
+    [
+      "assets.binding",
+      `{ "assets": { "directory": "a", "binding": ["${CANARY}"] } }`,
+    ],
+    [
+      "assets.uploadMode",
+      `{ "assets": { "directory": "a", "uploadMode": "${CANARY}" } }`,
+    ],
+  ])("an issue quotes nothing of the file, as the value of %s: 0 occurrences", (_name, scripts) => {
+    const decoded = decodeScriptsConfig(file(scripts));
+    expect(decoded.kind).toBe("invalid");
+    expect(JSON.stringify(decoded).split(CANARY).length - 1).toBe(0);
   });
 });

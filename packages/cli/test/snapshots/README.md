@@ -2,7 +2,7 @@
 
 These tests pin what `bunny scripts` does today, so that its rewrite onto Effect can be checked against it. They also pin a few commands outside `bunny scripts` that share code with it, to show the rewrite leaves them alone.
 
-Nothing here reaches the network or the machine: commands run against a fake API on a loopback socket, in a throwaway directory, with an environment built from nothing.
+Nothing here reaches the network or the machine: commands run against a fake API on a loopback socket, in a throwaway directory, with an environment built from nothing. A scenario that asks for it also gets a fake storage host, on a second loopback socket ("Storage in a scenario" below).
 
 ## Layout
 
@@ -14,11 +14,11 @@ Nothing here reaches the network or the machine: commands run against a fake API
 | `targets/`       | The JSON documents the rewrite must print, their schemas and the mapping from today's documents |
 | `conformance/`   | The tools that tie the fake API to recordings of the real one; see its own `README.md`          |
 
-The fake API itself is in the scripting package, `packages/scripting/src/testing/fake-api/`: that package's contracts run against the same handler.
+The fake API itself is in the scripting package, `packages/scripting/src/testing/fake-api/`: that package's contracts run against the same handler. The fake storage host is beside it, in `storage.ts`.
 
 ## Two snapshots per scenario
 
-- `<id>.feature.snap` is what must hold across the rewrite: the writes sent, in order, with their bodies; the set of reads; the processes started; the files left on disk and their modes; the exit code; the parsed JSON document. It changes only under a declared change, named by its D-number in the scenario and in the snapshot's header (the list is below).
+- `<id>.feature.snap` is what must hold across the rewrite: the writes sent, in order, with their bodies; the set of reads; for a scenario that asked for storage, what the storage host was sent and holds; the processes started; the files left on disk and their modes; the exit code; the parsed JSON document. It changes only under a declared change, named by its D-number in the scenario and in the snapshot's header (the list is below).
 - `<id>.presentation.snap` is the text on stdout and stderr. It may change. Every changed line is read in the pull request.
 
 `scripts/check-scripting-scope.ts` fails a pull request that changes a feature snapshot whose scenario declares no change. It reads no further than that: a scenario that declares any number is open to it, so the diff of a declared scenario is read by a person.
@@ -58,6 +58,8 @@ A declared change is a difference in what a command does that the owner accepted
 | D29    | Every key of a JSON document `bunny scripts` prints is PascalCase. Error documents keep the CLI's lower-case keys (`error`, `hint`, `status`, `field`, `validationErrors`). Declared from one list, `scenarios/pascal-documents.ts`, which a test in `targets/targets.test.ts` holds to the snapshots (owner, 2026-11-27; errors left as they were, owner, 2026-12-01)                                                                                                                                                                                                                                                                                                      |
 | D30    | `deploy` reads the nearest `bunny.jsonc`: its file argument is optional, an empty one is no file, `--file` is accepted, and a `bunny.jsonc` that does not parse or cannot be read stops it. Nine scenarios recorded on the command as it was, whose output then moved (for `no-file-unlinked`, `no-file-linked` and `id-flag-no-file` only the wording, which the feature snapshot masks, so the move shows in the presentation snapshot alone): `deploy/no-file-unlinked`, `no-file-linked`, `id-flag-no-file`, `file-flag-alone`, `empty-file-linked`, `empty-file-with-id`, `config-truncated`, `config-root-not-an-object`, `config-is-a-directory` (owner, 2026-12-01) |
 
+The stage that makes `deploy` serve static assets (`scripts.assets`, `scripts.pullZones`; built and reviewed on 2026-12-04) declares no D number either. Its 86 scenarios are new: the 68 of `scenarios/deploy-assets.ts`, `deploy/assets-first-forced` and `deploy/create-forced-comment-after-last-key`, and sixteen `create/config-*`, fifteen of them recorded first on `4a9695f`, on the `create` that did not read the file. Of those fifteen only the ones where the section has no id and the directory is linked moved since, in the file written and on stderr, and the two where the link file cannot be written in the hint as well. Fourteen existing snapshots moved: `help/scripts-deploy` (the two flags' descriptions); the twelve scenarios in which `deploy --force` creates a script with a linked zone, nine `deploy/create-forced*` and three `deploy/named-link-*-forced`, in the file left on disk (`pullZones`) and by one more line on stderr; and `deploy/configured-assets`, rewritten as "assets configured, nobody to ask, no `--force`". All of them are new on the branch relative to `origin/main`, so the scope check's rule on feature snapshots does not fire for them in CI; run against `HEAD` with `--working-tree` it counts thirteen modified feature snapshots and names nine, the ones whose scenario declares no change (the other four print a document and declare D29).
+
 The stage of 2026-12-02 (every command of the family reads the `scripts` section, and a link beside it is merged) declares no D number. Its 143 scenarios are new, in `scenarios/project-config.ts`: 127 were recorded first on `9a2bc86`, before any source moved, and sixteen came from the review of the implementation: `delete/config-merged-json`, `delete/config-both-name-it-json`, `delete/config-link-is-a-directory-id-typed-json`, `delete/config-above-json`, `deploy/configured-no-id-from-below`, `env-push/config-no-id-json`, `env-remove/config-no-id-json`, `link/config-section-without-id`, `link/config-broken-no-id`, `show/config-is-a-directory`, `show/config-is-a-directory-id-typed`, and `config-broken` in each of the five groups. Two existing scenarios moved with it, `deploy/configured-no-id` and `deploy/create-needs-force`: each planted a link beside a section with no id and held that it was not used, and each lost the link and kept its meaning, since such a link is now merged. Their files are new on the branch relative to `origin/main`, so the scope check's rule on feature snapshots does not fire for them in CI; run against `HEAD` with `--working-tree` it names these two.
 
 D29 is declared on every scenario of the family that prints a document with at least one key under JSON (an empty list has none, and is not declared), including those that declared nothing before. For those the scope check's rule on feature snapshots can no longer fire: a later change to one of them passes the check, as it does for any scenario that declares a number, so whoever reads the pull request has to read that snapshot's diff. D20 and D28 are the exceptions in kind: the scenario's recording moves and no command's behaviour does. D28 is a scenario's scripted answer to a pick: the owner said on 2026-11-26 that `create/type-asked`'s may change, and `init`'s three wizard scenarios follow the same reading, which the owner has not been asked about separately. For D20, the owner has not ruled on it as a rule; the owner ruled on two alignments made under it, by having the targets they touched updated: the fake's creation of a script on 2026-11-24 (twelve targets), and its seeded scripts on 2026-11-25 (six), and on a third by accepting the one snapshot outside `bunny scripts` it moved: the fake's pull-zone answers on 2026-11-25, after the staging recording of the `pullzone` session (no target moved; two feature snapshots, `domains-add/ssl-refused-json` and `domains-ssl/refused-json`). In that third one two of the values that moved are not held by the fixture, and the fake's copies were written from the raw capture by hand: the sentence a refused certificate prints (it names the domain, so the sanitiser replaces it), and the `field` of that refusal, `hostname` (one word is never kept, so `domains-ssl/refused-json`'s only moved value rests on that reading). The code `pullZone.not_found` is by hand for the same kind of reason. D20 fits a scenario when no file a command runs is in the change and the fake's new answer is tied to a recording. `reviewer/cli.md` holds the rulings, with their reasons. D11 and D12 belong to `init`, which moved in slice D of Phase 4, and D12 to the browser opener of `create` and of `docs` too; D14 was withdrawn by the owner on 2026-11-24, before `domains add` moved: its row stays to say so, and no scenario declares it. That file does not name them by number, and the row above is what the scenarios are held to.
@@ -90,9 +92,71 @@ The harness replaces `prompts` and `node:os` for the whole test process, and pin
 - **A failed `git clone`.** Git's wording differs by version.
 - **The message of an unexpected error under `--output json`.** It is the JavaScript engine's and differs by Bun version. The text form, which is fixed, is pinned.
 - **The `./tpl` template shorthand**, which becomes a GitHub URL today.
-- **`sites domains` beyond its help.** A site's state lives in a storage zone on another host, which the fake API does not serve. The scripting package has a fake storage host for its own tests; the harness does not start it.
+- **`sites domains` beyond its help.** A site's state lives in a storage zone on another host, which the fake API does not serve. The harness can start the fake storage host for a scenario ("Storage in a scenario" below), but `bunny sites` does not read `BUNNYNET_STORAGE_URL`, so it would not reach it.
 
 Each scenario file repeats what it leaves out, and why.
+
+## Storage in a scenario
+
+A storage host is another host, with another credential: a storage zone's password, never the account's key. The harness starts a fake of one only for a scenario that asks, with one field:
+
+```ts
+// The fake storage host as it is seeded.
+storage: true,
+// Or changed before the run: its store, its faults.
+storage: (storage) => {
+  storage.faults.push({ method: "PUT", path: "/assets/app.js", status: 500 });
+},
+```
+
+Then, in both harnesses:
+
+- The fake storage host (`packages/scripting/src/testing/fake-api/storage.ts`) listens on `127.0.0.1`, on a port of its own, for the length of the run.
+- It shares the account with the fake API. The seeded storage zone `assets` is in its store with a few files, and a zone the command creates through `POST /storagezone` is served by it, under the password the API answered.
+- `BUNNYNET_STORAGE_URL` names it, for the spawned CLI and, in process, in `process.env` for the length of the run. The variable is given back afterwards as the machine had it, also when the run fails.
+- Its address is replaced by `<STORAGE>` in both snapshots, as the fake API's is by `<API>`.
+- A request to a route it does not serve fails the scenario, as for the fake API.
+
+A scenario that does not ask gets none of this: no second listener, the variable unset (a scenario may still set it itself through `env`, to pin a refusal), and no storage section. No snapshot recorded before the field existed moved when it was added.
+
+**Faults.** The function is given the fake itself, as `api` is given the fake API. `storage.faults` takes the fake's own faults: a method, a path (the decoded path with the zone's name first, exact or a pattern), a status, and optionally `times` and `after`. An upload answered 500 is a `PUT`, a removal answered 500 a `DELETE`, a refused listing a `GET` of a path that ends in `/`. A fault is looked for after the credential is checked, so it never hides a wrong password. `storage.state.zones` is the store: a scenario that needs an empty zone, a marker of another script or a file that is already there writes it there.
+
+**The storage section** of the feature snapshot is built from the storage listener's log (`harness/storage-section.ts`):
+
+```
+storage:
+  marker, its reads and writes in order:
+    GET /assets/.bunny/assets.json -> 404
+    PUT /assets/.bunny/assets.json -> 201
+  reads, as a set:
+    GET /assets/ -> 200 (2 times)
+  uploads, as a sorted set:
+    PUT /assets/app.js (120 bytes) -> 201
+  removals, as a sorted set:
+    DELETE /assets/old.css -> 200
+  credentials seen by the storage host:
+    requests with the password of the zone they name: 6
+    requests with anything else: 0
+  requests to the API with a storage zone's password: 0
+  stored after the run:
+    zone "assets":
+      ".bunny/assets.json" (28 bytes)
+        bytes: "{\"version\":1,\"script\":1001}\n"
+      "app.js" (120 bytes)
+```
+
+How to read it:
+
+- **The marker** (`.bunny/assets.json` at a zone's root) has its requests in the order they were sent, each with the status it was answered.
+- **Reads** are the listings (a path ending in `/`) and any download, as a set. **Uploads** and **removals** are sorted sets too: a sync sends eight at a time, so their arrival order is not the command's and is not recorded. A line sent more than once says how often. Paths are as they were sent, percent-encoded.
+- **The order of the phases is checked, not shown.** Sets cannot show it, so the builder reads the log in order and fails the scenario when, for one zone, an upload came before the marker's write, a removal came before the last upload or before the marker's write, or a listing came between two removals. A snapshot that exists is of a run whose phases were in order.
+- **Credentials** are counts of requests, reads included. On the storage host: those that carried the password of the zone they named, and those that carried anything else (no credential, the account's key, another zone's password, a zone that is not there). On the fake API: those that carried a storage zone's password. The second and third are 0 in every scenario, and the builder holds them there: a run in which either is above 0 fails its scenario, so a credential sent to the wrong host cannot become the snapshot by being regenerated. A scenario that means to show such a request declares `strayCredentials: true`, and its counts are then shown as they are; no scenario of the tree does. All three at 0 with an empty section says the command sent storage nothing, which is what a `--skip-publish` scenario with assets holds.
+- **Stored after the run** is every zone of the store, with its files by path and length, sorted. The marker's bytes are shown, since they hold a format version and a script's id; no other file's content is.
+- **No password is written.** A test of `harness.test.ts` searches every snapshot for the one form the fake gives a zone's password (`ZONE_PASSWORD_FORM`), beside a control.
+
+"The command wrote nothing" is said of both hosts: `writes, in order: (none)` for the API, and for storage no marker write, no upload and no removal.
+
+A failure that stops a sync while uploads are under way cuts them, and whether a cut request reached the listener is not the command's to decide: a scenario of that kind uploads one file, or its snapshot will not be stable.
 
 ## What is still open
 
@@ -116,6 +180,7 @@ This is the harness half of what must exist before any command is rewritten. The
 - An API that cannot be reached at all has no scenario.
 - A link beside a `scripts` section (2026-12-02): what a sandbox cannot plant is held in process, in `commands/scripts/project-script.test.ts`, `select-script.test.ts`, `delete.test.ts`, `link.test.ts`, `domains/target.test.ts` and the use-case tests of `packages/scripting/` on the in-memory services. That is: a link that was written into the file and could not be removed, a file that names the same id or another one by the time of the write, a write the system refuses, a link the system refuses to read, and an interrupt during the merge, during `delete`'s request and after its answer. **Held by reading only**: the window between the check of a link and its removal or its open, Windows, a device at the link's name, and a real signal.
 - `deploy --force` creating a script: a `bunny.jsonc` that may not be written, a write that is refused or finds another id after the creation, a second deploy in the same project, and an API that cannot be reached during the creation are held in process (`commands/scripts/deploy.test.ts`), since a scenario is one run in a fresh sandbox and the harness has no skip for root. That what a command prints inside a region an interrupt does not cut reaches the terminal before exit 130 is held by a spawned run of the edge's fixture on a stand-in region (`core/effect/fixture/fixture.test.ts`). **Held by no test**: the real `deploy` under a real signal; a second Ctrl-C, `SIGTERM` and any other end of the process during the creation; how long the runtime waits for an API that never answers (several minutes, measured once).
+- A deploy with assets (2026-12-04): what a scenario cannot stage is held in process, in `commands/scripts/deploy.test.ts`, and `scenarios/deploy-assets.ts` says why for each: two files that differ only by case or Unicode form (a file system that folds names cannot hold them, so the test runs on a tree in memory that keeps cases apart: "what the sync warns of once the files are up"), a `bunny.jsonc` that may not be written (the harness has no skip for root), a sync cut short with several uploads under way, and the storage refusal when it is a profile that moved the API's address. No scenario lists more than twenty failed uploads or more than twenty uploads that were not verified: the bound of a list is staged for failed removals (`deploy-assets/removals-fail-more-than-twenty-json`) and held in process for those two lists ("more than twenty uploads fail, and more than twenty are not verified"). Until 2026-12-04 this entry said the case warning was held in process when no test had such files; it is since that day. **Held by nothing here**: the eight routes of storage zones, pull zones, edge rules and `GET /user` are written from the generated client's schemas, and the storage host from the SDK's source, so that a real deploy sets an edge rule that runs the script, and that real zones decode, is shown first by the owner's deploy on production before the merge.
 
 ## Running
 
@@ -139,4 +204,4 @@ The files under `targets/__snapshots__/` are different: they are the documents t
 
 The harness refuses to create a sandbox below a `bunny.jsonc`: every `bunny scripts` command that needs a script reads the nearest one upward, so a file above the system's temporary directory would decide every scenario that plants none. Move the file, or point `TMPDIR` elsewhere.
 
-Add it to the file of its command under `scenarios/`, say in `pins` what it holds, and list in `declared` the changes that will alter its feature snapshot. One file is not a command's: `scenarios/project-config.ts` holds the commands in a project whose `bunny.jsonc` has a `scripts` section (which script each means, what is written, what is left alone), as one table per group of commands built from the same rows, so that a row missing for a group is seen. A new row about the section goes there; `deploy`'s own scenarios about its file and its creation stay in `scenarios/deploy.ts`. A scenario of `bunny scripts` that prints a document with at least one key under `--output json` (not an error, not an empty list) also goes in `scenarios/pascal-documents.ts` (164 ids on 2026-12-03), which declares D29 for it; a test fails until it is there. Use `spawned(...)` unless the scenario needs a terminal. Keys are named by label (`{KEY:flag}`), never written out, so no snapshot holds one.
+Add it to the file of its command under `scenarios/`, say in `pins` what it holds, and list in `declared` the changes that will alter its feature snapshot. Two files are not one command's whole table. `scenarios/project-config.ts` holds the commands in a project whose `bunny.jsonc` has a `scripts` section (which script each means, what is written, what is left alone), as one table per group of commands built from the same rows, so that a row missing for a group is seen. A new row about the section goes there; `deploy`'s own scenarios about its file and its creation stay in `scenarios/deploy.ts`. `scenarios/deploy-assets.ts` holds `deploy` in a project with `scripts.assets`: what it asks, what it creates and changes on both fakes, what it writes back to the file and what each failure leaves; every scenario there that reaches storage asks for the fake storage host. `create` beside a `bunny.jsonc` is in `scenarios/create.ts`, as `create/config-*`. A scenario of `bunny scripts` that prints a document with at least one key under `--output json` (not an error, not an empty list) also goes in `scenarios/pascal-documents.ts` (179 ids on 2026-12-04), which declares D29 for it; a test fails until it is there. Use `spawned(...)` unless the scenario needs a terminal. Keys are named by label (`{KEY:flag}`), never written out, so no snapshot holds one.

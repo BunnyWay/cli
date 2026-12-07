@@ -17,6 +17,14 @@ test("the scripts section is the strict one: an editor completes and refuses ins
     "type",
     "main",
     "engine",
+    "pullZones",
+    "assets",
   ]);
+  expect(schema.properties.scripts.properties.assets.additionalProperties).toBe(
+    false,
+  );
+  expect(
+    schema.properties.scripts.properties.pullZones.items.additionalProperties,
+  ).toBe(false);
   expect(schema.properties.scripts.additionalProperties).toBe(false);
 });

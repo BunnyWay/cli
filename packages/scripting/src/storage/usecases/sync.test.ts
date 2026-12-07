@@ -1084,7 +1084,7 @@ describe("planZoneSync: the marker decides before anything is listed", () => {
         // A link that would fail the walk: the walk is not reached.
         w.tree.plantLink(`${PLACE}/notes.txt`, "/elsewhere/.env");
         expect(yield* Effect.flip(w.plan())).toEqual(
-          new ZoneMarkedForAnother({ zone: w.access.zone, script: SCRIPT }),
+          new ZoneMarkedForAnother({ zone: w.access.zone }),
         );
         expect(w.memory.requests).toEqual([
           { operation: "readMarker", path: ".bunny/assets.json" },
@@ -1431,7 +1431,7 @@ describe("carryOutSync: the marker", () => {
         expect((yield* w.plan()).standing).toBe("ours");
         // And for another script the zone is now refused.
         expect(yield* Effect.flip(w.plan(OTHER))).toEqual(
-          new ZoneMarkedForAnother({ zone: w.access.zone, script: OTHER }),
+          new ZoneMarkedForAnother({ zone: w.access.zone }),
         );
       }),
   );

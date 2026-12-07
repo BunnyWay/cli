@@ -1,0 +1,19 @@
+scenario: deploy-assets/linked-zone-listed
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+ℹ This deploy, from bunny.jsonc:
+  creates storage zone "site-assets"
+  makes pull zone 2001 ("alpha-zone") serve from storage zone "site-assets", replacing its origin
+✓ Created storage zone "site-assets".
+✓ Assets: 1 uploaded, 0 removed, 0 unchanged.
+✓ Pull zone 2001: origin set to storage zone "site-assets".
+✓ Pull zone 2001: rule 404 added (script 1001).
+✓ Pull zone 2001: rule POST added (script 1001).
+✓ Code uploaded.
+✓ Deployment published.
+ℹ Live at: https://alpha-zone.b-cdn.test
+
+--- end

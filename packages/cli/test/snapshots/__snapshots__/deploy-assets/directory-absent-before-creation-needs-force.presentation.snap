@@ -1,0 +1,9 @@
+scenario: deploy-assets/directory-absent-before-creation-needs-force
+
+--- stdout
+
+--- stderr
+✖ ./public (scripts.assets.directory in bunny.jsonc) was not found.
+Build the project first, or correct the path.
+
+--- end

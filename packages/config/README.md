@@ -46,25 +46,36 @@ The `$schema` property enables editor autocompletion and validation.
 
 Zod schemas define the config structure. Types are inferred from schemas (single source of truth).
 
-| Schema                  | Type              | Description                                                         |
-| ----------------------- | ----------------- | ------------------------------------------------------------------- |
-| `BunnyConfigSchema`     | `BunnyConfig`     | The whole file; `app`, `sites`, `scripts` all optional              |
-| `AppConfigSchema`       | `AppConfig`       | The `app` block: name, scaling, regions, containers                 |
-| `SiteConfigSchema`      | `SiteConfig`      | The `sites` block: `name`, `dir`, `build`                           |
-| `ScriptsConfigSchema`   | `ScriptsConfig`   | The `scripts` block, strict: `id`, `name`, `type`, `main`, `engine` |
-| `BunnyAppConfigSchema`  | `BunnyAppConfig`  | `BunnyConfigSchema` narrowed to require an `app` block              |
-| `ContainerConfigSchema` | `ContainerConfig` | Container: image, env, probes, etc.                                 |
-| `EndpointConfigSchema`  | `EndpointConfig`  | CDN or Anycast endpoint                                             |
-| `VolumeConfigSchema`    | `VolumeConfig`    | Persistent volume mount                                             |
-| `ProbeConfigSchema`     | `ProbeConfig`     | Health check probe (http/tcp/grpc)                                  |
+| Schema                  | Type              | Description                                                                                |
+| ----------------------- | ----------------- | ------------------------------------------------------------------------------------------ |
+| `BunnyConfigSchema`     | `BunnyConfig`     | The whole file; `app`, `sites`, `scripts` all optional                                     |
+| `AppConfigSchema`       | `AppConfig`       | The `app` block: name, scaling, regions, containers                                        |
+| `SiteConfigSchema`      | `SiteConfig`      | The `sites` block: `name`, `dir`, `build`                                                  |
+| `ScriptsConfigSchema`   | `ScriptsConfig`   | The `scripts` block, strict: `id`, `name`, `type`, `main`, `engine`, `pullZones`, `assets` |
+| `BunnyAppConfigSchema`  | `BunnyAppConfig`  | `BunnyConfigSchema` narrowed to require an `app` block                                     |
+| `ContainerConfigSchema` | `ContainerConfig` | Container: image, env, probes, etc.                                                        |
+| `EndpointConfigSchema`  | `EndpointConfig`  | CDN or Anycast endpoint                                                                    |
+| `VolumeConfigSchema`    | `VolumeConfig`    | Persistent volume mount                                                                    |
+| `ProbeConfigSchema`     | `ProbeConfig`     | Health check probe (http/tcp/grpc)                                                         |
 
 `BunnyConfigSchema` is the permissive root. It carries a `scripts` block without judging it, so the apps and sites commands keep the block when they save and cannot fail on it. `BunnyConfigDocumentSchema` is the root with the strict `scripts` block, and the generated JSON Schema is built from that one (`jsonSchemaText()`; a test compares it with `generated/schema.json`). `BunnyAppConfigSchema` is the root with `app` required, used by the apps commands and the API conversion functions.
 
 `decodeScriptsConfig(text)` reads the `scripts` block from the file's text: `none` when the file has no such block (nothing else of the file is judged then), the typed block, or a list of issues. An issue is a code, a path and what was expected, never a sentence that quotes the file; the caller words it. A file that does not parse whole is refused; `scripts`, `version` or a key inside the block written twice is an issue; and `version` must be one of `KNOWN_VERSIONS`.
 
+`scripts.pullZones` is a list of the script's pull zones, each a strict `{ id, name }` with at least one of the two: an entry with an `id` is the zone that id names, and a `name` beside it is a label; an entry with a `name` alone is a zone to create under that name. No id is listed twice, and no name twice among the entries without an id. `scripts.assets` is strict too: `directory` (required), `binding` (the storage zone's name) and `uploadMode`, which has one value, `"in-sync"`. An issue inside the list spells the entry with its index, counted from 0: `scripts.pullZones[1].id`. A key written twice is looked for inside each entry and inside `assets` as well.
+
+Every `bunny scripts` command decodes the block with `decodeScriptsConfig`, the two keys included; `bunny scripts deploy` is the one that acts on them, and `deploy --force` and `bunny scripts create` write `pullZones` with the edits below.
+
 `recordScriptId(text, id)` answers the text with `"id": <id>` added as the first key of its `scripts` block, or nothing when that cannot be done (no block, an `id` already there, a text that does not decode, or a `/* comment */` that opens on the block's first line and closes below it). It makes one insertion and runs no formatter: comments, indentation, line ends and a byte-order mark stay as they are. `isRecordingOf(original, edited, id)` is its law as a predicate: the same file, that id, and one inserted run that is the id and nothing else. `recordScriptId` only answers a text that satisfies it. `scripts.name` and `scripts.type` are what `bunny scripts deploy --force` creates a script with when the block has no `id`.
 
 `removeScriptId(text, id)` is the reverse: the text with the `id` of its `scripts` block taken out, or nothing when that cannot be done (the block's `id` is not `id` or it has none, the text does not decode, or a comment sits between the id and the comma that would go with it). It makes one deletion at one place: the property, the comma that goes with it and, when the property has a line to itself, that line. No formatter runs, and the block stays, also when the id was its only key (`"scripts": {}`). It undoes `recordScriptId`: `removeScriptId(recordScriptId(text, id), id)` is `text`. `isRemovalOf(original, edited, id)` is its law as a predicate: the original names that id, the edited text names none, the file's value is the same apart from `scripts.id`, and the two texts differ by one deleted run that is `"id": <id>`, at most one comma and white space. `removeScriptId` only answers a text that satisfies it. `bunny scripts delete` uses it to take a deleted script out of the project's file. Both functions never throw.
+
+Two more edits record a pull zone, each with its law, and each makes one insertion, runs no formatter and never throws:
+
+- `recordPullZone(text, { id, name? })` is for a block with no `pullZones` key or an empty list. It adds `"pullZones": [{ "id": <id>, "name": <name> }]` as the last key of the block, or the entry alone inside the empty list; with no name handed in the entry is `{ "id": <id> }`. The name is written as JSON writes a string. It answers nothing when the list has an entry (it never appends), when the text does not decode (`"pullZones": null` included), or when the place cannot be used: a comment that follows the last key with no comma between them would come to follow the new key, so that text is refused. `isPullZoneRecordingOf(original, edited, zone)` is its law: the original lists no pull zone, the edited text lists exactly that one, the file's value is the same apart from `scripts.pullZones`, the two texts differ by one inserted run in one of those fixed forms (with at most one comma on each side and white space round it), and the JSON string reads as exactly the name handed in.
+- `recordPullZoneId(text, index, name, id)` is for the entry at `index` that holds exactly that `name` and no `id`. It adds `"id": <id>` as the first key of that entry, placed as `recordScriptId` places a script's id. It answers nothing when there is no such entry, when it holds another name or has an id, or when another entry has that id. `isPullZoneIdRecordingOf(original, edited, index, name, id)` is its law: the entry held that name and no id, holds both afterwards, the file's value is the same apart from that entry's `id`, and the two texts differ by one inserted run that is `"id": <id>`, at most one comma after it and white space.
+
+Each edit only answers a text that satisfies its law.
 
 ```typescript
 import { BunnyConfigSchema, type BunnyConfig } from "@bunny.net/config";

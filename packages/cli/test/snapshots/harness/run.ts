@@ -1,12 +1,19 @@
 /**
  * The two harnesses. Both run one scenario against a fresh fake API on a
  * loopback socket, in a fresh sandbox, and return what the run left behind.
+ * A scenario that asks for storage also gets a fresh fake storage host, on
+ * a second loopback socket, over the same account.
  */
 import { mock } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import * as realOs from "node:os";
 import { join } from "node:path";
-import { createFakeApi, type FakeApi } from "@bunny.net/scripting/testing";
+import {
+  createFakeApi,
+  createFakeStorage,
+  type FakeApi,
+  type FakeStorage,
+} from "@bunny.net/scripting/testing";
 import chalk from "chalk";
 // The real library, captured before it is wrapped below. Imported directly, against the house rule for `src/`, because the harness stands in for it.
 import promptsImport from "prompts";
@@ -42,10 +49,13 @@ export interface ScenarioRun {
   presentation: string;
   result: RunResult;
   fake: FakeApi;
+  /** The fake storage host, when the scenario asked for it. */
+  storage: FakeStorage | undefined;
 }
 
 interface Stage {
   fake: FakeApi;
+  storage: FakeStorage | undefined;
   sandbox: Sandbox;
   args: string[];
   stop: () => void;
@@ -59,15 +69,47 @@ function stage(scenario: Scenario): Stage {
       "snapshot harness: /etc/bunnynet.json exists on this machine and the CLI would read it; the snapshots cannot run here.",
     );
   }
-  const fake = createFakeApi({ validKeys: Object.values(TEST_KEYS) });
+  // One account for both fakes: a storage zone the fake API creates is in the storage host's store, with its password.
+  const storage =
+    scenario.storage === undefined ? undefined : createFakeStorage();
+  const fake = createFakeApi({
+    validKeys: Object.values(TEST_KEYS),
+    ...(storage === undefined ? {} : { storage: storage.state }),
+  });
   scenario.api?.(fake);
+  if (storage !== undefined && typeof scenario.storage === "function") {
+    scenario.storage(storage);
+  }
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch: (request) => fake.handle(request),
   });
   const apiUrl = `http://127.0.0.1:${server.port}`;
-  const sandbox = createSandbox(scenario, apiUrl);
+  // A second listener only for a scenario that asked: a storage host is another host.
+  const storageServer =
+    storage === undefined
+      ? undefined
+      : Bun.serve({
+          hostname: "127.0.0.1",
+          port: 0,
+          fetch: (request) => storage.handle(request),
+        });
+  let sandbox: Sandbox;
+  try {
+    sandbox = createSandbox(
+      scenario,
+      apiUrl,
+      undefined,
+      storageServer === undefined
+        ? undefined
+        : `http://127.0.0.1:${storageServer.port}`,
+    );
+  } catch (error) {
+    server.stop(true);
+    storageServer?.stop(true);
+    throw error;
+  }
   if (scenario.clones) assertTemplatesMapped(sandbox);
   // Keys are named by label in a scenario, so no snapshot ever holds one.
   const args = scenario.args.map((arg) =>
@@ -79,10 +121,12 @@ function stage(scenario: Scenario): Stage {
   );
   return {
     fake,
+    storage,
     sandbox,
     args,
     stop: () => {
       server.stop(true);
+      storageServer?.stop(true);
       sandbox.cleanup();
     },
   };
@@ -90,9 +134,10 @@ function stage(scenario: Scenario): Stage {
 
 function finish(
   scenario: Scenario,
-  { fake, sandbox }: Stage,
+  { fake, storage, sandbox }: Stage,
   outcome: Pick<RunResult, "exitCode" | "stdout" | "stderr"> & {
     requestCount?: number;
+    storageRequestCount?: number;
     prompts?: AskedPrompt[];
   },
 ): ScenarioRun {
@@ -102,6 +147,17 @@ function finish(
     throw new Error(
       `Scenario ${scenario.id} reached routes the fake API does not serve: ${unhandled
         .map((request) => `${request.method} ${request.path}`)
+        .join(", ")}`,
+    );
+  }
+  const storageRequests = storage?.log.slice(0, outcome.storageRequestCount);
+  const unserved = (storageRequests ?? []).filter(
+    (request) => !request.handled,
+  );
+  if (unserved.length > 0) {
+    throw new Error(
+      `Scenario ${scenario.id} reached routes the fake storage host does not serve: ${unserved
+        .map((request) => `${request.method} ${request.raw}`)
         .join(", ")}`,
     );
   }
@@ -119,6 +175,11 @@ function finish(
     prompts: outcome.prompts ?? [],
     files: snapshotTree(sandbox.work),
     outside: snapshotTree(join(sandbox.root, "outside")),
+    ...(storage === undefined || storageRequests === undefined
+      ? {}
+      : {
+          storage: { requests: storageRequests, zones: storage.state.zones },
+        }),
   };
   const header: SnapshotHeader = {
     id: scenario.id,
@@ -127,12 +188,14 @@ function finish(
     declared: scenario.declared ?? [],
     answers: scenario.answers,
     terminal: scenario.terminal,
+    ...(scenario.strayCredentials === true ? { strayCredentials: true } : {}),
   };
   return {
     feature: featureSnapshot(header, result, sandbox.normalise),
     presentation: presentationSnapshot(header, result, sandbox.normalise),
     result,
     fake,
+    storage,
   };
 }
 
@@ -448,7 +511,9 @@ export async function runInProcess(scenario: Scenario): Promise<ScenarioRun> {
 
   let stdout = "";
   let stderr = "";
-  let exited: { code: number; requestCount: number } | undefined;
+  let exited:
+    | { code: number; requestCount: number; storageRequestCount: number }
+    | undefined;
   let timedOut = false;
   const live = () => exited === undefined;
 
@@ -503,7 +568,11 @@ export async function runInProcess(scenario: Scenario): Promise<ScenarioRun> {
       children,
     );
     process.exit = ((code?: number) => {
-      exited ??= { code: code ?? 0, requestCount: staged.fake.log.length };
+      exited ??= {
+        code: code ?? 0,
+        requestCount: staged.fake.log.length,
+        storageRequestCount: staged.storage?.log.length ?? 0,
+      };
       throw new ExitSignal(code ?? 0);
     }) as typeof process.exit;
 
@@ -562,6 +631,7 @@ export async function runInProcess(scenario: Scenario): Promise<ScenarioRun> {
       stdout,
       stderr,
       requestCount: exited?.requestCount,
+      storageRequestCount: exited?.storageRequestCount,
       prompts: prompts.asked,
     });
   } finally {

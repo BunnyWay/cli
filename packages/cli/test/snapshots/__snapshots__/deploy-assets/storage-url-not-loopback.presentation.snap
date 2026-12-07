@@ -1,0 +1,9 @@
+scenario: deploy-assets/storage-url-not-loopback
+
+--- stdout
+
+--- stderr
+✖ BUNNYNET_STORAGE_URL must be http://127.0.0.1:<port> or http://[::1]:<port>, with nothing after the port.
+Unset it to use the storage hosts.
+
+--- end

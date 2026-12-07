@@ -1,0 +1,157 @@
+scenario: deploy-assets/removals-fail-more-than-twenty-json
+harness: spawned
+argv: scripts deploy --output json
+declared changes: D29
+
+exit: 1
+
+writes, in order:
+  POST /compute/script/1001/code
+    body: {"Code":"export default { fetch() {} };\n"}
+  POST /compute/script/1001/publish
+    body: {}
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2004
+  GET /storagezone/7101
+  GET /storagezone?search=site-assets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+storage:
+  marker, its reads and writes in order:
+    GET /site-assets/.bunny/assets.json -> 200
+  reads, as a set:
+    GET /site-assets/ -> 200
+    GET /site-assets/old/ -> 200
+  uploads, as a sorted set: (none)
+  removals, as a sorted set:
+    DELETE /site-assets/old/01.css -> 500
+    DELETE /site-assets/old/02.css -> 500
+    DELETE /site-assets/old/03.css -> 500
+    DELETE /site-assets/old/04.css -> 500
+    DELETE /site-assets/old/05.css -> 500
+    DELETE /site-assets/old/06.css -> 500
+    DELETE /site-assets/old/07.css -> 500
+    DELETE /site-assets/old/08.css -> 500
+    DELETE /site-assets/old/09.css -> 500
+    DELETE /site-assets/old/10.css -> 500
+    DELETE /site-assets/old/11.css -> 500
+    DELETE /site-assets/old/12.css -> 500
+    DELETE /site-assets/old/13.css -> 500
+    DELETE /site-assets/old/14.css -> 500
+    DELETE /site-assets/old/15.css -> 500
+    DELETE /site-assets/old/16.css -> 500
+    DELETE /site-assets/old/17.css -> 500
+    DELETE /site-assets/old/18.css -> 500
+    DELETE /site-assets/old/19.css -> 500
+    DELETE /site-assets/old/20.css -> 500
+    DELETE /site-assets/old/21.css -> 500
+    DELETE /site-assets/old/22.css -> 500
+  credentials seen by the storage host:
+    requests with the password of the zone they name: 25
+    requests with anything else: 0
+  requests to the API with a storage zone's password: 0
+  stored after the run:
+    zone "assets":
+      ".bunny/assets.json" (3 bytes)
+        bytes: "{}\n"
+      "empty/" (empty directory)
+      "img/logo.png" (6 bytes)
+      "index.html" (16 bytes)
+      "legacy.txt" (12 bytes)
+    zone "site-assets":
+      ".bunny/assets.json" (28 bytes)
+        bytes: "{\"version\":1,\"script\":1001}\n"
+      "index.html" (14 bytes)
+      "old/01.css" (10 bytes)
+      "old/02.css" (10 bytes)
+      "old/03.css" (10 bytes)
+      "old/04.css" (10 bytes)
+      "old/05.css" (10 bytes)
+      "old/06.css" (10 bytes)
+      "old/07.css" (10 bytes)
+      "old/08.css" (10 bytes)
+      "old/09.css" (10 bytes)
+      "old/10.css" (10 bytes)
+      "old/11.css" (10 bytes)
+      "old/12.css" (10 bytes)
+      "old/13.css" (10 bytes)
+      "old/14.css" (10 bytes)
+      "old/15.css" (10 bytes)
+      "old/16.css" (10 bytes)
+      "old/17.css" (10 bytes)
+      "old/18.css" (10 bytes)
+      "old/19.css" (10 bytes)
+      "old/20.css" (10 bytes)
+      "old/21.css" (10 bytes)
+      "old/22.css" (10 bytes)
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1001,
+      |     "main": "dist/index.js",
+      |     "assets": { "directory": "./public", "binding": "site-assets" },
+      |     "pullZones": [{ "id": 2004 }]
+      |   }
+      | }
+      | 
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 
+  public/index.html 644
+      | <h1>site</h1>
+      | 
+json document, keys sorted:
+  {
+    "Assets": {
+      "NotRemoved": [
+        "old/01.css",
+        "old/02.css",
+        "old/03.css",
+        "old/04.css",
+        "old/05.css",
+        "old/06.css",
+        "old/07.css",
+        "old/08.css",
+        "old/09.css",
+        "old/10.css",
+        "old/11.css",
+        "old/12.css",
+        "old/13.css",
+        "old/14.css",
+        "old/15.css",
+        "old/16.css",
+        "old/17.css",
+        "old/18.css",
+        "old/19.css",
+        "old/20.css",
+        "old/21.css",
+        "old/22.css"
+      ],
+      "Removed": 0,
+      "Synced": true,
+      "Unchanged": 1,
+      "Uploaded": 0
+    },
+    "File": "dist/index.js",
+    "Id": 1001,
+    "Published": true,
+    "PullZones": [
+      {
+        "Created": false,
+        "Hostname": "https://stray-zone.b-cdn.test",
+        "Id": 2004,
+        "Name": "stray-zone",
+        "OriginChanged": false
+      }
+    ],
+    "StorageZone": {
+      "Created": false,
+      "Id": 7101,
+      "Name": "site-assets"
+    }
+  }

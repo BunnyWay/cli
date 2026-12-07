@@ -1,0 +1,9 @@
+scenario: deploy-assets/entry-id-unknown-json
+
+--- stdout
+{"error":"Pull zone 2999 (scripts.pullZones[0] in bunny.jsonc) was not found.","hint":"Remove the entry, or correct its id.","status":404,"field":"PullZone"}
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+
+--- end

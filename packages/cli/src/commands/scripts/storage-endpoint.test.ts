@@ -272,7 +272,7 @@ describe("storageEndpoint", () => {
   );
 });
 
-describe("the storage context is wired into no command", () => {
+describe("the storage context is wired into one command", () => {
   const DIRECTORY = import.meta.dir;
   const sources = readdirSync(DIRECTORY, { recursive: true, encoding: "utf8" })
     .filter((name) => name.endsWith(".ts"))
@@ -281,7 +281,8 @@ describe("the storage context is wired into no command", () => {
       source: readFileSync(join(DIRECTORY, name), "utf8"),
     }));
 
-  test("only the reader and the tests of this stage import the storage context or the reader", () => {
+  // A literal list: `deploy` is the one command that deploys assets, the plan it makes is beside it, the family's layer provides the ports, and the reader says where storage is reached. Its limit: a static `from` is what is looked for, in an import or a re-export; a dynamic import, or the context reached through a file that re-exports it under another name, is not seen.
+  test("only the family's layer, deploy, its plan, the reader and their tests import the storage context or the reader", () => {
     expect(sources.length).toBeGreaterThan(40);
     const importing = sources
       .filter(
@@ -292,6 +293,11 @@ describe("the storage context is wired into no command", () => {
       .map(({ name }) => name)
       .sort();
     expect(importing).toEqual([
+      "assets-plan.test.ts",
+      "assets-plan.ts",
+      "deploy.test.ts",
+      "deploy.ts",
+      "family.ts",
       "storage-endpoint.test.ts",
       "storage-endpoint.ts",
       "storage-regions.test.ts",

@@ -1,0 +1,9 @@
+scenario: deploy-assets/pull-zone-singular-refused
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc is not a valid scripts configuration (1 issue).
+- scripts: unknown key "pullZone"
+
+--- end

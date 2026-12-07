@@ -1,0 +1,54 @@
+scenario: deploy-assets/create-forced-empty-list-json
+
+--- stdout
+{
+  "Id": 9001,
+  "File": "dist/index.js",
+  "Published": true,
+  "Created": {
+    "Id": 9001,
+    "Name": "my-script",
+    "Type": "standalone",
+    "Hostname": "https://my-script-zone.bunny-run.test",
+    "ConfigFile": "bunny.jsonc"
+  },
+  "PullZones": [
+    {
+      "Id": 9002,
+      "Name": "my-script-zone",
+      "Hostname": "https://my-script-zone.b-cdn.test",
+      "Created": false,
+      "OriginChanged": true
+    }
+  ],
+  "StorageZone": {
+    "Id": 9005,
+    "Name": "sz-222e0734-my-script",
+    "Created": true
+  },
+  "Assets": {
+    "Synced": true,
+    "Uploaded": 1,
+    "Removed": 0,
+    "Unchanged": 0,
+    "NotRemoved": []
+  }
+}
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+✓ Created script "my-script" (9001).
+✓ Wrote scripts.id to bunny.jsonc. Commit it: without it, deploy --force creates another script.
+✓ Wrote pull zone 9002 to scripts.pullZones in bunny.jsonc.
+ℹ This deploy, from bunny.jsonc:
+  creates storage zone "sz-222e0734-my-script"
+  makes pull zone 9002 ("my-script-zone") serve from storage zone "sz-222e0734-my-script", replacing its origin
+✓ Created storage zone "sz-222e0734-my-script".
+✓ Assets: 1 uploaded, 0 removed, 0 unchanged.
+✓ Pull zone 9002: origin set to storage zone "sz-222e0734-my-script".
+✓ Pull zone 9002: rule 404 added (script 9001).
+✓ Pull zone 9002: rule POST added (script 9001).
+✓ Code uploaded.
+✓ Deployment published.
+
+--- end

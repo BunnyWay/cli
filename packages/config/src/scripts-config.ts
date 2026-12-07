@@ -10,6 +10,7 @@ import {
   KNOWN_VERSIONS,
   type ScriptsConfig,
   ScriptsConfigSchema,
+  type ScriptsPullZonesRule,
 } from "./schema.ts";
 
 /**
@@ -24,7 +25,7 @@ export type ScriptsConfigIssue =
   | { readonly code: "too-deep" }
   /** The file parses to something other than an object. */
   | { readonly code: "root-not-object" }
-  /** A key written twice: the parser would keep the last and say nothing. `path` is the key when the schema knows it; for one it does not know, `path` is the object it is in and `key` its name, the file's own text: escape it before printing. */
+  /** A key written twice: the parser would keep the last and say nothing. `path` is the key when the schema knows it; for one it does not know, `path` is the object it is in and `key` its name, the file's own text: escape it before printing. An element of a list is spelled with its index, counted from 0: `scripts.pullZones[1].id`. */
   | {
       readonly code: "duplicate-key";
       readonly path: string;
@@ -67,6 +68,10 @@ export type ScriptsConfigDecoded =
  * key written twice looks inside an object only when it is one of these. A
  * test holds its keys to the schema's, so a key added to the schema and not
  * here fails there.
+ *
+ * The elements of a list have one entry, spelled `[]`: an issue's path has
+ * the element's index (`scripts.pullZones[1].id`), and is looked up here
+ * with the index taken out.
  */
 export const SCRIPTS_EXPECTED: Readonly<Record<string, string>> = {
   scripts: "an object",
@@ -77,7 +82,44 @@ export const SCRIPTS_EXPECTED: Readonly<Record<string, string>> = {
   "scripts.engine": "an object",
   "scripts.engine.kind": '"bunny-deno"',
   "scripts.engine.compatibilityDate": "a date, YYYY-MM-DD",
+  "scripts.pullZones": "a list",
+  "scripts.pullZones[]": "an object with an id, a name, or both",
+  "scripts.pullZones[].id": "a positive whole number",
+  "scripts.pullZones[].name": "a non-empty string",
+  "scripts.assets": "an object",
+  "scripts.assets.directory": "a path, as text",
+  "scripts.assets.binding": "a non-empty string",
+  "scripts.assets.uploadMode": '"in-sync"',
 };
+
+/** What a list of pull zones holds where one of its own rules is broken: the schema says which rule, and the words are here. */
+const PULL_ZONES_RULE: Readonly<Record<ScriptsPullZonesRule, string>> = {
+  "id-twice": "an id that no earlier entry has",
+  "name-twice": "a name that no earlier entry without an id has",
+};
+
+const isPullZonesRule = (value: unknown): value is ScriptsPullZonesRule =>
+  typeof value === "string" && value in PULL_ZONES_RULE;
+
+/** A path as `SCRIPTS_EXPECTED` spells it: every index taken out of its brackets. */
+const tableKey = (path: string): string => path.replace(/\[\d+\]/g, "[]");
+
+/** A path as an issue spells it: keys joined by dots, an element's index in brackets after the list's key. */
+const spelled = (segments: ReadonlyArray<PropertyKey>): string =>
+  segments.reduce<string>(
+    (path, segment) =>
+      typeof segment === "number"
+        ? `${path}[${segment}]`
+        : `${path}.${String(segment)}`,
+    "scripts",
+  );
+
+/** Whether a key of the object at `path` is one the section has there, by the table. */
+type Known = (path: string, key: string) => boolean;
+
+/** A key the schema knows holds no dot and no bracket: a key written with one is never taken for the path it spells. */
+const knownByTable: Known = (path, key) =>
+  !/[.[\]]/.test(key) && tableKey(`${path}.${key}`) in SCRIPTS_EXPECTED;
 
 const brokenFile = (issue: ScriptsConfigIssue): ScriptsConfigDecoded => ({
   kind: "invalid",
@@ -104,8 +146,12 @@ function isBlank(text: string): boolean {
 const property = (object: Node, key: string): ReadonlyArray<Node> =>
   (object.children ?? []).filter((child) => child.children?.[0]?.value === key);
 
-/** Keys written twice in an object, and in every object below it. */
-function duplicates(object: Node, path: string): ScriptsConfigIssue[] {
+/** Keys written twice in an object, and in every object below it, the elements of a list the schema knows included. */
+function duplicates(
+  object: Node,
+  path: string,
+  isKnown: Known,
+): ScriptsConfigIssue[] {
   const issues: ScriptsConfigIssue[] = [];
   const seen = new Set<string>();
   const reported = new Set<string>();
@@ -114,7 +160,7 @@ function duplicates(object: Node, path: string): ScriptsConfigIssue[] {
     const value = child.children?.[1];
     if (typeof key !== "string") continue;
     // The path names a key the schema knows, or the parent: an unknown key's name stays out of it.
-    const known = `${path}.${key}` in SCRIPTS_EXPECTED;
+    const known = isKnown(path, key);
     const at = known ? `${path}.${key}` : path;
     if (seen.has(key) && !reported.has(key)) {
       reported.add(key);
@@ -127,7 +173,15 @@ function duplicates(object: Node, path: string): ScriptsConfigIssue[] {
     seen.add(key);
     if (known && value?.type === "object") {
       // Never spread: a file decides how long this list is, and a spread of a very long one is more arguments than a call may take.
-      for (const issue of duplicates(value, at)) issues.push(issue);
+      for (const issue of duplicates(value, at, isKnown)) issues.push(issue);
+    }
+    if (known && value?.type === "array") {
+      (value.children ?? []).forEach((element, index) => {
+        if (element.type !== "object") return;
+        for (const issue of duplicates(element, `${at}[${index}]`, isKnown)) {
+          issues.push(issue);
+        }
+      });
     }
   }
   return issues;
@@ -142,6 +196,14 @@ function duplicates(object: Node, path: string): ScriptsConfigIssue[] {
  * - With one, the file's `version` must be known, and the section must satisfy the strict schema.
  */
 export function decodeScriptsConfig(source: string): ScriptsConfigDecoded {
+  return decoded(source, ScriptsConfigSchema, knownByTable);
+}
+
+function decoded(
+  source: string,
+  schema: typeof ScriptsConfigSchema,
+  isKnown: Known,
+): ScriptsConfigDecoded {
   const text = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
   if (isBlank(text)) return { kind: "none" };
 
@@ -169,7 +231,9 @@ export function decodeScriptsConfig(source: string): ScriptsConfigDecoded {
     issues.push({ code: "duplicate-key", path: "scripts" });
   }
   if (section.type === "object") {
-    for (const issue of duplicates(section, "scripts")) issues.push(issue);
+    for (const issue of duplicates(section, "scripts", isKnown)) {
+      issues.push(issue);
+    }
   }
 
   const versions = property(root, "version");
@@ -186,19 +250,23 @@ export function decodeScriptsConfig(source: string): ScriptsConfigDecoded {
     issues.push({ code: "version-unknown", known: KNOWN_VERSIONS });
   }
 
-  const parsed = ScriptsConfigSchema.safeParse(getNodeValue(section));
+  const parsed = schema.safeParse(getNodeValue(section));
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
-      const path = ["scripts", ...issue.path].join(".");
+      const path = spelled(issue.path);
       if (issue.code === "unrecognized_keys") {
         for (const key of issue.keys) {
           issues.push({ code: "unknown-key", path, key });
         }
       } else {
+        const rule: unknown =
+          issue.code === "custom" ? issue.params?.rule : undefined;
         issues.push({
           code: "invalid",
           path,
-          expected: SCRIPTS_EXPECTED[path] ?? "another value",
+          expected: isPullZonesRule(rule)
+            ? PULL_ZONES_RULE[rule]
+            : (SCRIPTS_EXPECTED[tableKey(path)] ?? "another value"),
         });
       }
     }
@@ -510,6 +578,342 @@ export function removeScriptId(text: string, id: number): string | undefined {
     if (span === undefined) return undefined;
     const edited = `${text.slice(0, mark + span.from)}${text.slice(mark + span.to)}`;
     return isRemovalOf(text, edited, id) ? edited : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A pull zone as an entry of `scripts.pullZones` records it: its id, and its name when one is to be written. */
+export interface RecordedPullZone {
+  readonly id: number;
+  readonly name?: string;
+}
+
+const isId = (id: number): boolean => Number.isSafeInteger(id) && id > 0;
+
+/** `value` with `scripts.pullZones` left out, as text to compare. */
+function apartFromPullZones(value: unknown): string {
+  if (!isRecord(value) || !isRecord(value.scripts)) {
+    return JSON.stringify(value);
+  }
+  const { pullZones: _pullZones, ...section } = value.scripts;
+  return JSON.stringify({ ...value, scripts: section });
+}
+
+/** `value` with the `id` of the entry at `index` of `scripts.pullZones` left out, as text to compare. */
+function apartFromEntryId(value: unknown, index: number): string {
+  if (!isRecord(value) || !isRecord(value.scripts)) {
+    return JSON.stringify(value);
+  }
+  const entries: unknown = value.scripts.pullZones;
+  if (!Array.isArray(entries)) return JSON.stringify(value);
+  const pullZones = entries.map((entry: unknown, at) => {
+    if (at !== index || !isRecord(entry)) return entry;
+    const { id: _id, ...rest } = entry;
+    return rest;
+  });
+  return JSON.stringify({ ...value, scripts: { ...value.scripts, pullZones } });
+}
+
+/**
+ * Whether `edited` is `original` with one run of characters inserted, and
+ * that run is one `form` accepts. One insertion can be read as starting at
+ * several places when its first characters repeat what follows it; any
+ * reading that is a pure insertion of the right form will do.
+ */
+function isInsertionOf(
+  original: string,
+  edited: string,
+  form: (run: string) => boolean,
+): boolean {
+  const added = edited.length - original.length;
+  if (added <= 0) return false;
+  let prefix = 0;
+  while (prefix < original.length && original[prefix] === edited[prefix]) {
+    prefix += 1;
+  }
+  for (let at = prefix; at >= 0 && at >= prefix - added; at -= 1) {
+    if (
+      edited.slice(at + added) === original.slice(at) &&
+      form(edited.slice(at, at + added))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const SPACE = "[ \\t\\r\\n]*";
+/** One JSON string, as a pattern: no raw quote, backslash or control character, and any escape. What it holds is judged by reading it, not here. */
+const JSON_STRING = '"(?:[^"\\\\\\u0000-\\u001f]|\\\\.)*"';
+
+/** The entry as the edit writes it: `{ "id": <digits>, "name": <JSON string> }`, or with the id alone when no name is handed in. */
+const entryText = (zone: RecordedPullZone): string =>
+  zone.name === undefined
+    ? `{ "id": ${zone.id} }`
+    : `{ "id": ${zone.id}, "name": ${JSON.stringify(zone.name)} }`;
+
+/** Whether `run` is the fixed form of an entry for `zone`, with what is allowed `before` and `after` it. The name is read out of the run as JSON reads it and must be exactly the one handed in. */
+function isEntryRun(
+  run: string,
+  zone: RecordedPullZone,
+  before: string,
+  after: string,
+): boolean {
+  const name = zone.name === undefined ? "" : `, "name": (${JSON_STRING})`;
+  const found = new RegExp(
+    `^${before}\\{ "id": ${zone.id}${name} \\}${after}$`,
+  ).exec(run);
+  if (found === null) return false;
+  if (zone.name === undefined) return true;
+  const written: unknown = JSON.parse(found[1] ?? "null");
+  return written === zone.name;
+}
+
+/**
+ * Whether `edited` is `original` with one pull zone recorded in a list
+ * that had none, and nothing else done. The law of `recordPullZone`, as
+ * `isRecordingOf` is the law of `recordScriptId`:
+ *
+ * - `original` decodes to a `scripts` section with no `pullZones`, or an
+ *   empty one;
+ * - `edited` decodes to a section whose `pullZones` is exactly that one
+ *   entry: the id, and the name when one was handed in and only then;
+ * - the whole value of the file is the same apart from `scripts.pullZones`;
+ * - `edited` is `original` with one run of characters inserted, in a fixed
+ *   form: `"pullZones": [{ "id": <digits>, "name": <JSON string> }]`, or
+ *   the same with the id alone, with at most one comma on each side and
+ *   white space round it; or, inside an array that was there and empty,
+ *   the entry alone. No comment, no second key;
+ * - the JSON string reads as exactly the name handed in.
+ */
+export function isPullZoneRecordingOf(
+  original: string,
+  edited: string,
+  zone: RecordedPullZone,
+): boolean {
+  if (!isId(zone.id)) return false;
+  if (zone.name !== undefined && typeof zone.name !== "string") return false;
+  try {
+    const before = decodeScriptsConfig(original);
+    if (before.kind !== "config") return false;
+    const listed = before.value.pullZones;
+    if (listed !== undefined && listed.length > 0) return false;
+    const after = decodeScriptsConfig(edited);
+    if (after.kind !== "config") return false;
+    const [entry, ...others] = after.value.pullZones ?? [];
+    if (entry === undefined || others.length > 0) return false;
+    if (entry.id !== zone.id || entry.name !== zone.name) return false;
+    if (
+      apartFromPullZones(fileValue(original)) !==
+      apartFromPullZones(fileValue(edited))
+    ) {
+      return false;
+    }
+    return isInsertionOf(original, edited, (run) =>
+      listed === undefined
+        ? isEntryRun(
+            run,
+            zone,
+            `${SPACE}(?:,${SPACE})?"pullZones": \\[`,
+            `\\](?:${SPACE},)?${SPACE}`,
+          )
+        : isEntryRun(run, zone, "", ""),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The `scripts` section of a text `decodeScriptsConfig` accepted, as a node of `body` (the text with no byte-order mark), or nothing. */
+function sectionOf(body: string): Node | undefined {
+  const root = parseTree(body, [], { allowTrailingComma: true });
+  const section =
+    root === undefined
+      ? undefined
+      : property(root, "scripts")[0]?.children?.[1];
+  return section?.type === "object" ? section : undefined;
+}
+
+/** Where a new last key goes in a section, and the text that goes there, `key` being the key with its value. Nothing when a comment follows the last key and no comma does: the comment would come to follow the new key. */
+function lastKeyInsertion(
+  text: string,
+  section: Node,
+  key: string,
+): { at: number; run: string } | undefined {
+  const open = section.offset;
+  const close = open + section.length - 1;
+  const last = section.children?.at(-1);
+  if (last === undefined) {
+    if (!hasBreak(text.slice(open + 1, close))) {
+      return { at: open + 1, run: key };
+    }
+    // Empty over several lines: one level deeper than the brace's line, as an id is put there.
+    const end = lineEnd(text, open);
+    const outer = lineIndentation(text, open);
+    const unit = outer.startsWith("\t") ? "\t" : outer === "" ? "  " : outer;
+    return { at: end.at, run: `${end.break}${outer}${unit}${key}` };
+  }
+  const end = last.offset + last.length;
+  const next = afterWhiteSpace(text, end);
+  const comma = text[next] === "," ? next + 1 : undefined;
+  if (!hasBreak(text.slice(end, close))) {
+    // The closing brace is on the last key's line: the new key stays on it.
+    if (comma !== undefined) return { at: comma, run: ` ${key},` };
+    return text.slice(end, close).trim() === ""
+      ? { at: end, run: `, ${key}` }
+      : undefined;
+  }
+  // A line of its own after the last key's, indented as that key's line.
+  const indentation = lineIndentation(text, last.offset);
+  if (comma !== undefined) {
+    // The last key has a comma: the new one goes after that comma's line and takes a comma too. A comment on the line stays on it.
+    const line = lineEnd(text, comma);
+    return { at: line.at, run: `${line.break}${indentation}${key},` };
+  }
+  const line = lineEnd(text, end);
+  if (text.slice(end, line.at).trim() !== "") return undefined;
+  return { at: end, run: `,${line.break}${indentation}${key}` };
+}
+
+/**
+ * `text` with one pull zone recorded in its `scripts` section, or nothing
+ * when that cannot be done: the text has no section, the section lists a
+ * pull zone already, the text does not decode (a `pullZones` that is
+ * `null` among the ways), the id is not a positive whole number, the name
+ * is one the section refuses, or the place the entry would go cannot be
+ * used (a comment after the last key on its line, a comment the insertion
+ * would land in).
+ *
+ * One insertion at one place: `"pullZones": [<entry>]` as the last key of
+ * the section, or the entry alone inside an array that is there and
+ * empty. The entry is `{ "id": <id>, "name": <name> }`, the name written
+ * as JSON writes a string, or `{ "id": <id> }` when no name is handed in.
+ * No formatter runs. Never appends to a list that has entries. What it
+ * answers always satisfies `isPullZoneRecordingOf`. Never throws.
+ */
+export function recordPullZone(
+  text: string,
+  zone: RecordedPullZone,
+): string | undefined {
+  try {
+    if (!isId(zone.id)) return undefined;
+    if (zone.name !== undefined && typeof zone.name !== "string") {
+      return undefined;
+    }
+    const decoded = decodeScriptsConfig(text);
+    if (decoded.kind !== "config") return undefined;
+    const listed = decoded.value.pullZones;
+    if (listed !== undefined && listed.length > 0) return undefined;
+    const mark = text.length - withoutMark(text).length;
+    const body = text.slice(mark);
+    const section = sectionOf(body);
+    if (section === undefined) return undefined;
+    const entry = entryText(zone);
+    const list = property(section, "pullZones")[0]?.children?.[1];
+    const insertion =
+      list === undefined
+        ? lastKeyInsertion(body, section, `"pullZones": [${entry}]`)
+        : list.type === "array"
+          ? { at: list.offset + 1, run: entry }
+          : undefined;
+    if (insertion === undefined) return undefined;
+    const { at, run } = insertion;
+    const edited = `${text.slice(0, mark + at)}${run}${text.slice(mark + at)}`;
+    return isPullZoneRecordingOf(text, edited, zone) ? edited : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether `edited` is `original` with an id recorded in one entry of
+ * `scripts.pullZones` and nothing else done. The law of
+ * `recordPullZoneId`:
+ *
+ * - `original` decodes to a section whose entry at `index` has exactly
+ *   that `name` and no `id`;
+ * - `edited` decodes to a section whose entry at `index` has that `name`
+ *   and that `id`;
+ * - the whole value of the file is the same apart from that entry's `id`;
+ * - `edited` is `original` with one run of characters inserted, and that
+ *   run is `"id": <digits>` with a comma and white space round it and
+ *   nothing else: no comment, no second key.
+ */
+export function isPullZoneIdRecordingOf(
+  original: string,
+  edited: string,
+  index: number,
+  name: string,
+  id: number,
+): boolean {
+  if (!isId(id) || !Number.isSafeInteger(index) || index < 0) return false;
+  try {
+    const before = decodeScriptsConfig(original);
+    if (before.kind !== "config") return false;
+    const entry = before.value.pullZones?.[index];
+    if (entry === undefined || entry.id !== undefined || entry.name !== name) {
+      return false;
+    }
+    const after = decodeScriptsConfig(edited);
+    if (after.kind !== "config") return false;
+    const filled = after.value.pullZones?.[index];
+    if (filled === undefined || filled.id !== id || filled.name !== name) {
+      return false;
+    }
+    if (
+      JSON.stringify(fileValue(original)) !==
+      apartFromEntryId(fileValue(edited), index)
+    ) {
+      return false;
+    }
+    const form = new RegExp(`^${SPACE}"id": ${id},?${SPACE}$`);
+    return isInsertionOf(original, edited, (run) => form.test(run));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `text` with `"id": <id>` added to the entry at `index` of its
+ * `scripts.pullZones`, or nothing when that cannot be done: there is no
+ * such entry, it does not hold exactly that `name`, it has an `id`
+ * already, another entry has that id, the text does not decode, or the
+ * place the id would go is inside a comment.
+ *
+ * One insertion at one place, first in the entry, as `recordScriptId`
+ * puts a script's id first in the section; no formatter runs. What it
+ * answers always satisfies `isPullZoneIdRecordingOf`. Never throws.
+ */
+export function recordPullZoneId(
+  text: string,
+  index: number,
+  name: string,
+  id: number,
+): string | undefined {
+  try {
+    if (!isId(id) || !Number.isSafeInteger(index) || index < 0) {
+      return undefined;
+    }
+    const decoded = decodeScriptsConfig(text);
+    if (decoded.kind !== "config") return undefined;
+    const held = decoded.value.pullZones?.[index];
+    if (held === undefined || held.id !== undefined || held.name !== name) {
+      return undefined;
+    }
+    const mark = text.length - withoutMark(text).length;
+    const body = text.slice(mark);
+    const section = sectionOf(body);
+    if (section === undefined) return undefined;
+    const entry = property(section, "pullZones")[0]?.children?.[1]?.children?.[
+      index
+    ];
+    if (entry === undefined || entry.type !== "object") return undefined;
+    const { at, run } = insertionOf(body, entry, id);
+    const edited = `${text.slice(0, mark + at)}${run}${text.slice(mark + at)}`;
+    return isPullZoneIdRecordingOf(text, edited, index, name, id)
+      ? edited
+      : undefined;
   } catch {
     return undefined;
   }

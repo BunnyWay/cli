@@ -268,6 +268,8 @@ describe("target documents (D1)", () => {
     // A deploy that created its script, and one that did not: the key is there for the first alone.
     expect(checked).toContain("deploy/create-forced-json");
     expect(checked).toContain("deploy/configured-json");
+    // A deploy with assets: the three keys of a sync.
+    expect(checked).toContain("deploy/assets-first-forced");
     // A deletion in a project whose file named the script, with the id taken out and with it held, and one in a project with no file.
     expect(checked).toContain("delete/config-json");
     expect(checked).toContain("delete/config-id-held-json");
@@ -659,6 +661,85 @@ describe("the reference mapping", () => {
     ];
     for (const document of refused) {
       expect([document, DOCUMENTS.delete.safeParse(document).success]).toEqual([
+        document,
+        false,
+      ]);
+    }
+  });
+
+  test("deploy's document has three shapes by `Assets`: none of it, not synced with no zone key, or the sync with its zones; nothing between them fits", () => {
+    const base = { Id: 1001, File: "dist/index.js", Published: true };
+    const zone = {
+      Id: 4242,
+      Name: "my-script",
+      Hostname: "https://my-script.b-cdn.test",
+      Created: false,
+      OriginChanged: true,
+    };
+    const storageZone = {
+      Id: 77,
+      Name: "sz-1a2b3c4d-my-script",
+      Created: true,
+    };
+    const synced = {
+      Synced: true,
+      Uploaded: 12,
+      Removed: 3,
+      Unchanged: 240,
+      NotRemoved: [],
+    };
+    const whole = {
+      ...base,
+      PullZones: [zone],
+      StorageZone: storageZone,
+      Assets: synced,
+    };
+    const fits = [
+      base,
+      { ...base, Published: false, Assets: { Synced: false } },
+      whole,
+      // Removals that failed: the raw paths, and the document is still the result.
+      { ...whole, Assets: { ...synced, NotRemoved: ["old/a.css", "b c.txt"] } },
+      { ...whole, PullZones: [zone, { ...zone, Id: 4243, Created: true }] },
+    ];
+    for (const document of fits) {
+      expect([document, DOCUMENTS.deploy.safeParse(document).success]).toEqual([
+        document,
+        true,
+      ]);
+    }
+    const refused = [
+      // Not synced beside a zone key.
+      { ...base, Assets: { Synced: false }, PullZones: [zone] },
+      { ...base, Assets: { Synced: false }, StorageZone: storageZone },
+      // Zone keys without `Assets`, and half of them.
+      { ...base, PullZones: [zone], StorageZone: storageZone },
+      { ...base, PullZones: [zone], Assets: synced },
+      { ...base, StorageZone: storageZone, Assets: synced },
+      // Synced with a count missing, or with a count beside "not synced".
+      { ...whole, Assets: { Synced: true, Uploaded: 1, Removed: 0 } },
+      {
+        ...whole,
+        Assets: { Synced: true, Uploaded: 1, Removed: 0, Unchanged: 0 },
+      },
+      { ...base, Assets: { Synced: false, Uploaded: 0 } },
+      { ...base, Assets: {} },
+      // "Synced" alone, with no count and no zone; and "not synced" beside the counts and the zones of a sync.
+      { ...base, Assets: { Synced: true } },
+      { ...whole, Assets: { ...synced, Synced: false } },
+      // A key the document does not have, at the top of each shape.
+      { ...whole, Extra: 1 },
+      { ...base, Extra: 1 },
+      { ...base, Assets: { Synced: false }, Extra: 1 },
+      // A sync that set up no zone, a hostname that is no address, a key more.
+      { ...whole, PullZones: [] },
+      { ...whole, PullZones: [{ ...zone, Hostname: "my-script.b-cdn.test" }] },
+      { ...whole, PullZones: [{ ...zone, Rules: 2 }] },
+      { ...whole, StorageZone: { ...storageZone, Password: "x" } },
+      { ...whole, Assets: { ...synced, NotRemoved: [1] } },
+    ];
+    for (const document of refused) {
+      expect([document, DOCUMENTS.deploy.safeParse(document).success]).toEqual([
         document,
         false,
       ]);

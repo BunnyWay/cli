@@ -1,0 +1,17 @@
+scenario: create/config-no-id-json
+
+--- stdout
+{
+  "Id": 9001,
+  "Name": "my-script",
+  "Type": "standalone",
+  "Hostname": "https://my-script-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": null
+}
+
+--- stderr
+✓ Wrote scripts.id to bunny.jsonc. Commit it: without it, deploy --force creates another script.
+✓ Wrote pull zone 9002 to scripts.pullZones in bunny.jsonc.
+
+--- end

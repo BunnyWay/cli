@@ -31,8 +31,10 @@ const API_URL_VARIABLE = "BUNNYNET_API_URL";
  * A profile that does not exist is a refusal with its own reason, so that
  * the storage layer's error stays the one type.
  *
- * **No command's layer uses this yet.** The stage that wires it decides
- * whether the variable is withheld from child processes.
+ * The family's layer hands this to the storage context, which asks it when
+ * a port is first used; `deploy` also asks it before the login, to refuse
+ * there and to say when the override is in effect. The variable is
+ * withheld from child processes (`WITHHELD_VARIABLES`).
  */
 export const storageEndpoint = (
   environment: () => Readonly<Record<string, string | undefined>> = () =>

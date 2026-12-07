@@ -338,6 +338,19 @@ describe("a flow", () => {
     });
   });
 
+  test("a run that answers Declined, in text and under JSON: the flow's own line and nothing else, no document, exit 0 with `exitCode` never asked (the flow's throws on anything but a widget), and nothing sent", async () => {
+    for (const format of [[], ["--output", "json"]]) {
+      const run = await inProcess(["wizard", "--decline", ...format]);
+      expect(run).toMatchObject({
+        exitCode: 0,
+        stdout: "Cancelled.\n",
+        stderr: "",
+      });
+      expect(run.asked).toEqual([]);
+      expect(sent(run)).toEqual([]);
+    }
+  });
+
   test("a UserError from the old stack is presented as the old stack presents it", async () => {
     const text = await inProcess(["wizard", "--legacy", "user-error"]);
     expect(text).toMatchObject({

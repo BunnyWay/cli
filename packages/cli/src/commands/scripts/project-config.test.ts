@@ -42,12 +42,12 @@ describe("issueLine: every code has its sentence", () => {
       'scripts.engine: unknown key "x"',
     ],
     [
-      { code: "unknown-key", path: "scripts", key: "assets" },
-      'scripts: unknown key "assets" (not read by this version)',
+      { code: "unknown-key", path: "scripts", key: "pullZone" },
+      'scripts: unknown key "pullZone"',
     ],
     [
-      { code: "unknown-key", path: "scripts.engine", key: "assets" },
-      'scripts.engine: unknown key "assets"',
+      { code: "unknown-key", path: "scripts.pullZones[1]", key: "x" },
+      'scripts.pullZones[1]: unknown key "x"',
     ],
     [
       {
@@ -177,6 +177,58 @@ describe("readScriptsProject", () => {
     expect(mainPath(project, Option.getOrThrow(project.main))).toBe(
       "/work/dist/index.js",
     );
+  });
+
+  test("`assets` and `pullZones` are accepted, and answered as they were decoded: no value of the storage or of the pull-zone context is made here", async () => {
+    const found = await read(
+      {
+        "/work/bunny.jsonc": file(
+          '{ "id": 1001, "pullZones": [{ "id": 4242, "name": "my-script" }, { "name": "second" }], "assets": { "directory": "./public", "binding": "my-assets", "uploadMode": "in-sync" } }',
+        ),
+      },
+      "/work",
+    );
+    const project = Option.getOrThrow(Either.getOrThrow(found));
+    expect(project.pullZones).toEqual([
+      { id: 4242, name: "my-script" },
+      { name: "second" },
+    ]);
+    expect(Option.getOrThrow(project.assets)).toEqual({
+      directory: "./public",
+      binding: "my-assets",
+      uploadMode: "in-sync",
+    });
+  });
+
+  test("a section with neither key: no assets, and an empty list", async () => {
+    const found = await read(
+      { "/work/bunny.jsonc": file('{ "id": 1001 }') },
+      "/work",
+    );
+    const project = Option.getOrThrow(Either.getOrThrow(found));
+    expect(Option.isNone(project.assets)).toBe(true);
+    expect(project.pullZones).toEqual([]);
+  });
+
+  test("`pullZone`, the key of an earlier draft, is an unknown key as any other, and what is wrong inside the two keys is said with its whole path", async () => {
+    const found = await read(
+      {
+        "/work/bunny.jsonc": file(
+          '{ "pullZone": "my-script", "pullZones": [{ "id": 4242 }, { "id": 0, "x": 1 }], "assets": { "directory": 7 } }',
+        ),
+      },
+      "/work",
+    );
+    expect(
+      Either.isLeft(found) && found.left._tag === "ScriptsConfigInvalid"
+        ? found.left.issues
+        : found,
+    ).toEqual([
+      "scripts.pullZones[1].id: expected a positive whole number",
+      'scripts.pullZones[1]: unknown key "x"',
+      "scripts.assets.directory: expected a path, as text",
+      'scripts: unknown key "pullZone"',
+    ]);
   });
 
   test("the codec's issues become lines, with the file's path", async () => {

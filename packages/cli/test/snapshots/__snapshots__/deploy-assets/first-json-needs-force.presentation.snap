@@ -1,0 +1,13 @@
+scenario: deploy-assets/first-json-needs-force
+
+--- stdout
+{"error":"This deploy needs a confirmation.","hint":"Pass --force to go ahead."}
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+ℹ This deploy, from bunny.jsonc:
+  creates storage zone "sz-222e0734-alpha-standalone"
+  creates pull zone "alpha-standalone" and writes its id to bunny.jsonc
+
+--- prompts
+--- end

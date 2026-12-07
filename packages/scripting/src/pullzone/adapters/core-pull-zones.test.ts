@@ -11,9 +11,19 @@ import {
 } from "@bunny.net/effect-kit/api";
 import { effectTest } from "@bunny.net/effect-kit/testing";
 import { Effect, Either, Option, Schema } from "effect";
-import type { Fault, LoggedRequest } from "../../testing/fake-api/handler.ts";
+import type { LoggedRequest } from "../../testing/fake-api/handler.ts";
 import { IDS } from "../../testing/fake-api/seed.ts";
-import type { Wire } from "../../testing/fake-api/wire.ts";
+import {
+  ANSWERS,
+  bodyOf,
+  canaries,
+  FAILURES,
+  MARKED_ID,
+  MARKED_NAME,
+  MARKS,
+  markedZone,
+  ROUTE,
+} from "../../testing/marked-pull-zone.ts";
 import {
   MOUNTS,
   type Mount,
@@ -805,7 +815,8 @@ describe("what each answer becomes", () => {
  * each a whole pull zone: its security key, its signing keys, its origin
  * and every rule with its parameters.
  *
- * The marked fields are the literal lists below, each name checked
+ * The marked fields are the literal lists of
+ * `testing/marked-pull-zone.ts`, each name checked
  * against the generated model by its type: the lists
  * `core-storage-zones.test.ts` holds for a pull zone nested in a storage
  * zone, applied here to the zone itself, with `Certificate` and
@@ -819,232 +830,9 @@ describe("what each answer becomes", () => {
  * kit describes it without strictness (`describeCause`, which is what
  * `--verbose` prints), as `Bun.inspect` shows it, as JSON, and in every
  * event of a traced transport. **The search "as the command prints it"**
- * is the command's to make, in its own test: no command sends these
- * requests yet.
+ * is the command's to make, in its own test (`deploy.test.ts` of the
+ * CLI), over the same marked answers.
  */
-type WireZone = Wire<typeof PullZonePublicIndexResponseStatus200>;
-type WireHostname = NonNullable<WireZone["Hostnames"]>[number];
-type WireRule = NonNullable<WireZone["EdgeRules"]>[number];
-type WireTrigger = NonNullable<WireRule["Triggers"]>[number];
-type WireExtraAction = NonNullable<WireRule["ExtraActions"]>[number];
-
-const ZONE_MARKED = [
-  "ZoneSecurityKey",
-  "AWSSigningKey",
-  "AWSSigningSecret",
-  "LogForwardingToken",
-  "OriginUrl",
-  "OriginHostHeader",
-  "OriginLinkValue",
-  "ErrorPageCustomCode",
-  "PreloadingScreenCode",
-  "OptimizerStaticHtmlWordPressBypassCookie",
-  "UserId",
-  "ErrorPageStatuspageCode",
-  "LogForwardingHostname",
-  "OptimizerWatermarkUrl",
-  "PreloadingScreenLogoUrl",
-] as const satisfies ReadonlyArray<keyof WireZone>;
-
-const HOSTNAME_MARKED = [
-  "Certificate",
-  "CertificateKey",
-] as const satisfies ReadonlyArray<keyof WireHostname>;
-
-const RULE_MARKED = [
-  "Description",
-  "ActionParameter1",
-  "ActionParameter2",
-  "ActionParameter3",
-] as const satisfies ReadonlyArray<keyof WireRule>;
-
-/** Of a rule of ours in kind: every marked field but the first parameter, which is the script's id. */
-const OUR_RULE_MARKED = [
-  "Description",
-  "ActionParameter2",
-  "ActionParameter3",
-] as const satisfies ReadonlyArray<keyof WireRule>;
-
-const TRIGGER_MARKED = ["Parameter1"] as const satisfies ReadonlyArray<
-  keyof WireTrigger
->;
-
-/** A trigger's patterns are a list: one canary in it, on the rule that is not ours. */
-const TRIGGER_PATTERNS = "PatternMatches" satisfies keyof WireTrigger;
-
-const EXTRA_ACTION_MARKED = [
-  "ActionParameter1",
-  "ActionParameter2",
-  "ActionParameter3",
-] as const satisfies ReadonlyArray<keyof WireExtraAction>;
-
-/** How many canaries a marked zone holds. */
-const MARKS =
-  ZONE_MARKED.length +
-  HOSTNAME_MARKED.length +
-  // Another's rule: its fields, its trigger's parameter and one pattern, its extra action's parameters.
-  RULE_MARKED.length +
-  TRIGGER_MARKED.length +
-  1 +
-  EXTRA_ACTION_MARKED.length +
-  // The rule of ours in kind: the same, without its first parameter and its pattern.
-  OUR_RULE_MARKED.length +
-  TRIGGER_MARKED.length +
-  EXTRA_ACTION_MARKED.length;
-
-/** The word every canary starts with, and nothing else here holds. */
-const CANARY = "CANARY";
-
-/** How many times the word is in a text. */
-const canaries = (text: string): number => text.split(CANARY).length - 1;
-
-/** A canary for each name: the word, where it is and the field. */
-const marks = <K extends string>(
-  where: string,
-  names: ReadonlyArray<K>,
-): Record<K, string> => {
-  const made: Partial<Record<K, string>> = {};
-  for (const name of names) made[name] = `${CANARY}-${where}-${name}`;
-  // Every name of the list was given a value just above: the cast says so, which the loop cannot.
-  return made as Record<K, string>;
-};
-
-const MARKED_ID = PullZoneId.make(2100);
-const MARKED_NAME = zoneNamed("marked-pull-zone");
-
-/** A pull zone as the API can answer it, with a canary in every marked field. Invented ids and names. */
-const markedZone = (): WireZone => ({
-  Id: 2100,
-  Name: "marked-pull-zone",
-  StorageZoneId: 7100,
-  OriginType: 2,
-  Enabled: true,
-  ...marks("zone", ZONE_MARKED),
-  Hostnames: [
-    {
-      Id: 6100,
-      Value: "marked-pull-zone.b-cdn.test",
-      IsSystemHostname: true,
-      ...marks("hostname", HOSTNAME_MARKED),
-    },
-  ],
-  EdgeRules: [
-    {
-      Guid: "00000000-0000-4000-8000-000000000001",
-      ActionType: 15,
-      Enabled: true,
-      ...marks("rule", RULE_MARKED),
-      Triggers: [
-        {
-          Type: 0,
-          PatternMatchingType: 0,
-          [TRIGGER_PATTERNS]: [`${CANARY}-trigger-${TRIGGER_PATTERNS}`],
-          ...marks("trigger", TRIGGER_MARKED),
-        },
-      ],
-      ExtraActions: [
-        { ActionType: 16, ...marks("extra-action", EXTRA_ACTION_MARKED) },
-      ],
-    },
-    {
-      Guid: "00000000-0000-4000-8000-000000000002",
-      ActionType: 21,
-      ActionParameter1: String(IDS.alpha),
-      Enabled: true,
-      ...marks("our-rule", OUR_RULE_MARKED),
-      Triggers: [
-        {
-          Type: 8,
-          PatternMatchingType: 0,
-          PatternMatches: ["404"],
-          ...marks("our-trigger", TRIGGER_MARKED),
-        },
-      ],
-      ExtraActions: [
-        { ActionType: 24, ...marks("our-extra-action", EXTRA_ACTION_MARKED) },
-      ],
-    },
-  ],
-});
-
-type Answer = "read" | "list" | "update";
-const ANSWERS: ReadonlyArray<Answer> = ["read", "list", "update"];
-
-const ROUTE = {
-  read: { method: "GET", path: /^\/pullzone\/\d+$/ },
-  list: { method: "GET", path: "/pullzone" },
-  update: { method: "POST", path: /^\/pullzone\/\d+$/ },
-} as const satisfies Record<Answer, Pick<Fault, "method" | "path">>;
-
-/** An answer's body around a zone: the list is an array of zones, the other two are the zone. */
-const bodyOf = (answer: Answer, zone: unknown): unknown =>
-  answer === "list" ? [zone] : zone;
-
-/**
- * The five ways a marked answer can fail the client, as a fault of the
- * fake for each of the three answers. `update` says what `serveFrom`
- * makes of it: an update's answer is not read, so an answer the client
- * cannot decode under a success status is a write that is done, and only
- * text is a failure.
- */
-const FAILURES: ReadonlyArray<{
-  readonly what: string;
-  readonly update: "done" | "fails";
-  readonly fault: (
-    answer: Answer,
-  ) => Pick<Fault, "status" | "body" | "contentType">;
-}> = [
-  {
-    what: "a neighbouring field of the wrong type",
-    update: "done",
-    fault: (answer) => ({
-      status: 200,
-      body: bodyOf(answer, { ...markedZone(), Suspended: "a great deal" }),
-    }),
-  },
-  {
-    what: "the wrong shape whole: an envelope where an array is typed, an array where a zone is",
-    update: "done",
-    fault: (answer) => ({
-      status: 200,
-      body:
-        answer === "list"
-          ? {
-              Items: [markedZone()],
-              CurrentPage: 1,
-              TotalItems: 1,
-              HasMoreItems: false,
-            }
-          : [markedZone()],
-    }),
-  },
-  {
-    what: "the marked field itself of the wrong kind",
-    update: "done",
-    fault: (answer) => ({
-      status: 200,
-      body: bodyOf(answer, {
-        ...markedZone(),
-        ZoneSecurityKey: [`${CANARY}-zone-ZoneSecurityKey-in-a-list`],
-      }),
-    }),
-  },
-  {
-    what: "the marked answer under a success status the spec does not declare",
-    update: "done",
-    fault: (answer) => ({ status: 202, body: bodyOf(answer, markedZone()) }),
-  },
-  {
-    what: "the marked answer cut short and sent as text/plain",
-    update: "fails",
-    fault: (answer) => ({
-      status: 200,
-      body: JSON.stringify(bodyOf(answer, markedZone())).slice(0, 900),
-      contentType: "text/plain",
-    }),
-  },
-];
-
 /** Everywhere an outcome and its exchange can be read from, as text. */
 const readings = (outcome: unknown, events: ReadonlyArray<TraceEvent>) => ({
   described: describeCause(outcome),

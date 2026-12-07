@@ -54,6 +54,8 @@ export interface LocalAssetsSubject {
   ) => Effect.Effect<void, never, Scope.Scope>;
   /** Removes what is at `path`, itself and whatever is under it. */
   readonly remove: (path: string) => Effect.Effect<void>;
+  /** Whether the subject's file system holds one entry for a name in two cases. The tree in memory keeps cases apart; a disk says which it is. */
+  readonly foldsCase: boolean;
   /** Takes every permission off the file at `path`; none where a read cannot be refused (the tests run as root). */
   readonly forbid: Option.Option<(path: string) => Effect.Effect<void>>;
 }
@@ -445,6 +447,254 @@ export const localAssetsContract = defineContract<LocalAssetsSubject>(
             "directory",
             "directory",
           ]);
+        }),
+
+    "inspect answers where the directory really is when every component is a directory, and nothing of it otherwise":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plantDirectory(inside(s, "a", "b"));
+          yield* s.plantFile(inside(s, "file.txt"), "a file");
+          yield* s.plantLink(inside(s, "link"), inside(s, "a"));
+          const real = (root: string, text: string) =>
+            Effect.map(
+              s.assets.inspect(
+                root,
+                Either.getOrThrow(assetsDirectoryTextFrom(text)),
+              ),
+              (facts) => facts.real,
+            );
+          expect(yield* real(s.root, ASSETS)).toEqual(Option.some([ASSETS]));
+          expect(yield* real(s.root, `./${ASSETS}//a/./b/`)).toEqual(
+            Option.some([ASSETS, "a", "b"]),
+          );
+          // A root with a separator or a `.` at its end is the same root.
+          expect(yield* real(`${s.root}/.`, `${ASSETS}/a`)).toEqual(
+            Option.some([ASSETS, "a"]),
+          );
+          for (const text of [
+            `${ASSETS}/absent`,
+            `${ASSETS}/file.txt`,
+            `${ASSETS}/link`,
+            `${ASSETS}/link/b`,
+          ]) {
+            expect([text, yield* real(s.root, text)]).toEqual([
+              text,
+              Option.none(),
+            ]);
+          }
+          // A root that is a link: nothing is followed to learn a place.
+          const linked = s.join(s.outside, "root-link");
+          yield* s.plantLink(linked, s.root);
+          expect(yield* real(linked, ASSETS)).toEqual(Option.none());
+        }),
+
+    "realPlace places a file where it really is: by its own path, through a link at its name, through a directory link, through a link to the root, and none outside the root":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plantFile(inside(s, "sub", "main.js"), "the script");
+          yield* s.plantFile(s.join(s.root, "beside.js"), "beside");
+          // Relative to the directory the link is in, and absolute.
+          yield* s.plantLink(
+            s.join(s.root, "entry.js"),
+            `${ASSETS}/sub/main.js`,
+          );
+          yield* s.plantLink(s.join(s.root, "alias"), inside(s, "sub"));
+          yield* s.plantLink(s.join(s.outside, "root-link"), s.root);
+          yield* s.plantLink(
+            inside(s, "leak.js"),
+            s.join(s.outside, "secret.txt"),
+          );
+          yield* s.plantLink(inside(s, "away"), s.outside);
+          const within = Option.some([ASSETS, "sub", "main.js"]);
+          const rows: ReadonlyArray<
+            readonly [
+              what: string,
+              root: string,
+              file: string,
+              place: Option.Option<ReadonlyArray<string>>,
+            ]
+          > = [
+            ["its own path", s.root, inside(s, "sub", "main.js"), within],
+            ["a link at its name", s.root, s.join(s.root, "entry.js"), within],
+            [
+              "a directory link on the way",
+              s.root,
+              s.join(s.root, "alias", "main.js"),
+              within,
+            ],
+            [
+              "a link to the root on the way",
+              s.root,
+              s.join(s.outside, "root-link", ASSETS, "sub", "main.js"),
+              within,
+            ],
+            [
+              "a link to the root, then a link at its name",
+              s.root,
+              s.join(s.outside, "root-link", "entry.js"),
+              within,
+            ],
+            [
+              "the root itself given through a link",
+              s.join(s.outside, "root-link"),
+              s.join(s.root, "entry.js"),
+              within,
+            ],
+            [
+              "a file directly in the root",
+              s.root,
+              s.join(s.root, "beside.js"),
+              Option.some(["beside.js"]),
+            ],
+            ["the root itself", s.root, s.root, Option.some([])],
+            [
+              "a file outside",
+              s.root,
+              s.join(s.outside, "secret.txt"),
+              Option.none(),
+            ],
+            [
+              "a link inside that leads outside",
+              s.root,
+              inside(s, "leak.js"),
+              Option.none(),
+            ],
+            [
+              "a directory link inside that leads outside",
+              s.root,
+              inside(s, "away", "secret.txt"),
+              Option.none(),
+            ],
+            [
+              "a root that is below the file's directory",
+              inside(s, "sub"),
+              s.join(s.root, "beside.js"),
+              Option.none(),
+            ],
+          ];
+          for (const [what, root, file, place] of rows) {
+            expect([what, yield* s.assets.realPlace(root, file)]).toEqual([
+              what,
+              place,
+            ]);
+          }
+        }),
+
+    "realPlace of nothing, of a link to nothing, of a link to itself and under a root that is not there is AssetsUnreadable, with the system's code and no path":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plantFile(s.join(s.root, "beside.js"), "beside");
+          yield* s.plantLink(
+            s.join(s.root, "dangling.js"),
+            s.join(s.root, "absent.js"),
+          );
+          yield* s.plantLink(s.join(s.root, "self.js"), "self.js");
+          const failed = (root: string, file: string) =>
+            Effect.flip(s.assets.realPlace(root, file));
+          const unreadable = (code: string) =>
+            new AssetsUnreadable({ path: Option.none(), code });
+          expect(yield* failed(s.root, s.join(s.root, "absent.js"))).toEqual(
+            unreadable("ENOENT"),
+          );
+          expect(yield* failed(s.root, s.join(s.root, "dangling.js"))).toEqual(
+            unreadable("ENOENT"),
+          );
+          expect(yield* failed(s.root, s.join(s.root, "self.js"))).toEqual(
+            unreadable("ELOOP"),
+          );
+          expect(
+            yield* failed(
+              s.join(s.outside, "absent"),
+              s.join(s.root, "beside.js"),
+            ),
+          ).toEqual(unreadable("ENOENT"));
+          // A name below a file.
+          expect(
+            yield* failed(s.root, s.join(s.root, "beside.js", "below.js")),
+          ).toEqual(unreadable("ENOTDIR"));
+        }),
+
+    "realPlace of a path typed in another case: the names the file system holds where it folds case, and nothing there where it keeps cases apart":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plantFile(inside(s, "Sub", "Main.js"), "the script");
+          const typed = inside(s, "sub", "MAIN.JS");
+          // The control: under the names it has.
+          expect(
+            yield* s.assets.realPlace(s.root, inside(s, "Sub", "Main.js")),
+          ).toEqual(Option.some([ASSETS, "Sub", "Main.js"]));
+          if (s.foldsCase) {
+            expect(yield* s.assets.realPlace(s.root, typed)).toEqual(
+              Option.some([ASSETS, "Sub", "Main.js"]),
+            );
+            // The root in another case too: the place is the same.
+            expect(
+              yield* s.assets.realPlace(
+                s.join(s.root, ASSETS.toUpperCase(), ".."),
+                typed,
+              ),
+            ).toEqual(Option.some([ASSETS, "Sub", "Main.js"]));
+            return;
+          }
+          // Another name, with nothing at it. What a folding file system does is held where there is one: the tree in memory does not model it.
+          expect(yield* Effect.flip(s.assets.realPlace(s.root, typed))).toEqual(
+            new AssetsUnreadable({ path: Option.none(), code: "ENOENT" }),
+          );
+        }),
+
+    "judgedDirectory over the port holds the deployed file where it really is: a link to a file inside the assets directory is refused, and one that leads out of it is not":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plantFile(inside(s, "sub", "main.js"), "the script");
+          yield* s.plantFile(s.join(s.root, "beside.js"), "beside");
+          yield* s.plantLink(
+            s.join(s.root, "entry.js"),
+            `${ASSETS}/sub/main.js`,
+          );
+          yield* s.plantLink(s.join(s.root, "alias"), inside(s, "sub"));
+          yield* s.plantLink(s.join(s.outside, "root-link"), s.root);
+          yield* s.plantLink(
+            inside(s, ".entry.js"),
+            s.join(s.root, "beside.js"),
+          );
+          const judgedWith = (text: string, file: string) =>
+            Effect.provideService(
+              judgedDirectory(
+                s.root,
+                Either.getOrThrow(assetsDirectoryTextFrom(text)),
+                Option.some(file),
+              ),
+              LocalAssets,
+              s.assets,
+            );
+          for (const file of [
+            inside(s, "sub", "main.js"),
+            s.join(s.root, "entry.js"),
+            s.join(s.root, "alias", "main.js"),
+            s.join(s.outside, "root-link", ASSETS, "sub", "main.js"),
+            s.join(s.outside, "root-link", "entry.js"),
+          ]) {
+            for (const text of [ASSETS, `${ASSETS}/sub`]) {
+              expect([
+                file,
+                text,
+                yield* Effect.flip(judgedWith(text, file)),
+              ]).toEqual([
+                file,
+                text,
+                new AssetsDirectoryRefused({ reason: { kind: "holds-main" } }),
+              ]);
+            }
+          }
+          // The control: beside the assets, and inside them by its text alone.
+          for (const file of [
+            s.join(s.root, "beside.js"),
+            inside(s, ".entry.js"),
+            s.join(s.outside, "secret.txt"),
+          ]) {
+            const accepted = yield* judgedWith(ASSETS, file);
+            expect([file, `${accepted.relative}`]).toEqual([file, ASSETS]);
+          }
         }),
 
     "judgedDirectory over the port refuses what inspect found: a link on the way, a file, nothing; and accepts a directory":

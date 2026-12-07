@@ -1,0 +1,34 @@
+scenario: create/config-no-id-no-pull-zone
+harness: spawned
+argv: scripts create my-script --type standalone --no-pull-zone
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":false,"Name":"my-script","ScriptType":1}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 9001,
+      |   "name": "my-script",
+      |   "scriptType": 1
+      | }
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 9001,
+      |     "name": "site",
+      |     "type": "middleware",
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 

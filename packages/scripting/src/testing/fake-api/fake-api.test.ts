@@ -1199,7 +1199,7 @@ for (const [name, mount] of mounts) {
               "EdgeRules",
             );
           },
-        "POST /pullzone with a name in use answers 400 with the error key pullzone.name_taken":
+        "POST /pullzone with a name in use answers 400 with the error key pullzone.name_taken; whether the API refuses such a name is asked of the owner's first real deploy, in the checklist's section on a second pull zone of the same name":
           async (fake, send) => {
             const zones = fake.state.pullZones.size;
             expect(

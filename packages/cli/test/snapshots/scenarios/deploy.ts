@@ -18,6 +18,33 @@ const config = (scripts: string, version = '"version": "2026-05-11",') =>
 const CONFIGURED = {
   "bunny.jsonc": config(`{ "id": ${IDS.alpha}, "main": "dist/index.js" }`),
 };
+/** A configuration with assets and no pull zone listed: the directory is `public`, and the storage zone's name is derived. */
+const WITH_ASSETS = {
+  "bunny.jsonc": config(
+    `{\n    "id": ${IDS.alpha},\n    "main": "dist/index.js",\n    "assets": { "directory": "./public" }\n  }`,
+  ),
+};
+/** The same, with the storage zone named. */
+const WITH_BOUND_ASSETS = {
+  "bunny.jsonc": config(
+    `{\n    "id": ${IDS.alpha},\n    "main": "dist/index.js",\n    "assets": { "directory": "./public", "binding": "site-assets" }\n  }`,
+  ),
+};
+/** An assets directory of ten files, in three directories: more than a sync sends at one time. */
+const SITE = Object.fromEntries(
+  [
+    "index.html",
+    "about.html",
+    "404.html",
+    "css/site.css",
+    "css/print.css",
+    "js/app.js",
+    "js/vendor.js",
+    "img/logo.svg",
+    "img/icons/a.svg",
+    "img/icons/b.svg",
+  ].map((path) => [`public/${path}`, `<!-- ${path} -->\n`]),
+);
 /** A configuration that names a script to create: a name, no id. `extra` is more keys of the section, each on its line. */
 const named = (extra = "") => ({
   "bunny.jsonc": config(
@@ -465,14 +492,19 @@ const scenarios = [
   spawned(
     "deploy/configured-assets",
     "scripts deploy",
-    "`assets` and `pullZone` are keys of a later version: refused, and said to be not read by this version.",
+    "Assets configured, nobody to ask and no `--force`: what the deploy would create is listed on stderr, the deploy is refused, and neither the API nor the storage host received a write.",
     {
-      files: {
-        ...BUILD,
-        "bunny.jsonc": config(
-          `{ "id": ${IDS.alpha}, "main": "dist/index.js", "pullZone": "my-script", "assets": { "directory": "./public" } }`,
-        ),
-      },
+      files: { ...BUILD, ...SITE, ...WITH_ASSETS },
+      storage: true,
+    },
+  ),
+  spawned(
+    "deploy/assets-first-forced",
+    "scripts deploy --force --output json",
+    "A first deploy with assets, `--force` answering its question: the storage zone the file names and the pull zone are created, the zone's id is written to `bunny.jsonc`, the files are synced (more than eight, so uploads overlap) before the pull zone gets its two rules, then the code is published. The document gains `PullZones`, `StorageZone` and `Assets`.",
+    {
+      files: { ...BUILD, ...SITE, ...WITH_BOUND_ASSETS },
+      storage: true,
     },
   ),
   spawned(
@@ -853,6 +885,19 @@ const scenarios = [
         status: 500,
         body: { Message: "Internal error" },
       }),
+    },
+  ),
+  spawned(
+    "deploy/create-forced-comment-after-last-key",
+    "scripts deploy --force",
+    "A comment follows the section's last key, with no comma after the key: the file can take `scripts.id` and cannot take `pullZones`. The script is created all the same, its id is written (the file after the run shows it, with no `pullZones` key), a warning gives the linked zone's id to add by hand, and the code is deployed: exit 0.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(
+          '{\n    "name": "my-script",\n    "main": "dist/index.js" // the built file\n  }',
+        ),
+      },
     },
   ),
   spawned(

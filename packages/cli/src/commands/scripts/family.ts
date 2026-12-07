@@ -12,6 +12,11 @@ import {
   type PullZoneNotFound,
   pullZoneLayer,
 } from "@bunny.net/scripting/pullzone";
+import {
+  localAssetsLayer,
+  storageLayer,
+  storageZonesLayer,
+} from "@bunny.net/scripting/storage";
 import { Data, Layer } from "effect";
 import {
   DnsResolverLive,
@@ -36,6 +41,7 @@ import {
   type ConfiguredScriptNotFound,
   projectScriptErrors,
 } from "./project-script.ts";
+import { storageEndpoint } from "./storage-endpoint.ts";
 
 /** The id given for a script is not one a script can have. Nothing was asked of the API. */
 export class InvalidScriptId extends Data.TaggedError("InvalidScriptId")<{
@@ -107,6 +113,10 @@ export const scripts = effectCommands({
       Layer.mergeAll(
         scriptingLayer(accountAccess(BUNNY_API_URL)),
         pullZoneLayer(accountAccess(BUNNY_API_URL)),
+        // Storage, for a deploy with assets: the account's storage zones over the API, the zones' files over the storage hosts, and the project's directory. Where storage is reached is asked when a port is first used, and by no command that uses none.
+        storageZonesLayer(accountAccess(BUNNY_API_URL)),
+        storageLayer(storageEndpoint()),
+        localAssetsLayer,
         // The manager that started the CLI (`bunx`, `npx`), which `init` prefers for a new project's install.
         projectLayer(process.env.npm_config_user_agent),
         TlsProbeLive,

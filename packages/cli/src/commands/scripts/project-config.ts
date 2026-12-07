@@ -47,10 +47,11 @@ export interface ScriptsProjectFile extends ScriptsConfiguration {
   readonly directory: string;
   /** The file as the service handed it out: what a recording of a new script's id is made on. */
   readonly file: ProjectConfigFile;
+  /** `scripts.assets` as the file has it, decoded and nothing more: only `deploy` reads it, and makes the storage context's values from it. */
+  readonly assets: Option.Option<NonNullable<ScriptsConfig["assets"]>>;
+  /** `scripts.pullZones` as the file has it, in its order; empty when the key is absent. Decoded and nothing more: only `deploy` reads it. */
+  readonly pullZones: NonNullable<ScriptsConfig["pullZones"]>;
 }
-
-/** The keys of the model that later versions deploy and this one does not. */
-const NOT_YET = new Set(["assets", "pullZone"]);
 
 /** How much of a key's name is printed. */
 const KEY_LENGTH = 60;
@@ -120,11 +121,7 @@ export const issueLine = (issue: ScriptsConfigIssue): string => {
     case "version-unknown":
       return `version: expected ${quoted(issue.known)}`;
     case "unknown-key":
-      return `${issue.path}: unknown key ${printableKey(issue.key)}${
-        issue.path === "scripts" && NOT_YET.has(issue.key)
-          ? " (not read by this version)"
-          : ""
-      }`;
+      return `${issue.path}: unknown key ${printableKey(issue.key)}`;
     case "invalid":
       return `${issue.path}: expected ${issue.expected}`;
   }
@@ -236,6 +233,8 @@ export const readScriptsProject: Effect.Effect<
     here: directory === from,
     directory,
     file: found.value,
+    assets: Option.fromNullable(decoded.value.assets),
+    pullZones: decoded.value.pullZones ?? [],
   });
 });
 

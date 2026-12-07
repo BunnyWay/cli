@@ -99,8 +99,10 @@ const refusalOf = (path: string): string | undefined => {
  * a moment later. The open never creates and never empties; the
  * descriptor is checked to be a file's; the bytes are written from the
  * start, as many times as the system needs to take them all; and the
- * length is set last, in bytes. Every answer of `read` is frozen and
- * remembered with its path, and the path remembered is the one used.
+ * length is set last, in bytes. Every answer of `read` and of `readHere`
+ * is frozen and remembered with its path, and the path remembered is the
+ * one used. `readHere` looks at the one name in the working directory, the
+ * same way, and at no directory above.
  */
 export const liveProjectConfig = (
   host: Partial<ProjectConfigHost> = {},
@@ -111,6 +113,25 @@ export const liveProjectConfig = (
     Effect.fail(new ProjectFileUnavailable({ path, operation: "write", code }));
   const unavailable = (path: string, code: string) =>
     Effect.fail(new ProjectFileUnavailable({ path, operation: "read", code }));
+  /** The file of that name in `directory`, looked at and then read, and handed out; a failure when it is there and cannot be read; nothing when nothing there has the name. */
+  const fileIn = (
+    directory: string,
+  ):
+    | Effect.Effect<Option.Option<ProjectConfigFile>, ProjectFileUnavailable>
+    | undefined => {
+    const path = join(directory, PROJECT_CONFIG_FILE);
+    const name = nameAt(path);
+    if ("refused" in name) return unavailable(path, name.refused);
+    if (name.is === "absent") return undefined;
+    try {
+      const text = readFileSync(path, "utf8");
+      return Effect.succeed(
+        Option.some(handed.remember(Object.freeze({ text, path }), path)),
+      );
+    } catch (cause) {
+      return unavailable(path, codeOf(cause));
+    }
+  };
   return {
     directory: () => Effect.sync(() => resolve(cwd())),
     read: () =>
@@ -119,30 +140,20 @@ export const liveProjectConfig = (
           Option.Option<ProjectConfigFile>,
           ProjectFileUnavailable
         > => {
-          const from = resolve(cwd());
-          let directory = from;
+          let directory = resolve(cwd());
           while (true) {
-            const path = join(directory, PROJECT_CONFIG_FILE);
-            const name = nameAt(path);
-            if ("refused" in name) return unavailable(path, name.refused);
-            if (name.is === "file") {
-              try {
-                const text = readFileSync(path, "utf8");
-                return Effect.succeed(
-                  Option.some(
-                    handed.remember(Object.freeze({ text, path }), path),
-                  ),
-                );
-              } catch (cause) {
-                return unavailable(path, codeOf(cause));
-              }
-            }
+            const found = fileIn(directory);
+            if (found !== undefined) return found;
             // Only "nothing has that name" goes on to the directory above.
             const parent = dirname(directory);
             if (parent === directory) return Effect.succeed(Option.none());
             directory = parent;
           }
         },
+      ),
+    readHere: () =>
+      Effect.suspend(
+        () => fileIn(resolve(cwd())) ?? Effect.succeed(Option.none()),
       ),
     directoryOf: (file) => Effect.sync(() => dirname(handed.known(file))),
     writable: (file) =>

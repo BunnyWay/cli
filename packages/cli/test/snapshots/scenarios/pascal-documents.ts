@@ -11,6 +11,7 @@
  */
 export const PASCAL_DOCUMENTS: ReadonlySet<string> = new Set([
   "create/answer-200-json",
+  "create/config-no-id-json",
   "create/domain-add-500-json",
   "create/domain-add-text-answer-json",
   "create/domain-fails-json",
@@ -35,6 +36,7 @@ export const PASCAL_DOCUMENTS: ReadonlySet<string> = new Set([
   "delete/force-json",
   "delete/linked",
   "deploy/answers-200",
+  "deploy/assets-first-forced",
   "deploy/config-byte-order-mark",
   "deploy/config-empty",
   "deploy/config-sites-only",
@@ -174,4 +176,17 @@ export const PASCAL_DOCUMENTS: ReadonlySet<string> = new Set([
   "delete/config-both-name-it-json",
   "delete/config-link-is-a-directory-id-typed-json",
   "delete/config-above-json",
+  "deploy-assets/create-forced-empty-list-json",
+  "deploy-assets/create-forced-no-linked-zone-json",
+  "deploy-assets/empty-directory-forced-json",
+  "deploy-assets/first-json-forced",
+  "deploy-assets/listed-zone-repointed-json",
+  "deploy-assets/pull-zones-without-assets-json",
+  "deploy-assets/removal-already-gone-json",
+  "deploy-assets/removal-fails-json",
+  "deploy-assets/removals-fail-more-than-twenty-json",
+  "deploy-assets/second-nothing-to-do-json",
+  "deploy-assets/skip-publish-invalid-directory-json",
+  "deploy-assets/skip-publish-json",
+  "deploy-assets/typed-file-outside-project",
 ]);

@@ -7,7 +7,9 @@
  *
  * Extending it: a hostname the CLI itself prints goes in `ALLOWED_HOSTNAMES`, and a configuration key it names by its path in `ALLOWED_CONFIG_KEYS`;
  * a file extension that reads like a top-level domain goes in
- * `FILE_EXTENSIONS`. All three lists are exact and fail closed.
+ * `FILE_EXTENSIONS`. All three lists are exact and fail closed. Two more
+ * lists let through values of the fake account alone, each by its exact
+ * value: `DERIVED_ZONE_NAMES` and `SEEDED_RULE_GUIDS`.
  */
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -63,14 +65,19 @@ export const ALLOWED_HOSTNAMES: ReadonlyArray<string> = [
  */
 export const FILE_EXTENSIONS: ReadonlyArray<string> = [
   "cjs",
+  // What a site's assets end with: the files a scenario of a deploy with assets syncs, and those the fake storage host is seeded with. None is a top-level domain.
+  "css",
   "env",
   "gitignore",
+  "html",
   "js",
   "json",
   "jsonc",
   "jsx",
   "lock",
   "mjs",
+  "png",
+  "svg",
   "toml",
   "ts",
   "tsx",
@@ -115,6 +122,52 @@ export const ALLOWED_CONFIG_KEYS: ReadonlyArray<string> = [
   "scripts.engine",
   "scripts.engine.kind",
   "scripts.engine.compatibilitydate",
+  "scripts.assets",
+  "scripts.assets.directory",
+  "scripts.assets.binding",
+  "scripts.assets.uploadmode",
+  "scripts.pullzones",
+];
+
+/**
+ * The storage zone names a deploy derives for the fake account, in the
+ * scenarios that leave `scripts.assets.binding` out: `sz-`, eight
+ * characters of the digest of the fake's account id, and the script's
+ * name. The account id of the fake is fixed, so these are constants; a
+ * test of `scan.test.ts` computes each from that id.
+ *
+ * Such a name is 28 characters or fewer and passes on its own. As the
+ * first name of a storage path (`/<name>/css/site.css`) it is one word of
+ * a longer run, and its eight characters, letters and digits mixed, then
+ * read as a piece of a key. So a name of this list, **standing whole
+ * between two slashes or at an end of the run**, is taken out of the run
+ * before the run is judged. Exactly these values: another name of the
+ * same shape (another account's digest, another script) is still judged,
+ * and still stops the scan, which a test holds.
+ */
+export const DERIVED_ZONE_NAMES: ReadonlyArray<string> = [
+  "sz-222e0734-alpha-standalone",
+  "sz-222e0734-gamma-bare",
+  "sz-222e0734-my-script",
+];
+
+/** A run with every derived zone name of the fake account taken out, where one stands as a whole name of a path. */
+const withoutDerivedZoneNames = (run: string): string =>
+  run
+    .split("/")
+    .filter((name) => !DERIVED_ZONE_NAMES.includes(name))
+    .join("/");
+
+/**
+ * The `Guid`s of the edge rules the scenarios seed on a pull zone of the
+ * fake account, in the fake's own form (zeroes around a number). A rule
+ * that a deploy updates is sent back with its `Guid`, so the body of that
+ * write holds it. Exactly these values, in lower case: any other UUID
+ * still stops the scan, which a test holds.
+ */
+export const SEEDED_RULE_GUIDS: ReadonlyArray<string> = [
+  "00000000-0000-4000-8000-000000008001",
+  "00000000-0000-4000-8000-000000008002",
 ];
 
 export function isReservedDomain(domain: string): boolean {
@@ -239,6 +292,7 @@ const PATTERNS: ReadonlyArray<{
     pattern: "uuid",
     expression:
       /(?<![0-9a-f])[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f])/gi,
+    offends: (match) => !SEEDED_RULE_GUIDS.includes(match[0]),
   },
   { pattern: "hex-run", expression: /[0-9a-f]{32,}/gi },
   {
@@ -256,7 +310,7 @@ const PATTERNS: ReadonlyArray<{
     // base32, base36, identifiers glued together. See `tokenOffends`.
     pattern: "long-token",
     expression: /[A-Za-z0-9+/_-]{24,}={0,2}/g,
-    offends: (match) => tokenOffends(match[0]),
+    offends: (match) => tokenOffends(withoutDerivedZoneNames(match[0])),
   },
   {
     pattern: "email",

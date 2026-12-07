@@ -26,7 +26,8 @@ files:
       |   "scripts": {
       |     "id": 9001,
       |     "name": "my-script",
-      |     "main": "dist/index.js"
+      |     "main": "dist/index.js",
+      |     "pullZones": [{ "id": 9002, "name": "my-script-zone" }]
       |   }
       | }
       | 

@@ -2,6 +2,7 @@ import type { Scenario } from "../harness/scenario.ts";
 import { createScenarios } from "./create.ts";
 import { deleteScenarios } from "./delete.ts";
 import { deployScenarios } from "./deploy.ts";
+import { deployAssetsScenarios } from "./deploy-assets.ts";
 import { deploymentsScenarios } from "./deployments.ts";
 import { domainsScenarios } from "./domains.ts";
 import { envScenarios } from "./env.ts";
@@ -22,6 +23,7 @@ const TABLE: Scenario[] = [
   ...linkScenarios,
   ...deleteScenarios,
   ...deployScenarios,
+  ...deployAssetsScenarios,
   ...deploymentsScenarios,
   ...statsScenarios,
   ...envScenarios,

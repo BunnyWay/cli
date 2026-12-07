@@ -1,6 +1,8 @@
 import { relative } from "node:path";
 import {
   decodeScriptsConfig,
+  recordPullZone,
+  recordPullZoneId,
   recordScriptId,
   removeScriptId,
 } from "@bunny.net/config";
@@ -14,12 +16,17 @@ import {
   type ProjectScript,
   projectScript,
   type RecordId,
+  type RecordZoneEntry,
+  type RecordZoneId,
   type RemoveId,
   recordChosenScript,
+  recordedZoneIdFrom,
   type ScriptId,
   ScriptLinkUnusable,
   ScriptNotFound,
   scriptIdFrom,
+  type ZoneRecording,
+  type ZonesIn,
 } from "@bunny.net/scripting";
 import { Data, Effect, Option } from "effect";
 import { Output } from "@/core/effect/output.ts";
@@ -51,6 +58,40 @@ export const idIn: IdIn = (text) => {
     ? scriptIdFrom(decoded.value.id)
     : Option.none();
 };
+
+/** The pull zones a `bunny.jsonc` lists, in its order: none when it lists none, has no section, or does not decode. */
+export const zonesIn: ZonesIn = (text) => {
+  const decoded = decodeScriptsConfig(text);
+  return decoded.kind === "config"
+    ? (decoded.value.pullZones ?? []).map((entry) => ({
+        id: Option.flatMap(Option.fromNullable(entry.id), recordedZoneIdFrom),
+        name: Option.fromNullable(entry.name),
+      }))
+    : [];
+};
+
+/** How a pull zone is put into a `bunny.jsonc` that lists none: the config package's edit, in the model's terms. */
+export const recordZoneEntry: RecordZoneEntry = (text, zone) =>
+  Option.fromNullable(
+    recordPullZone(
+      text,
+      Option.match(zone.name, {
+        onNone: () => ({ id: zone.id }),
+        onSome: (name) => ({ id: zone.id, name }),
+      }),
+    ),
+  );
+
+/** How a zone is recorded in a `bunny.jsonc` that lists none. */
+export const ENTRY_RECORDING: ZoneRecording = {
+  kind: "entry",
+  edit: recordZoneEntry,
+  zonesIn,
+};
+
+/** How an id is put into the entry of a `bunny.jsonc` that lists a zone by name alone. */
+export const recordZoneIdAt: RecordZoneId = (text, entry, id) =>
+  Option.fromNullable(recordPullZoneId(text, entry.index, entry.name, id));
 
 /** How a command takes a script's id, which is what the hint of a missing one tells the person to pass. */
 export type IdArgument = "positional" | "flag" | "deploy";

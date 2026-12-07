@@ -316,6 +316,7 @@ export const widgetCommands = (
     stuck: boolean;
     hold?: string;
     "hold-fails": boolean;
+    decline: boolean;
   }>()({
     command: "wizard",
     describe: "Ask for a name, then add the widget.",
@@ -332,11 +333,17 @@ export const widgetCommands = (
         .option("hang", { type: "string" })
         .option("stuck", { type: "boolean", default: false })
         .option("hold", { type: "string" })
-        .option("hold-fails", { type: "boolean", default: false }),
+        .option("hold-fails", { type: "boolean", default: false })
+        .option("decline", { type: "boolean", default: false }),
     run: (args) =>
       Effect.gen(function* () {
         const output = yield* Output;
         const prompt = yield* Prompt;
+        if (args.decline) {
+          // A flow the person declined: it prints its own line and answers `Declined`, and `json` below, typed for a widget, is never handed it.
+          yield* output.log("Cancelled.");
+          return Declined;
+        }
         if (args.hang !== undefined) {
           const marker = args.hang;
           yield* Effect.acquireRelease(output.info("ready"), () =>
@@ -410,6 +417,13 @@ export const widgetCommands = (
         return widget;
       }),
     json: document,
+    // Asked of a widget and of nothing else: it throws on anything but one, so a bridge that hands it a declined run ends as a defect, in text as under JSON.
+    exitCode: (widget) => {
+      if (typeof widget !== "object" || widget === null || !("Id" in widget)) {
+        throw new TypeError("exitCode was asked of what is not a widget");
+      }
+      return 0;
+    },
     errors: { PromptUnanswered: { message: "Cancelled." } },
   });
 

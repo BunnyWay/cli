@@ -24,6 +24,8 @@ import { judgedDirectory } from "./judged-directory.ts";
  */
 
 const ROOT = "/work";
+/** The deployed file, by its own path. */
+const MAIN = `${ROOT}/dist/index.js`;
 
 const world = () => {
   const tree = new MemoryAssetTree();
@@ -36,9 +38,15 @@ const world = () => {
   tree.plantLink(`${ROOT}/linked`, "/elsewhere/site");
   tree.plantLink(`${ROOT}/public/out`, "/elsewhere");
   tree.plantOther(`${ROOT}/pipe`);
+  // The deployed file under other names: a link at its name, a directory link on the way, a link to the project.
+  tree.plantLink(`${ROOT}/entry.js`, "dist/index.js");
+  tree.plantLink(`${ROOT}/alias`, `${ROOT}/dist`);
+  tree.plantLink("/checkout", ROOT);
+  tree.plantFile("/elsewhere/out.js", "export default {}");
+  tree.plantLink(`${ROOT}/public/.entry.js`, "/elsewhere/out.js");
   const assets = memoryLocalAssets(tree);
   /** Counts what is asked of the port, to say that judging reads names only. */
-  const asked = { inspect: 0, walk: 0, read: 0 };
+  const asked = { inspect: 0, walk: 0, read: 0, realPlace: 0 };
   const counted: LocalAssetsService = {
     inspect: (root, relative) => {
       asked.inspect += 1;
@@ -52,17 +60,21 @@ const world = () => {
       asked.read += 1;
       return assets.read(directory, asset);
     },
+    realPlace: (root, file) => {
+      asked.realPlace += 1;
+      return assets.realPlace(root, file);
+    },
   };
   const judged = (
     text: string,
-    mainDirectory: Option.Option<string> = Option.some("dist"),
+    deployed: Option.Option<string> = Option.some(MAIN),
     root: string = ROOT,
   ) =>
     Effect.provideService(
       judgedDirectory(
         root,
         Either.getOrThrow(assetsDirectoryTextFrom(text)),
-        mainDirectory,
+        deployed,
       ),
       LocalAssets,
       counted,
@@ -86,7 +98,7 @@ describe("judgedDirectory: what it accepts", () => {
         expect(() => Object.assign(directory, { root: "/etc" })).toThrow();
         expect(() => Object.assign(directory, { relative: ".." })).toThrow();
         // Names were read, and nothing else: no file was walked or opened.
-        expect(w.asked).toEqual({ inspect: 1, walk: 0, read: 0 });
+        expect(w.asked).toEqual({ inspect: 1, walk: 0, read: 0, realPlace: 1 });
       }),
   );
 
@@ -124,88 +136,83 @@ describe("judgedDirectory: what it refuses", () => {
       reason: DirectoryRefusal,
     ]
   > = [
-    [
-      "main's own directory",
-      "dist",
-      Option.some("dist"),
-      { kind: "holds-main" },
-    ],
+    ["main's own directory", "dist", Option.some(MAIN), { kind: "holds-main" }],
     [
       "main's own directory, under another case",
       "DIST",
-      Option.some("dist"),
+      Option.some(MAIN),
       { kind: "holds-main" },
     ],
     [
       "a directory that holds main's",
       "dist",
-      Option.some("dist/server/out"),
+      Option.some(`${ROOT}/dist/public/app.css`),
       { kind: "holds-main" },
     ],
     [
-      "a main directory given as an absolute path, which holds the assets directory's own",
+      "main typed as a link to the file: by its text it is in the root",
       "dist",
-      Option.some(`${ROOT}/dist`),
-      { kind: "main-not-placed" },
+      Option.some(`${ROOT}/entry.js`),
+      { kind: "holds-main" },
     ],
     [
-      "a main directory reached through a parent segment",
+      "main typed through a directory link: by its text it is in another directory",
       "dist",
-      Option.some("x/../dist"),
-      { kind: "main-not-placed" },
+      Option.some(`${ROOT}/alias/index.js`),
+      { kind: "holds-main" },
     ],
     [
-      "a main directory with a leading dot segment",
+      "main typed through a link to the project: by its text it is outside the root",
       "dist",
-      Option.some("./dist"),
-      { kind: "main-not-placed" },
+      Option.some("/checkout/dist/index.js"),
+      { kind: "holds-main" },
     ],
     [
-      "a main directory with a trailing slash",
+      "main typed through a link to the project and a link at its name",
       "dist",
-      Option.some("dist/"),
-      { kind: "main-not-placed" },
+      Option.some("/checkout/entry.js"),
+      { kind: "holds-main" },
     ],
     [
-      "a main directory that is not placed, beside an assets directory that does not hold it",
-      "public",
-      Option.some(`${ROOT}/dist`),
-      { kind: "main-not-placed" },
+      "main reached through a parent segment",
+      "dist",
+      Option.some(`${ROOT}/public/../dist/index.js`),
+      { kind: "holds-main" },
     ],
     [
       "a directory that is not there",
       "build",
-      Option.some("dist"),
+      Option.some(MAIN),
       { kind: "absent", at: ["build"] },
     ],
     [
       "a file",
       "bunny.jsonc",
-      Option.some("dist"),
+      Option.some(MAIN),
       { kind: "not-a-directory", at: ["bunny.jsonc"] },
     ],
     [
       "a name below a file",
       "bunny.jsonc/public",
-      Option.some("dist"),
+      Option.some(MAIN),
       { kind: "not-a-directory", at: ["bunny.jsonc"] },
     ],
     [
       "something that is no file either",
       "pipe",
-      Option.some("dist"),
+      Option.some(MAIN),
       { kind: "not-a-directory", at: ["pipe"] },
     ],
     [
       "a symbolic link to a directory",
       "linked",
-      Option.some("dist"),
+      Option.some(MAIN),
       { kind: "link", at: ["linked"] },
     ],
     [
       "a directory reached through a symbolic link",
       "public/out/site",
-      Option.some("dist"),
+      Option.some(MAIN),
       { kind: "link", at: ["public", "out"] },
     ],
   ];
@@ -223,14 +230,60 @@ describe("judgedDirectory: what it refuses", () => {
   }
 
   effectTest(
+    "the control: a deployed file that is elsewhere than the assets directory, whatever its text says",
+    () =>
+      Effect.gen(function* () {
+        const w = world();
+        for (const file of [
+          MAIN,
+          `${ROOT}/entry.js`,
+          "/checkout/alias/index.js",
+          // Outside the root.
+          "/elsewhere/out.js",
+          // In the assets directory by its text, and really outside the root.
+          `${ROOT}/public/.entry.js`,
+        ]) {
+          expect([
+            file,
+            AssetsDirectory.is(yield* w.judged("public", Option.some(file))),
+          ]).toEqual([file, true]);
+        }
+      }),
+  );
+
+  effectTest(
+    "a deployed file that is not there, or is a link to nothing, is the port's failure; under a root that is no directory the file is not placed at all",
+    () =>
+      Effect.gen(function* () {
+        const w = world();
+        w.tree.plantLink(`${ROOT}/dangling.js`, `${ROOT}/absent.js`);
+        for (const file of [`${ROOT}/absent.js`, `${ROOT}/dangling.js`]) {
+          expect(
+            yield* Effect.flip(w.judged("public", Option.some(file))),
+          ).toEqual(
+            new AssetsUnreadable({ path: Option.none(), code: "ENOENT" }),
+          );
+        }
+        const before = w.asked.realPlace;
+        expect(
+          yield* Effect.flip(
+            w.judged("public", Option.some(`${ROOT}/absent.js`), "/nowhere"),
+          ),
+        ).toEqual(
+          new AssetsDirectoryRefused({ reason: { kind: "absent", at: [] } }),
+        );
+        expect(w.asked.realPlace).toBe(before);
+      }),
+  );
+
+  effectTest(
     "a root that is a symbolic link is refused at the root, though the path below it is a directory",
     () =>
       Effect.gen(function* () {
         const w = world();
-        w.tree.plantLink("/checkout", ROOT);
         expect(
           yield* Effect.flip(
-            w.judged("public", Option.some("dist"), "/checkout"),
+            w.judged("public", Option.some(MAIN), "/checkout"),
           ),
         ).toEqual(
           new AssetsDirectoryRefused({ reason: { kind: "link", at: [] } }),
@@ -251,11 +304,8 @@ describe("judgedDirectory: what it refuses", () => {
       () =>
         Effect.gen(function* () {
           const w = world();
-          w.tree.plantLink("/checkout", ROOT);
           expect(
-            yield* Effect.flip(
-              w.judged("public", Option.some("dist"), spelling),
-            ),
+            yield* Effect.flip(w.judged("public", Option.some(MAIN), spelling)),
           ).toEqual(
             new AssetsDirectoryRefused({ reason: { kind: "link", at: [] } }),
           );
@@ -271,7 +321,7 @@ describe("judgedDirectory: what it refuses", () => {
         for (const spelling of [`${ROOT}/`, `${ROOT}/.`]) {
           const directory = yield* w.judged(
             "public/img",
-            Option.some("dist"),
+            Option.some(MAIN),
             spelling,
           );
           expect(directory.root).toBe(spelling);
@@ -319,10 +369,27 @@ describe("judgedDirectory: what it refuses", () => {
         Effect.gen(function* () {
           const w = world();
           const exit = yield* Effect.exit(
-            w.judged("public", Option.some("dist"), root),
+            w.judged("public", Option.some(MAIN), root),
           );
           expect(Exit.isFailure(exit) && Cause.isDie(exit.cause)).toBe(true);
           expect(w.asked.inspect).toBe(0);
+        }),
+    );
+  }
+});
+
+describe("judgedDirectory: a deployed file that is not an absolute path", () => {
+  for (const file of ["dist", "dist/index.js", "./dist/index.js", ""]) {
+    effectTest(
+      `${JSON.stringify(file)} is a defect, before anything is looked at: a directory's name where a file's path is asked would be read against wherever the process is`,
+      () =>
+        Effect.gen(function* () {
+          const w = world();
+          const exit = yield* Effect.exit(
+            w.judged("public", Option.some(file)),
+          );
+          expect(Exit.isFailure(exit) && Cause.isDie(exit.cause)).toBe(true);
+          expect([w.asked.inspect, w.asked.realPlace]).toEqual([0, 0]);
         }),
     );
   }

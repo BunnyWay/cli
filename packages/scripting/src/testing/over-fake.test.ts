@@ -203,13 +203,16 @@ describe("scriptingOverFake: storage beside the API", () => {
         writeFileSync(join(site, "index.html"), "<p>new</p>");
         writeFileSync(join(site, "img", "logo.png"), "a new logo");
         writeFileSync(join(site, ".git", "config"), "[core]");
+        // The deployed file, beside the assets.
+        mkdirSync(join(root, "dist"));
+        writeFileSync(join(root, "dist", "index.js"), "export default {}");
         const zone = access(CANARY.zonePassword);
         const files = storage.state.zones.get("assets")?.files;
         const directory = yield* Effect.provide(
           judgedDirectory(
             root,
             Either.getOrThrow(assetsDirectoryTextFrom("./public")),
-            Option.some("dist"),
+            Option.some(join(root, "dist", "index.js")),
           ),
           services,
         );

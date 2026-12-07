@@ -7,6 +7,7 @@ import {
   type AssetsDirectory,
   type ComponentKind,
   directoryNames,
+  placedBelow,
   rootItself,
 } from "../../storage/domain/assets-directory.ts";
 import {
@@ -37,9 +38,16 @@ const CHUNK = 64 * 1024;
 
 /**
  * A file tree held in memory for the in-memory `LocalAssets`: files as
- * bytes, directories, symbolic links that are never followed, and entries
- * that are none of the three. Paths are absolute and POSIX-shaped; names
- * are kept as they are given, whatever they hold.
+ * bytes, directories, symbolic links, and entries that are none of the
+ * three. Paths are absolute and POSIX-shaped; names are kept as they are
+ * given, whatever they hold.
+ *
+ * A link is followed by `real` alone, as the system's real path follows
+ * one; everything else looks at a name and never through it. The tree
+ * keeps cases apart, as a file system that does not fold names does: a
+ * name in another case is another name, and nothing is at it. What a
+ * folding file system does with such a name is not modelled here, and is
+ * held on a disk that folds.
  */
 export class MemoryAssetTree {
   readonly #entries = new Map<string, Entry>();
@@ -107,6 +115,41 @@ export class MemoryAssetTree {
     return this.#entries.get(path);
   }
 
+  /**
+   * The real path of what is at `path`, or the code a system gives when
+   * there is none: every link followed, on the way and at the name, a
+   * relative target read against the directory the link is in. `ENOENT`
+   * for a name with nothing at it, `ENOTDIR` for a name below something
+   * that is no directory, `ELOOP` for links that never end.
+   */
+  real(path: string): Either.Either<string, "ENOENT" | "ENOTDIR" | "ELOOP"> {
+    let followed = 0;
+    let at = "/";
+    const pending = path.split("/").filter(Boolean);
+    while (pending.length > 0) {
+      const name = pending.shift() ?? "";
+      if (name === ".") continue;
+      if (name === "..") {
+        at = posix.dirname(at);
+        continue;
+      }
+      const held = this.#entries.get(at);
+      if (held?.kind !== "directory") return Either.left("ENOTDIR");
+      const next = posix.join(at, name);
+      const entry = this.#entries.get(next);
+      if (entry === undefined) return Either.left("ENOENT");
+      if (entry.kind !== "link") {
+        at = next;
+        continue;
+      }
+      followed += 1;
+      if (followed > 40) return Either.left("ELOOP");
+      if (entry.target.startsWith("/")) at = "/";
+      pending.unshift(...entry.target.split("/").filter(Boolean));
+    }
+    return Either.right(at);
+  }
+
   /** The names directly under a directory, in the order they were planted, which is no order a caller may rely on. */
   namesIn(directory: string): ReadonlyArray<string> {
     const prefix = directory === "/" ? "/" : `${directory}/`;
@@ -135,6 +178,21 @@ export const memoryLocalAssets = (
   /** What an entry is, as the walk's rule names it: the tree's kinds are the rule's. */
   const kindOf = (entry: Entry): EntryKind => entry.kind;
 
+  const namesOf = (path: string): ReadonlyArray<string> =>
+    path.split("/").filter(Boolean);
+
+  /** Where a path really is against where the root really is, as on disk: the rule is the domain's. */
+  const placed = (
+    root: string,
+    path: string,
+  ): Effect.Effect<Option.Option<ReadonlyArray<string>>, AssetsUnreadable> =>
+    Either.match(Either.all({ root: tree.real(root), path: tree.real(path) }), {
+      onLeft: (code) =>
+        Effect.fail(new AssetsUnreadable({ path: Option.none(), code })),
+      onRight: (real) =>
+        Effect.succeed(placedBelow(namesOf(real.root), namesOf(real.path))),
+    });
+
   /** The bytes of the file at a name, or why it is not one that is read. */
   const fileAt = (
     directory: string,
@@ -160,7 +218,7 @@ export const memoryLocalAssets = (
 
   return {
     inspect: (root, relative) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         const components: ComponentKind[] = [];
         // The root by its own name, as on disk: the rule is the domain's.
         let at = posix.join(rootItself(root));
@@ -179,8 +237,16 @@ export const memoryLocalAssets = (
           components.push(kind);
           if (kind !== "directory") break;
         }
-        return { components };
+        if (components.some((kind) => kind !== "directory")) {
+          return Effect.succeed({ components, real: Option.none() });
+        }
+        return Effect.map(placed(rootItself(root), at), (real) => ({
+          components,
+          real,
+        }));
       }),
+
+    realPlace: (root, file) => Effect.suspend(() => placed(root, file)),
 
     walk: (given, owns) =>
       Effect.suspend(() => {

@@ -1,0 +1,67 @@
+scenario: deploy-assets/empty-directory-asked
+harness: in-process
+argv: scripts deploy
+declared changes: (none)
+terminal: yes
+answers: [true]
+prompts opened, in order:
+  confirm: Go ahead?
+
+exit: 0
+
+writes, in order:
+  POST /compute/script/1001/code
+    body: {"Code":"export default { fetch() {} };\n"}
+  POST /compute/script/1001/publish
+    body: {}
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2004
+  GET /storagezone/7101
+  GET /storagezone?search=site-assets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+storage:
+  marker, its reads and writes in order:
+    GET /site-assets/.bunny/assets.json -> 200
+  reads, as a set:
+    GET /site-assets/ -> 200
+    GET /site-assets/css/ -> 200
+  uploads, as a sorted set: (none)
+  removals, as a sorted set:
+    DELETE /site-assets/css/site.css -> 200
+    DELETE /site-assets/index.html -> 200
+  credentials seen by the storage host:
+    requests with the password of the zone they name: 5
+    requests with anything else: 0
+  requests to the API with a storage zone's password: 0
+  stored after the run:
+    zone "assets":
+      ".bunny/assets.json" (3 bytes)
+        bytes: "{}\n"
+      "empty/" (empty directory)
+      "img/logo.png" (6 bytes)
+      "index.html" (16 bytes)
+      "legacy.txt" (12 bytes)
+    zone "site-assets":
+      ".bunny/assets.json" (28 bytes)
+        bytes: "{\"version\":1,\"script\":1001}\n"
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1001,
+      |     "main": "dist/index.js",
+      |     "assets": { "directory": "./public", "binding": "site-assets" },
+      |     "pullZones": [{ "id": 2004 }]
+      |   }
+      | }
+      | 
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 
+  public/.gitkeep 644
+      | 

@@ -69,10 +69,10 @@ const inProject = (plant: (file: string, root: string) => void) =>
     mkdirSync(nested);
     writeFileSync(join(root, PROJECT_CONFIG_FILE), '"above"');
     plant(join(nested, PROJECT_CONFIG_FILE), root);
-    const found = yield* Effect.either(
-      liveProjectConfig({ cwd: () => nested }).read(),
-    );
-    return { root, nested, found };
+    const config = liveProjectConfig({ cwd: () => nested });
+    const found = yield* Effect.either(config.read());
+    const here = yield* Effect.either(config.readHere());
+    return { root, nested, found, here };
   });
 
 const scoped = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
@@ -121,7 +121,7 @@ describe("liveProjectConfig: what is there and cannot be read", () => {
     test.skipIf(code === "EACCES" && ME === 0)(name, () =>
       scoped(
         Effect.gen(function* () {
-          const { found, nested } = yield* inProject(plant);
+          const { found, here, nested } = yield* inProject(plant);
           expect(
             Either.getOrThrowWith(Either.flip(found), String),
           ).toMatchObject({
@@ -131,6 +131,8 @@ describe("liveProjectConfig: what is there and cannot be read", () => {
             operation: "read",
             code,
           });
+          // The read of the working directory alone fails the same way: neither passes over what is there for the file above.
+          expect(here).toEqual(found);
         }),
       ),
     );
@@ -155,6 +157,46 @@ describe("liveProjectConfig: what is there and cannot be read", () => {
             code: "EACCES",
           },
         );
+      }),
+    ));
+
+  test("readHere, in a directory with none: nothing, though the directory above has one, and nothing above is looked at", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { found, here, root } = yield* inProject(() => {});
+        // Control: the search upward finds the one above.
+        expect(found).toEqual(
+          Either.right(
+            Option.some({
+              text: '"above"',
+              path: join(root, PROJECT_CONFIG_FILE),
+            }),
+          ),
+        );
+        expect(here).toEqual(Either.right(Option.none()));
+      }),
+    ));
+
+  test("readHere, through a link: the path is the link's, and a rewrite of what it handed out goes to what the link leads to", () =>
+    scoped(
+      Effect.gen(function* () {
+        const root = yield* temporaryDirectory("project-config-here-link");
+        const elsewhere = join(root, "elsewhere");
+        const project = join(root, "project");
+        mkdirSync(elsewhere);
+        mkdirSync(project);
+        writeFileSync(join(elsewhere, "real.jsonc"), "before");
+        const path = join(project, PROJECT_CONFIG_FILE);
+        symlinkSync(join(elsewhere, "real.jsonc"), path);
+        const config = liveProjectConfig({ cwd: () => project });
+        const here = Option.getOrThrow(yield* config.readHere());
+        expect(here).toEqual({ text: "before", path });
+        expect(yield* config.directoryOf(here)).toBe(project);
+        yield* config.rewrite(here, (text) => Either.right(`${text}, after`));
+        expect(readFileSync(join(elsewhere, "real.jsonc"), "utf8")).toBe(
+          "before, after",
+        );
+        expect(lstatSync(path).isSymbolicLink()).toBe(true);
       }),
     ));
 

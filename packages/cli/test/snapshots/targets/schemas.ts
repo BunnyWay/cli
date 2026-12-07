@@ -161,24 +161,64 @@ export const createDocument = z
   .strict();
 
 // `deploy`'s document. Not one of the redefined documents: it has no target, and is held to this schema by the test of every migrated document.
-export const deployDocument = z
+const deployCreated = z
   .object({
     Id: z.number().int(),
-    File: z.string(),
-    Published: z.boolean(),
-    // Present only when the deploy created the script: what was created and the file its id was written to.
-    Created: z
-      .object({
-        Id: z.number().int(),
-        Name: z.string(),
-        Type: creatableType,
-        Hostname: z.string().nullable(),
-        ConfigFile: z.string(),
-      })
-      .strict()
-      .optional(),
+    Name: z.string(),
+    Type: creatableType,
+    Hostname: z.string().nullable(),
+    ConfigFile: z.string(),
   })
   .strict();
+const deployBase = {
+  Id: z.number().int(),
+  File: z.string(),
+  Published: z.boolean(),
+  // Present only when the deploy created the script: what was created and the file its id was written to.
+  Created: deployCreated.optional(),
+};
+// A pull zone the deploy set up: `Name` is the API's, `Hostname` an address, as `Created.Hostname` beside it.
+const deployedPullZone = z
+  .object({
+    Id: z.number().int().positive(),
+    Name: z.string().min(1),
+    Hostname: z.string().regex(/^https?:\/\//),
+    Created: z.boolean(),
+    OriginChanged: z.boolean(),
+  })
+  .strict();
+// Three shapes, by `Assets`. Absent: the configuration has no `scripts.assets`, and the document is what it was. `{ Synced: false }`: the assets were not touched (`--skip-publish`, or a script created with no linked zone), and no zone key is there. The five keys: the assets were synced, with the zones beside them; `NotRemoved` holds the raw paths of the removals that failed, whole, and is empty on a clean run.
+export const deployDocument = z.union([
+  z.object(deployBase).strict(),
+  z
+    .object({
+      ...deployBase,
+      Assets: z.object({ Synced: z.literal(false) }).strict(),
+    })
+    .strict(),
+  z
+    .object({
+      ...deployBase,
+      PullZones: z.array(deployedPullZone).min(1),
+      StorageZone: z
+        .object({
+          Id: z.number().int().positive(),
+          Name: z.string().min(1),
+          Created: z.boolean(),
+        })
+        .strict(),
+      Assets: z
+        .object({
+          Synced: z.literal(true),
+          Uploaded: z.number().int().nonnegative(),
+          Removed: z.number().int().nonnegative(),
+          Unchanged: z.number().int().nonnegative(),
+          NotRemoved: z.array(z.string()),
+        })
+        .strict(),
+    })
+    .strict(),
+]);
 
 // `delete`'s document. Not one of the redefined documents: it has no target. Under JSON nothing is printed beside it, so it says what became of the project's files. `ConfigFile` and `IdRemoved` are there together, only when the file named the script that was deleted; `LinkFile` and `LinkRemoved` together, only when the link beside it named the script or could not be read. A `false` has its reason beside it and a `true` has none. The document of a project with no `scripts` section is the two keys it always was, and nothing is ever `null`.
 const systemCode = z.string().regex(/^(E[A-Z0-9]{1,31}|UNKNOWN)$/);

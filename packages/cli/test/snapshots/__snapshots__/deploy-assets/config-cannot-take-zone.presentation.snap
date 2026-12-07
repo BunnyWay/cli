@@ -1,0 +1,10 @@
+scenario: deploy-assets/config-cannot-take-zone
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+✖ bunny.jsonc cannot take a pull zone's id (a comment is where it would go); nothing was created.
+Move the comment that follows the last key of the scripts section, or list a pull zone by its id in scripts.pullZones.
+
+--- end

@@ -7,9 +7,10 @@ import {
   openSync,
   readdirSync,
   readSync,
+  realpathSync,
   type Stats,
 } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { Effect, Option, type Scope, Stream } from "effect";
 import type { LocalAsset } from "../domain/asset.ts";
 import { type AssetPath, byPath, segmentsOf } from "../domain/asset-path.ts";
@@ -17,6 +18,7 @@ import {
   type AssetsDirectory,
   type ComponentKind,
   directoryNames,
+  placedBelow,
   rootItself,
 } from "../domain/assets-directory.ts";
 import {
@@ -70,6 +72,19 @@ const ABSENT_CODES: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
 /** Where the assets directory is on this machine: the root, then each name of the relative path. No trailing separator, so that a look is at the directory's own name and a link there is seen as one. */
 const placeOf = (directory: AssetsDirectory): string =>
   join(directory.root, ...directoryNames(directory.relative));
+
+/**
+ * The names of the real path of what is at `path`, from the top down. The
+ * system's own call: every link is resolved, and each name is the one the
+ * file system holds, which a resolution name by name in this process
+ * would not learn of a name typed in another case. It throws what the
+ * system throws.
+ */
+const realNames = (path: string): ReadonlyArray<string> =>
+  realpathSync
+    .native(path)
+    .split(sep)
+    .filter((name) => name !== "");
 
 /** What an entry is, as the walk's rule names it. */
 const kindOf = (entry: Stats): EntryKind => {
@@ -215,7 +230,25 @@ export const fsLocalAssets = (
           components.push(kind);
           if (kind !== "directory") break;
         }
-        return { components };
+        if (components.some((kind) => kind !== "directory")) {
+          return { components, real: Option.none() };
+        }
+        // Every component is a directory: no link from the root down is followed here.
+        const directory = at;
+        const real = yield* Effect.try({
+          try: () =>
+            placedBelow(realNames(rootItself(root)), realNames(directory)),
+          catch: (thrown) =>
+            new AssetsUnreadable({ path: Option.none(), code: codeOf(thrown) }),
+        });
+        return { components, real };
+      }),
+
+    realPlace: (root, file) =>
+      Effect.try({
+        try: () => placedBelow(realNames(root), realNames(file)),
+        catch: (thrown) =>
+          new AssetsUnreadable({ path: Option.none(), code: codeOf(thrown) }),
       }),
 
     walk: (given, owns) =>

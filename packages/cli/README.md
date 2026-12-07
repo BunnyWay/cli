@@ -699,7 +699,7 @@ The commands that need a script (`show`, `stats`, `delete`, `deploy`, `env`, `de
 
 #### The `scripts` section of `bunny.jsonc`
 
-A project can say which script its commands act on, and which file `deploy` uploads, in `bunny.jsonc`:
+A project can say which script its commands act on, which file `deploy` uploads, which pull zones are the script's, and which directory of static files `deploy` serves beside it, in `bunny.jsonc`:
 
 ```jsonc
 {
@@ -709,20 +709,28 @@ A project can say which script its commands act on, and which file `deploy` uplo
     "id": 12345,
     "main": "dist/index.js",
     "engine": { "kind": "bunny-deno", "compatibilityDate": "2026-12-01" },
+    "pullZones": [{ "id": 67890, "name": "my-script" }],
+    "assets": { "directory": "./public", "binding": "my-script-assets" },
   },
 }
 ```
 
-| Key                                | Description                                                                                                  |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `scripts.id`                       | The Edge Script the project's commands act on. `bunny scripts list` shows the ids                            |
-| `scripts.name`                     | The name a script is created under by `deploy --force` when the section has no `id`                          |
-| `scripts.type`                     | The kind of that script: `"standalone"` (when left out) or `"middleware"`                                    |
-| `scripts.main`                     | The built file `deploy` uploads, relative to `bunny.jsonc`, inside the project, with `/` between directories |
-| `scripts.engine.kind`              | The runtime the script is written for: `"bunny-deno"`. Checked; nothing is sent yet                          |
-| `scripts.engine.compatibilityDate` | The date whose runtime behaviour the script expects (`YYYY-MM-DD`). Checked; nothing is sent yet             |
+| Key                                | Description                                                                                                                                                      |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `scripts.id`                       | The Edge Script the project's commands act on. `bunny scripts list` shows the ids                                                                                |
+| `scripts.name`                     | The name a script is created under by `deploy --force` when the section has no `id`                                                                              |
+| `scripts.type`                     | The kind of that script: `"standalone"` (when left out) or `"middleware"`                                                                                        |
+| `scripts.main`                     | The built file `deploy` uploads, relative to `bunny.jsonc`, inside the project, with `/` between directories                                                     |
+| `scripts.engine.kind`              | The runtime the script is written for: `"bunny-deno"`. Checked; nothing is sent yet                                                                              |
+| `scripts.engine.compatibilityDate` | The date whose runtime behaviour the script expects (`YYYY-MM-DD`). Checked; nothing is sent yet                                                                 |
+| `scripts.pullZones`                | The script's pull zones, a list of `{ "id": …, "name": … }`. A deploy with `assets` sets up each of them; `deploy --force` and `create` write the zone they made |
+| `scripts.assets.directory`         | The directory whose files `deploy` uploads, relative to `bunny.jsonc`, inside the project, with `/` between directories                                          |
+| `scripts.assets.binding`           | The name of the storage zone the files go to. Left out, the name is made from the account and the script's name                                                  |
+| `scripts.assets.uploadMode`        | How the storage zone is brought to the directory: `"in-sync"`, the one mode there is (also when left out)                                                        |
 
-Every key is optional; an `engine` must say its `kind`. `name` and `type` are used only to create a script: beside an `id` they are checked and nothing more, and changing `name` does not rename the script. A key the section does not have is refused. `version` is required beside a `scripts` section.
+Every key is optional; an `engine` must say its `kind`, and `assets` its `directory`. `name` and `type` are used only to create a script: beside an `id` they are checked and nothing more, and changing `name` does not rename the script. A key the section does not have is refused. `version` is required beside a `scripts` section.
+
+An entry of `pullZones` has an `id`, a `name`, or both. With an `id` the zone is the one the id names, and a `name` beside it is a label for the reader: it is not sent and not compared. With a `name` alone the entry is a zone to create under that name, by the next deploy with `assets`, which writes its id into the entry. No id is listed twice, and no name twice among the entries that have no id. `pullZones` without `assets` is accepted and nothing is done with it: it is the record of the script's zones. Only `deploy` acts on the two keys. `create` can write `pullZones` and reads neither; every other command that reads the section checks them and nothing more. What a deploy does with them is in [the `deploy` entry](#bunny-scripts-deploy), under "Static assets".
 
 **Which script a command acts on.** `show`, `stats`, `delete`, `deploy` and every `env`, `deployments` and `domains` command need a script. When the nearest `bunny.jsonc` has a `scripts` section, each of them finds it in this order:
 
@@ -731,7 +739,7 @@ Every key is optional; an `engine` must say its `kind`. `name` and `type` are us
 3. When the section has no `id`: the script that `.bunny/script.json` names, in the directory of that `bunny.jsonc` and nowhere else. Its id is moved into the file (see "A link beside the file" below).
 4. When nothing names a script, the command asks, creates or fails, depending on the command (see "When nothing names a script" below).
 
-`init`, `create` and `list` do not read the section, and `link` refuses in a project that has one.
+`init` and `list` do not read the section, and `link` refuses in a project that has one. `create` reads the section of the working directory's own `bunny.jsonc`, and only to record the new script in it (see "`init` does not know the section" below).
 
 A `bunny.jsonc` without a `scripts` section (one that only holds `app` or `sites`), and a directory with no `bunny.jsonc` above it, change nothing: the script is the id you typed, else the one the nearest `.bunny/script.json` names, and no file and no section is created.
 
@@ -796,9 +804,19 @@ When the script that the file names does not exist, the error says where the id 
 
 For a file that does not parse or cannot be read, the command cannot know whether it holds a `scripts` section, so it stops in every project. With an id typed, a file that cannot be used is passed over by every command that takes only the script from it (`show`, `stats`, `delete` and the `env`, `deployments` and `domains` commands): the command acts on the script you named and touches nothing of the project, as it did before these commands read the file. `link --id` passes over it too, and links the directory. `deploy` also takes its file from `bunny.jsonc`, so it stops on such a file whatever is typed. `show`, `stats` and the `env`, `deployments` and `domains` commands check the login before they read the file, so logged out they say that first.
 
-**Whose file it is, is not checked.** A `bunny.jsonc` is read whoever it belongs to, here or in a directory above. It chooses the script that `env set` writes to and that `delete --force` deletes. It can also be written: a merge and the picker's offer add `scripts.id`, `delete` removes it, and `deploy --force` can have a script and a pull zone created on your account under the name the file chooses, with the file it chooses uploaded. Run these commands in directories whose parents you trust.
+**Whose file it is, is not checked.** A `bunny.jsonc` is read whoever it belongs to, here or in a directory above. It chooses the script that `env set` writes to and that `delete --force` deletes. It can also be written: a merge and the picker's offer add `scripts.id`, `delete` removes it, `create` adds `scripts.id` and a pull zone, and `deploy --force` can have a script and a pull zone created on your account under the name the file chooses, with the file it chooses uploaded. A `bunny.jsonc` that is a symbolic link is written through: the file it points at is the one changed.
 
-**`create` and `init` do not know the section.** In a project that has one, `bunny scripts create` still writes a link and prints `Linked .bunny/script.json`. Run in the directory of `bunny.jsonc`, that link is merged by the next command when the section has no `id`, and is not used when it has one. Run in a directory below, the link is not used. When `create` or `init` could not write the link, their hint still says to run `bunny scripts link --id <id>`, which refuses in such a project: set `scripts.id` in `bunny.jsonc` instead.
+With `scripts.assets`, the file decides more, on the account of whoever runs `deploy`:
+
+- **A directory is published.** Every file under `assets.directory` is uploaded to a storage zone and served by the listed pull zones. The directory must be inside the project and may not hold the deployed file; nothing else is checked about what it holds.
+- **A storage zone is emptied.** `assets.binding` can name any storage zone of the account. The deploy removes from it every file that is not in the directory, names beginning with a dot aside. A zone that holds files and was never synced by a deploy is asked about first, and so is a sync that would remove everything; `--force` answers both.
+- **A pull zone is re-pointed.** An `id` in `pullZones` can be any pull zone of the account. The deploy replaces its origin with the storage zone, and makes its two edge rules run the project's script, also when they ran another one. That is asked about first too, and `--force` answers it.
+
+In a pipeline that runs `bunny scripts deploy --force`, a change to `bunny.jsonc` does all of this with no question. The lines on stderr say what was done. Run these commands in directories whose parents you trust, and review changes to `bunny.jsonc` as you review code.
+
+**`init` does not know the section; `create` writes to it and does not read its choices.** `bunny scripts init` neither reads nor writes `bunny.jsonc`. `bunny scripts create` creates the script its arguments name: `scripts.name` and `scripts.type` are not its defaults and are not compared with what it creates. When the `bunny.jsonc` of the working directory has a `scripts` section with no `id`, `create` writes the new script's id there, and its pull zone (see `bunny scripts create`). It still writes its link and prints `Linked .bunny/script.json`: once `scripts.id` is set that link is not used. Beside a section that has an `id`, `create` leaves the file as it is and writes its link, which is not used either; the project's script is still the section's. Run in a directory below the file, `create` does not touch the file, and its link is not used.
+
+When `init` could not write the link, its hint says to run `bunny scripts link --id <id>`, which refuses in a project that has a section: set `scripts.id` in `bunny.jsonc` instead. `create`'s hint says that itself in a directory whose `bunny.jsonc` has a section.
 
 #### `bunny scripts init`
 
@@ -859,7 +877,7 @@ Under `--output json` nothing is asked: `--name` is required, and so is `--type`
 
 `Template` is `Custom` for a repository. `DependenciesInstalled` is `true` only when an install ran and exited 0; `false` does not mean that no code of the template ran. `Script` is there only when `--deploy` created one. A creation that fails does not fail the command: the project is made, a warning says what happened, and the exit code is 0.
 
-`git` and the package manager are started without the CLI's credentials (`BUNNYNET_API_KEY`, `BUNNYNET_API_URL`, `BUNNY_API_KEY`). A template that ships `.bunny` or `.gitignore` as a symbolic link leading out of the project makes the command fail: nothing is written outside the project.
+`git` and the package manager are started without the CLI's credentials and addresses (`BUNNYNET_API_KEY`, `BUNNYNET_API_URL`, `BUNNY_API_KEY`, `BUNNYNET_STORAGE_URL`). A template that ships `.bunny` or `.gitignore` as a symbolic link leading out of the project makes the command fail: nothing is written outside the project.
 
 After creating the script on bunny.net, the interactive wizard also asks for an optional custom domain — the same DNS + HTTPS flow as `bunny scripts create` and `bunny scripts domains add`, including the offer to wire up the DNS record for you (after confirmation) when the domain is on Bunny DNS.
 
@@ -895,6 +913,25 @@ bunny scripts create my-script --domain shop.example.com
 
 `--output json` prints `Id`, `Name`, `Type` (`standalone` or `middleware`), `Hostname`, `Linked` and `CustomDomain`, and asks nothing. With `--domain` the domain is added and nothing more: no certificate, no wait. When it cannot be added the document gains `CustomDomainError` and the exit code is 1; the script exists all the same.
 
+**Beside a `scripts` section with no `id`, `create` records the script in `bunny.jsonc`.** When the `bunny.jsonc` of the working directory has a [`scripts` section](#the-scripts-section-of-bunnyjsonc) that names no script, and the directory is to be linked to the new script, `create` writes the script's id to the section, and then its pull zone, each with a line on stderr:
+
+```bash
+bunny scripts create my-script --type standalone
+# ✓ Created script "my-script" (12345).
+# ✓ Wrote scripts.id to bunny.jsonc. Commit it: without it, deploy --force creates another script.
+# ✓ Wrote pull zone 67890 to scripts.pullZones in bunny.jsonc.
+```
+
+- Only the working directory's file is looked at, never one in a directory above: the link is written here too. A section that has an `id`, a file with no `scripts` section, a file that cannot be read or does not parse, and no file at all are left as they are, with nothing said: `create` never fails because of a `bunny.jsonc`.
+- The script is the one the arguments name. `scripts.name` and `scripts.type` are not defaults for `create` and are not compared with what it creates: a section that says `"type": "middleware"` can come to name a standalone script.
+- The writes go with the choice to link, and are made before the link file is. With `--no-link`, or a no to `Replace existing link to <script>?`, the file is left as it is. The link file is still written beside `scripts.id`; no command takes its script from it once the id is in the file, and `delete` removes it with the script.
+- The pull zone is written only once the id is, as `"pullZones": [{ "id": <id>, "name": <name> }]`, the last key of the section. With `--no-pull-zone` there is none to write. Beside a `pullZones` list that already has entries nothing is added, and a warning says so: `⚠ Pull zone <id> ("<name>"), linked to the new script, was not added to scripts.pullZones in <path>, which already has entries.`
+- A file that cannot take a write does not stop the creation: the script is made all the same. A warning says what to write by hand: `⚠ The id of script "<name>" (<id>) was not written to <path> (<reason>). Set scripts.id to <id> there by hand, and "pullZones": [{ "id": <zone id> }].` or, when the id was written and the zone was not, `⚠ Pull zone <id> ("<name>") was not written to <path> (<reason>). List it in scripts.pullZones there as { "id": <id> }.` `<reason>` is the system's code (`EACCES`), `a comment is where it would go`, `the file is no longer there` or `the file changed during the creation`. When the file came to name a script in the meantime, the warning ends `<path> names script <other id> now; it was left as it is.`
+- A `bunny.jsonc` that is a symbolic link is written through. `--no-link` is the way to have nothing written.
+- The `--output json` document gains no key: the lines above are on stderr.
+
+When the link file cannot be written, the script exists and the command fails with exit code 1: `Created script "<name>" (<id>), but did not link this directory: …`. The hint is `The script exists: do not create it again.` followed by what to do. Outside a project with a section: ``Run `bunny scripts link --id <id>` once the directory can be linked.`` In a directory whose `bunny.jsonc` has a `scripts` section, where `link --id` refuses, one of: `<path> names it (scripts.id).` when the id was written; `Set scripts.id to <id> in <path>.` when it was not; `<path> names another script (scripts.id), and was left as it is.` when the section has an id of its own.
+
 When run interactively, `create` also asks for an optional custom domain. If that domain is already in one of your Bunny DNS zones, it offers to add (or repoint) the DNS record for you — declining, or any record it would overwrite, always prompts first, and nothing is changed without confirmation. With the record in place, DNS is live on bunny's resolvers immediately, so it skips straight to issuing the free SSL certificate. Otherwise it prints the `CNAME` record to create and offers to wait while DNS propagates, issuing the certificate automatically once the domain points at bunny.net — the same flow as `bunny scripts domains add --wait`.
 
 #### `bunny scripts deploy`
@@ -918,16 +955,16 @@ bunny scripts deploy
 bunny scripts deploy --id 12345
 ```
 
-| Flag             | Description                                                                |
-| ---------------- | -------------------------------------------------------------------------- |
-| `--skip-publish` | Upload code without publishing                                             |
-| `--force`, `-f`  | Create the script `bunny.jsonc` names, with a pull zone, when it has no id |
+| Flag             | Description                                                                             |
+| ---------------- | --------------------------------------------------------------------------------------- |
+| `--skip-publish` | Upload code without publishing or syncing assets                                        |
+| `--force`, `-f`  | Create the script `bunny.jsonc` names, and answer yes to what a deploy with assets asks |
 
 A single argument is always the file, so `bunny scripts deploy 12345` looks for a file named `12345`; name a script without a file with `--id`.
 
 The script and the file can come from [the `scripts` section of `bunny.jsonc`](#the-scripts-section-of-bunnyjsonc). The script is found as that section describes: the id you typed, else `scripts.id`, else a link beside the file, which is merged into it. The file is `scripts.main`, an argument winning over it. Without a `scripts` section the linked script is deployed and the file is required.
 
-**A section with a `name`, no `id` and no link beside the file names a script to create.** `bunny scripts deploy --force` (or `-f`) creates it, with a linked pull zone as `bunny scripts create` does, writes its id into that `bunny.jsonc` as the first key of the section, and deploys the code to it:
+**A section with a `name`, no `id` and no link beside the file names a script to create.** `bunny scripts deploy --force` (or `-f`) creates it, with a linked pull zone as `bunny scripts create` does, writes its id into that `bunny.jsonc` as the first key of the section and its pull zone as `scripts.pullZones`, and deploys the code to it:
 
 ```jsonc
 {
@@ -940,15 +977,16 @@ The script and the file can come from [the `scripts` section of `bunny.jsonc`](#
 bunny scripts deploy --force
 # ✓ Created script "my-script" (12345).
 # ✓ Wrote scripts.id to bunny.jsonc. Commit it: without it, deploy --force creates another script.
+# ✓ Wrote pull zone 67890 to scripts.pullZones in bunny.jsonc.
 ```
 
-- Without `--force` nothing is created: the command says what it would create and stops (exit 1). It never asks. `--force` where there is nothing to create changes nothing, and `deploy -f dist/index.js` is `--force` with that file.
-- A `.bunny/script.json` in the directory of `bunny.jsonc` that names a script wins over the creation: its id is merged into the file and the code is deployed to that script, with or without `--force`. `bunny scripts create` and then `bunny scripts deploy`, both run in the directory of `bunny.jsonc`, therefore make one script. A link in a directory below is not read: there, `create` and then `deploy --force` make two.
-- Before anything is created, the file to upload is read and `bunny.jsonc` is checked: it must be writable and able to take the id. A section whose opening line starts a `/* comment */` that ends on a later line cannot take it, and is refused. An upload that fails after the creation leaves the script, with its id in the file: deploy again, without `--force`.
+- Without `--force` nothing is created: the command says what it would create and stops (exit 1). It never asks about the creation. `--force` where there is nothing to create creates nothing; in a project with `scripts.assets` it also answers the deploy's one question (see "Static assets" below). `deploy -f dist/index.js` is `--force` with that file.
+- A `.bunny/script.json` in the directory of `bunny.jsonc` that names a script wins over the creation: its id is merged into the file and the code is deployed to that script, with or without `--force`. `bunny scripts create` and then `bunny scripts deploy`, both run in the directory of `bunny.jsonc`, therefore make one script: `create` writes `scripts.id` itself when the section has none, and a link it left where the id could not be written is merged. A link in a directory below is not read: there, `create` and then `deploy --force` make two.
+- Before anything is created, the file to upload is read and `bunny.jsonc` is checked: it must be writable and able to take the id. A section whose opening line starts a `/* comment */` that ends on a later line cannot take it, and is refused. An upload that fails after the creation leaves the script, with its id in the file: deploy again, without `--force`. A file that can take the id and not the pull zone (a comment follows the last key of the section) does not stop the creation: a warning gives the entry to write by hand, `List it in scripts.pullZones as { "id": <id> }, in place of any entry that has its name and no id.`
 - **Commit the file.** A script's name is not unique: `deploy --force` with a `name`, no `id` and no link beside the file creates another script and another pull zone every time it runs. Do not put `--force` in a pipeline that starts from a fresh checkout.
-- Only the id is added: `"id": <id>` as the first key of the section, on a line of its own, or beside the first key when that key is on the section's opening line. Nothing else of the text moves. The file is read and written as UTF-8, so in a file that holds bytes that are not valid UTF-8 (an accent saved in another encoding, say) those bytes are changed as well: each becomes the replacement character.
+- Two things are added, each as one insertion: `"id": <id>` as the first key of the section, on a line of its own, or beside the first key when that key is on the section's opening line; then, when the creation answered a pull zone and the section lists none, `"pullZones": [{ "id": <id>, "name": <name> }]` as its last key. Nothing else of the text moves. The zone is written only once the id is, with `--skip-publish` and without `scripts.assets` too. A `pullZones` list that already has entries is left as it is, and a warning says the linked zone was not added to it. The file is read and written as UTF-8, so in a file that holds bytes that are not valid UTF-8 (an accent saved in another encoding, say) those bytes are changed as well: each becomes the replacement character.
 - **Press Ctrl-C once and wait.** While the script is created and its id written, the first Ctrl-C waits for both to finish (several minutes if the API never answers: the wait ends when the connection gives up), prints what was created, and exits. A second Ctrl-C, or anything else that ends the process then, can leave a script whose id is written nowhere.
-- When the id could not be written, the error gives it: add `"id": <id>` to the section by hand. When the API's answer was lost (no network, a 5xx), a warning says a script may have been created: check `bunny scripts list` before deploying again. A write the system cuts short can leave the file damaged; the error says to check it.
+- When the id could not be written, the error gives it: add `"id": <id>` to the section by hand. When the script has a linked pull zone and the section lists none, the hint gives the zone's entry too, `"pullZones": [{ "id": <zone id> }]`: it was not attempted, and without it a deploy with assets creates another pull zone. When the API's answer was lost (no network, a 5xx), a warning says a script may have been created: check `bunny scripts list` before deploying again. A write the system cuts short can leave the file damaged; the error says to check it.
 
 Without `scripts.id`, without a link beside the file, without `scripts.name` and without an id, the command stops with `<path> names no script.` and the hint `Set scripts.id in it, or set scripts.name and pass --force to have the script created, or pass --id. A link is read only from the directory of that file.`
 
@@ -956,7 +994,155 @@ Without `scripts.id`, without a link beside the file, without `scripts.name` and
 
 A `scripts.main` that names a directory, something that is not a file, a file that cannot be read, or a file that is not there, stops the deploy with an error that names the key.
 
-After publishing, the live URL and any custom domains are printed. A pull zone whose hostnames cannot be read gives a warning; when no address could be read at all, the default hostname of the script's first pull zone is printed instead. Under `--output json` the command prints `{ "Id": …, "File": …, "Published": … }` and no address. A deploy that created its script adds `"Created": { "Id", "Name", "Type", "Hostname", "ConfigFile" }`: the name the API answered, the address of the new pull zone (`null` when there is none), and the file the id was written to.
+After publishing, the live URL and any custom domains are printed. A pull zone whose hostnames cannot be read gives a warning; when no address could be read at all, the default hostname of the script's first pull zone is printed instead. Under `--output json` the command prints `{ "Id": …, "File": …, "Published": … }` and no address. A deploy that created its script adds `"Created": { "Id", "Name", "Type", "Hostname", "ConfigFile" }`: the name the API answered, the address of the new pull zone (`null` when there is none), and the file the id was written to. No key says that the pull zone was written to the file. A deploy with assets prints other lines and more keys: see below.
+
+**Static assets.** With `scripts.assets` in the section, `deploy` also puts the files of a directory in a storage zone and makes the script's pull zones serve them. A request for a path that is a file is answered with the file; a path that is no file, and every `POST`, is answered by the script.
+
+The pull zones are those `scripts.pullZones` lists. A pull zone the script already has is used only when the file lists it: to serve the assets from it, with its custom hostnames, list it by its id before the first deploy. With no list, a deploy to a script that exists creates a new pull zone beside the one the script has, and a custom domain on that one goes on serving the script alone, without the assets.
+
+```jsonc
+{
+  "version": "2026-05-11",
+  "scripts": {
+    "id": 12345,
+    "main": "dist/index.js",
+    "assets": { "directory": "./public" },
+  },
+}
+```
+
+```bash
+bunny scripts deploy
+# ℹ This deploy, from bunny.jsonc:
+#   creates storage zone "sz-1a2b3c4d-my-script"
+#   creates pull zone "my-script" and writes its id to bunny.jsonc
+# ? Go ahead?
+# ✓ Created storage zone "sz-1a2b3c4d-my-script".
+# ✓ Assets: 12 uploaded, 0 removed, 0 unchanged.
+# ✓ Created pull zone "my-script" (67890).
+# ✓ Wrote pull zone 67890 to scripts.pullZones in bunny.jsonc.
+# ✓ Pull zone 67890: rule 404 added (script 12345).
+# ✓ Pull zone 67890: rule POST added (script 12345).
+# ✓ Code uploaded.
+# ✓ Deployment published.
+# ℹ Live at: https://my-script.b-cdn.net
+```
+
+What a deploy with assets does, in order:
+
+1. **Before the login, with nothing sent.** The two keys are checked. The assets directory is judged: it must be a directory inside the project, reached through no symbolic link, and it may not be or hold the directory of the file that is deployed. The deployed file is judged by where it really is: reached through a symbolic link, or typed in another case on a case-insensitive file system, it is refused all the same when it is really inside the directory (`scripts.assets.directory in <path> holds the script's own file (<file>).`). A hard link is not detected: when the deployed file is a second name, outside the directory, of a file inside it, the deploy goes on and that file is uploaded as an asset too. `BUNNYNET_STORAGE_URL` and the API address are checked (see `BUNNYNET_STORAGE_URL` below). When the deploy would create a pull zone, `bunny.jsonc` must be writable and able to take its id. Each refusal comes before the login, and before the refusal that a script to create needs `--force`.
+2. **It reads, and writes nothing**: the script, the storage zone of that name if the account has one, each listed pull zone that has an id, the directory's files and the storage zone's.
+3. **It asks one question**, when something would be created or something that exists would be changed (below). A script that `--force` creates is created before this step, as without assets.
+4. **The storage zone** is created when the account has none of that name, in region `DE` with no replication.
+5. **The files are synced.** A marker, `.bunny/assets.json`, is written in the zone unless it is there for this script already. Each file that is not in the zone with the same length and SHA-256 is uploaded. The zone is listed again, and only when it shows every uploaded file as sent are the stored files that are not in the directory removed.
+6. **Each pull zone, in the file's order.** An entry with a `name` and no `id` is created and its id written into the entry. With no list at all, one pull zone named after the script is created and written as `scripts.pullZones`. Then the zone's origin is set to the storage zone when it is not already, and two edge rules are added or updated: one runs the script when the storage zone has no file for the path (a 404), one runs it for every `POST`. No rule is ever deleted.
+7. **The code is uploaded and published**, as without assets.
+
+The first failure stops what follows it. When the sync fails, no pull zone is touched and no code is uploaded. When a pull zone fails, the ones after it are not tried and no code is uploaded. A second deploy picks up where the first stopped: it uploads only the files that differ, and a zone that was created is found again.
+
+**The names.** The storage zone is `assets.binding`: used when the account has a zone of that name, created when it has none. With `binding` left out, the name is `sz-`, eight hexadecimal characters taken from a hash of the account's id (which the deploy then reads), a hyphen, and the script's name in lower case with every run of characters outside `a-z0-9` replaced by one hyphen, cut to 40 characters. A pull zone created with no list is named with that last part alone. Two scripts whose names differ only outside `a-z0-9` get one storage zone name, and the second one's deploy is refused by the marker (below): set `assets.binding`.
+
+**The one question.** It is asked at a terminal, once, before the first write of the assets. The lines above it say what the deploy would do, each only when it applies. These are all of them; no one deploy prints them all:
+
+```
+ℹ This deploy, from bunny.jsonc:
+  creates storage zone "site-assets"
+  creates pull zone "my-site" and writes its id to bunny.jsonc
+  syncs storage zone "site-assets", which is not marked for this script: 1 to upload, 1 to remove
+  removes all 2 files of storage zone "site-assets" and uploads none
+  makes pull zone 67890 ("my-site") serve from storage zone "site-assets", replacing its origin
+  makes the 404 rule of pull zone 67890 ("my-site") run script 12345 where it runs script 54321
+? Go ahead?
+```
+
+- A no prints `Cancelled.` and exits 0: nothing was created or changed.
+- `--force` answers yes. The same lines are printed on stderr, in text mode and under `--output json`, and nothing is asked.
+- With nobody to ask (no terminal, or `--output json` even at a terminal) and no `--force`, the lines are printed and the deploy is refused, exit 1, with nothing done: `This deploy needs a confirmation.` and the hint `Pass --force to go ahead.`
+- When no line applies nothing is printed and nothing is asked, with or without `--force`: a second deploy of an unchanged project asks nothing, and so does one that only uploads and removes some files.
+- A deploy that creates its script is never asked: the creation needs `--force`, which answers this question too. With `binding` naming a zone that holds files, they are removed with no pause; the lines on stderr are the record.
+- In a pipeline, leave `--force` out. Once the zones exist and their ids are committed in `bunny.jsonc`, a deploy asks nothing; one that would create or re-point something fails there, with the lines that say what, instead of doing it unseen.
+- A pull zone is named by its id and by the name the API has for it, never by the label in the file. When the two differ a warning says so: `⚠ scripts.pullZones[0] names pull zone 67890 "marketing-site"; the API calls it "my-site".`
+
+Two things are refused, `--force` or not, before the directory is read: a storage zone whose marker names another script (`Storage zone "<name>" holds the assets of another script.`), and one that holds something else at the marker's path (`Storage zone "<name>" has a marker (.bunny/assets.json) that could not be read.`). The hints say to set `assets.binding` to another name, or to delete `.bunny/assets.json` from the zone when the zone is meant for this script. With another script's id typed, the first reads otherwise (see `deploy --id <other>` below). The marker says which script synced last, not who owns the zone.
+
+**What is uploaded, and what is not.**
+
+- Every file under the directory, at the same path in the zone, except what has a name that begins with a dot: `.env`, `.git`, `.DS_Store`, and everything under a directory so named. `.well-known` is the one exception and is uploaded. The same rule holds in the zone: what is stored under a dot name is never listed, counted or removed, the marker included.
+- A symbolic link anywhere under the directory stops the deploy before any file is sent, with `<path> is a symbolic link.` and the hint `Assets are not followed through links.` The directory is walked once the storage zone exists, so on a first deploy a link among the assets is refused after `--force` (or your yes) has already created the storage zone: the zone is left empty in the account, and the next deploy finds and uses it. **A hard link is walked as the file it is**: a hard link to a file outside the project is uploaded.
+- A directory of more than 10000 files is refused, and so is a name storage cannot hold (a control character, a backslash).
+- A stored file is kept, with a warning, when removing it could take a file just uploaded: one whose name differs from an uploaded file's only by case or Unicode form, and one whose name is now a directory of uploaded files. Remove those by hand.
+
+**Under `--output json`** the document gains three keys:
+
+```json
+{
+  "Id": 12345,
+  "File": "dist/index.js",
+  "Published": true,
+  "PullZones": [
+    {
+      "Id": 67890,
+      "Name": "my-script",
+      "Hostname": "https://my-script.b-cdn.net",
+      "Created": true,
+      "OriginChanged": false
+    }
+  ],
+  "StorageZone": {
+    "Id": 4321,
+    "Name": "sz-1a2b3c4d-my-script",
+    "Created": true
+  },
+  "Assets": {
+    "Synced": true,
+    "Uploaded": 12,
+    "Removed": 0,
+    "Unchanged": 0,
+    "NotRemoved": []
+  }
+}
+```
+
+`PullZones` holds the zones set up, in the file's order: `Name` is the API's name, `Hostname` the zone's address as a URL, `Created` whether this deploy created the zone, `OriginChanged` whether it replaced the zone's origin. The linked zone of a script that the same run created is `"Created": false, "OriginChanged": true`. A rule that was added or taken over is in no key: it is on stderr. `Assets` has three forms: left out when the section has no `assets`; `{ "Synced": false }`, with no `PullZones` and no `StorageZone`, when the assets were not synced (`--skip-publish`, or a new script that has no pull zone); and the five keys above. `NotRemoved` holds the paths of the stored files that could not be removed, whole, and is `[]` when there are none. Every line above is on stderr.
+
+**Where it is live.** With assets, one `Live at:` line is printed per pull zone set up, on stderr, and none under `--output json`, where `PullZones` has each address. Custom hostnames, and a linked pull zone that the file does not list, are not printed: `bunny scripts domains list` shows them.
+
+**When removals fail**, everything else is done: the pull zones are set up and the code is published. The command then exits 1. Under `--output json` it prints the result document, not an error document, with the paths in `Assets.NotRemoved`. The last lines on stderr, in both modes, are:
+
+```
+✖ 1 file could not be removed from storage zone "site-assets":
+"old.css"
+ℹ Deploy again to remove it.
+```
+
+With several files the last line is `Deploy again to remove them.` At most twenty paths are listed, then `… and <n> more`; `NotRemoved` holds all of them. A file that was not removed is still served.
+
+**Other failures, and what each leaves.** What a failure leaves behind is said in a warning before the error, so that it is read whatever the error is.
+
+- An upload fails, or an uploaded file is not in the zone as sent: the paths are listed, `<n> of <m> files were not uploaded; nothing was removed.`, no pull zone is touched and no code is uploaded. The storage zone stays, marked for the script.
+- A pull zone cannot be created or set up: `⚠ The assets are synced; no code was uploaded.`, then which zones were set up before it and how far this one got. A zone that was created is in the file by then.
+- A zone may exist that the CLI could not read (the API answered an error or nothing to its creation): `⚠ Storage zone "<name>" may have been created. Deploy again: a zone of that name is found and used.`, or `⚠ Pull zone "<name>" may have been created. Look for it on the dashboard; if it is there, add its id to scripts.pullZones in <path>.` A pull zone is never looked for by name, so one that exists and is not listed is created again under a name the API may refuse.
+- A pull zone was created and its id could not be written: a warning gives the entry to write, `List it in scripts.pullZones as { "id": <id> }, in place of any entry that has its name and no id.`, and the deploy goes on.
+- An entry's id that the account has no pull zone under: `Pull zone <id> (scripts.pullZones[<n>] in <path>) was not found.` with the hint `Remove the entry, or correct its id.`
+- The publish fails after a sync: `⚠ The assets are synced and the code is uploaded.`, and the hint is `Deploy again.`
+- The API cannot be reached while a pull zone is set up, for the code's upload or for the publish, after a sync: the error is `An unexpected error occurred.`, which has no hint in text, so the warning that says what was done ends with `Deploy again.`: `⚠ The assets are synced; no code was uploaded. Deploy again.`, or `⚠ The assets are synced and the code is uploaded. Deploy again.` for the publish. A pull zone's creation that the API could not be reached for is the case above, with its own warning: look on the dashboard before deploying again.
+
+**`--skip-publish` with assets** uploads the code and touches nothing else: no zone is read, created or changed, no file is uploaded or removed, nothing is asked, and nothing of the assets is checked, so an assets directory a deploy would refuse passes. One line says so, `⚠ Assets not synced: --skip-publish.`, and the document has `"Assets": { "Synced": false }`.
+
+**`bunny scripts deployments publish` never syncs assets.** Publishing an earlier release brings back that release's code. The files in the storage zone stay those of the last deploy.
+
+**`deploy --id <other>` with assets** deploys the project's files for the script you typed, and what happens depends on `assets.binding`. With `binding` set, the storage zone is as a rule marked for the project's script, and the deploy is refused: `Storage zone "<name>" is marked for a script other than <typed id>, the id given.`, with the hint `Deploy without that id: the storage zone a project names serves one script.` The sentence is the same whether the zone is marked for the project's script or for a third one: it does not say whose assets the zone holds, and the script the marker names is not printed. It reads the same for an id typed as `[id]` and as `--id`. The hint does not offer another `binding`: changing it would move the project's own script to another zone on its next deploy. With `binding` left out, the zone's name is made from the typed script's name, so another storage zone is used or created, and the listed pull zones are made to serve from it and to run the typed script. The question's lines name both scripts. A deploy with a typed id can write that script's new pull zone into a file that names another script: when it creates a pull zone (no zone is listed, or an entry has a name and no id), the zone's id is written to `scripts.pullZones` of the project's `bunny.jsonc`, whose `scripts.id` is still the project's own script.
+
+**When `deploy --force` creates the script in the same run**, the pull zone created with the script is the one set up, when the file lists none: its origin is replaced by the storage zone and the script is reached through the two rules. No second pull zone is created. When the file lists pull zones, those are set up and the script's own pull zone is left alone. When the creation answered no pull zone and the file lists none, the code is published and the assets are not deployed, with exit code 0 and the warning `The new script has no pull zone, so its assets were not deployed. Add a pull zone to scripts.pullZones in <path> and deploy again.`
+
+**`BUNNYNET_STORAGE_URL`** sends every storage request of a deploy to one address in place of the storage hosts, for a run against a fake. It must be `http://127.0.0.1:<port>` or `http://[::1]:<port>`, with nothing after the port; anything else is refused before the login. Whenever it is in effect, one line on stderr says so, in text mode and under `--output json`: `ℹ Storage requests go to http://127.0.0.1:<port> (BUNNYNET_STORAGE_URL).` **A `.env` file in the working directory that sets it has the same effect**, since the CLI loads `.env`: the files of the deploy and the storage zone's password then go to a port of your machine and not to bunny.net. That line is the signal; a deploy to production never prints it. The variable is not passed to the processes the CLI starts. When the API address is not the default (`BUNNYNET_API_URL`, or a profile's `api_url`) and the variable is not set, a deploy with assets is refused: `Assets cannot be deployed while the API address is not the default (set by BUNNYNET_API_URL).`
+
+**Limits.**
+
+- **A deploy with assets is not atomic.** The files are uploaded, then the old ones removed, then the code published, one after another: for a moment visitors can get new files with the old code, and a deploy that fails midway leaves that state until the next one succeeds.
+- Press Ctrl-C once and wait while a pull zone is created: the creation and the write of its id are finished together.
+- The file is not checked for trust, and it decides what is published, which storage zone is emptied and which pull zones are re-pointed: see "Whose file it is, is not checked" in [the `scripts` section](#the-scripts-section-of-bunnyjsonc).
+- Nothing of the pull zones is undone when `assets` is taken out of the file: the zones keep the storage zone as their origin and keep the two rules.
 
 > **Note:** `bunny scripts deploy` works regardless of how the script was created or whether GitHub Actions is configured. The last deployment always wins — whether triggered by a GitHub Action or a manual CLI deploy.
 
@@ -1114,6 +1300,8 @@ When a file cannot be updated, the script is deleted all the same and the exit c
 
 Outside such a project `delete` changes no file: a link that names the deleted script stays.
 
+`delete` removes nothing of a script's assets. The storage zone, its files and its marker (`.bunny/assets.json`) stay on the account, and `scripts.pullZones` is left in the file as it is. After a `delete`, a `deploy --force` that creates a new script from the same file sets up the pull zones the list still names, and fails on the first that is gone (`Pull zone <id> (scripts.pullZones[<n>] in <path>) was not found.`). A script created again under the same name gets the same storage zone name, and the old marker refuses its sync: delete `.bunny/assets.json` from the zone, or set `scripts.assets.binding` to another name.
+
 `--output json` prints `{ "Id": 12345, "Deleted": true }`. When `bunny.jsonc` named the deleted script, the document gains two keys:
 
 ```json
@@ -1176,7 +1364,7 @@ In text mode, when the script is serving a release, the addresses it is live at 
 
 ##### `bunny scripts deployments publish`
 
-Publish (roll back to) a past deployment by its release ID, as shown in `deployments list`. `bunny scripts deploy` already uploads and publishes in one step; use this to re-publish an earlier release without touching the current code. With no script ID, the script is `scripts.id` of `bunny.jsonc`, else the linked script: see [the `scripts` section of `bunny.jsonc`](#the-scripts-section-of-bunnyjsonc). Asks for confirmation unless `--force`; under `--output json`, and wherever there is no terminal to answer, `--force` is required.
+Publish (roll back to) a past deployment by its release ID, as shown in `deployments list`. `bunny scripts deploy` already uploads and publishes in one step; use this to re-publish an earlier release without touching the current code. It does not sync static assets: the files in the storage zone stay those of the last `deploy`. With no script ID, the script is `scripts.id` of `bunny.jsonc`, else the linked script: see [the `scripts` section of `bunny.jsonc`](#the-scripts-section-of-bunnyjsonc). Asks for confirmation unless `--force`; under `--output json`, and wherever there is no terminal to answer, `--force` is required.
 
 ```bash
 bunny scripts deployments publish <release-id>

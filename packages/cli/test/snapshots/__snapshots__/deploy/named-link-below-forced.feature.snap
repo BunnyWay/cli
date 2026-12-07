@@ -25,7 +25,8 @@ files:
       |   "version": "2026-05-11",
       |   "scripts": {
       |     "id": 9001,
-      |     "name": "my-script"
+      |     "name": "my-script",
+      |     "pullZones": [{ "id": 9002, "name": "my-script-zone" }]
       |   }
       | }
       | 

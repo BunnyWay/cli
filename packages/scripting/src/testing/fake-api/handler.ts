@@ -189,7 +189,7 @@ export const ZONE_INFERENCES = [
   "POST /storagezone with a name in use answers 400 with the error key storagezone.name_taken",
   "POST /storagezone without a name or a region answers 400 with the error key storagezone.invalid",
   "a key the fake does not accept answers 401 on the four pull-zone routes, with the body recorded on a pull-zone read",
-  "POST /pullzone with a name in use answers 400 with the error key pullzone.name_taken",
+  "POST /pullzone with a name in use answers 400 with the error key pullzone.name_taken; whether the API refuses such a name is asked of the owner's first real deploy, in the checklist's section on a second pull zone of the same name",
   "POST /pullzone and POST /pullzone/{id} with a storage zone id that is not there answer 400 with the error key pullzone.storagezone_not_found",
   "POST /pullzone without a name, and a rule that is not one the spec describes, answer 400 with the error key pullzone.invalid",
   "POST /pullzone/{id} and the rule add on a zone that is not there answer 404 with the recorded key pullZone.not_found",

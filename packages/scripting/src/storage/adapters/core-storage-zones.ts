@@ -118,6 +118,7 @@ export const coreStorageZones = (
       ),
 
     add: (name, region) =>
+      // A second fence, which no test holds: every failure of a 2xx answer of `add` is already rewritten below before it leaves (an undeclared success is read, and one no id can be read from becomes this adapter's own failure, which holds nothing of it), so the tests pass without this wrapper (measured in the review of 2026-12-04); it stays so that a failure added later holds no body either.
       withoutAnswerBodies(
         Effect.gen(function* () {
           const api = yield* core;

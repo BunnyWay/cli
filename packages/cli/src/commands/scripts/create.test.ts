@@ -1,9 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { Progress, ProjectDirectory } from "@bunny.net/effect-kit";
+import {
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { decodeScriptsConfig } from "@bunny.net/config";
+import {
+  Progress,
+  ProjectConfig,
+  ProjectDirectory,
+} from "@bunny.net/effect-kit";
 import { ApiRejected, ApiUnreachable } from "@bunny.net/effect-kit/api";
 import {
   effectTest,
+  type MemoryConfigFile,
   MemoryFiles,
+  memoryProjectConfig,
   memoryProjectDirectory,
   recordingProgress,
 } from "@bunny.net/effect-kit/testing";
@@ -36,6 +51,7 @@ import {
 import { Browser } from "@/core/effect/browser.ts";
 import { ApiCredential } from "@/core/effect/credential.ts";
 import { DnsResolver } from "@/core/effect/dns-resolver.ts";
+import { liveProjectConfig } from "@/core/effect/host/project-config.ts";
 import { Interactivity } from "@/core/effect/interactivity.ts";
 import { LegacyFailure } from "@/core/effect/legacy.ts";
 import { Output } from "@/core/effect/output.ts";
@@ -46,6 +62,7 @@ import {
   type ScriptedAnswer,
   scriptedPrompt,
 } from "@/core/effect/testing/scripted-prompt.ts";
+import { temporaryDirectory } from "@/core/effect/testing/temporary-directory.ts";
 import { TlsProbe } from "@/core/effect/tls-probe.ts";
 import { type CreateArgs, createErrors, runCreate } from "./create.ts";
 import {
@@ -55,6 +72,7 @@ import {
   DnsZoneLinkFailed,
   type FoundDnsZone,
 } from "./domains/bunny-dns.ts";
+import { FlagGivenTwice } from "./text-flag.ts";
 
 /**
  * `scripts create` as a whole, on in-memory ports sharing one store (a
@@ -95,6 +113,14 @@ interface Options {
     | "with an empty address"
     | "with two zones";
   readonly loggedIn?: boolean;
+  /** The directory the command runs in, on a disk: its `bunny.jsonc` is read and written by the live `ProjectConfig`, for what only a file system has, such as a `bunny.jsonc` that is a symbolic link. The link file stays in memory. */
+  readonly configOnDisk?: string;
+  /** The `bunny.jsonc` files there are, by absolute path. */
+  readonly configs?: Record<string, MemoryConfigFile>;
+  /** Run when the creation is asked for: after `create` prepared its writes, before it makes them. */
+  readonly whenCreating?: (configs: Map<string, MemoryConfigFile>) => void;
+  /** The question on replacing a link is never answered. */
+  readonly questionHangs?: boolean;
   readonly bunnyDns?: {
     readonly zone: Option.Option<FoundDnsZone> | BunnyDnsUnavailable;
     readonly record?: "created" | "declined" | LegacyFailure | BunnyDnsFailed;
@@ -108,11 +134,15 @@ const world = (options: Options = {}) => {
   const zones = memoryPullZones(store);
   zones.faults.push(...(options.faults ?? []));
   const created: unknown[] = [];
+  const configs = new Map(Object.entries(options.configs ?? {}));
+  /** What was written, and the reads of a `bunny.jsonc`, in order. */
+  const order: string[] = [];
   const scripts: ScriptRepositoryService = {
     ...repository,
     create: (script) =>
       Effect.suspend(() => {
         created.push(script);
+        options.whenCreating?.(configs);
         if (options.creation === "unread") {
           return Effect.fail(new ScriptCreationUnread({ name: script.name }));
         }
@@ -164,13 +194,44 @@ const world = (options: Options = {}) => {
   const opened: string[] = [];
   const dnsCalls: string[] = [];
   const looks: number[] = [];
+  const directory = memoryProjectDirectory(files);
+  const onDisk = options.configOnDisk;
+  const config =
+    onDisk === undefined
+      ? memoryProjectConfig(configs, ROOT)
+      : liveProjectConfig({ cwd: () => onDisk });
   const layer = Layer.mergeAll(
     Layer.succeed(ScriptRepository, scripts),
     Layer.succeed(PullZoneHostnames, zones.hostnames),
-    Layer.succeed(ProjectDirectory, memoryProjectDirectory(files)),
+    Layer.succeed(ProjectDirectory, {
+      ...directory,
+      write: (root, name, content) =>
+        Effect.suspend(() => {
+          order.push(`link ${name}`);
+          return directory.write(root, name, content);
+        }),
+    }),
+    Layer.succeed(ProjectConfig, {
+      ...config,
+      // `create` looks at the working directory's file alone: a search upward is a defect of the test's world.
+      read: () => Effect.dieMessage("create searched upward for a bunny.jsonc"),
+      readHere: () =>
+        Effect.suspend(() => {
+          order.push("readHere");
+          return config.readHere();
+        }),
+      rewrite: (file, change) =>
+        Effect.suspend(() => {
+          order.push("rewrite");
+          return config.rewrite(file, change);
+        }),
+    }),
     Layer.succeed(Progress, progress.progress),
     Layer.succeed(Output, captured.output),
-    Layer.succeed(Prompt, scripted.prompt),
+    Layer.succeed(Prompt, {
+      ...scripted.prompt,
+      ...(options.questionHangs === true ? { offer: () => Effect.never } : {}),
+    }),
     Layer.succeed(Interactivity, {
       canPrompt: (output) =>
         Effect.succeed(terminal === "both" && output !== "json"),
@@ -241,6 +302,8 @@ const world = (options: Options = {}) => {
     store,
     zones,
     files,
+    configs,
+    order,
     captured,
     progress,
     scripted,
@@ -297,6 +360,25 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>): E | undefined =>
   Exit.isFailure(exit) && exit.cause._tag === "Fail"
     ? exit.cause.error
     : undefined;
+
+/** Whether a failure is the one of a tag: a check, so that what follows it is that failure by type. */
+const hasTag = <E extends { readonly _tag: string }, Tag extends E["_tag"]>(
+  failure: E | undefined,
+  tag: Tag,
+): failure is Extract<E, { readonly _tag: Tag }> =>
+  failure !== undefined && failure._tag === tag;
+
+/** A run's failure as the script that was created and not linked, for its entry of the error table: any other ending fails the test here, by name. */
+const notLinked = <E extends { readonly _tag: string }>(
+  failure: E | undefined,
+) => {
+  if (!hasTag(failure, "ScriptCreatedNotLinked")) {
+    throw new Error(
+      `expected ScriptCreatedNotLinked, got ${failure?._tag ?? "no failure"}`,
+    );
+  }
+  return failure;
+};
 
 const resultOf = <A, E>(exit: Exit.Exit<A, E>): A | undefined =>
   Exit.isSuccess(exit) ? exit.value : undefined;
@@ -625,10 +707,12 @@ describe("scripts create: the link", () => {
         });
         expect(w.created).toHaveLength(1);
         expect(w.files.read("/elsewhere/script.json")).toBeUndefined();
-        expect(createErrors.ScriptCreatedNotLinked(failure as never)).toEqual({
-          message: `Created script "my-script" (9001), but did not link this directory: refusing to write ${LINK}, which leads outside the project.`,
-          hint: "The script exists: do not create it again. Run `bunny scripts link --id 9001` once the directory can be linked.",
-        });
+        expect(createErrors.ScriptCreatedNotLinked(notLinked(failure))).toEqual(
+          {
+            message: `Created script "my-script" (9001), but did not link this directory: refusing to write ${LINK}, which leads outside the project.`,
+            hint: "The script exists: do not create it again. Run `bunny scripts link --id 9001` once the directory can be linked.",
+          },
+        );
         // A link file the system will not write: the same error, with the system's code, after the one creation.
         const blocked = world({ stateIsFile: true });
         const unwritten = failureOf(yield* ending({ output: "json" }, blocked));
@@ -640,7 +724,7 @@ describe("scripts create: the link", () => {
         });
         expect(blocked.created).toHaveLength(1);
         expect(
-          createErrors.ScriptCreatedNotLinked(unwritten as never).message,
+          createErrors.ScriptCreatedNotLinked(notLinked(unwritten)).message,
         ).toBe(
           `Created script "my-script" (9001), but did not link this directory: could not write ${LINK} (ENOTDIR).`,
         );
@@ -1178,7 +1262,7 @@ describe("scripts create: flags and answers that are not what they seem", () => 
     () =>
       Effect.gen(function* () {
         const w = world();
-        const exit = yield* ending({ domain: false as never }, w);
+        const exit = yield* ending({ domain: false }, w);
         expect(resultOf(exit)?.exitCode).toBe(0);
         expect(w.created).toHaveLength(1);
         expect(w.zones.calls).toEqual([]);
@@ -1186,7 +1270,7 @@ describe("scripts create: flags and answers that are not what they seem", () => 
         const bare = world();
         expect(
           Exit.isSuccess(
-            yield* ending({ domain: false as never, "pull-zone": false }, bare),
+            yield* ending({ domain: false, "pull-zone": false }, bare),
           ),
         ).toBe(true);
       }),
@@ -1197,17 +1281,14 @@ describe("scripts create: flags and answers that are not what they seem", () => 
     () =>
       Effect.gen(function* () {
         const unnamedZone = world();
-        yield* ending(
-          { "pull-zone-name": false as never, output: "json" },
-          unnamedZone,
-        );
+        yield* ending({ "pull-zone-name": false, output: "json" }, unnamedZone);
         expect(unnamedZone.created).toMatchObject([
           { pullZone: Option.some({ name: Option.none() }) },
         ]);
         const unnamed = world({ terminal: "both" });
-        expect(
-          failureOf(yield* ending({ name: false as never }, unnamed))?._tag,
-        ).toBe("ScriptNameRequired");
+        expect(failureOf(yield* ending({ name: false }, unnamed))?._tag).toBe(
+          "ScriptNameRequired",
+        );
         expect(unnamed.created).toEqual([]);
         expect(unnamed.progress.events()).toEqual([]);
       }),
@@ -1240,15 +1321,12 @@ describe("scripts create: flags and answers that are not what they seem", () => 
           ["pull-zone-name", { "pull-zone-name": ["one", "two"] }],
         ] as const) {
           const w = world();
-          const failure = failureOf(yield* ending(given as never, w));
+          const failure = failureOf(yield* ending(given, w));
           expect(failure).toMatchObject({ _tag: "FlagGivenTwice", flag });
           expect(w.created).toEqual([]);
         }
         expect(
-          createErrors.FlagGivenTwice({
-            _tag: "FlagGivenTwice",
-            flag: "domain",
-          } as never),
+          createErrors.FlagGivenTwice(new FlagGivenTwice({ flag: "domain" })),
         ).toEqual({
           message: "--domain was given more than once.",
           hint: "Pass it once.",
@@ -1412,6 +1490,595 @@ describe("scripts create: the browser", () => {
         yield* ending({ "pull-zone": false }, bare);
         expect(bare.scripted.asked()).toEqual([]);
         expect(texts(bare).at(-1)).toBe(DEPLOY_HINT);
+      }),
+  );
+});
+
+const CONFIG = `${ROOT}/bunny.jsonc`;
+const ABOVE = "/work/bunny.jsonc";
+const section = (body: string): string =>
+  `{\n  "version": "2026-05-11",\n  "scripts": ${body}\n}\n`;
+/** A section that names no script; its name and type are not what the tests create. */
+const NO_ID = section(
+  '{\n    "name": "site",\n    "type": "middleware",\n    "main": "dist/index.js"\n  }',
+);
+/** A section that takes `scripts.id` and not `pullZones`: a comment follows its last key. */
+const NO_PLACE_FOR_ZONE = section(
+  '{\n    "main": "dist/index.js" // the built file\n  }',
+);
+/** A section the id cannot be put in: a comment opens on its line and closes below. */
+const NO_PLACE = `{\n  "version": "2026-05-11",\n  "scripts": { /* opens\n  closes */\n    "main": "dist/index.js"\n  }\n}\n`;
+const WROTE_ID =
+  "Wrote scripts.id to bunny.jsonc. Commit it: without it, deploy --force creates another script.";
+const CREATED = 'Created script "my-script" (9001).';
+const WROTE_ZONE = `Wrote pull zone ${MADE_ZONE} to scripts.pullZones in bunny.jsonc.`;
+const configText = (w: World, path = CONFIG) => w.configs.get(path)?.text;
+/** What the file's section says of the script and its zones. */
+const recordedIn = (w: World) => {
+  const decoded = decodeScriptsConfig(configText(w) ?? "");
+  return decoded.kind === "config"
+    ? { id: decoded.value.id, pullZones: decoded.value.pullZones }
+    : undefined;
+};
+const warnings = (w: World) =>
+  w.captured
+    .lines()
+    .filter((line) => line.channel === "warn")
+    .map((line) => line.text);
+const successes = (w: World) =>
+  w.captured
+    .lines()
+    .filter((line) => line.channel === "success")
+    .map((line) => line.text);
+
+describe("scripts create: beside a bunny.jsonc that is a symbolic link, on the live ProjectConfig and a disk", () => {
+  /** A directory whose `bunny.jsonc` is a link to `conf/real.jsonc`, which holds `text` when one is given and is not there otherwise. */
+  const linked = (text?: string) =>
+    Effect.map(temporaryDirectory("create-config-link"), (directory) => {
+      const real = join(directory, "conf", "real.jsonc");
+      const link = join(directory, "bunny.jsonc");
+      mkdirSync(join(directory, "conf"));
+      if (text !== undefined) writeFileSync(real, text);
+      symlinkSync(real, link);
+      return { directory, real, link };
+    });
+
+  effectTest.clocked(
+    "the id and the zone are written to the file the link leads to, and the link stays a link",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { directory, real, link } = yield* linked(NO_ID);
+          const w = world({ configOnDisk: directory });
+          const exit = yield* ending({}, w);
+          expect(resultOf(exit)?.exitCode).toBe(0);
+          expect(w.created).toHaveLength(1);
+          const decoded = decodeScriptsConfig(readFileSync(real, "utf8"));
+          expect(
+            decoded.kind === "config"
+              ? { id: decoded.value.id, pullZones: decoded.value.pullZones }
+              : undefined,
+          ).toEqual({
+            id: MADE,
+            pullZones: [{ id: MADE_ZONE, name: "my-script-zone" }],
+          });
+          expect(lstatSync(link).isSymbolicLink()).toBe(true);
+          expect(successes(w)).toContain(WROTE_ID);
+          expect(successes(w)).toContain(WROTE_ZONE);
+        }),
+      ),
+  );
+
+  effectTest.clocked(
+    "with --no-link the file the link leads to is byte for byte as it was, and is not read",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { directory, real, link } = yield* linked(NO_ID);
+          const w = world({ configOnDisk: directory });
+          const exit = yield* ending({ link: false }, w);
+          expect(resultOf(exit)?.exitCode).toBe(0);
+          expect(w.created).toHaveLength(1);
+          expect(readFileSync(real, "utf8")).toBe(NO_ID);
+          expect(lstatSync(link).isSymbolicLink()).toBe(true);
+          expect(w.order).toEqual([]);
+        }),
+      ),
+  );
+
+  effectTest.clocked(
+    "a link to nothing: the script is created and linked, and nothing is made where the link leads",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { directory, real, link } = yield* linked();
+          const w = world({ configOnDisk: directory });
+          const exit = yield* ending({}, w);
+          expect(resultOf(exit)?.exitCode).toBe(0);
+          expect(w.created).toHaveLength(1);
+          expect(lstatSync(real, { throwIfNoEntry: false })).toBeUndefined();
+          expect(lstatSync(link).isSymbolicLink()).toBe(true);
+          expect(successes(w)).not.toContain(WROTE_ID);
+          expect(JSON.parse(linkFile(w) ?? "{}")).toMatchObject({ id: MADE });
+        }),
+      ),
+  );
+});
+
+describe("scripts create: beside a bunny.jsonc with a scripts section and no id", () => {
+  effectTest.clocked(
+    "the id is written, then the zone, then the link file; the script is announced first, as `deploy --force` announces it, then one line for each write; the section's name and type are neither used nor checked",
+    () =>
+      Effect.gen(function* () {
+        const w = world({ configs: { [CONFIG]: { text: NO_ID } } });
+        const exit = yield* ending({}, w);
+        expect<unknown>(resultOf(exit)).toEqual({
+          document: document(),
+          exitCode: 0,
+        });
+        expect(w.created).toEqual([
+          expect.objectContaining({ name: "my-script", kind: "standalone" }),
+        ]);
+        expect(w.order).toEqual([
+          "readHere",
+          "rewrite",
+          "rewrite",
+          "link script.json",
+        ]);
+        expect(recordedIn(w)).toEqual({
+          id: MADE,
+          pullZones: [{ id: MADE_ZONE, name: "my-script-zone" }],
+        });
+        expect(configText(w)).toContain('"name": "site"');
+        expect(configText(w)).toContain('"type": "middleware"');
+        expect(successes(w)).toEqual([
+          'Created script "my-script" (9001).',
+          WROTE_ID,
+          WROTE_ZONE,
+          "Linked .bunny/script.json → 9001.",
+        ]);
+        expect(warnings(w)).toEqual([]);
+        expect(JSON.parse(linkFile(w) ?? "{}")).toMatchObject({ id: MADE });
+      }),
+  );
+
+  effectTest.clocked(
+    "under JSON the same writes and the same two lines, none on stdout, and the document has no key for the file",
+    () =>
+      Effect.gen(function* () {
+        const w = world({ configs: { [CONFIG]: { text: NO_ID } } });
+        const exit = yield* ending({ output: "json" }, w);
+        expect<unknown>(resultOf(exit)).toEqual({
+          document: document(),
+          exitCode: 0,
+        });
+        expect(recordedIn(w)?.id).toBe(MADE);
+        expect(w.captured.stdout()).toEqual([]);
+        expect(w.captured.stderr()).toEqual([
+          `success: ${WROTE_ID}`,
+          `success: ${WROTE_ZONE}`,
+        ]);
+      }),
+  );
+
+  effectTest.clocked(
+    "with --no-pull-zone, and with a creation that answers no zone, the id alone is written and nothing is said of a zone",
+    () =>
+      Effect.gen(function* () {
+        const unasked = world({ configs: { [CONFIG]: { text: NO_ID } } });
+        yield* ending({ "pull-zone": false }, unasked);
+        expect(recordedIn(unasked)).toEqual({ id: MADE, pullZones: undefined });
+        expect(unasked.order).toEqual([
+          "readHere",
+          "rewrite",
+          "link script.json",
+        ]);
+        expect(successes(unasked).slice(0, 2)).toEqual([CREATED, WROTE_ID]);
+        expect(successes(unasked)).not.toContain(WROTE_ZONE);
+        expect(warnings(unasked)).toEqual([]);
+
+        const unanswered = world({
+          configs: { [CONFIG]: { text: NO_ID } },
+          creation: "without a zone",
+        });
+        yield* ending({}, unanswered);
+        expect(recordedIn(unanswered)).toEqual({
+          id: MADE,
+          pullZones: undefined,
+        });
+        expect(warnings(unanswered)).toEqual([]);
+        // With `--no-pull-zone` the zone's write is not prepared either (`wantsZone` in `prepareSection`). No row here can show that: a creation that asks for no zone answers none, so a prepared write would never be made, and the preparation itself reads a text the command already holds and prints nothing. Preparing it all the same would change nothing a person or the file sees.
+      }),
+  );
+
+  effectTest.clocked(
+    "a file that cannot take the id: the script is created all the same, a warning gives the id and the zone's entry to write by hand, and the zone is not attempted; the control writes both",
+    () =>
+      Effect.gen(function* () {
+        const readOnly = world({
+          configs: { [CONFIG]: { text: NO_ID, unwritable: "EACCES" } },
+        });
+        const exit = yield* ending({}, readOnly);
+        expect(resultOf(exit)?.exitCode).toBe(0);
+        expect(readOnly.created).toHaveLength(1);
+        expect(configText(readOnly)).toBe(NO_ID);
+        // Nothing was tried on the file once the script existed: the kept failure is the answer.
+        expect(readOnly.order).toEqual(["readHere", "link script.json"]);
+        expect(warnings(readOnly)).toEqual([
+          `The id of script "my-script" (9001) was not written to bunny.jsonc (EACCES). Set scripts.id to 9001 there by hand, and "pullZones": [{ "id": ${MADE_ZONE} }].`,
+        ]);
+        expect(successes(readOnly)).toEqual([
+          CREATED,
+          "Linked .bunny/script.json → 9001.",
+        ]);
+        // That the script exists is said before the warning about the file.
+        expect(
+          readOnly.captured
+            .lines()
+            .filter((line) => ["success", "warn"].includes(line.channel))
+            .map((line) => line.channel),
+        ).toEqual(["success", "warn", "success"]);
+
+        // A text the id cannot be placed in: the words of the row that refuses before a creation.
+        const noPlace = world({ configs: { [CONFIG]: { text: NO_PLACE } } });
+        yield* ending({ "pull-zone": false }, noPlace);
+        expect(configText(noPlace)).toBe(NO_PLACE);
+        expect(warnings(noPlace)).toEqual([
+          'The id of script "my-script" (9001) was not written to bunny.jsonc (a comment is where it would go). Set scripts.id to 9001 there by hand.',
+        ]);
+
+        // The control: the same run on a file that can be written says neither.
+        const control = world({ configs: { [CONFIG]: { text: NO_ID } } });
+        yield* ending({}, control);
+        expect(warnings(control)).toEqual([]);
+        expect(recordedIn(control)?.id).toBe(MADE);
+      }),
+  );
+
+  effectTest.clocked(
+    "a file that takes the id and not the zone: the id is written, and a warning gives the zone's entry, in the words of a file that cannot take one",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          configs: { [CONFIG]: { text: NO_PLACE_FOR_ZONE } },
+        });
+        yield* ending({}, w);
+        expect(recordedIn(w)).toEqual({ id: MADE, pullZones: undefined });
+        expect(w.order).toEqual(["readHere", "rewrite", "link script.json"]);
+        expect(successes(w).slice(0, 2)).toEqual([CREATED, WROTE_ID]);
+        expect(warnings(w)).toEqual([
+          `Pull zone ${MADE_ZONE} ("my-script-zone") was not written to bunny.jsonc (a comment is where it would go). List it in scripts.pullZones there as { "id": ${MADE_ZONE} }.`,
+        ]);
+      }),
+  );
+
+  effectTest.clocked(
+    "a write that fails after its preparation: the first leaves the id unwritten and the zone unattempted; the second leaves the id written and warns of the zone",
+    () =>
+      Effect.gen(function* () {
+        // Found writable when it was prepared, and not once the creation is asked for.
+        const refusedLater = world({
+          configs: { [CONFIG]: { text: NO_ID } },
+          whenCreating: (configs) =>
+            configs.set(CONFIG, { text: NO_ID, unwritable: "EROFS" }),
+        });
+        yield* ending({}, refusedLater);
+        expect(refusedLater.order).toEqual([
+          "readHere",
+          "rewrite",
+          "link script.json",
+        ]);
+        expect(configText(refusedLater)).toBe(NO_ID);
+        expect(warnings(refusedLater)).toEqual([
+          `The id of script "my-script" (9001) was not written to bunny.jsonc (EROFS). Set scripts.id to 9001 there by hand, and "pullZones": [{ "id": ${MADE_ZONE} }].`,
+        ]);
+
+        // The file is gone by the time of the write.
+        const gone = world({
+          configs: { [CONFIG]: { text: NO_ID } },
+          whenCreating: (configs) => void configs.delete(CONFIG),
+        });
+        yield* ending({ "pull-zone": false }, gone);
+        expect(warnings(gone)).toEqual([
+          'The id of script "my-script" (9001) was not written to bunny.jsonc (the file is no longer there). Set scripts.id to 9001 there by hand.',
+        ]);
+
+        // The file names another script by the time of the write: it is left as it is, and nothing is to be set by hand.
+        const named = section('{\n    "id": 4242\n  }');
+        const taken = world({
+          configs: { [CONFIG]: { text: NO_ID } },
+          whenCreating: (configs) => void configs.set(CONFIG, { text: named }),
+        });
+        yield* ending({}, taken);
+        expect(configText(taken)).toBe(named);
+        expect(warnings(taken)).toEqual([
+          'The id of script "my-script" (9001) was not written to bunny.jsonc. bunny.jsonc names script 4242 now; it was left as it is.',
+        ]);
+
+        // The text no longer takes the id by the time of the write, and names none: said as a file that changed during the creation, which is this command's word for its run.
+        const changed = world({
+          configs: { [CONFIG]: { text: NO_ID } },
+          whenCreating: (configs) =>
+            void configs.set(CONFIG, { text: NO_PLACE }),
+        });
+        yield* ending({}, changed);
+        expect(configText(changed)).toBe(NO_PLACE);
+        expect(warnings(changed)).toEqual([
+          `The id of script "my-script" (9001) was not written to bunny.jsonc (the file changed during the creation). Set scripts.id to 9001 there by hand, and "pullZones": [{ "id": ${MADE_ZONE} }].`,
+        ]);
+
+        // The text takes the id by then and no longer the zone: the id is written, and the zone's warning has the same words.
+        const zoneChanged = world({
+          configs: { [CONFIG]: { text: NO_ID } },
+          whenCreating: (configs) =>
+            void configs.set(CONFIG, { text: NO_PLACE_FOR_ZONE }),
+        });
+        yield* ending({}, zoneChanged);
+        expect(recordedIn(zoneChanged)).toEqual({
+          id: MADE,
+          pullZones: undefined,
+        });
+        expect(warnings(zoneChanged)).toEqual([
+          `Pull zone ${MADE_ZONE} ("my-script-zone") was not written to bunny.jsonc (the file changed during the creation). List it in scripts.pullZones there as { "id": ${MADE_ZONE} }.`,
+        ]);
+
+        // One write is taken and the next refused: the id is in the file, the zone is not.
+        const second = world({
+          configs: {
+            [CONFIG]: {
+              text: NO_ID,
+              unwritableAfter: { writes: 1, code: "ENOSPC" },
+            },
+          },
+        });
+        yield* ending({}, second);
+        expect(second.order).toEqual([
+          "readHere",
+          "rewrite",
+          "rewrite",
+          "link script.json",
+        ]);
+        expect(recordedIn(second)).toEqual({ id: MADE, pullZones: undefined });
+        expect(successes(second).slice(0, 2)).toEqual([CREATED, WROTE_ID]);
+        expect(warnings(second)).toEqual([
+          `Pull zone ${MADE_ZONE} ("my-script-zone") was not written to bunny.jsonc (ENOSPC). List it in scripts.pullZones there as { "id": ${MADE_ZONE} }.`,
+        ]);
+      }),
+  );
+
+  effectTest.clocked(
+    "a section that lists pull zones already: the id is written, the new script's zone is not added, and a line says so",
+    () =>
+      Effect.gen(function* () {
+        const listing = section(
+          '{\n    "main": "dist/index.js",\n    "pullZones": [{ "id": 77 }]\n  }',
+        );
+        const w = world({ configs: { [CONFIG]: { text: listing } } });
+        yield* ending({}, w);
+        expect(recordedIn(w)).toEqual({ id: MADE, pullZones: [{ id: 77 }] });
+        expect(warnings(w)).toEqual([
+          `Pull zone ${MADE_ZONE} ("my-script-zone"), linked to the new script, was not added to scripts.pullZones in bunny.jsonc, which already has entries.`,
+        ]);
+
+        // The same section in a file that cannot take the id: one warning, the id's, with no zone to add by hand. Nothing says the zone "was not added" to a section the script is not in.
+        const readOnly = world({
+          configs: { [CONFIG]: { text: listing, unwritable: "EACCES" } },
+        });
+        yield* ending({}, readOnly);
+        expect(configText(readOnly)).toBe(listing);
+        expect(warnings(readOnly)).toEqual([
+          'The id of script "my-script" (9001) was not written to bunny.jsonc (EACCES). Set scripts.id to 9001 there by hand.',
+        ]);
+      }),
+  );
+
+  effectTest.clocked(
+    "a directory that is not linked to the new script leaves the file as it is: --no-link, and a no to replacing a link; a yes writes it",
+    () =>
+      Effect.gen(function* () {
+        const unlinked = world({ configs: { [CONFIG]: { text: NO_ID } } });
+        yield* ending({ link: false }, unlinked);
+        expect(configText(unlinked)).toBe(NO_ID);
+        expect(unlinked.order).toEqual([]);
+        expect(texts(unlinked)).not.toContain(WROTE_ID);
+
+        const elsewhere = `${JSON.stringify({ id: SEEDED.gamma, name: "gamma-bare", scriptType: 1 })}\n`;
+        const declined = world({
+          configs: { [CONFIG]: { text: NO_ID } },
+          link: elsewhere,
+          terminal: "both",
+          answers: [false, "", false],
+        });
+        yield* ending({}, declined);
+        expect(declined.created).toHaveLength(1);
+        expect(configText(declined)).toBe(NO_ID);
+        expect(declined.order).toEqual(["readHere"]);
+        expect(linkFile(declined)).toBe(elsewhere);
+        expect(texts(declined)).not.toContain(WROTE_ID);
+
+        const accepted = world({
+          configs: { [CONFIG]: { text: NO_ID } },
+          link: elsewhere,
+          terminal: "both",
+          answers: [true, "", false],
+        });
+        yield* ending({}, accepted);
+        expect(recordedIn(accepted)?.id).toBe(MADE);
+        expect(accepted.order).toEqual([
+          "readHere",
+          "rewrite",
+          "rewrite",
+          "link script.json",
+        ]);
+      }),
+  );
+
+  effectTest.clocked(
+    "an interrupt between the creation and the write, at the question on replacing a link, leaves the file and the link as they were",
+    () =>
+      Effect.gen(function* () {
+        const elsewhere = `${JSON.stringify({ id: SEEDED.gamma, name: "gamma-bare", scriptType: 1 })}\n`;
+        const w = world({
+          configs: { [CONFIG]: { text: NO_ID } },
+          link: elsewhere,
+          terminal: "both",
+          questionHangs: true,
+        });
+        const fiber = yield* Effect.fork(
+          Effect.provide(
+            Effect.exit(runCreate(args(), "dir-named-script")),
+            w.layer,
+          ),
+        );
+        yield* TestClock.adjust("1 minute");
+        expect(Option.isNone(yield* Fiber.poll(fiber))).toBe(true);
+        expect(w.created).toHaveLength(1);
+        const exit = yield* Fiber.interrupt(fiber);
+        expect(Exit.isInterrupted(exit)).toBe(true);
+        expect(configText(w)).toBe(NO_ID);
+        expect(linkFile(w)).toBe(elsewhere);
+        expect(w.order).toEqual(["readHere"]);
+      }),
+  );
+
+  effectTest.clocked(
+    "a link file that cannot be written beside a section: the same sentence, and a hint that never names `scripts link --id`. After the id was written it says the file names the script, and the file holds the id; after an id that was not written, where to set it; beside a section that has an id, that the file names another script and was left as it is",
+    () =>
+      Effect.gen(function* () {
+        const written = world({
+          configs: { [CONFIG]: { text: NO_ID } },
+          stateIsFile: true,
+        });
+        const failure = failureOf(yield* ending({ output: "json" }, written));
+        expect(failure).toMatchObject({
+          _tag: "ScriptCreatedNotLinked",
+          id: MADE,
+          path: LINK,
+          code: "ENOTDIR",
+          beside: { config: "bunny.jsonc", section: "id-written" },
+        });
+        expect(recordedIn(written)).toEqual({
+          id: MADE,
+          pullZones: [{ id: MADE_ZONE, name: "my-script-zone" }],
+        });
+        expect(written.captured.stdout()).toEqual([]);
+        expect(written.captured.stderr()).toEqual([
+          `success: ${WROTE_ID}`,
+          `success: ${WROTE_ZONE}`,
+        ]);
+        expect(createErrors.ScriptCreatedNotLinked(notLinked(failure))).toEqual(
+          {
+            message: `Created script "my-script" (9001), but did not link this directory: could not write ${LINK} (ENOTDIR).`,
+            hint: "The script exists: do not create it again. bunny.jsonc names it (scripts.id).",
+          },
+        );
+
+        const unwritten = world({
+          configs: { [CONFIG]: { text: NO_ID, unwritable: "EACCES" } },
+          stateIsFile: true,
+        });
+        const second = failureOf(yield* ending({}, unwritten));
+        expect(second).toMatchObject({
+          _tag: "ScriptCreatedNotLinked",
+          beside: { config: "bunny.jsonc", section: "id-not-written" },
+        });
+        expect(configText(unwritten)).toBe(NO_ID);
+        expect(
+          createErrors.ScriptCreatedNotLinked(notLinked(second)).hint,
+        ).toBe(
+          "The script exists: do not create it again. Set scripts.id to 9001 in bunny.jsonc.",
+        );
+
+        // A section that names a script already: nothing is written to it, and the hint says whose it is not.
+        const named = section('{\n    "id": 4242\n  }');
+        const another = world({
+          configs: { [CONFIG]: { text: named } },
+          stateIsFile: true,
+        });
+        const fourth = failureOf(yield* ending({}, another));
+        expect(fourth).toMatchObject({
+          _tag: "ScriptCreatedNotLinked",
+          beside: { config: "bunny.jsonc", section: "names-another" },
+        });
+        expect(configText(another)).toBe(named);
+        expect(another.captured.stderr()).toEqual([]);
+        expect(createErrors.ScriptCreatedNotLinked(notLinked(fourth))).toEqual({
+          message: `Created script "my-script" (9001), but did not link this directory: could not write ${LINK} (ENOTDIR).`,
+          hint: "The script exists: do not create it again. bunny.jsonc names another script (scripts.id), and was left as it is.",
+        });
+
+        // A section that came to name a script after it was read: the id is not written, and the hint does not say to set it.
+        const taken = world({
+          configs: { [CONFIG]: { text: NO_ID } },
+          whenCreating: (configs) => void configs.set(CONFIG, { text: named }),
+          stateIsFile: true,
+        });
+        const fifth = failureOf(yield* ending({}, taken));
+        expect(fifth).toMatchObject({
+          _tag: "ScriptCreatedNotLinked",
+          beside: { config: "bunny.jsonc", section: "names-another" },
+        });
+        expect(configText(taken)).toBe(named);
+        expect(createErrors.ScriptCreatedNotLinked(notLinked(fifth)).hint).toBe(
+          "The script exists: do not create it again. bunny.jsonc names another script (scripts.id), and was left as it is.",
+        );
+
+        // The same failure with no section to write to keeps the hint it had.
+        const plain = world({ stateIsFile: true });
+        const third = failureOf(yield* ending({}, plain));
+        expect(createErrors.ScriptCreatedNotLinked(notLinked(third)).hint).toBe(
+          "The script exists: do not create it again. Run `bunny scripts link --id 9001` once the directory can be linked.",
+        );
+      }),
+  );
+});
+
+describe("scripts create: a bunny.jsonc it has nothing to write to", () => {
+  effectTest.clocked(
+    "a section with an id, no section, a file that does not decode, one that cannot be read, and none: nothing is written, nothing new is said, and the command does not fail",
+    () =>
+      Effect.gen(function* () {
+        const bare = world();
+        yield* ending({}, bare);
+        const cases: ReadonlyArray<MemoryConfigFile> = [
+          { text: section('{\n    "id": 4242\n  }') },
+          { text: '{\n  "version": "2026-05-11"\n}\n' },
+          { text: '{\n  "scripts": \n' },
+          { unreadable: "EISDIR" },
+        ];
+        for (const file of cases) {
+          const w = world({ configs: { [CONFIG]: file } });
+          const exit = yield* ending({}, w);
+          expect<unknown>(resultOf(exit)).toEqual({
+            document: document(),
+            exitCode: 0,
+          });
+          expect(w.configs.get(CONFIG)).toEqual(file);
+          expect(w.order).toEqual(["readHere", "link script.json"]);
+          expect(w.captured.lines()).toEqual(bare.captured.lines());
+        }
+      }),
+  );
+
+  effectTest.clocked(
+    "a bunny.jsonc in a directory above is never read, readable or not: only the working directory's name is looked at",
+    () =>
+      Effect.gen(function* () {
+        const bare = world();
+        yield* ending({}, bare);
+        // The world's `read`, the search upward, is a defect: these runs end without one.
+        const above = world({ configs: { [ABOVE]: { text: NO_ID } } });
+        yield* ending({}, above);
+        expect(configText(above, ABOVE)).toBe(NO_ID);
+        expect(above.order).toEqual(["readHere", "link script.json"]);
+        expect(above.captured.lines()).toEqual(bare.captured.lines());
+
+        const unreadable = world({
+          configs: { [ABOVE]: { unreadable: "EACCES" } },
+        });
+        const exit = yield* ending({}, unreadable);
+        expect(resultOf(exit)?.exitCode).toBe(0);
+        expect(unreadable.captured.lines()).toEqual(bare.captured.lines());
       }),
   );
 });

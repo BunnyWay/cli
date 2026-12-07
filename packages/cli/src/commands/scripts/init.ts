@@ -19,6 +19,7 @@ import {
   initialiseGit,
   install,
   linkDirectoryAt,
+  linkedZoneOf,
   ProjectFiles,
   pullZoneNamed,
   rememberKindAt,
@@ -212,8 +213,8 @@ const createFor = (
     yield* output.success(
       `Created script "${created.name}" (ID: ${created.id}).`,
     );
-    // The first zone, as in `create`: a script just made has one at most.
-    const zone = Option.fromNullable(created.pullZones[0]);
+    // The zone of a script just created, by the model's one rule for it, as in `create`.
+    const zone = linkedZoneOf(created);
     // The address as sent, for the document; and, for a person, as an address only when it is not empty. As in `create`.
     const hostnameSent = Option.map(zone, (linked) => linked.hostname);
     const hostname = Option.filter(hostnameSent, (address) => address !== "");

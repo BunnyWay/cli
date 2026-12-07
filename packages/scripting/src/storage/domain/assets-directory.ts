@@ -115,6 +115,35 @@ export const mainDirectoryNames = (
     : Option.some(names);
 };
 
+/**
+ * Where a real path is against a real root: the names from the root down
+ * to it, none of them for the root itself, and none at all when the path
+ * is not the root or below it.
+ *
+ * Both are real paths as names: every symbolic link resolved, each name as
+ * the file system holds it. So the names are compared as they are, and a
+ * path typed through a link or in another case is placed where the file
+ * is. The one rule of that place, for the adapter and the in-memory
+ * implementation alike.
+ */
+export const placedBelow = (
+  root: ReadonlyArray<string>,
+  path: ReadonlyArray<string>,
+): Option.Option<ReadonlyArray<string>> =>
+  path.length >= root.length && root.every((name, at) => name === path[at])
+    ? Option.some(path.slice(root.length))
+    : Option.none();
+
+/**
+ * The directory of the deployed file in the plain relative form
+ * (`mainDirectoryNames`), from the real place of the file
+ * (`LocalAssets.realPlace`): its names but the last, joined by `/`. A name
+ * that holds what the plain form refuses (a backslash) stays as it is, and
+ * is refused by the rule (`main-not-placed`).
+ */
+export const mainDirectoryAt = (place: ReadonlyArray<string>): string =>
+  place.slice(0, -1).join("/");
+
 /** What is at one component of a path, looked at by its own name and never through a link. */
 export type ComponentKind =
   /** A directory. */
@@ -136,6 +165,15 @@ export type ComponentKind =
  */
 export interface DirectoryFacts {
   readonly components: ReadonlyArray<ComponentKind>;
+  /**
+   * Where the directory really is against where the root really is
+   * (`placedBelow`): its names from the real root down, each as the file
+   * system holds it. Learned only when every component is a directory, so
+   * that no link from the root down is followed to learn it: what is
+   * resolved is the root's parents and the spelling of each name. None
+   * when a component is not a directory, or when it was not learned.
+   */
+  readonly real: Option.Option<ReadonlyArray<string>>;
 }
 
 /**
@@ -144,7 +182,7 @@ export interface DirectoryFacts {
  * of the checked text; empty is the root itself.
  */
 export type DirectoryRefusal =
-  /** The directory of the deployed file was not given in the plain relative form, so whether the assets directory holds it cannot be said. The caller's to fix, not the configuration's. */
+  /** The directory of the deployed file was not given in the plain relative form, or where the assets directory really is was not learned, so whether the assets directory holds it cannot be said. The caller's to fix, not the configuration's. */
   | { readonly kind: "main-not-placed" }
   /** The directory is the one the deployed file is in, or holds it: the script's code would be uploaded as an asset. */
   | { readonly kind: "holds-main" }
@@ -189,10 +227,18 @@ const componentRefusal = (
  *
  * - `mainDirectory` is the directory of the file that is deployed,
  *   relative to the same root, or none when that file is outside the
- *   root. The assets directory is refused when it is that directory or one
- *   that holds it: compared name by name, each under `folded`, since a
- *   file system may fold names and the two texts are then one directory.
- *   The reverse is accepted: assets in a directory below the file's.
+ *   root. **It is where the file really is against where the root really
+ *   is** (`LocalAssets.realPlace`, `mainDirectoryAt`), not a path as it
+ *   was typed: a file typed through a symbolic link or in another case is
+ *   elsewhere than its text says. The assets directory is refused when it
+ *   is that directory or one that holds it, by its names as the
+ *   configuration has them or by its names as the file system holds them
+ *   (`facts.real`): compared name by name, each under `folded`, which
+ *   refuses more than a file system that keeps cases apart would. With a
+ *   deployed file and no `facts.real`, though every component is a
+ *   directory, it refuses with `main-not-placed`: facts that say too
+ *   little accept nothing. The reverse is accepted: assets in a directory
+ *   below the file's.
  *   **What a caller must pass**: the plain relative form
  *   (`mainDirectoryNames`), which is the names from the root down joined
  *   by one `/` each, and the empty text when the file is directly in the
@@ -221,10 +267,11 @@ export const acceptableDirectory = (
     if (Option.isNone(placed)) return Option.some({ kind: "main-not-placed" });
     const main = placed.value;
     // A name past the end of main's is compared with nothing, which no name equals: a directory below main's does not hold it.
-    const holds = names.every(
-      (name, at) => folded(name) === folded(main[at] ?? ""),
-    );
-    if (holds) return Option.some({ kind: "holds-main" });
+    const holds = (directory: ReadonlyArray<string>): boolean =>
+      directory.every((name, at) => folded(name) === folded(main[at] ?? ""));
+    if (holds(names) || Option.exists(facts.real, holds)) {
+      return Option.some({ kind: "holds-main" });
+    }
   }
   // The root, then each name: one fact for each.
   for (let at = 0; at <= names.length; at += 1) {
@@ -233,6 +280,10 @@ export const acceptableDirectory = (
       names.slice(0, at),
     );
     if (Option.isSome(refused)) return refused;
+  }
+  // Every component is a directory, and where the directory really is was not learned: it cannot be held against the deployed file.
+  if (Option.isSome(mainDirectory) && Option.isNone(facts.real)) {
+    return Option.some({ kind: "main-not-placed" });
   }
   return Option.none();
 };

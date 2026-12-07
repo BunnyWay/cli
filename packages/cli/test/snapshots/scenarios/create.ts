@@ -42,6 +42,16 @@ const CREATED = {
 /** The zone the fake makes for the first script created: its id follows the script's. */
 const NEW_ZONE = "/pullzone/9002";
 
+/** A `bunny.jsonc` whose `scripts` section is `scripts`, as JSON text. */
+const config = (scripts: string): string =>
+  `{\n  "version": "2026-05-11",\n  "scripts": ${scripts}\n}\n`;
+/** A section that names no script. Its name and type are not what the scenarios create: `create` takes neither from the file and checks neither. */
+const NO_ID = {
+  "bunny.jsonc": config(
+    '{\n    "name": "site",\n    "type": "middleware",\n    "main": "dist/index.js"\n  }',
+  ),
+};
+
 export const createScenarios = [
   spawned(
     "create/standalone",
@@ -585,6 +595,124 @@ export const createScenarios = [
         ".bunny/script.json": { content: "not json\n", mode: 0o600 },
       },
       declared: ["D1"],
+    },
+  ),
+  // `create` beside a `bunny.jsonc`. Each scenario below was recorded first on the command that did not read the file; only those where the section has no id and the directory is linked moved since, in the file written and on stderr (and, for the link that cannot be written, in the hint).
+  spawned(
+    "create/config-no-id",
+    "scripts create my-script --type standalone",
+    "The working directory's `bunny.jsonc` has a `scripts` section with no id: the script's id and its linked pull zone are written to it, one line each on stderr, and the link file is written beside it. The section's `name` and `type` are neither used nor checked.",
+    { files: NO_ID },
+  ),
+  spawned(
+    "create/config-no-id-no-pull-zone",
+    "scripts create my-script --type standalone --no-pull-zone",
+    "The same with `--no-pull-zone`: the id is written, and no `pullZones` key.",
+    { files: NO_ID },
+  ),
+  spawned(
+    "create/config-no-id-json",
+    "scripts create my-script --type standalone --output json",
+    "The same under JSON: the two lines are on stderr, and the document has no key for the file.",
+    { files: NO_ID },
+  ),
+  spawned(
+    "create/config-no-id-no-link",
+    "scripts create my-script --type standalone --no-link",
+    "With `--no-link` the directory is not linked to the new script: `bunny.jsonc` is left as it is.",
+    { files: NO_ID },
+  ),
+  atTerminal(
+    "create/config-no-id-replace-declined",
+    "scripts create my-script --type standalone",
+    [false, "", false],
+    "An existing link to another script, and the replacement declined: the directory is not linked, and `bunny.jsonc` is left as it is.",
+    { files: { ...NO_ID, ...LINKED_GAMMA } },
+  ),
+  atTerminal(
+    "create/config-no-id-replace-accepted",
+    "scripts create my-script --type standalone",
+    [true, "", false],
+    "The replacement accepted: the id and the zone are written to `bunny.jsonc`, and the link replaced.",
+    { files: { ...NO_ID, ...LINKED_GAMMA } },
+  ),
+  spawned(
+    "create/config-with-id",
+    "scripts create my-script --type standalone",
+    "A section that names a script already: the file is left as it is and nothing is said of it.",
+    {
+      files: {
+        "bunny.jsonc": config(
+          '{\n    "id": 1003,\n    "main": "dist/index.js"\n  }',
+        ),
+      },
+    },
+  ),
+  spawned(
+    "create/config-no-section",
+    "scripts create my-script --type standalone",
+    "A `bunny.jsonc` with no `scripts` section: left as it is.",
+    { files: { "bunny.jsonc": '{\n  "version": "2026-05-11"\n}\n' } },
+  ),
+  spawned(
+    "create/config-broken",
+    "scripts create my-script --type standalone",
+    "A `bunny.jsonc` that does not decode: `create` does not fail on it, and leaves it as it is.",
+    { files: { "bunny.jsonc": '{\n  "scripts": \n' } },
+  ),
+  spawned(
+    "create/config-above-only",
+    "scripts create my-script --type standalone",
+    "The section with no id is in the directory above only: it is not this directory's file, and is left as it is.",
+    { files: NO_ID, cwd: "app" },
+  ),
+  spawned(
+    "create/config-comment-after-last-key",
+    "scripts create my-script --type standalone",
+    "A comment follows the section's last key, with no comma after the key: the file can take `scripts.id` and cannot take `pullZones`. The id is written, and a warning gives the zone's entry to add by hand.",
+    {
+      files: {
+        "bunny.jsonc": config(
+          '{\n    "name": "site",\n    "main": "dist/index.js" // the built file\n  }',
+        ),
+      },
+    },
+  ),
+  spawned(
+    "create/config-unreadable-here",
+    "scripts create my-script --type standalone",
+    "`bunny.jsonc` in the working directory is a directory: `create` does not fail on it and says nothing of it.",
+    { files: { "bunny.jsonc/inside": "" } },
+  ),
+  spawned(
+    "create/config-unreadable-above",
+    "scripts create my-script --type standalone",
+    "`bunny.jsonc` in the directory above is a directory: it is not looked at.",
+    { files: { "bunny.jsonc/inside": "" }, cwd: "app" },
+  ),
+  spawned(
+    "create/config-no-id-state-directory-is-a-file",
+    "scripts create my-script --type standalone --output json",
+    "The twin of `create/state-directory-is-a-file` beside a section with no id: `.bunny` is a file, so the link file cannot be written. The id and the zone are in `bunny.jsonc` by then, and the hint says not to create the script again and that the file names it; it does not name `scripts link --id`. Exit 1, and the error document has the keys it had.",
+    { files: { ...NO_ID, ".bunny": "a file" } },
+  ),
+  spawned(
+    "create/config-no-id-state-directory-is-a-file-text",
+    "scripts create my-script --type standalone",
+    "The same in text.",
+    { files: { ...NO_ID, ".bunny": "a file" } },
+  ),
+  spawned(
+    "create/config-with-id-state-directory-is-a-file",
+    "scripts create my-script --type standalone --output json",
+    "The same beside a section that names a script already: nothing is written to `bunny.jsonc`, and the hint says the file names another script and was left as it is; it does not name `scripts link --id`.",
+    {
+      files: {
+        "bunny.jsonc": config(
+          '{\n    "id": 1003,\n    "main": "dist/index.js"\n  }',
+        ),
+        ".bunny": "a file",
+      },
     },
   ),
 ];

@@ -150,6 +150,7 @@ describe("childEnvironment", () => {
             BUNNYNET_API_KEY: "k",
             BUNNYNET_API_URL: "u",
             BUNNY_API_KEY: "k2",
+            BUNNYNET_STORAGE_URL: "http://127.0.0.1:1",
             HTTPS_PROXY: "http://proxy.test",
             UNSET: undefined,
           }),
@@ -159,6 +160,7 @@ describe("childEnvironment", () => {
           childEnvironment({
             bunnynet_api_key: "k",
             Bunny_Api_Key: "k",
+            bunnynet_storage_url: "http://127.0.0.1:1",
             Path: "p",
           }),
         ).toEqual({ Path: "p" });

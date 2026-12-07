@@ -1,0 +1,15 @@
+scenario: deploy-assets/upload-fails
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+ℹ This deploy, from bunny.jsonc:
+  creates storage zone "site-assets"
+  creates pull zone "alpha-standalone" and writes its id to bunny.jsonc
+✓ Created storage zone "site-assets".
+"index.html": refused by storage (500)
+✖ 1 of 1 file was not uploaded; nothing was removed.
+Deploy again.
+
+--- end

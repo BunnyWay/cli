@@ -1,0 +1,21 @@
+scenario: deploy-assets/id-typed-binding-derived
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+ℹ This deploy, from bunny.jsonc:
+  creates storage zone "sz-222e0734-gamma-bare"
+  makes pull zone 9002 ("alpha-standalone") serve from storage zone "sz-222e0734-gamma-bare", replacing its origin
+  makes the 404 rule of pull zone 9002 ("alpha-standalone") run script 1003 where it runs script 1001
+  makes the POST rule of pull zone 9002 ("alpha-standalone") run script 1003 where it runs script 1001
+✓ Created storage zone "sz-222e0734-gamma-bare".
+✓ Assets: 1 uploaded, 0 removed, 0 unchanged.
+✓ Pull zone 9002: origin set to storage zone "sz-222e0734-gamma-bare".
+✓ Pull zone 9002: rule 404 updated (script 1003, was script 1001).
+✓ Pull zone 9002: rule POST updated (script 1003, was script 1001).
+✓ Code uploaded.
+✓ Deployment published.
+ℹ Live at: https://alpha-standalone.b-cdn.test
+
+--- end

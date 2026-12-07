@@ -1,4 +1,4 @@
-import { Brand, Either, Option } from "effect";
+import { Array as Arr, Brand, Either, Option } from "effect";
 import type { CreatableKind, ScriptId } from "../../script/domain/script.ts";
 import { isInvisible } from "./invisible.ts";
 
@@ -110,7 +110,9 @@ export interface ScriptCreation {
  *   `unnamed`: the configuration names none. What an `unnamed` project's
  *   script is, is not said here, since it takes a read: a link beside the
  *   configuration's file, else nothing. `creation` is what the
- *   configuration names to create, for the one command that creates.
+ *   configuration names to create: `deploy --force` creates from it.
+ *   `create` does not read it: it creates from its own arguments, and
+ *   records the new script in a section that names none.
  */
 export type ScriptTarget<Configuration extends ScriptsConfiguration> =
   | {
@@ -192,3 +194,152 @@ export const fileTarget = (given: {
         },
       ),
   });
+
+/**
+ * The zone a deploy sets up for a script it created in the same run, once
+ * the creation has answered: the script's linked zone, or the end of the
+ * assets for a script that has none.
+ */
+export type LinkedTarget<Zone> =
+  | { readonly kind: "linked"; readonly zone: Zone }
+  /** The new script has no linked zone and the file lists none: its assets are not deployed, and that is said. */
+  | { readonly kind: "no-linked-zone" };
+
+/** What is said, once the creation has answered, of a linked zone the file does not take. */
+export type LinkedLeft<Zone> =
+  /** The script has a linked zone, and the list has entries: it is left alone, and a line says so. */
+  | { readonly kind: "left-alone"; readonly zone: Zone }
+  /** The script has no linked zone: nothing is said. */
+  | { readonly kind: "nothing" };
+
+/**
+ * The pull zones a run sets up for its assets, and what it has to prepare
+ * for them before anything is created.
+ *
+ * - `not-deployed`: the run deploys no assets. Nothing is prepared and
+ *   nothing set up.
+ * - `derived`: the script exists and the file lists no zone. One zone is
+ *   created under the name derived from the script's, and recorded as the
+ *   list's only entry: that recording is prepared.
+ * - `listed`: the file lists zones. Those are the targets, in the file's
+ *   order: an entry with an id is set up, an entry without one is a zone
+ *   to create, and the recording of its id is prepared.
+ * - `linked`: the run creates the script and the file lists no zone. The
+ *   one target is the zone the creation answers, and nothing is prepared
+ *   here (its recording is `LinkedInFile`'s). `after` says what it is once
+ *   the creation has answered.
+ *
+ * `assets` is what the caller handed in as its assets, carried to every
+ * answer that deploys them.
+ */
+export type AssetsZones<Assets, Entry> =
+  | { readonly kind: "not-deployed" }
+  | { readonly kind: "derived"; readonly assets: Assets }
+  | {
+      readonly kind: "listed";
+      readonly assets: Assets;
+      readonly entries: Arr.NonEmptyReadonlyArray<Entry>;
+    }
+  | {
+      readonly kind: "linked";
+      readonly assets: Assets;
+      readonly after: <Zone>(linked: Option.Option<Zone>) => LinkedTarget<Zone>;
+    };
+
+/**
+ * What becomes, in the file, of the linked zone of a script the run
+ * creates.
+ *
+ * - `no-creation`: the run creates no script.
+ * - `record`: the file lists no zone. The linked zone is recorded as its
+ *   only entry once the id is written (`recordCreation`): that recording
+ *   is prepared before the creation, and its failure kept.
+ * - `leave`: the file's list has entries. Those are the script's zones:
+ *   nothing is prepared, nothing appended, and `after` says what is said
+ *   of the linked zone once the creation has answered.
+ */
+export type LinkedInFile =
+  | { readonly kind: "no-creation" }
+  | { readonly kind: "record" }
+  | {
+      readonly kind: "leave";
+      readonly after: <Zone>(linked: Option.Option<Zone>) => LinkedLeft<Zone>;
+    };
+
+/** Which pull zones a run sets up, and what becomes of a new script's linked zone. */
+export interface ZonesOfRun<Assets, Entry> {
+  readonly assets: AssetsZones<Assets, Entry>;
+  readonly linked: LinkedInFile;
+}
+
+const linkedTarget = <Zone>(linked: Option.Option<Zone>): LinkedTarget<Zone> =>
+  Option.match(linked, {
+    onNone: () => ({ kind: "no-linked-zone" }),
+    onSome: (zone) => ({ kind: "linked", zone }),
+  });
+
+const linkedLeft = <Zone>(linked: Option.Option<Zone>): LinkedLeft<Zone> =>
+  Option.match(linked, {
+    onNone: () => ({ kind: "nothing" }),
+    onSome: (zone) => ({ kind: "left-alone", zone }),
+  });
+
+/**
+ * The rule for the pull zones of a run that deploys or creates, said once:
+ * a caller prepares what the answer names before anything is created, and
+ * switches on the same answer afterwards. It reads nothing and knows no
+ * zone: the entries and the linked zone are the caller's values.
+ *
+ * | creates | assets | list    | `assets`       | `linked`      |
+ * | ------- | ------ | ------- | -------------- | ------------- |
+ * | no      | no     | any     | `not-deployed` | `no-creation` |
+ * | no      | yes    | empty   | `derived`      | `no-creation` |
+ * | no      | yes    | entries | `listed`       | `no-creation` |
+ * | yes     | no     | empty   | `not-deployed` | `record`      |
+ * | yes     | no     | entries | `not-deployed` | `leave`       |
+ * | yes     | yes    | empty   | `linked`       | `record`      |
+ * | yes     | yes    | entries | `listed`       | `leave`       |
+ *
+ * After the creation, with the linked zone the creation answered or none:
+ * `linked` answers that zone as the target, or `no-linked-zone`; `leave`
+ * answers `left-alone` with the zone, or `nothing`.
+ *
+ * `linked` is none for a zone that is no linked zone to a configuration
+ * (`recordableLinkedZone`): the caller hands in that answer, so that the
+ * recorder and the targets cannot disagree.
+ */
+export const zonesOfRun = <Assets, Entry>(given: {
+  /** Whether the run creates the script. */
+  readonly creates: boolean;
+  /** The assets the run deploys; none when it deploys none. */
+  readonly assets: Option.Option<Assets>;
+  /** The configuration's list of pull zones, in its order: entries with an id or without. */
+  readonly listed: ReadonlyArray<Entry>;
+}): ZonesOfRun<Assets, Entry> => {
+  const { creates, listed } = given;
+  const entries = Arr.isNonEmptyReadonlyArray(listed)
+    ? Option.some(listed)
+    : Option.none();
+  const linked: LinkedInFile = creates
+    ? Option.match(entries, {
+        onNone: (): LinkedInFile => ({ kind: "record" }),
+        onSome: (): LinkedInFile => ({ kind: "leave", after: linkedLeft }),
+      })
+    : { kind: "no-creation" };
+  const assets = Option.match(given.assets, {
+    onNone: (): AssetsZones<Assets, Entry> => ({ kind: "not-deployed" }),
+    onSome: (deployed) =>
+      Option.match(entries, {
+        onSome: (held): AssetsZones<Assets, Entry> => ({
+          kind: "listed",
+          assets: deployed,
+          entries: held,
+        }),
+        onNone: (): AssetsZones<Assets, Entry> =>
+          creates
+            ? { kind: "linked", assets: deployed, after: linkedTarget }
+            : { kind: "derived", assets: deployed },
+      }),
+  });
+  return { assets, linked };
+};

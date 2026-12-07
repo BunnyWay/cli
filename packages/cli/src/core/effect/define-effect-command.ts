@@ -61,7 +61,14 @@ export type ErrorTable<E extends Tagged> = {
     | ((error: Extract<E, { readonly _tag: Tag }>) => ErrorPresentation);
 };
 
-/** What `prepare` returns when the person declined a confirmation: the command prints "Cancelled." and exits 0. */
+/**
+ * What a command answers when the person declined a confirmation. It has
+ * two uses, and both exit 0. A staged command's `prepare` returns it: the
+ * bridge prints "Cancelled." and `program` is not run. A flow's `run`
+ * returns it: the bridge prints nothing, no document included, and asks
+ * neither `json` nor `exitCode`; the flow says what it must before it
+ * answers.
+ */
 export const Declined: unique symbol = Symbol.for("@bunny.net/cli/Declined");
 export type Declined = typeof Declined;
 
@@ -137,7 +144,13 @@ export interface StagedCommand<
   readonly errors: ErrorTable<Missing>;
 }
 
-/** A command that interleaves prompts, output and several use cases. It prints its own text. */
+/**
+ * A command that interleaves prompts, output and several use cases. It
+ * prints its own text. A run the person declined answers `Declined`, as a
+ * `prepare` does: the flow has printed its own line by then, no document
+ * is printed and the command exits 0, so `json` and `exitCode` are only
+ * ever handed a result.
+ */
 export interface FlowCommand<
   A,
   Result,
@@ -146,7 +159,9 @@ export interface FlowCommand<
   Missing extends Tagged,
 > extends CommandShape<A>,
     Presented<Result> {
-  readonly run: (args: A & GlobalArgs) => Effect.Effect<Result, E, R>;
+  readonly run: (
+    args: A & GlobalArgs,
+  ) => Effect.Effect<Result | Declined, E, R>;
   readonly errors: ErrorTable<Missing>;
 }
 
@@ -561,6 +576,8 @@ export const effectCommands = <
             run(
               Effect.gen(function* () {
                 const result = yield* def.run(args);
+                // A flow prints its own text, the line of a declined run included.
+                if (isDeclined(result)) return 0;
                 if (args.output === "json") yield* print(def, result, written);
                 return def.exitCode?.(result) ?? 0;
               }),

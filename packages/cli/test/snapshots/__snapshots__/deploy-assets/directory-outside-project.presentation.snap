@@ -1,0 +1,8 @@
+scenario: deploy-assets/directory-outside-project
+
+--- stdout
+
+--- stderr
+✖ scripts.assets.directory in bunny.jsonc must be a relative path inside the project: it holds "..".
+
+--- end

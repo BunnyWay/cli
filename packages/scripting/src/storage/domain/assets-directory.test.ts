@@ -6,12 +6,15 @@ import {
   acceptableDirectory,
   assetsDirectoryTextFrom,
   type ComponentKind,
+  type DirectoryFacts,
   type DirectoryRefusal,
   type DirectoryTextRefusal,
   directoryNames,
   isAbsoluteRoot,
   judged,
+  mainDirectoryAt,
   mainDirectoryNames,
+  placedBelow,
   rootItself,
 } from "./assets-directory.ts";
 
@@ -106,6 +109,21 @@ describe("acceptableDirectory", () => {
     refusal: Option.Option<DirectoryRefusal>,
   ];
   const none = Option.none();
+  /** The facts of a row: the components as given, and the directory really at its own names when every component is a directory. */
+  const factsOf = (
+    relative: string,
+    components: ReadonlyArray<ComponentKind>,
+  ): DirectoryFacts => {
+    const names = directoryNames(text(relative));
+    return {
+      components,
+      real:
+        components.length > names.length &&
+        components.slice(0, names.length + 1).every((kind) => kind === D)
+          ? Option.some(names)
+          : Option.none(),
+    };
+  };
   const holdsMain = Option.some<DirectoryRefusal>({ kind: "holds-main" });
   const notPlaced = Option.some<DirectoryRefusal>({ kind: "main-not-placed" });
 
@@ -343,8 +361,107 @@ describe("acceptableDirectory", () => {
     ...refused,
   ])("%s", (_what, relative, mainDirectory, components, refusal) => {
     expect(
-      acceptableDirectory(text(relative), mainDirectory, { components }),
+      acceptableDirectory(
+        text(relative),
+        mainDirectory,
+        factsOf(relative, components),
+      ),
     ).toEqual(refusal);
+  });
+
+  describe("where the directory really is, against the deployed file's real directory", () => {
+    const real = (...names: ReadonlyArray<string>) => Option.some(names);
+    const rows: ReadonlyArray<
+      readonly [
+        what: string,
+        relative: string,
+        mainDirectory: Option.Option<string>,
+        real: Option.Option<ReadonlyArray<string>>,
+        refusal: Option.Option<DirectoryRefusal>,
+      ]
+    > = [
+      [
+        "the file system holds the directory under the name main's has, which the text does not",
+        "p\u00fcblic",
+        Option.some("public"),
+        real("public"),
+        holdsMain,
+      ],
+      [
+        "the real names hold main's, one name up",
+        "site",
+        Option.some("dist/server"),
+        real("dist"),
+        holdsMain,
+      ],
+      [
+        "the real names are main's under another case",
+        "site",
+        Option.some("Dist"),
+        real("dist"),
+        holdsMain,
+      ],
+      [
+        "the real place is the root itself: it holds every file below it",
+        "site",
+        Option.some("src"),
+        real(),
+        holdsMain,
+      ],
+      [
+        "the text holds main's though the real names do not: either refuses",
+        "dist",
+        Option.some("dist"),
+        real("elsewhere"),
+        holdsMain,
+      ],
+      [
+        "the control: real names beside main's",
+        "site",
+        Option.some("dist"),
+        real("site"),
+        none,
+      ],
+      [
+        "the control: real names below main's",
+        "dist/site",
+        Option.some("dist"),
+        real("dist", "site"),
+        none,
+      ],
+      [
+        "a deployed file and no real place, though every component is a directory",
+        "site",
+        Option.some("dist"),
+        none,
+        notPlaced,
+      ],
+      [
+        "the control: no deployed file, and no real place is needed",
+        "site",
+        none,
+        none,
+        none,
+      ],
+    ];
+    test.each(rows)("%s", (_what, relative, mainDirectory, given, refusal) => {
+      const names = directoryNames(text(relative));
+      expect(
+        acceptableDirectory(text(relative), mainDirectory, {
+          components: [D, ...names.map(() => D)],
+          real: given,
+        }),
+      ).toEqual(refusal);
+    });
+
+    test("a component that refuses is said before the real place that is missing", () => {
+      expect(
+        acceptableDirectory(text("site"), Option.some("dist"), {
+          components: [D, "absent"],
+          real: none,
+        }),
+      ).toEqual(Option.some({ kind: "absent", at: ["site"] }));
+    });
   });
 
   test("the control: each refused row has a twin that is accepted", () => {
@@ -389,6 +506,66 @@ describe("mainDirectoryNames", () => {
   });
 });
 
+describe("placedBelow and mainDirectoryAt", () => {
+  test.each([
+    [
+      ["base", "real"],
+      ["base", "real", "dist", "index.js"],
+      ["dist", "index.js"],
+    ],
+    [["base", "real"], ["base", "real", "index.js"], ["index.js"]],
+    // The root itself: no name.
+    [["base", "real"], ["base", "real"], []],
+    [[], ["index.js"], ["index.js"]],
+  ])("%p holds %p at %p", (root, path, names) => {
+    expect(placedBelow(root, path)).toEqual(Option.some(names));
+  });
+
+  test.each([
+    [
+      ["base", "real"],
+      ["base", "other", "index.js"],
+    ],
+    [["base", "real"], ["base"]],
+    [
+      ["base", "real"],
+      ["base", "real-two", "index.js"],
+    ],
+    // Real paths are compared as the file system holds them: another case is another place.
+    [
+      ["base", "real"],
+      ["base", "Real", "index.js"],
+    ],
+    [["base", "real"], []],
+  ])("%p does not hold %p", (root, path) => {
+    expect(placedBelow(root, path)).toEqual(Option.none());
+  });
+
+  test.each([
+    [["dist", "index.js"], "dist"],
+    [["dist", "server", "out", "index.js"], "dist/server/out"],
+    [["index.js"], ""],
+    [[], ""],
+    // Not tidied: the rule refuses what is not plain.
+    [["a\\b", "index.js"], "a\\b"],
+  ])("the directory of a file at %p is %p", (place, directory) => {
+    expect(mainDirectoryAt(place)).toBe(directory);
+  });
+
+  test("a real directory whose name holds a backslash is not placed by the rule", () => {
+    expect(
+      acceptableDirectory(
+        text("public"),
+        Option.some(mainDirectoryAt(["a\\b", "index.js"])),
+        {
+          components: ["directory", "directory"],
+          real: Option.some(["public"]),
+        },
+      ),
+    ).toEqual(Option.some({ kind: "main-not-placed" }));
+  });
+});
+
 describe("rootItself", () => {
   test.each([
     ["/base/rootlink", "/base/rootlink"],
@@ -428,6 +605,7 @@ describe("judged, the one maker of an AssetsDirectory", () => {
     const directory = Either.getOrThrow(
       judged("/work", text("./public"), Option.some("dist"), {
         components: [D, D],
+        real: Option.some(["public"]),
       }),
     );
     expect(AssetsDirectory.is(directory)).toBe(true);
@@ -442,21 +620,29 @@ describe("judged, the one maker of an AssetsDirectory", () => {
     expect(
       judged("/work", text("dist"), Option.some("dist"), {
         components: [D, D],
+        real: Option.some(["dist"]),
       }),
     ).toEqual(Either.left({ kind: "holds-main" }));
     expect(
       judged("/work", text("public"), Option.some("/work/dist"), {
         components: [D, D],
+        real: Option.some(["public"]),
       }),
     ).toEqual(Either.left({ kind: "main-not-placed" }));
     expect(
-      judged("/work", text("public"), Option.none(), { components: ["link"] }),
+      judged("/work", text("public"), Option.none(), {
+        components: ["link"],
+        real: Option.none(),
+      }),
     ).toEqual(Either.left({ kind: "link", at: [] }));
   });
 
   test("a root that is not absolute is the caller's defect", () => {
     expect(() =>
-      judged("work", text("public"), Option.none(), { components: [D, D] }),
+      judged("work", text("public"), Option.none(), {
+        components: [D, D],
+        real: Option.some(["public"]),
+      }),
     ).toThrow("absolute root");
   });
 
@@ -470,7 +656,10 @@ describe("judged, the one maker of an AssetsDirectory", () => {
       ]),
     ).toThrow("made by judgedDirectory");
     const genuine = Either.getOrThrow(
-      judged("/work", relative, Option.none(), { components: [D, D] }),
+      judged("/work", relative, Option.none(), {
+        components: [D, D],
+        real: Option.some(["public"]),
+      }),
     );
     // An object of the shape and a spread copy lack the private field: the compiler refuses both as an AssetsDirectory, so they are held here as what they are.
     const shaped = { root: "/etc", relative };

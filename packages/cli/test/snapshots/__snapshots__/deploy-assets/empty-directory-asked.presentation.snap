@@ -1,0 +1,20 @@
+scenario: deploy-assets/empty-directory-asked
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+- Reading assets...
+ℹ This deploy, from bunny.jsonc:
+  removes all 2 files of storage zone "site-assets" and uploads none
+- Removing old assets...
+✓ Assets: 0 uploaded, 2 removed, 0 unchanged.
+- Uploading code...
+✓ Code uploaded.
+- Publishing...
+✓ Deployment published.
+ℹ Live at: https://stray-zone.b-cdn.test
+
+--- prompts
+confirm: Go ahead? (initial: false)
+--- end

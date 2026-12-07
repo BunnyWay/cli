@@ -1,0 +1,12 @@
+scenario: deploy-assets/second-nothing-to-do
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+✓ Assets: 0 uploaded, 0 removed, 1 unchanged.
+✓ Code uploaded.
+✓ Deployment published.
+ℹ Live at: https://alpha-standalone.b-cdn.test
+
+--- end

@@ -8,6 +8,7 @@ import {
   kindWithCode,
   type LinkedPullZone,
   LinkedPullZoneId,
+  linkedZoneOf,
   pullZoneNamed,
   pullZoneOf,
   ScriptId,
@@ -83,6 +84,23 @@ describe("the pull zone of a script", () => {
   });
   const first = zone(11, "first");
   const second = zone(12, "second");
+
+  test.each([
+    ["no zone: none", [], Option.none()],
+    ["one zone: that one", [first], Option.some(first)],
+    [
+      "several: the first, in the order answered",
+      [second, first],
+      Option.some(second),
+    ],
+    [
+      "several: the first, where pullZoneOf answers none of them",
+      [first, second],
+      Option.some(first),
+    ],
+  ] as const)("the zone linked to a script just created, %s", (_name, zones, expected) => {
+    expect(linkedZoneOf({ pullZones: zones })).toEqual(expected);
+  });
 
   test("a script's only zone is the one, with nothing chosen", () => {
     expect(pullZoneOf(script(first), Option.none())).toEqual(
