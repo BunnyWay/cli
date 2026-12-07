@@ -102,9 +102,11 @@ export const ScriptsEngineSchema = z.strictObject({
   compatibilityDate: DateSchema.optional(),
 });
 
-// The `scripts` block (`bunny scripts`), strict: `id` is the Edge Script `deploy` deploys to, `main` the built file it uploads. A key lands with the command that acts on it, so an unknown key is refused.
+// The `scripts` block (`bunny scripts`), strict: `id` is the Edge Script `deploy` deploys to, `main` the built file it uploads. `name` and `type` are what a script is created with when the block has no `id` (`deploy --force`); beside an `id` they are checked and not used. A key lands with the command that acts on it, so an unknown key is refused.
 export const ScriptsConfigSchema = z.strictObject({
   id: z.number().int().positive().optional(),
+  name: z.string().min(1).optional(),
+  type: z.enum(["standalone", "middleware"]).optional(),
   main: z.string().min(1).optional(),
   engine: ScriptsEngineSchema.optional(),
 });

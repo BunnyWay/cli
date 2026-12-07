@@ -12,6 +12,7 @@ import {
   issueLine,
   MAIN_REFUSED,
   mainPath,
+  nameRefused,
   printableKey,
   readScriptsProject,
   ScriptsConfigInvalid,
@@ -244,6 +245,80 @@ describe("readScriptsProject", () => {
   });
 });
 
+describe("scriptsProjectFrom: the name and the kind a script is created with", () => {
+  const right = (section: Parameters<typeof scriptsProjectFrom>[0]) =>
+    Either.getOrThrow(scriptsProjectFrom(section));
+
+  test("a name and a kind are carried in the model's values; left out, each is none", () => {
+    expect(right({ name: "my-script", type: "middleware" })).toMatchObject({
+      name: Option.some("my-script"),
+      kind: Option.some("middleware"),
+    });
+    expect(right({ name: "my-script" })).toMatchObject({
+      name: Option.some("my-script"),
+      kind: Option.none(),
+    });
+    expect(right({ type: "standalone" })).toMatchObject({
+      name: Option.none(),
+      kind: Option.some("standalone"),
+    });
+  });
+
+  test("a name of spaces is carried as it is: what a name may be is the API's to say", () => {
+    expect(Option.getOrNull(right({ name: "  " }).name) === "  ").toBe(true);
+  });
+
+  test("a name with a character that is not shown is one issue, the character written out and the name cut", () => {
+    const hidden = String.fromCodePoint(0x200b);
+    expect(scriptsProjectFrom({ name: `a${hidden}b` })).toEqual(
+      Either.left([
+        'scripts.name: holds a character that is not shown ("a\\u{200b}b")',
+      ]),
+    );
+    const long = `${"n".repeat(70)}${hidden}`;
+    const issue = Either.getOrThrow(
+      Either.flip(scriptsProjectFrom({ name: long })),
+    )[0];
+    expect(issue).toBe(
+      `scripts.name: holds a character that is not shown ("${"n".repeat(60)}…")`,
+    );
+  });
+
+  test("both reasons a name is refused have their words, the one the schema says first too", () => {
+    expect(nameRefused("empty", "")).toBe("expected a non-empty string");
+    expect(nameRefused("invisible-character", "x")).toBe(
+      'holds a character that is not shown ("x")',
+    );
+    expect(scriptsProjectFrom({ name: "" })).toEqual(
+      Either.left(["scripts.name: expected a non-empty string"]),
+    );
+  });
+
+  test("the file a section came from is kept as the service handed it out", async () => {
+    const config = memoryProjectConfig(
+      new Map([
+        [
+          "/work/bunny.jsonc",
+          {
+            text: `{ "version": "${CURRENT_VERSION}", "scripts": { "name": "a" } }`,
+          },
+        ],
+      ]),
+      "/work/src",
+    );
+    const found = await runEffect(
+      Effect.gen(function* () {
+        const project = Option.getOrThrow(yield* readScriptsProject);
+        // The very object: the service takes it back for a rewrite, and would not know a copy.
+        yield* config.writable(project.file);
+        return project;
+      }).pipe(Effect.provideService(ProjectConfig, config)),
+    );
+    expect(found.file.path).toBe("/work/bunny.jsonc");
+    expect(found.path).toBe("../bunny.jsonc");
+  });
+});
+
 describe("scriptsProjectFrom: the model has the last word", () => {
   test("an id the model refuses is an issue, though the schema would have refused it first", () => {
     expect(scriptsProjectFrom({ id: 0 })).toEqual(
@@ -259,7 +334,12 @@ describe("scriptsProjectFrom: the model has the last word", () => {
 
   test("nothing set is a section that names nothing", () => {
     expect(scriptsProjectFrom({})).toEqual(
-      Either.right({ id: Option.none(), main: Option.none() }),
+      Either.right({
+        id: Option.none(),
+        name: Option.none(),
+        kind: Option.none(),
+        main: Option.none(),
+      }),
     );
   });
 

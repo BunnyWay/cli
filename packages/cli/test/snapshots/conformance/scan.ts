@@ -109,6 +109,8 @@ export const ALLOWED_FILE_NAMES: ReadonlyArray<string> = [
  */
 export const ALLOWED_CONFIG_KEYS: ReadonlyArray<string> = [
   "scripts.id",
+  "scripts.name",
+  "scripts.type",
   "scripts.main",
   "scripts.engine",
   "scripts.engine.kind",

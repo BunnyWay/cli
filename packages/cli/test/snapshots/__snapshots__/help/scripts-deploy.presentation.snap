@@ -11,6 +11,8 @@ Positionals:
 
 Options:
       --skip-publish  Upload code without publishing                   [boolean]
+  -f, --force         Create the script bunny.jsonc names, with a pull zone,
+                      when it has no id                                [boolean]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]
@@ -26,6 +28,8 @@ Examples:
   bunny scripts deploy dist/index.js        Deploy and publish
   bunny scripts deploy                      Deploy what bunny.jsonc names
   bunny scripts deploy --id 12345           The same file, to another script
+  bunny scripts deploy --force              Create the script bunny.jsonc names,
+                                            then deploy
   bunny scripts deploy dist/index.js        Deploy without publishing
   --skip-publish
   bunny scripts deploy dist/index.js 12345  Deploy to a specific script

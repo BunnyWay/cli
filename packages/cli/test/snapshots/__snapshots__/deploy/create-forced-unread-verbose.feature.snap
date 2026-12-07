@@ -1,0 +1,28 @@
+scenario: deploy/create-forced-unread-verbose
+harness: spawned
+argv: scripts deploy --force --verbose
+declared changes: (none)
+
+exit: 1
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":1}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "name": "my-script",
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 

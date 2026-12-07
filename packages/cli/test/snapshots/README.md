@@ -112,6 +112,7 @@ This is the harness half of what must exist before any command is rewritten. The
 
 - Two things about these commands are known from the recordings (staging, 2026-11-18, and production, 2026-11-23): a script that was never released carries `CurrentReleaseId: -1`, which the fake now sends, and a date arrives without a zone and means UTC. That a date may arrive as the zero date is what the fake's seeded scripts hold, not something recorded: it was not seen. `conformance/README.md` lists what the seeded account holds beyond the recording.
 - An API that cannot be reached at all has no scenario.
+- `deploy --force` creating a script: a `bunny.jsonc` that may not be written, a write that is refused or finds another id after the creation, a second deploy in the same project, and an API that cannot be reached during the creation are held in process (`commands/scripts/deploy.test.ts`), since a scenario is one run in a fresh sandbox and the harness has no skip for root. That what a command prints inside a region an interrupt does not cut reaches the terminal before exit 130 is held by a spawned run of the edge's fixture on a stand-in region (`core/effect/fixture/fixture.test.ts`). **Held by no test**: the real `deploy` under a real signal; a second Ctrl-C, `SIGTERM` and any other end of the process during the creation; how long the runtime waits for an API that never answers (several minutes, measured once).
 
 ## Running
 

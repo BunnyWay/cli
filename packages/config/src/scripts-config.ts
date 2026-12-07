@@ -3,6 +3,7 @@ import {
   getNodeValue,
   type Node,
   type ParseError,
+  parse,
   parseTree,
 } from "jsonc-parser";
 import {
@@ -70,6 +71,8 @@ export type ScriptsConfigDecoded =
 export const SCRIPTS_EXPECTED: Readonly<Record<string, string>> = {
   scripts: "an object",
   "scripts.id": "a positive whole number",
+  "scripts.name": "a non-empty string",
+  "scripts.type": '"standalone" or "middleware"',
   "scripts.main": "a path, as text",
   "scripts.engine": "an object",
   "scripts.engine.kind": '"bunny-deno"',
@@ -204,4 +207,168 @@ export function decodeScriptsConfig(source: string): ScriptsConfigDecoded {
     return { kind: "config", value: parsed.data };
   }
   return { kind: "invalid", of: "section", issues };
+}
+
+const BYTE_ORDER_MARK = 0xfeff;
+
+const isBreak = (character: string | undefined): boolean =>
+  character === "\n" || character === "\r";
+
+/** Where the line that holds `offset` ends, and the break that ends it (none at the end of the text). */
+function lineEnd(text: string, offset: number): { at: number; break: string } {
+  let at = offset;
+  while (at < text.length && !isBreak(text[at])) at += 1;
+  const pair = text[at] === "\r" && text[at + 1] === "\n";
+  return { at, break: pair ? "\r\n" : (text[at] ?? "\n") };
+}
+
+/** The spaces and tabs just before `offset`, back to the start of its line or to something else. */
+function indentationBefore(text: string, offset: number): string {
+  let start = offset;
+  while (start > 0 && (text[start - 1] === " " || text[start - 1] === "\t")) {
+    start -= 1;
+  }
+  return text.slice(start, offset);
+}
+
+/** The spaces and tabs the line that holds `offset` starts with. */
+function lineIndentation(text: string, offset: number): string {
+  let start = offset;
+  while (start > 0 && !isBreak(text[start - 1])) start -= 1;
+  let end = start;
+  while (text[end] === " " || text[end] === "\t") end += 1;
+  return text.slice(start, end);
+}
+
+const hasBreak = (text: string): boolean => /[\r\n]/.test(text);
+
+/** Where `"id": <id>` goes in a section with no `id`, and the text that goes there. One place, one run of characters; nothing else of the file moves. */
+function insertionOf(
+  text: string,
+  section: Node,
+  id: number,
+): { at: number; run: string } {
+  const open = section.offset;
+  const first = section.children?.[0];
+  if (first !== undefined) {
+    if (hasBreak(text.slice(open + 1, first.offset))) {
+      // The first key is on a later line: a line of its own after the brace's, indented as that key. A comment on the brace's line stays there, one above the key stays above it.
+      const end = lineEnd(text, open);
+      const indentation = indentationBefore(text, first.offset);
+      return { at: end.at, run: `${end.break}${indentation}"id": ${id},` };
+    }
+    return { at: first.offset, run: `"id": ${id}, ` };
+  }
+  const close = open + section.length - 1;
+  if (!hasBreak(text.slice(open + 1, close))) {
+    return { at: open + 1, run: `"id": ${id}` };
+  }
+  // Empty over several lines: one level deeper than the brace's line. The level is a tab when that line starts with one, else its own indentation, else two spaces.
+  const end = lineEnd(text, open);
+  const outer = lineIndentation(text, open);
+  const unit = outer.startsWith("\t") ? "\t" : outer === "" ? "  " : outer;
+  return { at: end.at, run: `${end.break}${outer}${unit}"id": ${id}` };
+}
+
+const withoutMark = (source: string): string =>
+  source.charCodeAt(0) === BYTE_ORDER_MARK ? source.slice(1) : source;
+
+/** The file's value as the parser reads it, or nothing when it has none. Only called on a text `decodeScriptsConfig` accepted. */
+function fileValue(source: string): unknown {
+  return parse(withoutMark(source), [], { allowTrailingComma: true });
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** `value` with `scripts.id` left out, as text to compare. */
+function apartFromId(value: unknown): string {
+  if (!isRecord(value) || !isRecord(value.scripts)) {
+    return JSON.stringify(value);
+  }
+  const { id: _id, ...section } = value.scripts;
+  return JSON.stringify({ ...value, scripts: section });
+}
+
+/**
+ * Whether `edited` is `original` with a script's id recorded in it and
+ * nothing else done. The law of `recordScriptId`, as a predicate of its
+ * own so that it can be held against edits that function never makes:
+ *
+ * - `original` decodes to a `scripts` section with no `id`;
+ * - `edited` decodes to a section whose `id` is `id`;
+ * - the whole value of the file is the same apart from `scripts.id`;
+ * - `edited` is `original` with one run of characters inserted, and that
+ *   run is `"id": <id>` with a comma and white space round it and nothing
+ *   else: no comment, no second key.
+ */
+export function isRecordingOf(
+  original: string,
+  edited: string,
+  id: number,
+): boolean {
+  if (!Number.isSafeInteger(id) || id <= 0) return false;
+  try {
+    const before = decodeScriptsConfig(original);
+    if (before.kind !== "config" || before.value.id !== undefined) return false;
+    const after = decodeScriptsConfig(edited);
+    if (after.kind !== "config" || after.value.id !== id) return false;
+    if (apartFromId(fileValue(original)) !== apartFromId(fileValue(edited))) {
+      return false;
+    }
+    const added = edited.length - original.length;
+    if (added <= 0) return false;
+    let prefix = 0;
+    while (prefix < original.length && original[prefix] === edited[prefix]) {
+      prefix += 1;
+    }
+    // One insertion can be read as starting at several places when its first characters repeat what follows it; any reading that is a pure insertion of the right form will do.
+    const form = new RegExp(`^[ \\t\\r\\n]*"id": ${id},?[ \\t\\r\\n]*$`);
+    for (let at = prefix; at >= 0 && at >= prefix - added; at -= 1) {
+      if (
+        edited.slice(at + added) === original.slice(at) &&
+        form.test(edited.slice(at, at + added))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `text` with `"id": <id>` added to its `scripts` section, or nothing when
+ * that cannot be done: the text has no section, the section has an `id`
+ * already, the text does not decode, or the place the id would go is
+ * inside a comment (one that opens on the section's brace line and closes
+ * on a later line).
+ *
+ * One insertion at one place, first in the section; no formatter runs, so
+ * comments, line ends, a byte-order mark and the rest of the file are as
+ * they were. What it answers always satisfies `isRecordingOf`: it checks,
+ * so no caller has to. Never throws.
+ */
+export function recordScriptId(text: string, id: number): string | undefined {
+  try {
+    if (!Number.isSafeInteger(id) || id <= 0) return undefined;
+    const decoded = decodeScriptsConfig(text);
+    if (decoded.kind !== "config" || decoded.value.id !== undefined) {
+      return undefined;
+    }
+    const mark = text.length - withoutMark(text).length;
+    const body = text.slice(mark);
+    const root = parseTree(body, [], { allowTrailingComma: true });
+    const section =
+      root === undefined
+        ? undefined
+        : property(root, "scripts")[0]?.children?.[1];
+    if (section === undefined || section.type !== "object") return undefined;
+    const { at, run } = insertionOf(body, section, id);
+    const edited = `${text.slice(0, mark + at)}${run}${text.slice(mark + at)}`;
+    return isRecordingOf(text, edited, id) ? edited : undefined;
+  } catch {
+    return undefined;
+  }
 }

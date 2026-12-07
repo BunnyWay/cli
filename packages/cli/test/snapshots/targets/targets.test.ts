@@ -238,6 +238,7 @@ describe("target documents (D1)", () => {
       "deployments list",
       "domains list",
       "create",
+      "deploy",
       "init",
       "docs",
     ];
@@ -263,6 +264,9 @@ describe("target documents (D1)", () => {
     expect(checked).toContain("domains-list/http01-zone-json");
     expect(checked).toContain("init/install-flag-json");
     expect(checked).toContain("docs/json");
+    // A deploy that created its script, and one that did not: the key is there for the first alone.
+    expect(checked).toContain("deploy/create-forced-json");
+    expect(checked).toContain("deploy/configured-json");
     expect(checked.length).toBeGreaterThan(20);
   });
 

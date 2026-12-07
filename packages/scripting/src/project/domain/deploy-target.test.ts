@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { Either, Option } from "effect";
-import { scriptIdFrom } from "../../script/domain/script.ts";
 import {
+  CREATABLE_KINDS,
+  type CreatableKind,
+  scriptIdFrom,
+} from "../../script/domain/script.ts";
+import {
+  type ConfiguredName,
+  configuredNameFrom,
+  DEFAULT_CREATED_KIND,
   type DeployTarget,
   deployTarget,
   type MainFile,
@@ -120,22 +127,27 @@ describe("deployTarget", () => {
   const main = Either.getOrThrow(mainFileFrom("dist/index.js"));
   const some = Option.some;
   const none = Option.none;
+  const name = Either.getOrThrow(configuredNameFrom("my-script"));
+  type Configured = {
+    id: Option.Option<typeof id>;
+    name: Option.Option<ConfiguredName>;
+    kind: Option.Option<CreatableKind>;
+    main: Option.Option<MainFile>;
+  };
   const project = (
     withId: boolean,
     withMain: boolean,
-  ): Option.Option<{
-    id: Option.Option<typeof id>;
-    main: Option.Option<MainFile>;
-  }> =>
+    named: Pick<Configured, "name" | "kind"> = { name: none(), kind: none() },
+  ): Option.Option<Configured> =>
     some({
       id: withId ? some(configured) : none(),
+      ...named,
       main: withMain ? some(main) : none(),
     });
-
-  type Configured = {
-    id: Option.Option<typeof id>;
-    main: Option.Option<MainFile>;
-  };
+  const creates = (kind: Option.Option<CreatableKind>) => ({
+    name: some(name),
+    kind,
+  });
   // What is expected of a row, without the configuration a configuration-mode answer carries: the test adds the one that was given.
   type Expected =
     DeployTarget<Configured> extends infer Target
@@ -258,7 +270,106 @@ describe("deployTarget", () => {
         file: { from: "missing" },
       },
     ],
+    [
+      "configuration mode: a name and no id is a script to create, of the kind the model defaults to",
+      {
+        id: none(),
+        file: none(),
+        configuration: project(false, true, creates(none())),
+      },
+      {
+        mode: "configuration",
+        script: { from: "creation", name, kind: "standalone" },
+        file: { from: "main", main },
+      },
+    ],
+    [
+      "configuration mode: the kind written is the kind created, standalone",
+      {
+        id: none(),
+        file: none(),
+        configuration: project(false, true, creates(some("standalone"))),
+      },
+      {
+        mode: "configuration",
+        script: { from: "creation", name, kind: "standalone" },
+        file: { from: "main", main },
+      },
+    ],
+    [
+      "configuration mode: the kind written is the kind created, middleware",
+      {
+        id: none(),
+        file: none(),
+        configuration: project(false, true, creates(some("middleware"))),
+      },
+      {
+        mode: "configuration",
+        script: { from: "creation", name, kind: "middleware" },
+        file: { from: "main", main },
+      },
+    ],
+    [
+      "configuration mode: a name beside an id creates nothing, the id is the script",
+      {
+        id: none(),
+        file: none(),
+        configuration: project(true, true, creates(some("middleware"))),
+      },
+      {
+        mode: "configuration",
+        script: { from: "configuration", id: configured },
+        file: { from: "main", main },
+      },
+    ],
+    [
+      "configuration mode: an id typed beside a name creates nothing, the argument is the script",
+      {
+        id: some(id),
+        file: none(),
+        configuration: project(false, true, creates(none())),
+      },
+      {
+        mode: "configuration",
+        script: { from: "argument", id },
+        file: { from: "main", main },
+      },
+    ],
+    [
+      "configuration mode: a kind and no name names no script",
+      {
+        id: none(),
+        file: some("a.js"),
+        configuration: project(false, false, {
+          name: none(),
+          kind: some("middleware"),
+        }),
+      },
+      {
+        mode: "configuration",
+        script: { from: "missing" },
+        file: { from: "argument", path: "a.js" },
+      },
+    ],
+    [
+      "configuration mode: a script to create, and a typed file",
+      {
+        id: none(),
+        file: some("a.js"),
+        configuration: project(false, true, creates(none())),
+      },
+      {
+        mode: "configuration",
+        script: { from: "creation", name, kind: "standalone" },
+        file: { from: "argument", path: "a.js" },
+      },
+    ],
   ];
+
+  test("the kind created when none is written is one the family creates", () => {
+    expect(DEFAULT_CREATED_KIND).toBe("standalone");
+    expect(CREATABLE_KINDS).toContain(DEFAULT_CREATED_KIND);
+  });
 
   test.each(rows)("%s", (_name, given, expected) => {
     expect(deployTarget(given)).toEqual(
@@ -269,12 +380,49 @@ describe("deployTarget", () => {
   });
 
   test("a configuration is carried as it was given, with whatever else its holder knows of it", () => {
-    const held = { id: none(), main: some(main), path: "bunny.jsonc" };
+    const held = {
+      id: none(),
+      name: none(),
+      kind: none(),
+      main: some(main),
+      path: "bunny.jsonc",
+    };
     const target = deployTarget({
       id: none<typeof id>(),
       file: none(),
       configuration: some(held),
     });
     expect(target.mode === "configuration" && target.configuration).toBe(held);
+  });
+});
+
+describe("configuredNameFrom", () => {
+  test.each([
+    "my-script",
+    "a",
+    "My Script",
+    "  ",
+    'with "quotes"',
+    "é€",
+    "x".repeat(500),
+  ])("%p is a name a script may be created under", (text) => {
+    const made = configuredNameFrom(text);
+    expect(Either.isRight(made) && made.right === text).toBe(true);
+  });
+
+  test("no characters at all is refused", () => {
+    expect(configuredNameFrom("")).toEqual(Either.left("empty"));
+  });
+
+  test.each([
+    0x00, 0x0a, 0x1b, 0x7f, 0x85, 0xad, 0x200b, 0x202e, 0x2028, 0xfeff,
+  ])("a character that is not seen (U+%s) is refused, wherever it is", (point) => {
+    const hidden = String.fromCodePoint(point);
+    expect(isInvisible(hidden)).toBe(true);
+    for (const text of [hidden, `a${hidden}`, `${hidden}a`, `a${hidden}b`]) {
+      expect(configuredNameFrom(text)).toEqual(
+        Either.left("invisible-character"),
+      );
+    }
   });
 });

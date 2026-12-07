@@ -4,8 +4,16 @@ import {
   type ScriptsConfig,
   type ScriptsConfigIssue,
 } from "@bunny.net/config";
-import { ProjectConfig, ProjectFileUnavailable } from "@bunny.net/effect-kit";
 import {
+  ProjectConfig,
+  type ProjectConfigFile,
+  ProjectFileUnavailable,
+} from "@bunny.net/effect-kit";
+import {
+  type ConfiguredName,
+  type ConfiguredNameRefusal,
+  CREATABLE_KINDS,
+  configuredNameFrom,
   isInvisible,
   type MainFile,
   type MainFileRefusal,
@@ -37,6 +45,8 @@ export interface ScriptsProjectFile extends ScriptsConfiguration {
   readonly here: boolean;
   /** The directory `main` is relative to: where the file's name was found. */
   readonly directory: string;
+  /** The file as the service handed it out: what a recording of a new script's id is made on. */
+  readonly file: ProjectConfigFile;
 }
 
 /** The keys of the model that later versions deploy and this one does not. */
@@ -80,6 +90,15 @@ export const MAIN_REFUSED: Record<MainFileRefusal, string> = {
   "trailing-dot-or-space": "a name may not end with a dot or a space",
 };
 
+/** Why a `name` is refused, as a sentence. The schema refuses an empty one first, in its own words; the arm is here so that the two cannot come to disagree in silence. */
+export const nameRefused = (
+  reason: ConfiguredNameRefusal,
+  name: string,
+): string =>
+  reason === "empty"
+    ? "expected a non-empty string"
+    : `holds a character that is not shown (${printableKey(name)})`;
+
 const quoted = (values: ReadonlyArray<string>): string =>
   values.map((value) => JSON.stringify(value)).join(" or ");
 
@@ -120,6 +139,8 @@ export const mainPath = (file: ScriptsProjectFile, main: MainFile): string =>
  * have the last word: what they refuse is an issue, worded as the codec's
  * are. For `id` the schema and the model agree today on what a script id
  * is; the branch is here so that they cannot come to disagree in silence.
+ * The same for `type`: the schema lists the kinds a script is created
+ * with, the model owns that list, and a test holds the two together.
  */
 export const scriptsProjectFrom = (
   section: ScriptsConfig,
@@ -140,7 +161,27 @@ export const scriptsProjectFrom = (
             return Option.none<MainFile>();
           },
         });
-  return issues.length > 0 ? Either.left(issues) : Either.right({ id, main });
+  const name =
+    section.name === undefined
+      ? Option.none<ConfiguredName>()
+      : Either.match(configuredNameFrom(section.name), {
+          onRight: Option.some,
+          onLeft: (reason) => {
+            issues.push(
+              `scripts.name: ${nameRefused(reason, section.name ?? "")}`,
+            );
+            return Option.none<ConfiguredName>();
+          },
+        });
+  const kind = Option.fromNullable(
+    CREATABLE_KINDS.find((creatable) => creatable === section.type),
+  );
+  if (section.type !== undefined && Option.isNone(kind)) {
+    issues.push(`scripts.type: expected ${quoted(CREATABLE_KINDS)}`);
+  }
+  return issues.length > 0
+    ? Either.left(issues)
+    : Either.right({ id, name, kind, main });
 };
 
 /**
@@ -193,6 +234,7 @@ export const readScriptsProject: Effect.Effect<
     from,
     here: directory === from,
     directory,
+    file: found.value,
   });
 });
 

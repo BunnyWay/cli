@@ -813,9 +813,10 @@ bunny scripts deploy
 bunny scripts deploy --id 12345
 ```
 
-| Flag             | Description                    |
-| ---------------- | ------------------------------ |
-| `--skip-publish` | Upload code without publishing |
+| Flag             | Description                                                                |
+| ---------------- | -------------------------------------------------------------------------- |
+| `--skip-publish` | Upload code without publishing                                             |
+| `--force`, `-f`  | Create the script `bunny.jsonc` names, with a pull zone, when it has no id |
 
 A single argument is always the file, so `bunny scripts deploy 12345` looks for a file named `12345`; name a script without a file with `--id`.
 
@@ -838,13 +839,37 @@ A project can say which script it deploys to, and which file, in `bunny.jsonc`:
 | Key                                | Description                                                                                           |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `scripts.id`                       | The Edge Script to deploy to. `bunny scripts list` shows the ids                                      |
+| `scripts.name`                     | The name a script is created under by `deploy --force` when the section has no `id`                   |
+| `scripts.type`                     | The kind of that script: `"standalone"` (when left out) or `"middleware"`                             |
 | `scripts.main`                     | The built file to upload, relative to `bunny.jsonc`, inside the project, with `/` between directories |
 | `scripts.engine.kind`              | The runtime the script is written for: `"bunny-deno"`. Checked; nothing is sent yet                   |
 | `scripts.engine.compatibilityDate` | The date whose runtime behaviour the script expects (`YYYY-MM-DD`). Checked; nothing is sent yet      |
 
-`id`, `main` and `engine` are each optional; an `engine` must say its `kind`. A key the section does not have is refused. `version` is required beside a `scripts` section.
+Every key is optional; an `engine` must say its `kind`. `name` and `type` are used only to create a script: beside an `id` they are checked and nothing more, and changing `name` does not rename the script. A key the section does not have is refused. `version` is required beside a `scripts` section.
 
-**With a `scripts` section, `deploy` is decided by `bunny.jsonc` alone.** The script is `scripts.id` and the file is `scripts.main`, an argument winning over each. Nothing under `.bunny/` is read: a directory linked to another script with `bunny scripts link` is still deployed to `scripts.id`, and `bunny scripts link --id` does not change what `deploy` does. Without `scripts.id` and without an id, the command stops and says so; it does not fall back to the link. A `bunny.jsonc` without a `scripts` section (one that only holds `app` or `sites`) changes nothing: the linked script is deployed and the file is required.
+**With a `scripts` section, `deploy` is decided by `bunny.jsonc` alone.** The script is `scripts.id` and the file is `scripts.main`, an argument winning over each. Nothing under `.bunny/` is read: a directory linked to another script with `bunny scripts link` is still deployed to `scripts.id`, and `bunny scripts link --id` does not change what `deploy` does. Without `scripts.id`, without `scripts.name` and without an id, the command stops and says so; it does not fall back to the link. A `bunny.jsonc` without a `scripts` section (one that only holds `app` or `sites`) changes nothing: the linked script is deployed and the file is required.
+
+**A section with a `name` and no `id` names a script to create.** `bunny scripts deploy --force` (or `-f`) creates it, with a linked pull zone as `bunny scripts create` does, writes its id into that `bunny.jsonc` as the first key of the section, and deploys the code to it:
+
+```jsonc
+{
+  "version": "2026-05-11",
+  "scripts": { "name": "my-script", "main": "dist/index.js" },
+}
+```
+
+```bash
+bunny scripts deploy --force
+# ✓ Created script "my-script" (12345).
+# ✓ Wrote scripts.id to bunny.jsonc. Commit it: without it, deploy --force creates another script.
+```
+
+- Without `--force` nothing is created: the command says what it would create and stops (exit 1). It never asks. `--force` where there is nothing to create changes nothing, and `deploy -f dist/index.js` is `--force` with that file.
+- Before anything is created, the file to upload is read and `bunny.jsonc` is checked: it must be writable and able to take the id. A section whose opening line starts a `/* comment */` that ends on a later line cannot take it, and is refused. An upload that fails after the creation leaves the script, with its id in the file: deploy again, without `--force`.
+- **Commit the file.** A script's name is not unique: `deploy --force` with a `name` and no `id` creates another script and another pull zone every time it runs. Do not put `--force` in a pipeline that starts from a fresh checkout. `bunny scripts create` does not write `bunny.jsonc`: use one or the other, not both, or two scripts are made.
+- Only the id is added: `"id": <id>` as the first key of the section, on a line of its own, or beside the first key when that key is on the section's opening line. Nothing else of the text moves. The file is read and written as UTF-8, so in a file that holds bytes that are not valid UTF-8 (an accent saved in another encoding, say) those bytes are changed as well: each becomes the replacement character.
+- **Press Ctrl-C once and wait.** While the script is created and its id written, the first Ctrl-C waits for both to finish (several minutes if the API never answers: the wait ends when the connection gives up), prints what was created, and exits. A second Ctrl-C, or anything else that ends the process then, can leave a script whose id is written nowhere.
+- When the id could not be written, the error gives it: add `"id": <id>` to the section by hand. When the API's answer was lost (no network, a 5xx), a warning says a script may have been created: check `bunny scripts list` before deploying again. A write the system cuts short can leave the file damaged; the error says to check it.
 
 The other `bunny scripts` commands that take a script (`show`, `stats`, `delete`, `env`, `domains`, `deployments`) still follow the link in `.bunny/`. In a directory that has both, and where they name different scripts, `deploy` and those commands act on different scripts.
 
@@ -863,11 +888,11 @@ A `bunny.jsonc` that cannot be used stops `deploy`, with or without arguments:
 
 For a file that does not parse or cannot be read, the command cannot know whether it holds a `scripts` section, so it stops in every project.
 
-A `bunny.jsonc` is read whoever it belongs to, here or in a directory above: who owns it is not checked. Deploy from directories whose parents you trust.
+A `bunny.jsonc` is read whoever it belongs to, here or in a directory above: who owns it is not checked. With `--force` it can also be written, and a `bunny.jsonc` above the directory you deploy from can then have a script and a pull zone created on your account under the name it chooses, with the file it chooses uploaded. Deploy from directories whose parents you trust.
 
 A `scripts.main` that names a directory, something that is not a file, a file that cannot be read, or a file that is not there, stops the deploy with an error that names the key.
 
-After publishing, the live URL and any custom domains are printed. A pull zone whose hostnames cannot be read gives a warning; when no address could be read at all, the default hostname of the script's first pull zone is printed instead. Under `--output json` the command prints `{ "Id": …, "File": …, "Published": … }` and no address.
+After publishing, the live URL and any custom domains are printed. A pull zone whose hostnames cannot be read gives a warning; when no address could be read at all, the default hostname of the script's first pull zone is printed instead. Under `--output json` the command prints `{ "Id": …, "File": …, "Published": … }` and no address. A deploy that created its script adds `"Created": { "Id", "Name", "Type", "Hostname", "ConfigFile" }`: the name the API answered, the address of the new pull zone (`null` when there is none), and the file the id was written to.
 
 > **Note:** `bunny scripts deploy` works regardless of how the script was created or whether GitHub Actions is configured. The last deployment always wins — whether triggered by a GitHub Action or a manual CLI deploy.
 

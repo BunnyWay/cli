@@ -1,0 +1,9 @@
+scenario: deploy/create-forced-answered-500
+
+--- stdout
+
+--- stderr
+⚠ Script "my-script" may have been created: the API answered 500. Run `bunny scripts list`: if a new script of that name is there, set scripts.id in bunny.jsonc to its id before deploying again.
+✖ Internal error
+
+--- end

@@ -1,0 +1,14 @@
+scenario: deploy/force-in-link-mode
+
+--- stdout
+{
+  "Id": 1001,
+  "File": "dist/index.js",
+  "Published": true
+}
+
+--- stderr
+✓ Code uploaded.
+✓ Deployment published.
+
+--- end

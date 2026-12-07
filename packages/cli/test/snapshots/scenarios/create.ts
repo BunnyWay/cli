@@ -1,5 +1,11 @@
 import { CANCEL } from "../harness/scenario.ts";
-import { atTerminal, fault, LINKED_GAMMA, spawned } from "./helpers.ts";
+import {
+  atTerminal,
+  creation,
+  fault,
+  LINKED_GAMMA,
+  spawned,
+} from "./helpers.ts";
 
 /**
  * A custom domain given at a terminal enters the Bunny DNS lookup: the
@@ -35,12 +41,6 @@ const CREATED = {
 
 /** The zone the fake makes for the first script created: its id follows the script's. */
 const NEW_ZONE = "/pullzone/9002";
-
-const creation = (answer: {
-  status: number;
-  body: unknown;
-  contentType?: string;
-}) => fault({ method: "POST", path: "/compute/script", ...answer });
 
 export const createScenarios = [
   spawned(

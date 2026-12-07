@@ -1,0 +1,23 @@
+scenario: deploy/create-forced-middleware
+
+--- stdout
+{
+  "Id": 9001,
+  "File": "dist/index.js",
+  "Published": true,
+  "Created": {
+    "Id": 9001,
+    "Name": "my-script",
+    "Type": "middleware",
+    "Hostname": "https://my-script-zone.bunny-run.test",
+    "ConfigFile": "bunny.jsonc"
+  }
+}
+
+--- stderr
+✓ Created script "my-script" (9001).
+✓ Wrote scripts.id to bunny.jsonc. Commit it: without it, deploy --force creates another script.
+✓ Code uploaded.
+✓ Deployment published.
+
+--- end

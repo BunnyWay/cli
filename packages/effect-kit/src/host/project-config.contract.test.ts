@@ -24,6 +24,23 @@ const inMemory: Effect.Effect<ProjectConfigSubject> = Effect.sync(() => {
         files.set(path, { unreadable: "EISDIR" });
         return "EISDIR";
       }),
+    remove: (path) => Effect.sync(() => void files.delete(path)),
+    // The code is this adapter's own answer given back to it: in memory the clause holds the plumbing, and the live run holds the system's.
+    refuseWrites: (path) =>
+      Effect.sync(() => {
+        const file = files.get(path);
+        if (file?.text !== undefined) {
+          files.set(path, { text: file.text, unwritable: "EACCES" });
+        }
+        return "EACCES";
+      }),
+    textAt: (path) =>
+      Effect.sync(() => {
+        const file = files.get(path);
+        if (file?.text === undefined) throw new Error(`no text at ${path}`);
+        return file.text;
+      }),
+    refusalsHold: true,
   };
 });
 

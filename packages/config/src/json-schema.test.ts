@@ -13,6 +13,8 @@ test("the scripts section is the strict one: an editor completes and refuses ins
   const schema = JSON.parse(jsonSchemaText());
   expect(Object.keys(schema.properties.scripts.properties)).toEqual([
     "id",
+    "name",
+    "type",
     "main",
     "engine",
   ]);

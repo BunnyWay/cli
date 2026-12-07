@@ -1,16 +1,25 @@
 import { statSync } from "node:fs";
 import { relative, resolve } from "node:path";
+import { decodeScriptsConfig, recordScriptId } from "@bunny.net/config";
 import { Progress } from "@bunny.net/effect-kit";
 import {
+  type CreatableKind,
+  createRecorded,
   deployTarget,
+  type IdIn,
+  prepareRecording,
   publishLatest,
+  type RecordId,
   resolveScript,
+  ScriptCreatedNotRecorded,
+  type ScriptCreationUnread,
   type ScriptId,
+  ScriptIdNotRecordable,
   ScriptRepository,
   scriptIdFrom,
   uploadCode,
 } from "@bunny.net/scripting";
-import { Data, Effect, Option } from "effect";
+import { type Context, Data, Effect, Option } from "effect";
 import { requireLogin } from "@/core/effect/credential.ts";
 import { codeOf, look } from "@/core/effect/host/looked.ts";
 import { Output } from "@/core/effect/output.ts";
@@ -19,6 +28,7 @@ import { InvalidScriptId, scripts } from "./family.ts";
 import { printLiveAt, zonesOf } from "./live-at.ts";
 import {
   mainPath,
+  printableKey,
   readScriptsProject,
   scriptsConfigErrors,
 } from "./project-config.ts";
@@ -40,12 +50,17 @@ const ARG_ID_DESCRIPTION =
   "Edge Script ID (default: scripts.id; no section: the link)";
 const ARG_SKIP_PUBLISH = "skip-publish";
 const ARG_SKIP_PUBLISH_DESCRIPTION = "Upload code without publishing";
+const ARG_FORCE = "force";
+const ARG_FORCE_ALIAS = "f";
+const ARG_FORCE_DESCRIPTION =
+  "Create the script bunny.jsonc names, with a pull zone, when it has no id";
 
 export interface DeployArgs {
   // Optional, so the parser also takes it as a flag, in every spelling a flag has.
   [ARG_FILE]?: TextFlag;
   [ARG_ID]?: number;
   [ARG_SKIP_PUBLISH]?: boolean;
+  [ARG_FORCE]?: boolean;
 }
 
 /** The file to deploy is not there. */
@@ -58,10 +73,10 @@ class DeployFileMissing extends Data.TaggedError("DeployFileMissing")<{
   readonly namedBy: Option.Option<string>;
 }> {}
 
-/** The configuration's `main` is there and is not a file: a directory, or something that is never opened, since a pipe would be waited on for ever. What is typed as the argument is left to the read. */
 /** The system's codes for "nothing has that name". */
 const ABSENT = new Set(["ENOENT", "ENOTDIR"]);
 
+/** The configuration's `main` is there and is not a file: a directory, or something that is never opened, since a pipe would be waited on for ever. What is typed as the argument is left to the read. */
 class ScriptsMainNotAFile extends Data.TaggedError("ScriptsMainNotAFile")<{
   /** The configuration file. */
   readonly path: string;
@@ -89,6 +104,92 @@ class ScriptsIdMissing extends Data.TaggedError("ScriptsIdMissing")<{
   readonly path: string;
 }> {}
 
+/**
+ * The project's configuration names a script to create, and `--force` was
+ * not given. Creating a script and a pull zone is never done on the
+ * command's own word, and never asked: it takes the flag (owner,
+ * 2026-12-02).
+ */
+class ScriptCreationNeedsForce extends Data.TaggedError(
+  "ScriptCreationNeedsForce",
+)<{
+  /** The name, as the configuration has it. */
+  readonly name: string;
+  readonly kind: CreatableKind;
+  /** The configuration file. */
+  readonly path: string;
+}> {}
+
+/**
+ * The API answered the creation with success, in a form that cannot be
+ * read as a script: the port's `ScriptCreationUnread`, with the
+ * configuration file as the person reads it, since that is where the id
+ * goes once the script is found.
+ */
+class DeployCreationUnread extends Data.TaggedError("DeployCreationUnread")<{
+  readonly name: string;
+  /** The configuration file. */
+  readonly path: string;
+}> {}
+
+/** How a script's id is put into a `bunny.jsonc`: the config package's edit, in the model's terms. */
+const recordId: RecordId = (text, id) =>
+  Option.fromNullable(recordScriptId(text, id));
+
+/** The script a `bunny.jsonc` names by id, or none: when it names none, has no section, or does not decode. */
+const idIn: IdIn = (text) => {
+  const decoded = decodeScriptsConfig(text);
+  return decoded.kind === "config" && decoded.value.id !== undefined
+    ? scriptIdFrom(decoded.value.id)
+    : Option.none();
+};
+
+/** What a creation can fail with: the port's own channel, so that a member added there must be sorted here. */
+type CreationFailure = Effect.Effect.Error<
+  ReturnType<Context.Tag.Service<typeof ScriptRepository>["create"]>
+>;
+
+/**
+ * Whether a script may exist after its creation failed this way, and why,
+ * for the person who will have to look: nothing when the failure says
+ * nothing was created.
+ *
+ * Modelled on `stopsTheWait`, with no `default`: a failure added to the
+ * port's channel does not compile until it has an arm.
+ *
+ * - Nothing was sent: no login, no such profile, an input the client
+ *   itself refused.
+ * - Refused: a status from 400 to 499. (A 408 among them: the API is not
+ *   known to answer one.)
+ * - Not known: the API could not be reached, whatever the code, since a
+ *   request cut after it arrived reads the same as one that never left;
+ *   any other status, a 3xx and a 5xx alike; an answer that was a success
+ *   and could not be read.
+ */
+export const creationMayHaveHappened = (
+  failure: CreationFailure | ScriptCreationUnread,
+): Option.Option<string> => {
+  const refused = (status: number) => status >= 400 && status <= 499;
+  switch (failure._tag) {
+    case "NotLoggedIn":
+    case "ProfileNotFound":
+    case "ApiInputRejected":
+      return Option.none();
+    case "ApiRejected":
+    case "ApiGarbled":
+      return refused(failure.status)
+        ? Option.none()
+        : Option.some(`the API answered ${failure.status}`);
+    case "ApiDrift":
+    case "ScriptCreationUnread":
+      return Option.some("the API's answer could not be read");
+    case "ApiUnreachable":
+      return Option.some(
+        `the bunny.net API could not be reached (${failure.code ?? "no answer"})`,
+      );
+  }
+};
+
 /** The project's configuration names no file and none was given. */
 class ScriptsMainMissing extends Data.TaggedError("ScriptsMainMissing")<{
   /** The configuration file. */
@@ -100,6 +201,25 @@ class DeployFileUnreadable extends Data.TaggedError("DeployFileUnreadable")<{
   /** The system's own sentence. */
   readonly reason: string;
 }> {}
+
+/** The script a deploy created, as the document says it. */
+interface DeployCreated {
+  readonly id: ScriptId;
+  /** The name the API answered. */
+  readonly name: string;
+  readonly type: CreatableKind;
+  readonly hostname: string | null;
+  /** The file its id was written to, as the command prints it. */
+  readonly configFile: string;
+}
+
+interface DeployResult {
+  readonly id: ScriptId;
+  readonly file: string;
+  readonly published: boolean;
+  /** Present only when this deploy created the script. */
+  readonly created?: DeployCreated;
+}
 
 /**
  * `scripts deploy`, as a program over the family's services: what the
@@ -133,24 +253,30 @@ export const runDeploy = (
     });
 
     // The mode is the model's to say. Beside a configuration the link is not read: `resolveScript` is not called there.
-    let id: ScriptId;
+    // The script, when it exists already; none when the configuration names one to create, which is done after the file is read.
+    let known: Option.Option<ScriptId>;
     if (target.mode === "link") {
-      id = yield* resolveScript(
-        target.script.from === "argument"
-          ? Option.some(target.script.id)
-          : Option.none(),
+      known = Option.some(
+        yield* resolveScript(
+          target.script.from === "argument"
+            ? Option.some(target.script.id)
+            : Option.none(),
+        ),
       );
     } else {
       const { path, here } = target.configuration;
       if (target.script.from === "missing") {
         return yield* Effect.fail(new ScriptsIdMissing({ path }));
       }
-      id = target.script.id;
+      known =
+        target.script.from === "creation"
+          ? Option.none()
+          : Option.some(target.script.id);
       // Text output shows neither the id nor the file that chose it, and a file further up chooses for every directory below.
       if (!here) {
         yield* output.info(
           target.script.from === "configuration"
-            ? `Using ${path} (script ${id})`
+            ? `Using ${path} (script ${target.script.id})`
             : `Using ${path}`,
         );
       }
@@ -241,7 +367,115 @@ export const runDeploy = (
             }),
         }),
     });
+
+    // A script to create. Everything that can be refused here is refused before the login and before anything exists: the file could be read (above), the id can be recorded, and the flag was given.
+    const creation =
+      target.mode === "configuration" && target.script.from === "creation"
+        ? Option.some({
+            ...target.script,
+            configuration: target.configuration,
+          })
+        : Option.none();
+    const recordable = yield* Effect.transposeMapOption(creation, (wanted) =>
+      Effect.gen(function* () {
+        const { configuration } = wanted;
+        const prepared = yield* prepareRecording(configuration.file, {
+          edit: recordId,
+          idIn,
+        }).pipe(
+          // Worded from its own fields: the path the person reads is put in it here.
+          Effect.mapError(
+            (refused) =>
+              new ScriptIdNotRecordable({
+                ...refused,
+                path: configuration.path,
+              }),
+          ),
+        );
+        if (args[ARG_FORCE] !== true) {
+          return yield* Effect.fail(
+            new ScriptCreationNeedsForce({
+              name: wanted.name,
+              kind: wanted.kind,
+              path: configuration.path,
+            }),
+          );
+        }
+        return { ...wanted, prepared };
+      }),
+    );
     yield* requireLogin;
+
+    let id: ScriptId;
+    let created: Option.Option<DeployCreated> = Option.none();
+    if (Option.isSome(recordable)) {
+      const { name, kind, configuration, prepared } = recordable.value;
+      const progress = yield* Progress;
+      const made = yield* createRecorded(
+        prepared,
+        { name, kind },
+        {
+          // The step is shown over the creation alone: it is gone when a line below is printed.
+          creating: Effect.asVoid(
+            progress.start(`Creating script ${printableKey(name)}...`),
+          ),
+          created: (script) =>
+            output.success(
+              `Created script ${printableKey(script.name)} (${script.id}).`,
+            ),
+          creationFailed: (failure) =>
+            Option.match(creationMayHaveHappened(failure), {
+              onNone: () => Effect.void,
+              onSome: (why) =>
+                output.warn(
+                  `Script ${printableKey(name)} may have been created: ${why}. Run \`bunny scripts list\`: if a new script of that name is there, set scripts.id in ${configuration.path} to its id before deploying again.`,
+                ),
+            }),
+          recorded: () =>
+            output.success(
+              `Wrote scripts.id to ${configuration.path}. Commit it: without it, deploy --force creates another script.`,
+            ),
+          notRecorded: (failure) =>
+            output.warn(
+              `The id of script ${printableKey(failure.name)} (${failure.id}) was not written to ${configuration.path}.`,
+            ),
+        },
+      ).pipe(
+        // Worded from their own fields: the path the person reads is put in them here.
+        Effect.mapError((failure) => {
+          switch (failure._tag) {
+            case "ScriptCreatedNotRecorded":
+              return new ScriptCreatedNotRecorded({
+                ...failure,
+                path: configuration.path,
+              });
+            case "ScriptCreationUnread":
+              return new DeployCreationUnread({
+                name: failure.name,
+                path: configuration.path,
+              });
+            default:
+              return failure;
+          }
+        }),
+      );
+      id = made.script.id;
+      created = Option.some({
+        id: made.script.id,
+        name: made.script.name,
+        type: kind,
+        // As `create`'s document: null when the API answers no zone, the address as sent otherwise.
+        hostname: made.script.pullZones[0]?.hostname ?? null,
+        configFile: configuration.path,
+      });
+    } else {
+      // No script to create means one was resolved above: the model's two answers are the only ones. Said as a defect of this command, not thrown.
+      id = yield* Option.match(known, {
+        onSome: (resolved) => Effect.succeed(resolved),
+        onNone: () =>
+          Effect.dieMessage("deploy: neither a script nor one to create"),
+      });
+    }
 
     yield* Progress.step("Uploading code...")(uploadCode(id, code));
     yield* output.success("Code uploaded.");
@@ -251,7 +485,15 @@ export const runDeploy = (
       yield* Progress.step("Publishing...")(publishLatest(id));
       yield* output.success("Deployment published.");
     }
-    const result = { id, file, published };
+    const result: DeployResult = {
+      id,
+      file,
+      published,
+      ...Option.match(created, {
+        onNone: () => ({}),
+        onSome: (script) => ({ created: script }),
+      }),
+    };
     if (args.output === "json" || !published) return result;
 
     // Where it is live, for a person: the script is read for its pull zones only now, after the publish.
@@ -291,7 +533,52 @@ export const deployErrors = {
   },
   ScriptsIdMissing: (failure: ScriptsIdMissing) => ({
     message: `${failure.path} names no script.`,
-    hint: "Set scripts.id in it, or pass --id. The linked script is not used beside a scripts section.",
+    hint: "Set scripts.id in it, or set scripts.name and pass --force to have the script created, or pass --id. The linked script is not used beside a scripts section.",
+  }),
+  ScriptCreationNeedsForce: (failure: ScriptCreationNeedsForce) => ({
+    message: `${failure.path} names script ${printableKey(failure.name)}, which has no id: deploying would create a new ${failure.kind} script and a pull zone.`,
+    hint: "Pass --force to create them, or set scripts.id to deploy to an existing script.",
+  }),
+  ScriptIdNotRecordable: (failure: ScriptIdNotRecordable) =>
+    failure.reason.kind === "unavailable"
+      ? {
+          message: `${failure.path} cannot be written to (${failure.reason.code}), and the id of the script to create has to be written there. Nothing was created.`,
+          hint: "Make the file writable, or create the script with `bunny scripts create` and set scripts.id by hand.",
+        }
+      : {
+          message: `Could not work out where to add scripts.id in ${failure.path}, so nothing was created.`,
+          hint: 'Put the opening brace of "scripts" on a line with no comment that continues below it, or create the script with `bunny scripts create` and set scripts.id by hand.',
+        },
+  ScriptCreatedNotRecorded: (failure: ScriptCreatedNotRecorded) => {
+    const made = `Created script ${printableKey(failure.name)} (${failure.id})`;
+    const add = `Add "id": ${failure.id} to the scripts section of ${failure.path}, then deploy again. Without it, deploy --force creates another script.`;
+    switch (failure.reason.kind) {
+      case "unavailable":
+        return {
+          message: `${made}, but could not write its id to ${failure.path} (${failure.reason.code}).`,
+          hint: `Check ${failure.path} first: a write that failed midway can leave it damaged. ${add}`,
+        };
+      case "gone":
+        return {
+          message: `${made}, but could not write its id to ${failure.path}: the file is no longer there.`,
+          hint: `Put ${failure.path} back with "id": ${failure.id} in its scripts section, then deploy again. Without it, deploy --force creates another script.`,
+        };
+      case "changed":
+        return {
+          message: `${made}, but could not write its id to ${failure.path}: the file changed during the deploy.`,
+          hint: add,
+        };
+      case "has-id":
+        return {
+          message: `${made}, and ${failure.path} now names script ${failure.reason.found}.`,
+          hint: `Two scripts may exist. Keep the id you want in ${failure.path}; \`bunny scripts delete\` removes the other script; look for its pull zone too.`,
+        };
+    }
+  },
+  // `create`'s own entry for the port's failure speaks of creating again; here the remedy is the id in the file, which is named as the person reads it.
+  DeployCreationUnread: (failure: DeployCreationUnread) => ({
+    message: `bunny.net answered the creation of ${printableKey(failure.name)} with success, in a form this version of the CLI cannot read: the script may exist.`,
+    hint: `Run \`bunny scripts list\`: if a new script of that name is there, set scripts.id in ${failure.path} to its id.`,
   }),
   ScriptsMainMissing: (failure: ScriptsMainMissing) => ({
     message: `${failure.path} names no file to deploy.`,
@@ -316,6 +603,11 @@ export const deployErrors = {
  * argument winning over each, and nothing under `.bunny/` is read. Any
  * other project is deployed from its link, and needs the file.
  *
+ * A section with a `name` and no `id` names a script to create. With
+ * `--force` it is created with a pull zone, its id is written into that
+ * `bunny.jsonc`, and the code is deployed to it; without, nothing is
+ * created and the command says so.
+ *
  * @example
  * ```bash
  * # Deploy and publish
@@ -326,6 +618,9 @@ export const deployErrors = {
  *
  * # The same file, to another script
  * bunny scripts deploy --id 12345
+ *
+ * # Create the script bunny.jsonc names (a name, no id), then deploy
+ * bunny scripts deploy --force
  *
  * # Deploy without publishing
  * bunny scripts deploy dist/index.js --skip-publish
@@ -341,6 +636,10 @@ export const scriptsDeployCommand = scripts.flow<DeployArgs>()({
     ["$0 scripts deploy dist/index.js", "Deploy and publish"],
     ["$0 scripts deploy", "Deploy what bunny.jsonc names"],
     ["$0 scripts deploy --id 12345", "The same file, to another script"],
+    [
+      "$0 scripts deploy --force",
+      "Create the script bunny.jsonc names, then deploy",
+    ],
     [
       "$0 scripts deploy dist/index.js --skip-publish",
       "Deploy without publishing",
@@ -361,6 +660,11 @@ export const scriptsDeployCommand = scripts.flow<DeployArgs>()({
       .option(ARG_SKIP_PUBLISH, {
         type: "boolean",
         describe: ARG_SKIP_PUBLISH_DESCRIPTION,
+      })
+      .option(ARG_FORCE, {
+        alias: ARG_FORCE_ALIAS,
+        type: "boolean",
+        describe: ARG_FORCE_DESCRIPTION,
       }),
 
   run: runDeploy,

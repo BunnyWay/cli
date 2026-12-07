@@ -1,0 +1,47 @@
+scenario: deploy/create-forced-middleware
+harness: spawned
+argv: scripts deploy --force --output json
+declared changes: D29
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":2}
+  POST /compute/script/9001/code
+    body: {"Code":"export default { fetch() {} };\n"}
+  POST /compute/script/9001/publish
+    body: {}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 9001,
+      |     "name": "my-script",
+      |     "type": "middleware",
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 
+json document, keys sorted:
+  {
+    "Created": {
+      "ConfigFile": "bunny.jsonc",
+      "Hostname": "https://my-script-zone.bunny-run.test",
+      "Id": 9001,
+      "Name": "my-script",
+      "Type": "middleware"
+    },
+    "File": "dist/index.js",
+    "Id": 9001,
+    "Published": true
+  }

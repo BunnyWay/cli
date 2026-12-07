@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import {
   type ApiAccess,
   type ApiFailure,
@@ -24,7 +24,7 @@ import {
 import type { EdgeServices } from "@/core/effect/layer.ts";
 import { fromLegacy } from "@/core/effect/legacy.ts";
 import { Output } from "@/core/effect/output.ts";
-import { Prompt } from "@/core/effect/prompt.ts";
+import { Prompt, PromptUnanswered } from "@/core/effect/prompt.ts";
 import { ApiError, UserError } from "@/core/errors.ts";
 import type { GlobalArgs } from "@/core/types.ts";
 
@@ -314,6 +314,8 @@ export const widgetCommands = (
     die: "no" | "bug" | "drift" | "wrapped" | "interrupt";
     hang?: string;
     stuck: boolean;
+    hold?: string;
+    "hold-fails": boolean;
   }>()({
     command: "wizard",
     describe: "Ask for a name, then add the widget.",
@@ -328,7 +330,9 @@ export const widgetCommands = (
           default: "no" as const,
         })
         .option("hang", { type: "string" })
-        .option("stuck", { type: "boolean", default: false }),
+        .option("stuck", { type: "boolean", default: false })
+        .option("hold", { type: "string" })
+        .option("hold-fails", { type: "boolean", default: false }),
     run: (args) =>
       Effect.gen(function* () {
         const output = yield* Output;
@@ -341,6 +345,26 @@ export const widgetCommands = (
               : Effect.sync(() => writeFileSync(marker, "released\n")),
           );
           yield* Effect.never;
+        }
+        if (args.hold !== undefined) {
+          // A region an interrupt does not cut, held until the file named exists: what a command does that must finish what it began. What it prints inside is printed before the signal ends the run; what follows it is not reached.
+          const gate = args.hold;
+          yield* output.info("ready");
+          yield* Effect.uninterruptible(
+            Effect.gen(function* () {
+              yield* Effect.repeat(Effect.sleep("5 millis"), {
+                until: () => existsSync(gate),
+              });
+              yield* output.success("said inside the region");
+              if (args["hold-fails"]) {
+                // Any failure of the flow's table: the one it has.
+                return yield* Effect.fail(
+                  new PromptUnanswered({ operation: "text", message: "held" }),
+                );
+              }
+            }),
+          );
+          yield* output.success("said after the region");
         }
         if (args.die === "bug") {
           yield* Effect.die(new TypeError("a bug in the flow"));

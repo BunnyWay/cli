@@ -35,15 +35,17 @@ const widgetsLayer = Layer.effect(
 
 Host services, as `Context.Tag`s with typed failures. Each has a contract.
 
-| Service            | Does                                                                                                      |
-| ------------------ | --------------------------------------------------------------------------------------------------------- |
-| `ProjectDirectory` | Finds a project root by its manifest; reads, writes and removes files under `.bunny/`, owner-only         |
-| `ProcessRunner`    | Runs a command from an argument array, without the host's credentials, killed if its fiber is interrupted |
-| `Progress`         | Shows a labelled step until its scope closes                                                              |
-| `EnvFile`          | Finds a dotenv file and returns its entries                                                               |
-| `ProjectConfig`    | Finds the nearest `bunny.jsonc` upward and returns its text and its path; says where the search starts    |
+| Service            | Does                                                                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `ProjectDirectory` | Finds a project root by its manifest; reads, writes and removes files under `.bunny/`, owner-only                                  |
+| `ProcessRunner`    | Runs a command from an argument array, without the host's credentials, killed if its fiber is interrupted                          |
+| `Progress`         | Shows a labelled step until its scope closes                                                                                       |
+| `EnvFile`          | Finds a dotenv file and returns its entries                                                                                        |
+| `ProjectConfig`    | Finds the nearest `bunny.jsonc` upward and returns its text and its path; says where the search starts; rewrites the file it found |
 
 `ProjectDirectory.write` fails with `UnsafeProjectPath` when a symbolic link would take the write out of the project, or when the name given is not one file name. `read`, `write` and `remove` fail with `ProjectFileUnavailable` when the system refuses the file: a directory in its place, no permission, or a link to itself. A file where the state directory should be fails a `write` the same way, and is an absence for `read` and `remove`. The failure carries the path, the operation and the system's code, never its message. A file that does not exist is still an absence, not a failure. `ProjectConfig.read` knows no section of the file and parses nothing. The nearest `bunny.jsonc` that is there and cannot be read fails with `ProjectFileUnavailable` and is never passed over for one further up; who the file belongs to is not asked. `directory` is where the search starts. `serialiseEnvEntries` gives the text of a dotenv file; writing it is the job of whoever owns the destination. The live implementations are the host's: this package uses no `Bun` API outside `testing`.
+
+`ProjectConfig.rewrite(file, change)` changes the text of the file a `read` answered: `change` is handed the text as it is now and answers the new text or a refusal. The file is opened once, read and written through that one opening with the length set last, never created, and followed through a link (unlike `ProjectDirectory.write`). `writable(file)` asks the system first. Both take the very object `read` answered: each service remembers the path of what it handed out (`handedOut`, a registry that never reads the object's fields) and a copy or another service's object is a defect. Every failure is a `ProjectFileUnavailable` with `operation: "write"`.
 
 ## `@bunny.net/effect-kit/testing`
 

@@ -328,19 +328,16 @@ const kitRule = (file: SourceFile): ReadonlyArray<string> => {
 const SCHEMA_LIBRARIES = /^(zod|@bunny\.net\/config)(\/|$)/;
 
 /**
- * Zod stops at the command. A family's package and the kit decode with
- * Effect `Schema`; a configuration is decoded by `@bunny.net/config` at the
- * CLI's edge and handed to the package as the package's own values. A
- * type-only import is refused too: a Zod type in a port's signature is the
- * library in the model. Read from the source text with its comments taken
- * out, since transpiling drops a type-only import. What that reading does
- * not see: a dynamic import whose specifier is a template literal or is
- * computed, and an import that follows a `/*` written inside a string on
- * an earlier line, which is taken for a comment's opening.
+ * Every module a file names in an import, a re-export or a require, read
+ * from the source with its comments taken out and not from the transpiled
+ * code: transpiling drops a type-only import. What this reading does not
+ * see, for every rule built on it (the Zod rule, and the edge's rule on
+ * command files): a dynamic import whose specifier is a template literal
+ * or is computed, and an import that follows a `/*` written inside a
+ * string on an earlier line, which is taken for a comment's opening.
  */
-const schemaLibraryRule = (file: SourceFile): ReadonlyArray<string> => {
-  const specifiers = [
-    // The source with its comments taken out, not the transpiled code: transpiling drops a type-only import, which is refused here.
+const specifiersIn = (file: SourceFile): ReadonlyArray<string> =>
+  [
     ...file.source
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "")
@@ -348,6 +345,16 @@ const schemaLibraryRule = (file: SourceFile): ReadonlyArray<string> => {
         /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["']([^"']+)["']/g,
       ),
   ].map((match) => match[1] ?? "");
+
+/**
+ * Zod stops at the command. A family's package and the kit decode with
+ * Effect `Schema`; a configuration is decoded by `@bunny.net/config` at the
+ * CLI's edge and handed to the package as the package's own values. A
+ * type-only import is refused too: a Zod type in a port's signature is the
+ * library in the model. Read from the source text (`specifiersIn`).
+ */
+const schemaLibraryRule = (file: SourceFile): ReadonlyArray<string> => {
+  const specifiers = specifiersIn(file);
   return specifiers
     .filter((module) => SCHEMA_LIBRARIES.test(module))
     .map(
@@ -461,7 +468,7 @@ const scriptingRule = (file: SourceFile): ReadonlyArray<string> => {
   return found;
 };
 
-/** The CLI's edge is every family's: no scripting in it, and no client of the old stack. */
+/** The CLI's edge is every family's: no scripting in it, no command of any family, and no client of the old stack. */
 const edgeRule = (file: SourceFile): ReadonlyArray<string> => {
   const found: string[] = [];
   // Counted on the code, so a test whose strings hold `import(` would be read as one: tests are left out.
@@ -480,6 +487,18 @@ const edgeRule = (file: SourceFile): ReadonlyArray<string> => {
         `${file.path}: core/effect loads ${module} dynamically, so what it takes cannot be read`,
       );
     }
+  }
+  // A command is what the edge serves, never what it is built on: a test of the edge that ran a family's command would bring that family's package in by the back door. Read from the source text, which sees an import of types alone.
+  // This file is left out: the offenders it plants for its rules are strings that name command files, and the source text cannot tell them from imports.
+  const commands = new Set(
+    file.path === `${EDGE}/boundary.test.ts`
+      ? []
+      : specifiersIn(file).filter((module) =>
+          targetOf(file, module)?.startsWith(`${CLI_SRC}/commands/`),
+        ),
+  );
+  for (const module of commands) {
+    found.push(`${file.path}: core/effect imports the command file ${module}`);
   }
   for (const statement of statements(file)) {
     if (!isOldClientPackage(statement.module)) continue;
@@ -1045,7 +1064,7 @@ describe("the tree", () => {
     });
   });
 
-  test("core/effect imports no scripting, no client factory and no clientOptions", () => {
+  test("core/effect imports no scripting, no command file, no client factory and no clientOptions", () => {
     const files = filesUnder(EDGE);
     expect(files.length).toBeGreaterThan(10);
     expect(files.flatMap(edgeRule)).toEqual([]);
@@ -1853,8 +1872,35 @@ describe("edgeRule", () => {
       `export const load = (name: string) => import("@bunny.net/" + name);`,
       "computed specifier",
     ],
+    [
+      `import { runDeploy } from "@/commands/scripts/deploy.ts";\nexport const x = runDeploy;`,
+      "core/effect imports the command file @/commands/scripts/deploy.ts",
+    ],
+    [
+      `import type { DeployArgs } from "@/commands/scripts/deploy.ts";\nexport type X = DeployArgs;`,
+      "core/effect imports the command file",
+    ],
+    [
+      `import { runDeploy } from "../../commands/scripts/deploy.ts";\nexport const x = runDeploy;`,
+      "core/effect imports the command file",
+    ],
+    [
+      `export const load = async () => (await import("@/commands/apps/deploy.ts")).x;`,
+      "core/effect imports the command file",
+    ],
   ])("fails %s", (source, expected) => {
     expect(edgeRule(edge(source)).join("\n")).toContain(expected);
+  });
+
+  test("a command file is refused from a test of the edge too", () => {
+    expect(
+      edgeRule(
+        planted(
+          `${EDGE}/fixture/fixture.test.ts`,
+          `import { runDeploy } from "@/commands/scripts/deploy.ts";\nexport const x = runDeploy;`,
+        ),
+      ).join("\n"),
+    ).toContain("core/effect imports the command file");
   });
 });
 

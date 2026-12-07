@@ -43,6 +43,8 @@ export {
 } from "./schema.ts";
 export {
   decodeScriptsConfig,
+  isRecordingOf,
+  recordScriptId,
   type ScriptsConfigDecoded,
   type ScriptsConfigIssue,
 } from "./scripts-config.ts";

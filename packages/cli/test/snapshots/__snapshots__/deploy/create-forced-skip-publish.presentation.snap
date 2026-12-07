@@ -1,0 +1,10 @@
+scenario: deploy/create-forced-skip-publish
+
+--- stdout
+
+--- stderr
+✓ Created script "my-script" (9001).
+✓ Wrote scripts.id to bunny.jsonc. Commit it: without it, deploy --force creates another script.
+✓ Code uploaded.
+
+--- end

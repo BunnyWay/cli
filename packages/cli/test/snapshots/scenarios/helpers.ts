@@ -91,3 +91,10 @@ export const CATALOGUE = {
   "es-return-json": TEMPLATE,
   "es-simple-middleware": TEMPLATE,
 };
+
+/** The API's answer to the creation of a script, in place of the fake's own. */
+export const creation = (answer: {
+  status: number;
+  body: unknown;
+  contentType?: string;
+}) => fault({ method: "POST", path: "/compute/script", ...answer });

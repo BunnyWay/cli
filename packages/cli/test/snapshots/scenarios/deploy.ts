@@ -1,6 +1,7 @@
 import { IDS } from "@bunny.net/scripting/testing";
 import {
   ALPHA,
+  creation,
   fault,
   GAMMA,
   LINKED_ALPHA,
@@ -17,6 +18,13 @@ const config = (scripts: string, version = '"version": "2026-05-11",') =>
 const CONFIGURED = {
   "bunny.jsonc": config(`{ "id": ${IDS.alpha}, "main": "dist/index.js" }`),
 };
+/** A configuration that names a script to create: a name, no id. `extra` is more keys of the section, each on its line. */
+const named = (extra = "") => ({
+  "bunny.jsonc": config(
+    `{\n    "name": "my-script",${extra}\n    "main": "dist/index.js"\n  }`,
+  ),
+});
+const NAMED = named();
 // A link to another script than the configuration's: beside a configuration it is never read.
 const LINKED_GAMMA_TOO = linkedTo(IDS.gamma, "gamma-bare");
 
@@ -674,6 +682,247 @@ const scenarios = [
     `scripts deploy ${GAMMA}`,
     "One positional is the file, also beside a configuration: it is not there, and the hint names `--id`.",
     { files: { ...BUILD, ...CONFIGURED } },
+  ),
+  spawned(
+    "deploy/create-needs-force",
+    "scripts deploy",
+    "A `name` and no `id` is a script to create, and creating takes `--force`: without it nothing is created and nothing written. The link, which names a script, is not used.",
+    { files: { ...BUILD, ...LINKED_ALPHA, ...NAMED } },
+  ),
+  spawned(
+    "deploy/create-needs-force-json",
+    "scripts deploy --output json",
+    "The same under JSON.",
+    { files: { ...BUILD, ...NAMED } },
+  ),
+  spawned(
+    "deploy/create-no-force-flag",
+    "scripts deploy --no-force",
+    "`--no-force` is the flag not given.",
+    { files: { ...BUILD, ...NAMED } },
+  ),
+  spawned(
+    "deploy/create-forced",
+    "scripts deploy --force",
+    "With `--force` the script is created with a pull zone, its id is written first in the section of `bunny.jsonc` (the file after the run shows it), and the code is deployed to it.",
+    { files: { ...BUILD, ...NAMED } },
+  ),
+  spawned(
+    "deploy/create-forced-json",
+    "scripts deploy --force --output json",
+    "The document gains `Created`: the id, the name the API answered, the kind, the address and the file the id was written to. The lines about the creation are on stderr.",
+    { files: { ...BUILD, ...NAMED } },
+  ),
+  spawned(
+    "deploy/create-forced-short-flag",
+    "scripts deploy -f dist/other.js",
+    "`-f` is `--force`, and what follows it is still the file: a file that is not `scripts.main` is the one deployed.",
+    {
+      files: {
+        ...BUILD,
+        ...NAMED,
+        "dist/other.js": "export default { fetch() { return 1; } };\n",
+      },
+    },
+  ),
+  spawned(
+    "deploy/create-forced-middleware",
+    "scripts deploy --force --output json",
+    "`scripts.type` is the kind created.",
+    { files: { ...BUILD, ...named('\n    "type": "middleware",') } },
+  ),
+  spawned(
+    "deploy/create-forced-above",
+    "scripts deploy --force",
+    "From a directory below, the file above is the one the id is written to, named as it reads from there.",
+    { files: { ...BUILD, ...NAMED, "src/deep/keep": "" }, cwd: "src/deep" },
+  ),
+  spawned(
+    "deploy/create-forced-above-json",
+    "scripts deploy --force --output json",
+    "The same under JSON: `ConfigFile` is the path as it is printed.",
+    { files: { ...BUILD, ...NAMED, "src/deep/keep": "" }, cwd: "src/deep" },
+  ),
+  spawned(
+    "deploy/create-forced-skip-publish",
+    "scripts deploy --force --skip-publish",
+    "Created, recorded and uploaded, not published: no address is printed, as for any unpublished deploy.",
+    { files: { ...BUILD, ...NAMED } },
+  ),
+  spawned(
+    "deploy/create-forced-verbose",
+    "scripts deploy --force --verbose --output json",
+    "Under `--verbose` the requests of the creation are traced, and nothing of the key is.",
+    { files: { ...BUILD, ...NAMED } },
+  ),
+  spawned(
+    "deploy/create-forced-main-missing",
+    "scripts deploy --force",
+    "Order of checks: the file to deploy is asked for before anything is created.",
+    { files: { ...NAMED } },
+  ),
+  spawned(
+    "deploy/create-forced-logged-out",
+    "scripts deploy --force",
+    "Order of checks: the login, after the flag and before the creation.",
+    { files: { ...BUILD, ...NAMED }, auth: "none" },
+  ),
+  spawned(
+    "deploy/create-needs-force-logged-out",
+    "scripts deploy",
+    "Order of checks: the flag is asked for before the login.",
+    { files: { ...BUILD, ...NAMED }, auth: "none" },
+  ),
+  spawned(
+    "deploy/create-forced-comment-in-the-way",
+    "scripts deploy --force",
+    "A comment that opens on the section's line and closes below it leaves no place the id can be put: refused before anything is created.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc":
+          '{\n  "version": "2026-05-11",\n  "scripts": { /* opens\n  closes */\n    "name": "my-script",\n    "main": "dist/index.js"\n  }\n}\n',
+      },
+    },
+  ),
+  spawned(
+    "deploy/create-forced-answered-500",
+    "scripts deploy --force",
+    "The API answers the creation with a 500: whether a script exists is not known, and a warning says so before the failure. Nothing is written.",
+    {
+      files: { ...BUILD, ...NAMED },
+      api: creation({ status: 500, body: { Message: "Internal error" } }),
+    },
+  ),
+  spawned(
+    "deploy/create-forced-answered-500-json",
+    "scripts deploy --force --output json",
+    "The same under JSON: the warning is on stderr, the error document is the API's failure.",
+    {
+      files: { ...BUILD, ...NAMED },
+      api: creation({ status: 500, body: { Message: "Internal error" } }),
+    },
+  ),
+  spawned(
+    "deploy/create-forced-answered-400",
+    "scripts deploy --force",
+    "The API refuses the creation: nothing was created, and no warning says otherwise.",
+    {
+      files: { ...BUILD, ...NAMED },
+      api: creation({
+        status: 400,
+        body: { ErrorKey: "script.invalid", Field: "Name", Message: "No" },
+      }),
+    },
+  ),
+  spawned(
+    "deploy/create-forced-unread",
+    "scripts deploy --force",
+    "The API answers the creation with success in a form that cannot be read: the script may exist, and the words are `deploy`'s own.",
+    {
+      files: { ...BUILD, ...NAMED },
+      api: creation({ status: 201, body: {} }),
+    },
+  ),
+  spawned(
+    "deploy/create-forced-unread-json",
+    "scripts deploy --force --output json",
+    "The same under JSON: the document says the script may exist and where its id goes.",
+    {
+      files: { ...BUILD, ...NAMED },
+      api: creation({ status: 201, body: {} }),
+    },
+  ),
+  spawned(
+    "deploy/create-forced-unread-verbose",
+    "scripts deploy --force --verbose",
+    "The same under `--verbose`.",
+    {
+      files: { ...BUILD, ...NAMED },
+      api: creation({ status: 201, body: {} }),
+    },
+  ),
+  spawned(
+    "deploy/create-forced-upload-refused",
+    "scripts deploy --force",
+    "The upload fails after the creation: the id is in the file by then (the file after the run shows it), so the next deploy goes to the same script.",
+    {
+      files: { ...BUILD, ...NAMED },
+      api: fault({
+        method: "POST",
+        path: /\/code$/,
+        status: 500,
+        body: { Message: "Internal error" },
+      }),
+    },
+  ),
+  spawned(
+    "deploy/name-and-id-forced",
+    "scripts deploy --force --output json",
+    "A `name` beside an `id`: the id is the script, nothing is created, and `--force` changes nothing.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(
+          `{ "id": ${IDS.alpha}, "name": "my-script", "type": "middleware", "main": "dist/index.js" }`,
+        ),
+      },
+    },
+  ),
+  spawned(
+    "deploy/name-with-id-flag",
+    `scripts deploy --id ${GAMMA} --force --output json`,
+    "An id typed beside a `name`: the argument is the script, nothing is created and nothing written.",
+    { files: { ...BUILD, ...NAMED } },
+  ),
+  spawned(
+    "deploy/force-in-link-mode",
+    "scripts deploy dist/index.js --force --output json",
+    "`--force` in a project with no configuration changes nothing.",
+    { files: { ...BUILD, ...LINKED_ALPHA } },
+  ),
+  spawned(
+    "deploy/type-invalid",
+    "scripts deploy --force",
+    "A `type` that is neither kind is an issue of the configuration.",
+    { files: { ...BUILD, ...named('\n    "type": "dns",') } },
+  ),
+  spawned(
+    "deploy/name-empty",
+    "scripts deploy --force",
+    "An empty `name` is an issue of the configuration.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config('{ "name": "", "main": "dist/index.js" }'),
+      },
+    },
+  ),
+  spawned(
+    "deploy/name-and-type-invalid-beside-id",
+    "scripts deploy --force",
+    "`name` and `type` are checked beside an `id` too, though they are not used there: two issues, and nothing is deployed.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(
+          `{ "id": ${IDS.alpha}, "name": "", "type": "dns", "main": "dist/index.js" }`,
+        ),
+      },
+    },
+  ),
+  spawned(
+    "deploy/name-invisible",
+    "scripts deploy --force --output json",
+    "A `name` with a character that is not shown is an issue, the character written as its code point.",
+    {
+      files: {
+        ...BUILD,
+        "bunny.jsonc": config(
+          '{ "name": "my\\u202escript", "main": "dist/index.js" }',
+        ),
+      },
+    },
   ),
 ];
 

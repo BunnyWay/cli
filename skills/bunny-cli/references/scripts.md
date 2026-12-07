@@ -6,7 +6,7 @@ All Edge Script commands live under `bunny scripts`. Most accept an optional `SC
 2. `.bunny/script.json` manifest (written by `bunny scripts link`, `bunny scripts create`, or `bunny scripts init --deploy`)
 3. Interactive prompt (suppressed in `--output json` mode — pass an ID or link the directory in CI)
 
-`bunny scripts deploy` is the exception: when the nearest `bunny.jsonc` (working directory, then upward) has a `scripts` section, the script is `scripts.id` and the file `scripts.main`, an argument winning over each, and `.bunny/script.json` is not read. `bunny scripts deploy` with no argument then deploys what the file names; `bunny scripts deploy --id <id>` deploys `scripts.main` to another script. A single positional is always the file. An invalid or unreadable `bunny.jsonc` fails the deploy.
+`bunny scripts deploy` is the exception: when the nearest `bunny.jsonc` (working directory, then upward) has a `scripts` section, the script is `scripts.id` and the file `scripts.main`, an argument winning over each, and `.bunny/script.json` is not read. `bunny scripts deploy` with no argument then deploys what the file names; `bunny scripts deploy --id <id>` deploys `scripts.main` to another script. A single positional is always the file. An invalid or unreadable `bunny.jsonc` fails the deploy. A section with `scripts.name` and no `scripts.id` names a script to create: `bunny scripts deploy --force` creates it with a pull zone (`scripts.type`: `standalone` by default, or `middleware`), writes `"id"` into that `bunny.jsonc`, and deploys to it; without `--force` it stops with exit 1 and creates nothing. A deploy that created its script adds `Created` (`Id`, `Name`, `Type`, `Hostname`, `ConfigFile`) to `Id`, `File`, `Published` under `--output json`. `deploy --force` never prompts. Run it once and commit the file: every `deploy --force` without the id creates another script, so never put `--force` in CI. If stderr says a script "may have been created" (the API's answer was lost: no network, a 5xx, an answer that could not be read), do not run `deploy --force` again: the JSON document then holds only the failure, and a retry creates a second script and pull zone. Run `bunny scripts list`, and if a new script of that name is there, write its id as `scripts.id` first.
 
 Under `--output json` every key of a command's document is PascalCase. An error keeps the CLI's lower-case keys: `{ "error", "hint", "status", "field", "validationErrors" }` (all but the first only when they apply).
 
@@ -93,9 +93,10 @@ bunny scripts deploy dist/index.js --skip-publish     # upload without publishin
 bunny scripts deploy dist/index.js 12345              # target a specific script
 ```
 
-| Flag             | Description                    |
-| ---------------- | ------------------------------ |
-| `--skip-publish` | Upload code without publishing |
+| Flag             | Description                                                                |
+| ---------------- | -------------------------------------------------------------------------- |
+| `--skip-publish` | Upload code without publishing                                             |
+| `--force`, `-f`  | Create the script `bunny.jsonc` names, with a pull zone, when it has no id |
 
 After publishing, the live URL and any custom domains are printed. The last deployment always wins, whether triggered by GitHub Actions or a manual CLI deploy.
 

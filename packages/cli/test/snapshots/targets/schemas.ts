@@ -160,6 +160,26 @@ export const createDocument = z
   })
   .strict();
 
+// `deploy`'s document. Not one of the redefined documents: it has no target, and is held to this schema by the test of every migrated document.
+export const deployDocument = z
+  .object({
+    Id: z.number().int(),
+    File: z.string(),
+    Published: z.boolean(),
+    // Present only when the deploy created the script: what was created and the file its id was written to.
+    Created: z
+      .object({
+        Id: z.number().int(),
+        Name: z.string(),
+        Type: creatableType,
+        Hostname: z.string().nullable(),
+        ConfigFile: z.string(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
 export const initDocument = z
   .object({
     Directory: z.string(),
@@ -189,6 +209,7 @@ export const DOCUMENTS = {
   "deployments list": deploymentsListDocument,
   "domains list": domainsListDocument,
   create: createDocument,
+  deploy: deployDocument,
   init: initDocument,
   docs: docsDocument,
 } as const;

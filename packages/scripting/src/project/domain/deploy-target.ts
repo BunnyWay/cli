@@ -1,5 +1,5 @@
 import { Brand, Either, Option } from "effect";
-import type { ScriptId } from "../../script/domain/script.ts";
+import type { CreatableKind, ScriptId } from "../../script/domain/script.ts";
 import { isInvisible } from "./invisible.ts";
 
 /** A path to the built file, as a project's configuration may name it: relative, inside the project, the same on every machine. */
@@ -52,9 +52,41 @@ export const mainFileFrom = (
   return Either.right(MainFile(text));
 };
 
+/**
+ * The name a project's configuration gives the script to create when it
+ * names none by id. A value of the configuration, like `MainFile`: it is
+ * not the name of the script an `id` names, and nothing compares the two.
+ */
+export type ConfiguredName = string & Brand.Brand<"ConfiguredName">;
+const ConfiguredName = Brand.nominal<ConfiguredName>();
+
+/** Why a configuration's `name` is not one a script may be created under. A reason, not a sentence. */
+export type ConfiguredNameRefusal = "empty" | "invisible-character";
+
+/**
+ * The name to create a script under, or why it may not be one. Refused: no
+ * characters at all, and a character that is not seen (`isInvisible`),
+ * since the name is printed and sent. What else a name may hold, its
+ * length included, is the API's to say.
+ */
+export const configuredNameFrom = (
+  text: string,
+): Either.Either<ConfiguredName, ConfiguredNameRefusal> => {
+  if (text === "") return Either.left("empty");
+  if ([...text].some(isInvisible)) return Either.left("invisible-character");
+  return Either.right(ConfiguredName(text));
+};
+
+/** The kind of script a configuration creates when it does not say. */
+export const DEFAULT_CREATED_KIND: CreatableKind = "standalone";
+
 /** What a project's configuration says about its script, in the model's own values. */
 export interface ScriptsConfiguration {
   readonly id: Option.Option<ScriptId>;
+  /** The name a script is created under when there is no `id`. */
+  readonly name: Option.Option<ConfiguredName>;
+  /** The kind of that script, as written: none when the configuration does not say. */
+  readonly kind: Option.Option<CreatableKind>;
   readonly main: Option.Option<MainFile>;
 }
 
@@ -71,7 +103,10 @@ export interface ScriptsConfiguration {
  * - `configuration`: the project has one, carried here as it was given, so
  *   that a caller that knows more of it (where its file is) has that too.
  *   Nothing of the link is read: a script named by neither the argument nor
- *   the configuration is missing.
+ *   the configuration is missing, unless the configuration names one to
+ *   create (`creation`: no id anywhere, and a `name`). **Only `deploy`
+ *   acts on `creation`**: a command that resolves a script to read or
+ *   change it treats it as missing.
  */
 export type DeployTarget<Configuration extends ScriptsConfiguration> =
   | {
@@ -89,6 +124,11 @@ export type DeployTarget<Configuration extends ScriptsConfiguration> =
       readonly script:
         | { readonly from: "argument"; readonly id: ScriptId }
         | { readonly from: "configuration"; readonly id: ScriptId }
+        | {
+            readonly from: "creation";
+            readonly name: ConfiguredName;
+            readonly kind: CreatableKind;
+          }
         | { readonly from: "missing" };
       readonly file:
         | { readonly from: "argument"; readonly path: string }
@@ -130,7 +170,19 @@ export const deployTarget = <
         onNone: () =>
           Option.match(configuration.id, {
             onSome: (id) => ({ from: "configuration", id }) as const,
-            onNone: () => missing,
+            onNone: () =>
+              Option.match(configuration.name, {
+                onSome: (name) =>
+                  ({
+                    from: "creation",
+                    name,
+                    kind: Option.getOrElse(
+                      configuration.kind,
+                      () => DEFAULT_CREATED_KIND,
+                    ),
+                  }) as const,
+                onNone: () => missing,
+              }),
           }),
       }),
       file: Option.getOrElse(typed, () =>

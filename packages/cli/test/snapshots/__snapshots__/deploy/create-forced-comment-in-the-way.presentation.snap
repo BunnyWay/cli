@@ -1,0 +1,9 @@
+scenario: deploy/create-forced-comment-in-the-way
+
+--- stdout
+
+--- stderr
+✖ Could not work out where to add scripts.id in bunny.jsonc, so nothing was created.
+Put the opening brace of "scripts" on a line with no comment that continues below it, or create the script with `bunny scripts create` and set scripts.id by hand.
+
+--- end

@@ -1,0 +1,8 @@
+scenario: deploy/name-invisible
+
+--- stdout
+{"error":"bunny.jsonc is not a valid scripts configuration (1 issue).","hint":"- scripts.name: holds a character that is not shown (\"my\\u{202e}script\")"}
+
+--- stderr
+
+--- end

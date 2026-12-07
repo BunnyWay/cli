@@ -38,6 +38,10 @@ export {
   scriptingLayer,
 } from "./live.ts";
 export {
+  type ConfiguredName,
+  type ConfiguredNameRefusal,
+  configuredNameFrom,
+  DEFAULT_CREATED_KIND,
   type DeployTarget,
   deployTarget,
   type MainFile,
@@ -91,6 +95,16 @@ export {
   rememberKindAt,
   resolveScript,
 } from "./project/usecases/project-link.ts";
+export {
+  createRecorded,
+  type IdIn,
+  prepareRecording,
+  type Recordable,
+  type RecordId,
+  type RecordingSaid,
+  ScriptCreatedNotRecorded,
+  ScriptIdNotRecordable,
+} from "./project/usecases/record-created-script.ts";
 export {
   chooseManager,
   fetchTemplate,

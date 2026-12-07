@@ -5,6 +5,7 @@ export {
   type EnvFileService,
   serialiseEnvEntries,
 } from "./host/env-file.ts";
+export { type HandedOut, handedOut } from "./host/handed-out.ts";
 export {
   type ProcessArguments,
   ProcessNotStarted,

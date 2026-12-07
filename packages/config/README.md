@@ -46,21 +46,23 @@ The `$schema` property enables editor autocompletion and validation.
 
 Zod schemas define the config structure. Types are inferred from schemas (single source of truth).
 
-| Schema                  | Type              | Description                                            |
-| ----------------------- | ----------------- | ------------------------------------------------------ |
-| `BunnyConfigSchema`     | `BunnyConfig`     | The whole file; `app`, `sites`, `scripts` all optional |
-| `AppConfigSchema`       | `AppConfig`       | The `app` block: name, scaling, regions, containers    |
-| `SiteConfigSchema`      | `SiteConfig`      | The `sites` block: `name`, `dir`, `build`              |
-| `ScriptsConfigSchema`   | `ScriptsConfig`   | The `scripts` block, strict: `id`, `main`, `engine`    |
-| `BunnyAppConfigSchema`  | `BunnyAppConfig`  | `BunnyConfigSchema` narrowed to require an `app` block |
-| `ContainerConfigSchema` | `ContainerConfig` | Container: image, env, probes, etc.                    |
-| `EndpointConfigSchema`  | `EndpointConfig`  | CDN or Anycast endpoint                                |
-| `VolumeConfigSchema`    | `VolumeConfig`    | Persistent volume mount                                |
-| `ProbeConfigSchema`     | `ProbeConfig`     | Health check probe (http/tcp/grpc)                     |
+| Schema                  | Type              | Description                                                         |
+| ----------------------- | ----------------- | ------------------------------------------------------------------- |
+| `BunnyConfigSchema`     | `BunnyConfig`     | The whole file; `app`, `sites`, `scripts` all optional              |
+| `AppConfigSchema`       | `AppConfig`       | The `app` block: name, scaling, regions, containers                 |
+| `SiteConfigSchema`      | `SiteConfig`      | The `sites` block: `name`, `dir`, `build`                           |
+| `ScriptsConfigSchema`   | `ScriptsConfig`   | The `scripts` block, strict: `id`, `name`, `type`, `main`, `engine` |
+| `BunnyAppConfigSchema`  | `BunnyAppConfig`  | `BunnyConfigSchema` narrowed to require an `app` block              |
+| `ContainerConfigSchema` | `ContainerConfig` | Container: image, env, probes, etc.                                 |
+| `EndpointConfigSchema`  | `EndpointConfig`  | CDN or Anycast endpoint                                             |
+| `VolumeConfigSchema`    | `VolumeConfig`    | Persistent volume mount                                             |
+| `ProbeConfigSchema`     | `ProbeConfig`     | Health check probe (http/tcp/grpc)                                  |
 
 `BunnyConfigSchema` is the permissive root. It carries a `scripts` block without judging it, so the apps and sites commands keep the block when they save and cannot fail on it. `BunnyConfigDocumentSchema` is the root with the strict `scripts` block, and the generated JSON Schema is built from that one (`jsonSchemaText()`; a test compares it with `generated/schema.json`). `BunnyAppConfigSchema` is the root with `app` required, used by the apps commands and the API conversion functions.
 
 `decodeScriptsConfig(text)` reads the `scripts` block from the file's text: `none` when the file has no such block (nothing else of the file is judged then), the typed block, or a list of issues. An issue is a code, a path and what was expected, never a sentence that quotes the file; the caller words it. A file that does not parse whole is refused; `scripts`, `version` or a key inside the block written twice is an issue; and `version` must be one of `KNOWN_VERSIONS`.
+
+`recordScriptId(text, id)` answers the text with `"id": <id>` added as the first key of its `scripts` block, or nothing when that cannot be done (no block, an `id` already there, a text that does not decode, or a `/* comment */` that opens on the block's first line and closes below it). It makes one insertion and runs no formatter: comments, indentation, line ends and a byte-order mark stay as they are. `isRecordingOf(original, edited, id)` is its law as a predicate: the same file, that id, and one inserted run that is the id and nothing else. `recordScriptId` only answers a text that satisfies it. `scripts.name` and `scripts.type` are what `bunny scripts deploy --force` creates a script with when the block has no `id`.
 
 ```typescript
 import { BunnyConfigSchema, type BunnyConfig } from "@bunny.net/config";

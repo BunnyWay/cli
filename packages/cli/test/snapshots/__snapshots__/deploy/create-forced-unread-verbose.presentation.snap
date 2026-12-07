@@ -1,0 +1,20 @@
+scenario: deploy/create-forced-unread-verbose
+
+--- stdout
+
+--- stderr
+[debug] Configuration: bunny.jsonc
+[debug] API key loaded from BUNNYNET_API_KEY
+[debug] → POST <API>/compute/script
+[debug] → Body: {
+  "Name": "my-script",
+  "ScriptType": 1,
+  "CreateLinkedPullZone": true
+}
+[debug] ← 201 Created
+[debug] ← Body: {}
+⚠ Script "my-script" may have been created: the API's answer could not be read. Run `bunny scripts list`: if a new script of that name is there, set scripts.id in bunny.jsonc to its id before deploying again.
+✖ bunny.net answered the creation of "my-script" with success, in a form this version of the CLI cannot read: the script may exist.
+Run `bunny scripts list`: if a new script of that name is there, set scripts.id in bunny.jsonc to its id.
+
+--- end

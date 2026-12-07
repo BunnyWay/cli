@@ -1,5 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { PROJECT_CONFIG_FILE } from "@bunny.net/effect-kit";
 import {
@@ -8,7 +21,7 @@ import {
   runContract,
   runEffect,
 } from "@bunny.net/effect-kit/testing";
-import { Effect, Either, Option, type Scope } from "effect";
+import { Effect, Either, Exit, Option, type Scope } from "effect";
 import { temporaryDirectory } from "@/core/effect/testing/temporary-directory.ts";
 import { liveProjectConfig } from "./project-config.ts";
 
@@ -35,6 +48,14 @@ const onDisk: Effect.Effect<ProjectConfigSubject, never, Scope.Scope> =
           mkdirSync(path, { recursive: true });
           return "EISDIR";
         }),
+      remove: (path) => Effect.sync(() => rmSync(path)),
+      refuseWrites: (path) =>
+        Effect.sync(() => {
+          chmodSync(path, 0o444);
+          return "EACCES";
+        }),
+      textAt: (path) => Effect.sync(() => readFileSync(path, "utf8")),
+      refusalsHold: ME !== 0,
     };
   });
 
@@ -150,6 +171,333 @@ describe("liveProjectConfig: what is there and cannot be read", () => {
         symlinkSync(join(elsewhere, "real.jsonc"), path);
         const found = yield* liveProjectConfig({ cwd: () => project }).read();
         expect(found).toEqual(Option.some({ text: "{}", path }));
+      }),
+    ));
+});
+
+// Nothing is answered for the system here but, where a row says so, how many bytes one write takes.
+describe("liveProjectConfig: rewrite, on the system's own files", () => {
+  const keep = (text: string) => Either.right(text);
+  /** A project whose `bunny.jsonc` is whatever `plant` makes it. */
+  const project = (
+    plant: (file: string, root: string) => void,
+    host: Parameters<typeof liveProjectConfig>[0] = {},
+  ) =>
+    Effect.gen(function* () {
+      const root = yield* temporaryDirectory("project-config-rewrite");
+      const file = join(root, PROJECT_CONFIG_FILE);
+      plant(file, root);
+      const config = liveProjectConfig({ cwd: () => root, ...host });
+      return { root, file, config };
+    });
+  const read = (config: ReturnType<typeof liveProjectConfig>) =>
+    Effect.map(config.read(), Option.getOrThrow);
+  const failed = <A, E>(effect: Effect.Effect<A, E>) => Effect.flip(effect);
+
+  test("through a link: what it leads to is rewritten, the link stays a link, and the mode and the other name of the file are kept", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { root, file, config } = yield* project((file, root) => {
+          writeFileSync(join(root, "real.jsonc"), "before");
+          chmodSync(join(root, "real.jsonc"), 0o640);
+          linkSync(join(root, "real.jsonc"), join(root, "other-name.jsonc"));
+          symlinkSync(join(root, "real.jsonc"), file);
+        });
+        const real = join(root, "real.jsonc");
+        const before = statSync(real);
+        yield* config.rewrite(yield* read(config), (text) =>
+          keep(`${text}, then after`),
+        );
+        expect(readFileSync(real, "utf8")).toBe("before, then after");
+        expect(lstatSync(file).isSymbolicLink()).toBe(true);
+        const after = statSync(real);
+        expect(after.ino).toBe(before.ino);
+        expect(after.mode).toBe(before.mode);
+        expect(after.nlink).toBe(2);
+        expect(readFileSync(join(root, "other-name.jsonc"), "utf8")).toBe(
+          "before, then after",
+        );
+      }),
+    ));
+
+  // What has the name once it was read, and the code the rewrite then gives. The file is read first, then replaced.
+  const replaced: ReadonlyArray<
+    readonly [string, string, (file: string, root: string) => void]
+  > = [
+    ["a directory", "EISDIR", (file) => mkdirSync(file)],
+    [
+      "a link to a directory",
+      "EISDIR",
+      (file, root) => symlinkSync(root, file),
+    ],
+    [
+      "a link that leads nowhere: nothing is made where it leads",
+      "ENOENT",
+      (file, root) => symlinkSync(join(root, "absent"), file),
+    ],
+    ["a link to itself", "ELOOP", (file) => symlinkSync(file, file)],
+    [
+      "a named pipe: refused at once, never waited on",
+      "EINVAL",
+      (file) => {
+        const made = Bun.spawnSync(["mkfifo", file]);
+        if (made.exitCode !== 0) throw new Error("mkfifo failed");
+      },
+    ],
+    ["a link to a device", "EINVAL", (file) => symlinkSync("/dev/null", file)],
+  ];
+  for (const [name, code, replace] of replaced) {
+    test(`the name now holds ${name}`, () =>
+      scoped(
+        Effect.gen(function* () {
+          const { root, file, config } = yield* project((file) =>
+            writeFileSync(file, "kept"),
+          );
+          const handed = yield* read(config);
+          unlinkSync(file);
+          replace(file, root);
+          const called: string[] = [];
+          const change = (text: string) => {
+            called.push(text);
+            return keep("written");
+          };
+          const expected = {
+            _tag: "ProjectFileUnavailable",
+            path: file,
+            operation: "write",
+            code,
+          };
+          expect(yield* failed(config.rewrite(handed, change))).toMatchObject(
+            expected,
+          );
+          expect(yield* failed(config.writable(handed))).toMatchObject(
+            expected,
+          );
+          expect(called).toEqual([]);
+          expect(
+            lstatSync(join(root, "absent"), { throwIfNoEntry: false }),
+          ).toBeUndefined();
+        }),
+      ));
+  }
+
+  test("the name is pointed at another file while the text is being changed: the file that was read is the one written, and the other is untouched", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { root, file, config } = yield* project((file, root) => {
+          writeFileSync(join(root, "first.jsonc"), "first");
+          writeFileSync(join(root, "second.jsonc"), "second");
+          symlinkSync(join(root, "first.jsonc"), file);
+        });
+        yield* config.rewrite(yield* read(config), (text) => {
+          unlinkSync(file);
+          symlinkSync(join(root, "second.jsonc"), file);
+          return keep(`${text}, rewritten`);
+        });
+        expect(readFileSync(join(root, "first.jsonc"), "utf8")).toBe(
+          "first, rewritten",
+        );
+        expect(readFileSync(join(root, "second.jsonc"), "utf8")).toBe("second");
+      }),
+    ));
+
+  test("the file is replaced by another of the same name while the text is being changed: said as gone, and the replacement is untouched", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { root, file, config } = yield* project((file) =>
+          writeFileSync(file, "old"),
+        );
+        const failure = yield* failed(
+          config.rewrite(yield* read(config), (text) => {
+            // As an editor saves: a new file, moved over the name.
+            writeFileSync(join(root, "saved"), "the editor's");
+            renameSync(join(root, "saved"), file);
+            return keep(`${text}, rewritten`);
+          }),
+        );
+        expect(failure).toMatchObject({
+          _tag: "ProjectFileUnavailable",
+          path: file,
+          operation: "write",
+          code: "ENOENT",
+        });
+        expect(readFileSync(file, "utf8")).toBe("the editor's");
+      }),
+    ));
+
+  test("a system that takes one byte at a time is asked until it has taken them all", () =>
+    scoped(
+      Effect.gen(function* () {
+        const calls: number[] = [];
+        const { file, config } = yield* project(
+          (file) => writeFileSync(file, "é€ short"),
+          {
+            write: (descriptor, bytes, offset, _length, position) => {
+              calls.push(position);
+              return writeSync(descriptor, bytes, offset, 1, position);
+            },
+          },
+        );
+        const text = "é€ and a longer text, written a byte at a time ü";
+        yield* config.rewrite(yield* read(config), () => keep(text));
+        expect(readFileSync(file, "utf8")).toBe(text);
+        expect(calls.length).toBe(Buffer.byteLength(text, "utf8"));
+        // Each call at the place the last one ended: never appended, never from the start again.
+        expect(calls).toEqual(calls.map((_position, index) => index));
+      }),
+    ));
+
+  test("a write the system cuts short: the failure has its code, and the file is at no moment shorter, whole up to where the new text departs from the old", () =>
+    scoped(
+      Effect.gen(function* () {
+        const old = `{ "scripts": { "name": "a", "main": "dist/index.js" } }`;
+        const inserted = `"id": 12345, `;
+        const at = old.indexOf(`"name"`);
+        const next = `${old.slice(0, at)}${inserted}${old.slice(at)}`;
+        // The disk is full once the insertion is half written.
+        const stopAfter = at + 6;
+        const { file, config } = yield* project(
+          (file) => writeFileSync(file, old),
+          {
+            write: (descriptor, bytes, offset, length, position) => {
+              if (position >= stopAfter) {
+                throw Object.assign(new Error("full"), { code: "ENOSPC" });
+              }
+              return writeSync(
+                descriptor,
+                bytes,
+                offset,
+                Math.min(length, stopAfter - position),
+                position,
+              );
+            },
+          },
+        );
+        const failure = yield* failed(
+          config.rewrite(yield* read(config), () => keep(next)),
+        );
+        expect(failure).toMatchObject({
+          _tag: "ProjectFileUnavailable",
+          path: file,
+          operation: "write",
+          code: "ENOSPC",
+        });
+        const left = readFileSync(file, "utf8");
+        expect(left.length).toBe(old.length);
+        expect(left.slice(0, at)).toBe(old.slice(0, at));
+        // From the insertion point, what was written is the new text's, and the rest is the old text.
+        expect(left.slice(at, stopAfter)).toBe(next.slice(at, stopAfter));
+        expect(left.slice(stopAfter)).toBe(old.slice(stopAfter));
+      }),
+    ));
+
+  test("a write that fails with no code of the system's is a failure all the same, said as unknown, and never a defect", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { file, config } = yield* project(
+          (file) => writeFileSync(file, "kept"),
+          {
+            write: () => {
+              throw new Error("no code on this one");
+            },
+          },
+        );
+        expect(
+          yield* failed(config.rewrite(yield* read(config), () => keep("x"))),
+        ).toMatchObject({
+          _tag: "ProjectFileUnavailable",
+          path: file,
+          operation: "write",
+          code: "UNKNOWN",
+        });
+      }),
+    ));
+
+  test("a write that answers something that is not a count is a failure, not a file padded to length", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { file, config } = yield* project(
+          (file) => writeFileSync(file, "kept"),
+          { write: () => Number.NaN },
+        );
+        expect(
+          yield* failed(config.rewrite(yield* read(config), () => keep("xy"))),
+        ).toMatchObject({ operation: "write", code: "EIO" });
+        expect(readFileSync(file, "utf8")).toBe("kept");
+      }),
+    ));
+
+  test("a write that takes nothing is a failure, not a wait", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { file, config } = yield* project(
+          (file) => writeFileSync(file, "kept"),
+          { write: () => 0 },
+        );
+        expect(
+          yield* failed(config.rewrite(yield* read(config), () => keep("x"))),
+        ).toMatchObject({ operation: "write", code: "EIO" });
+        expect(readFileSync(file, "utf8")).toBe("kept");
+      }),
+    ));
+
+  test("a change that throws is its caller's defect, not a failure of the file, and the file is as it was", () =>
+    scoped(
+      Effect.gen(function* () {
+        const { file, config } = yield* project((file) =>
+          writeFileSync(file, "kept"),
+        );
+        const exit = yield* Effect.exit(
+          config.rewrite(yield* read(config), () => {
+            throw new Error("a defect of the caller");
+          }),
+        );
+        expect(Exit.isFailure(exit) && exit.cause._tag).toBe("Die");
+        expect(readFileSync(file, "utf8")).toBe("kept");
+        // The file can be rewritten again.
+        yield* config.rewrite(yield* read(config), () => keep("again"));
+        expect(readFileSync(file, "utf8")).toBe("again");
+      }),
+    ));
+
+  test.skipIf(ME === 0)(
+    "a file that may be written and not read is not writable: a rewrite opens it for both",
+    () =>
+      scoped(
+        Effect.gen(function* () {
+          const { file, config } = yield* project((file) =>
+            writeFileSync(file, "kept"),
+          );
+          const handed = yield* read(config);
+          chmodSync(file, 0o200);
+          const expected = { operation: "write", code: "EACCES" };
+          expect(yield* failed(config.writable(handed))).toMatchObject(
+            expected,
+          );
+          expect(
+            yield* failed(config.rewrite(handed, () => keep("x"))),
+          ).toMatchObject(expected);
+        }),
+      ),
+  );
+
+  test("the text is as the file stores it: a byte-order mark is handed to the change and written back", () =>
+    scoped(
+      Effect.gen(function* () {
+        const mark = String.fromCodePoint(0xfeff);
+        const { file, config } = yield* project((file) =>
+          writeFileSync(file, `${mark}{}`),
+        );
+        const seen: string[] = [];
+        yield* config.rewrite(yield* read(config), (text) => {
+          seen.push(text);
+          return keep(`${text} `);
+        });
+        expect(seen).toEqual([`${mark}{}`]);
+        expect(readFileSync(file).subarray(0, 3)).toEqual(
+          Buffer.from([0xef, 0xbb, 0xbf]),
+        );
+        expect(readFileSync(file, "utf8")).toBe(`${mark}{} `);
       }),
     ));
 });
