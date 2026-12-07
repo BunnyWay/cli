@@ -85,6 +85,7 @@
       "version": "0.2.1",
       "dependencies": {
         "@bunny.net/openapi-client": "workspace:*",
+        "jsonc-parser": "^3.3.1",
         "zod": "^4.6.6",
       },
     },

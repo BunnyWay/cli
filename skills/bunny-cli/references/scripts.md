@@ -6,6 +6,8 @@ All Edge Script commands live under `bunny scripts`. Most accept an optional `SC
 2. `.bunny/script.json` manifest (written by `bunny scripts link`, `bunny scripts create`, or `bunny scripts init --deploy`)
 3. Interactive prompt (suppressed in `--output json` mode — pass an ID or link the directory in CI)
 
+`bunny scripts deploy` is the exception: when the nearest `bunny.jsonc` (working directory, then upward) has a `scripts` section, the script is `scripts.id` and the file `scripts.main`, an argument winning over each, and `.bunny/script.json` is not read. `bunny scripts deploy` with no argument then deploys what the file names; `bunny scripts deploy --id <id>` deploys `scripts.main` to another script. A single positional is always the file. An invalid or unreadable `bunny.jsonc` fails the deploy.
+
 Under `--output json` every key of a command's document is PascalCase. An error keeps the CLI's lower-case keys: `{ "error", "hint", "status", "field", "validationErrors" }` (all but the first only when they apply).
 
 When the script is chosen via the interactive prompt, these commands (`show`, `stats`, `env`, `deployments`) offer to link the directory to it. Pass `--link` to link without the prompt, or `--no-link` to skip it.

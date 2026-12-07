@@ -97,6 +97,22 @@ export const ALLOWED_PATHS: ReadonlyArray<string> = [
   ".gitignore",
   // The owner excluded Bunny's own Effect clients from the release age on 2026-11-16; `reviewer/security.md` holds what a further change must answer.
   "bunfig.toml",
+  // The `scripts` section of `bunny.jsonc` (owner, 2026-12-01: by file, never the directory, so that what `bunny apps` sends cannot change unseen). These are the section's own files and stay.
+  "packages/config/src/scripts-config.ts",
+  "packages/config/src/scripts-config.test.ts",
+  "packages/config/src/json-schema.ts",
+  "packages/config/src/json-schema.test.ts",
+  "packages/config/scripts/generate-schema.ts",
+  "packages/config/generated/schema.json",
+  "packages/config/package.json",
+  "packages/config/README.md",
+  // For the change that adds the section only. To be removed once that change is in the base this check compares with (`main` in CI): if they are removed sooner, each of these files fails rule 1 on the branch that changed it. They are the root schema and the package's entry, which hold the apps schemas too; the two apps files that keep the section on save and on pull; the root README's line on what the file holds.
+  "packages/config/src/schema.ts",
+  "packages/config/src/index.ts",
+  "packages/cli/src/commands/apps/config.test.ts",
+  "packages/cli/src/commands/apps/pull.ts",
+  "packages/cli/src/commands/apps/pull.test.ts",
+  "README.md",
 ];
 
 const RULE_NAMES: Record<Violation["rule"], string> = {
