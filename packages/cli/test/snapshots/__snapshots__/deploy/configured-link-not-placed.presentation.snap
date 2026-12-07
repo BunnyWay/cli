@@ -1,0 +1,13 @@
+scenario: deploy/configured-link-not-placed
+
+--- stdout
+  http://plain.example.org
+  https://shop.example.com
+
+--- stderr
+⚠ Could not add scripts.id to bunny.jsonc: a comment is where it would go. Add "id": 1001 to the scripts section by hand; .bunny/script.json is used until then.
+✓ Code uploaded.
+✓ Deployment published.
+ℹ Live at: https://alpha-zone.b-cdn.test
+
+--- end

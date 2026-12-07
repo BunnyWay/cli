@@ -1,0 +1,30 @@
+scenario: show/config-broken-id-typed
+
+--- stdout
+ Key                Value                          
+ ID                 1002                           
+ Name               beta-middleware                
+ Type               Middleware                     
+ Default Hostname   https://beta-default.b-cdn.test
+ System Hostname    https://beta-system.bunny.test 
+ Current Release    —                              
+ Last Modified      Jan 01, 2026 19:04             
+ Monthly Requests   12                             
+ Monthly CPU Time   3ms                            
+ Monthly Cost       $0.50                          
+
+Linked Pull Zones:
+ ID     Name          Hostname                      
+ 2002   beta-zone-a   https://beta-zone-a.b-cdn.test
+ 2003   beta-zone-b   https://beta-zone-b.b-cdn.test
+
+Hostnames:
+ Hostname                         Type     SSL   Force SSL
+ https://beta-zone-a.b-cdn.test   System   Yes   No       
+ https://http01.example.net       Custom   Yes   No       
+ https://beta-zone-b.b-cdn.test   System   Yes   No       
+ https://custom.example.net       Custom   Yes   Yes      
+
+--- stderr
+
+--- end

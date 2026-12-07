@@ -1,0 +1,8 @@
+scenario: delete/config-broken-id-typed
+
+--- stdout
+
+--- stderr
+✓ Edge Script "alpha-standalone" (1001) deleted.
+
+--- end

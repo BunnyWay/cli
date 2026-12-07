@@ -1,0 +1,17 @@
+scenario: deployments-list/config
+
+--- stdout
+
+ ID     Status       Author       Released             Published         
+ 3004   ○ Archived   Dana Draft   Mar 03, 2026 20:00   —                 
+ 3003   ● Live       Lee Live     Mar 03, 2026 15:30   Mar 03, 2026 15:45
+ 3001   ○ Archived                Mar 01, 2026 00:00   —                 
+
+  http://plain.example.org
+  https://shop.example.com
+
+--- stderr
+ℹ Deployments for alpha-standalone:
+ℹ Live at: https://alpha-zone.b-cdn.test
+
+--- end

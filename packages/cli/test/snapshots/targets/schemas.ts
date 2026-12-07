@@ -180,6 +180,82 @@ export const deployDocument = z
   })
   .strict();
 
+// `delete`'s document. Not one of the redefined documents: it has no target. Under JSON nothing is printed beside it, so it says what became of the project's files. `ConfigFile` and `IdRemoved` are there together, only when the file named the script that was deleted; `LinkFile` and `LinkRemoved` together, only when the link beside it named the script or could not be read. A `false` has its reason beside it and a `true` has none. The document of a project with no `scripts` section is the two keys it always was, and nothing is ever `null`.
+const systemCode = z.string().regex(/^(E[A-Z0-9]{1,31}|UNKNOWN)$/);
+const aboutTheFile = z.union([
+  z.object({}).strict(),
+  z.object({ ConfigFile: z.string(), IdRemoved: z.literal(true) }).strict(),
+  z
+    .object({
+      ConfigFile: z.string(),
+      IdRemoved: z.literal(false),
+      IdNotRemoved: z.literal("held"),
+    })
+    .strict(),
+  z
+    .object({
+      ConfigFile: z.string(),
+      IdRemoved: z.literal(false),
+      IdNotRemoved: z.literal("write-failed"),
+      IdNotRemovedCode: systemCode,
+    })
+    .strict(),
+]);
+const aboutTheLink = z.union([
+  z.object({}).strict(),
+  z.object({ LinkFile: z.string(), LinkRemoved: z.literal(true) }).strict(),
+  z
+    .object({
+      LinkFile: z.string(),
+      LinkRemoved: z.literal(false),
+      LinkNotRemoved: z.enum(["not-removed", "not-read"]),
+      LinkNotRemovedReason: z.union([
+        systemCode,
+        z.enum(["link", "directory-link", "not-file", "too-long"]),
+      ]),
+    })
+    .strict(),
+]);
+const FILE_KEYS = [
+  "ConfigFile",
+  "IdRemoved",
+  "IdNotRemoved",
+  "IdNotRemovedCode",
+];
+const LINK_KEYS = [
+  "LinkFile",
+  "LinkRemoved",
+  "LinkNotRemoved",
+  "LinkNotRemovedReason",
+];
+const only = (document: Record<string, unknown>, keys: ReadonlyArray<string>) =>
+  Object.fromEntries(
+    Object.entries(document).filter(([key]) => keys.includes(key)),
+  );
+export const deleteDocument = z
+  .object({ Id: z.number().int(), Deleted: z.literal(true) })
+  .passthrough()
+  .superRefine((document, context) => {
+    const known = ["Id", "Deleted", ...FILE_KEYS, ...LINK_KEYS];
+    for (const key of Object.keys(document)) {
+      if (!known.includes(key)) {
+        context.addIssue({ code: "custom", message: `unknown key ${key}` });
+      }
+    }
+    for (const [part, keys] of [
+      [aboutTheFile, FILE_KEYS],
+      [aboutTheLink, LINK_KEYS],
+    ] as const) {
+      const parsed = part.safeParse(only(document, keys));
+      if (!parsed.success) {
+        context.addIssue({
+          code: "custom",
+          message: `the keys ${keys.join(", ")} do not come as one of their shapes`,
+        });
+      }
+    }
+  });
+
 export const initDocument = z
   .object({
     Directory: z.string(),
@@ -210,6 +286,7 @@ export const DOCUMENTS = {
   "domains list": domainsListDocument,
   create: createDocument,
   deploy: deployDocument,
+  delete: deleteDocument,
   init: initDocument,
   docs: docsDocument,
 } as const;

@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { Progress, ProjectDirectory } from "@bunny.net/effect-kit";
+import {
+  Progress,
+  ProjectConfig,
+  ProjectDirectory,
+} from "@bunny.net/effect-kit";
 import { ApiDrift, ApiGarbled, ApiRejected } from "@bunny.net/effect-kit/api";
 import {
   effectTest,
   MemoryFiles,
+  memoryProjectConfig,
   memoryProjectDirectory,
   recordingProgress,
 } from "@bunny.net/effect-kit/testing";
@@ -125,6 +130,10 @@ const world = (options: Options = {}) => {
     Layer.succeed(
       ProjectDirectory,
       memoryProjectDirectory(new MemoryFiles("/work/project")),
+    ),
+    Layer.succeed(
+      ProjectConfig,
+      memoryProjectConfig(new Map(), "/work/project"),
     ),
     Layer.succeed(Progress, progress.progress),
     Layer.succeed(Output, captured.output),

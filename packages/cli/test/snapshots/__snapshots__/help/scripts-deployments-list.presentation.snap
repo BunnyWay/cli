@@ -6,11 +6,12 @@ bunny scripts deployments list [id]
 List deployments for an Edge Script.
 
 Positionals:
-  id  Edge Script ID (uses linked script if omitted)                    [number]
+  id  Edge Script ID (default: scripts.id of bunny.jsonc, else the linked
+      script)                                                           [number]
 
 Options:
-      --link   Link the directory to the picked script (use --no-link to skip
-               the prompt)                                             [boolean]
+      --link   Remember the picked script: as scripts.id when bunny.jsonc has a
+               scripts section, else as a link (--no-link: do not ask) [boolean]
       --limit  Show at most this many deployments, newest first         [number]
 
 Global Options:
@@ -24,7 +25,8 @@ Global Options:
       --version  Show version number                                   [boolean]
 
 Examples:
-  bunny scripts deployments list            List deployments for linked script
+  bunny scripts deployments list            List deployments for the project's
+                                            script
   bunny scripts deployments list 12345      List by script ID
   bunny scripts deployments list --limit    The ten most recent
   10

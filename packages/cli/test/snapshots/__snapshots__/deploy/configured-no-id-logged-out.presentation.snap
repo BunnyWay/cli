@@ -4,6 +4,6 @@ scenario: deploy/configured-no-id-logged-out
 
 --- stderr
 ✖ bunny.jsonc names no script.
-Set scripts.id in it, or set scripts.name and pass --force to have the script created, or pass --id. The linked script is not used beside a scripts section.
+Set scripts.id in it, or set scripts.name and pass --force to have the script created, or pass --id. A link is read only from the directory of that file.
 
 --- end

@@ -272,7 +272,7 @@ export const projectConfigContract = defineContract<ProjectConfigSubject>(
         });
       }),
 
-    "an object no read answered is a defect, for writable and for rewrite, and nothing is written":
+    "an object no read answered is a defect, for writable, for rewrite and for directoryOf, and nothing is written":
       (s) =>
         Effect.gen(function* () {
           const path = s.join(s.nested, PROJECT_CONFIG_FILE);
@@ -284,10 +284,21 @@ export const projectConfigContract = defineContract<ProjectConfigSubject>(
             s.config.rewrite(copy, () => keep("written")),
           );
           const asked = yield* Effect.exit(s.config.writable(copy));
+          const where = yield* Effect.exit(s.config.directoryOf(copy));
+          expect(Exit.isFailure(where) && where.cause._tag).toBe("Die");
           expect(Exit.isFailure(rewritten) && Exit.isFailure(asked)).toBe(true);
           expect(Exit.isFailure(rewritten) && rewritten.cause._tag).toBe("Die");
           expect(Exit.isFailure(asked) && asked.cause._tag).toBe("Die");
           expect(yield* s.textAt(path)).toBe("kept");
+        }),
+
+    "directoryOf is the directory the file was found in, from the working directory and from below it":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plant(s.join(s.root, PROJECT_CONFIG_FILE), "above");
+          expect(yield* s.config.directoryOf(yield* found(s))).toBe(s.root);
+          yield* s.plant(s.join(s.nested, PROJECT_CONFIG_FILE), "here");
+          expect(yield* s.config.directoryOf(yield* found(s))).toBe(s.nested);
         }),
 
     "after an attempt to change a handed-out object's path, rewrite goes to the path that was read":

@@ -1,0 +1,19 @@
+scenario: show/config-not-placed
+
+--- stdout
+ Key                Value             
+ ID                 1003              
+ Name               gamma-bare        
+ Type               Standalone        
+ Default Hostname                     
+ System Hostname                      
+ Current Release    —                 
+ Last Modified      Dec 31, 2025 15:59
+ Monthly Requests   0                 
+ Monthly CPU Time   0ms               
+ Monthly Cost       $0.00             
+
+--- stderr
+⚠ Could not add scripts.id to bunny.jsonc: a comment is where it would go. Add "id": 1003 to the scripts section by hand; .bunny/script.json is used until then.
+
+--- end

@@ -13,7 +13,6 @@ import {
   linkedScriptId,
   linkFileFor,
   linkFileForKind,
-  NoLinkedScript,
   SCRIPT_LINK_FILE,
 } from "../domain/link.ts";
 import { type FetchedProject, spent } from "../domain/scaffold.ts";
@@ -40,29 +39,6 @@ export const linkFileText: Effect.Effect<
   const { root } = yield* directory.locate(SCRIPT_LINK_FILE);
   return yield* directory.read(root, SCRIPT_LINK_FILE);
 });
-
-/**
- * Which script a command means: the id it was given, else the one the
- * directory is linked to.
- */
-export const resolveScript = (
-  given: Option.Option<ScriptId>,
-): Effect.Effect<
-  ScriptId,
-  NoLinkedScript | ProjectFileUnavailable,
-  ProjectDirectory
-> =>
-  Option.match(given, {
-    onSome: Effect.succeed,
-    onNone: () =>
-      Effect.flatMap(
-        linkedScript,
-        Option.match({
-          onSome: Effect.succeed,
-          onNone: () => Effect.fail(new NoLinkedScript()),
-        }),
-      ),
-  });
 
 /**
  * Link the project to a script: the project that already has a link file,

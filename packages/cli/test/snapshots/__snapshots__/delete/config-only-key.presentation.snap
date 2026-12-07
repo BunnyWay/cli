@@ -1,0 +1,13 @@
+scenario: delete/config-only-key
+
+--- stdout
+{
+  "Id": 1003,
+  "Deleted": true,
+  "ConfigFile": "bunny.jsonc",
+  "IdRemoved": true
+}
+
+--- stderr
+
+--- end

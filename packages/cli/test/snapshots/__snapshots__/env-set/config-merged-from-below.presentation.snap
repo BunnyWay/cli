@@ -1,0 +1,10 @@
+scenario: env-set/config-merged-from-below
+
+--- stdout
+
+--- stderr
+ℹ Using ../../bunny.jsonc
+✓ Wrote scripts.id 1003 to ../../bunny.jsonc and removed ../../.bunny/script.json. Commit ../../bunny.jsonc.
+✓ Variable "NEW_NAME" set to "hello".
+
+--- end

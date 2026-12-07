@@ -1,0 +1,8 @@
+scenario: deployments-list/config-id-typed
+
+--- stdout
+
+--- stderr
+ℹ No deployments found for this script.
+
+--- end

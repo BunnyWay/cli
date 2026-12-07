@@ -30,6 +30,7 @@ import {
   ReleaseRepository,
   ScriptCode,
   ScriptCreationUnread,
+  ScriptLinkUnusable,
   ScriptRepository,
 } from "@bunny.net/scripting";
 import { PullZoneHostnames } from "@bunny.net/scripting/pullzone";
@@ -89,6 +90,8 @@ interface World {
   readonly link?: string;
   /** Any look at `.bunny/` is a defect. */
   readonly linkMustNotBeRead?: boolean;
+  /** The system's code for refusing to read the link file. */
+  readonly linkUnreadable?: string;
   readonly loggedIn?: boolean;
   /** A file typed as the argument, relative to the project: handed over whole, since a typed file is resolved against the process's own directory. */
   readonly typed?: string;
@@ -175,6 +178,7 @@ const run = (
         throw new Error("the link was looked at");
       },
       read: never,
+      readPlain: never,
       write: never,
       remove: never,
     };
@@ -206,7 +210,14 @@ const run = (
       ),
       Layer.succeed(
         ProjectDirectory,
-        world.linkMustNotBeRead ? untouchable : memoryProjectDirectory(files),
+        world.linkMustNotBeRead
+          ? untouchable
+          : memoryProjectDirectory(
+              files,
+              world.linkUnreadable === undefined
+                ? {}
+                : { read: world.linkUnreadable },
+            ),
       ),
       Layer.succeed(ScriptRepository, { ...repository, create }),
       Layer.succeed(PullZoneHostnames, memoryPullZones(store).hostnames),
@@ -277,6 +288,8 @@ const run = (
       /** The configuration's text now. */
       configuration: () =>
         configurations.get(join(project, "bunny.jsonc"))?.text,
+      /** The link file's text now. */
+      link: () => files.read(`${from}/.bunny/script.json`)?.content,
     };
   });
 
@@ -350,7 +363,7 @@ describe("a project with a configuration", () => {
       }),
     ));
 
-  test("the link is never looked at, whatever it holds", () =>
+  test("beside a section that names a script the link is never looked at, whatever it holds", () =>
     scoped(
       Effect.gen(function* () {
         const { outcome, uploads } = yield* run({
@@ -373,18 +386,133 @@ describe("a project with a configuration", () => {
     expect(String(died)).toContain("the link was looked at");
   });
 
-  test("no scripts.id and no id: the link, which names a script, is not used", () =>
+  test("no scripts.id, no link and no id: the failure names the file, with deploy's own hint", () =>
     scoped(
       Effect.gen(function* () {
         const { outcome, uploads } = yield* run({
           configuration: `{ ${VERSION}, "scripts": { "main": "dist/index.js" } }`,
-          link: JSON.stringify({ id: IDS.alpha }),
         });
         expect(failed(outcome)).toMatchObject({
           _tag: "ScriptsIdMissing",
           path: "bunny.jsonc",
+          argument: "deploy",
         });
         expect(uploads).toEqual([]);
+      }),
+    ));
+
+  test("no scripts.id and a link beside the file: its id is written into the file, the link removed, and the code goes to that script", () =>
+    scoped(
+      Effect.gen(function* () {
+        const ran = yield* run({
+          configuration: `{ ${VERSION}, "scripts": { "main": "dist/index.js" } }`,
+          link: JSON.stringify({ id: IDS.alpha }),
+        });
+        expect(Either.isRight(ran.outcome)).toBe(true);
+        expect(ran.uploads.map((upload) => upload.script)).toEqual([IDS.alpha]);
+        expect(ran.configuration()).toBe(
+          `{ ${VERSION}, "scripts": { "id": ${IDS.alpha}, "main": "dist/index.js" } }`,
+        );
+        expect(ran.link()).toBeUndefined();
+        expect(ran.stderr[0]).toBe(
+          `success: Wrote scripts.id ${IDS.alpha} to bunny.jsonc and removed .bunny/script.json. Commit bunny.jsonc.`,
+        );
+        expect(ran.creations).toEqual([]);
+      }),
+    ));
+
+  test("a name, no id, and a link beside the file: the linked script is deployed to without --force, and nothing is created", () =>
+    scoped(
+      Effect.gen(function* () {
+        const ran = yield* run({
+          configuration: `{ ${VERSION}, "scripts": { "name": "my-script", "main": "dist/index.js" } }`,
+          link: JSON.stringify({ id: IDS.alpha }),
+        });
+        expect(Either.isRight(ran.outcome)).toBe(true);
+        expect(ran.uploads.map((upload) => upload.script)).toEqual([IDS.alpha]);
+        expect(ran.creations).toEqual([]);
+        expect(ran.link()).toBeUndefined();
+      }),
+    ));
+
+  test("a link beside the file that the system will not read stops the deploy, with --force too: nothing is created past a link that was not read", () =>
+    scoped(
+      Effect.gen(function* () {
+        const named = `{ ${VERSION}, "scripts": { "name": "my-script", "main": "dist/index.js" } }`;
+        const ran = yield* run(
+          {
+            configuration: named,
+            link: JSON.stringify({ id: IDS.alpha }),
+            linkUnreadable: "EACCES",
+          },
+          { force: true },
+        );
+        expect(failed(ran.outcome)).toEqual(
+          new ScriptLinkUnusable({
+            link: ".bunny/script.json",
+            path: "bunny.jsonc",
+            reason: { kind: "unavailable", code: "EACCES" },
+          }),
+        );
+        expect(ran.creations).toEqual([]);
+        expect(ran.uploads).toEqual([]);
+        expect(ran.configuration()).toBe(named);
+        // Control: the same deploy with no link at all creates.
+        const control = yield* run({ configuration: named }, { force: true });
+        expect(Either.isRight(control.outcome)).toBe(true);
+        expect(control.creations).toHaveLength(1);
+      }),
+    ));
+
+  test("a configuration that cannot be read as one stops the deploy with an id and a file typed too: it takes its file from it", () =>
+    scoped(
+      Effect.gen(function* () {
+        const ran = yield* run(
+          { configuration: '{\n  "scripts": \n', typed: "dist/index.js" },
+          { id: IDS.alpha },
+        );
+        expect(failed(ran.outcome)).toMatchObject({
+          _tag: "ScriptsConfigInvalid",
+        });
+        expect(ran.uploads).toEqual([]);
+      }),
+    ));
+
+  test("a deploy that fails after the merge has merged: the file to deploy is missing, and the id is in the configuration", () =>
+    scoped(
+      Effect.gen(function* () {
+        const ran = yield* run({
+          configuration: `{ ${VERSION}, "scripts": { "main": "dist/absent.js" } }`,
+          link: JSON.stringify({ id: IDS.alpha }),
+        });
+        expect(failed(ran.outcome)).toMatchObject({
+          _tag: "DeployFileMissing",
+        });
+        expect(ran.configuration()).toBe(
+          `{ ${VERSION}, "scripts": { "id": ${IDS.alpha}, "main": "dist/absent.js" } }`,
+        );
+        expect(ran.link()).toBeUndefined();
+        expect(ran.uploads).toEqual([]);
+      }),
+    ));
+
+  test("the script the file names does not exist: the upload's failure says which file names it, with the API's own failure inside", () =>
+    scoped(
+      Effect.gen(function* () {
+        const ran = yield* run({
+          configuration: `{ ${VERSION}, "scripts": { "id": ${IDS.missing}, "main": "dist/index.js" } }`,
+        });
+        expect(failed(ran.outcome)).toMatchObject({
+          _tag: "ConfiguredScriptNotFound",
+          path: "bunny.jsonc",
+          cause: { _tag: "ScriptNotFound", id: IDS.missing },
+        });
+        // Typed, the same script fails as it always did.
+        const typed = yield* run(
+          { configuration: CONFIGURED },
+          { id: IDS.missing },
+        );
+        expect(failed(typed.outcome)).toMatchObject({ _tag: "ScriptNotFound" });
       }),
     ));
 });
@@ -1615,13 +1743,6 @@ describe("how the failures of a creation by deploy read", () => {
       message:
         'bunny.net answered the creation of "my-script" with success, in a form this version of the CLI cannot read: the script may exist.',
       hint: "Run `bunny scripts list`: if a new script of that name is there, set scripts.id in ../../bunny.jsonc to its id.",
-    });
-  });
-
-  test("a configuration that names no script: the hint names the three ways out", () => {
-    expect(worded("ScriptsIdMissing", { path: "../bunny.jsonc" })).toEqual({
-      message: "../bunny.jsonc names no script.",
-      hint: "Set scripts.id in it, or set scripts.name and pass --force to have the script created, or pass --id. The linked script is not used beside a scripts section.",
     });
   });
 });

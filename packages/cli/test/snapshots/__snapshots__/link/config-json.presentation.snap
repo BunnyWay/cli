@@ -1,0 +1,8 @@
+scenario: link/config-json
+
+--- stdout
+{"error":"bunny.jsonc has a scripts section: the script is its scripts.id, and no link is written.","hint":"The project's script is 1003. Change scripts.id in bunny.jsonc to act on another."}
+
+--- stderr
+
+--- end

@@ -9,9 +9,10 @@ Positionals:
   name  Variable or secret name to remove                               [string]
 
 Options:
-      --id     Edge Script ID (uses linked script if omitted)           [number]
-      --link   Link the directory to the picked script (use --no-link to skip
-               the prompt)                                             [boolean]
+      --id     Edge Script ID (default: scripts.id of bunny.jsonc, else the
+               linked script)                                           [number]
+      --link   Remember the picked script: as scripts.id when bunny.jsonc has a
+               scripts section, else as a link (--no-link: do not ask) [boolean]
   -f, --force  Skip confirmation prompt               [boolean] [default: false]
 
 Global Options:

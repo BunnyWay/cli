@@ -6,11 +6,12 @@ bunny scripts stats [id]
 Show usage statistics for an Edge Script.
 
 Positionals:
-  id  Edge Script ID (uses linked script if omitted)                    [number]
+  id  Edge Script ID (default: scripts.id of bunny.jsonc, else the linked
+      script)                                                           [number]
 
 Options:
-      --link    Link the directory to the picked script (use --no-link to skip
-                the prompt)                                            [boolean]
+      --link    Remember the picked script: as scripts.id when bunny.jsonc has a
+                scripts section, else as a link (--no-link: do not ask)[boolean]
       --from    Start: YYYY-MM-DD, or an ISO 8601 date and time (UTC unless it
                 has a zone); defaults to 30 days ago                    [string]
       --to      End: YYYY-MM-DD, or an ISO 8601 date and time (UTC unless it has
@@ -28,8 +29,8 @@ Global Options:
       --version  Show version number                                   [boolean]
 
 Examples:
-  bunny scripts stats                       Stats for the linked script (last 30
-                                            days)
+  bunny scripts stats                       Stats for the project's script (last
+                                            30 days)
   bunny scripts stats 12345 --from          Stats over a date range
   2026-05-01 --to 2026-05-31
   bunny scripts stats 12345 --hourly        Hourly grouping

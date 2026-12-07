@@ -11,13 +11,6 @@ credentials seen by the API: (none)
 network refused: (none)
 processes started: (none)
 files:
-  .bunny/script.json 600
-      | {
-      |   "id": 1001,
-      |   "name": "alpha-standalone",
-      |   "scriptType": 1
-      | }
-      | 
   bunny.jsonc 644
       | {
       |   "version": "2026-05-11",

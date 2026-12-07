@@ -44,7 +44,9 @@ export {
 export {
   decodeScriptsConfig,
   isRecordingOf,
+  isRemovalOf,
   recordScriptId,
+  removeScriptId,
   type ScriptsConfigDecoded,
   type ScriptsConfigIssue,
 } from "./scripts-config.ts";

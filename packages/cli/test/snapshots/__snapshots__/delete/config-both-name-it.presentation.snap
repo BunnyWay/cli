@@ -1,0 +1,10 @@
+scenario: delete/config-both-name-it
+
+--- stdout
+
+--- stderr
+✓ Edge Script "gamma-bare" (1003) deleted.
+✓ Removed scripts.id from bunny.jsonc.
+✓ Removed .bunny/script.json.
+
+--- end

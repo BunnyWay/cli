@@ -42,19 +42,29 @@ export {
   type ConfiguredNameRefusal,
   configuredNameFrom,
   DEFAULT_CREATED_KIND,
-  type DeployTarget,
-  deployTarget,
+  type FileTarget,
+  fileTarget,
   type MainFile,
   type MainFileRefusal,
   mainFileFrom,
+  type ScriptCreation,
   type ScriptsConfiguration,
+  type ScriptTarget,
+  scriptTarget,
 } from "./project/domain/deploy-target.ts";
 export { isInvisible } from "./project/domain/invisible.ts";
 export {
+  type LinkRefusal,
   linkedElsewhere,
   NoLinkedScript,
   rememberedKind,
+  ScriptLinkUnusable,
 } from "./project/domain/link.ts";
+export type {
+  IdIn,
+  RecordId,
+  RemoveId,
+} from "./project/domain/recording.ts";
 export {
   catalogueConsent,
   DirectoryExists,
@@ -88,19 +98,34 @@ export {
   type TemplateSourceService,
 } from "./project/ports/template-source.ts";
 export {
+  deleteScriptForgetting,
+  type Forgotten,
+  type ForgottenLink,
+  type IdFate,
+} from "./project/usecases/delete-script-forgetting.ts";
+export {
   linkDirectory,
   linkDirectoryAt,
   linkedScript,
   linkFileText,
   rememberKindAt,
-  resolveScript,
 } from "./project/usecases/project-link.ts";
 export {
+  type ConfigurationRead,
+  type LinkFate,
+  type MergeOutcome,
+  type MergeSite,
+  type ProjectScript,
+  projectScript,
+} from "./project/usecases/project-script.ts";
+export {
+  type ChosenOutcome,
+  recordChosenScript,
+} from "./project/usecases/record-chosen-script.ts";
+export {
   createRecorded,
-  type IdIn,
   prepareRecording,
   type Recordable,
-  type RecordId,
   type RecordingSaid,
   ScriptCreatedNotRecorded,
   ScriptIdNotRecordable,

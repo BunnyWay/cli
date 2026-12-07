@@ -99,7 +99,7 @@ export const scriptsEnvRemoveCommand = scripts.staged<RemoveArgs>()({
         yield* requireLogin;
         return yield* Effect.fail(new RemoveNeedsName());
       }
-      const selected = yield* selectScript(args);
+      const selected = yield* selectScript(args, "flag");
       const entries = yield* Progress.step("Fetching environment variables...")(
         listEnvironment(selected.script),
       );

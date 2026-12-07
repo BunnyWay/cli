@@ -6,7 +6,8 @@ bunny scripts domains list [id]
 List the domains on a pull zone.
 
 Positionals:
-  id  Edge Script ID (uses linked script if omitted)                    [number]
+  id  Edge Script ID (default: scripts.id of bunny.jsonc, else the linked
+      script)                                                           [number]
 
 Options:
       --pull-zone  Pull zone ID (required if the script has multiple linked

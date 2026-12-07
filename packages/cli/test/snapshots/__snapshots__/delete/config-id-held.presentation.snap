@@ -1,0 +1,9 @@
+scenario: delete/config-id-held
+
+--- stdout
+
+--- stderr
+✓ Edge Script "gamma-bare" (1003) deleted.
+⚠ bunny.jsonc still names the deleted script. Remove scripts.id from it.
+
+--- end

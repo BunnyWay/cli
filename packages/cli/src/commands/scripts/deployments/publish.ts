@@ -31,13 +31,15 @@ interface PublishArgs extends ScriptSelectorArgs {
  *
  * `scripts deploy` already uploads and publishes in one step; this command
  * re-publishes an earlier release (by the ID shown in `deployments list`)
- * without touching the current code. When no ID is given it falls back to the
- * linked script from the local manifest, then to an interactive picker
- * (offering to link the directory for next time).
+ * without touching the current code.
+ *
+ * When no ID is given it falls back to the project's script (`scripts.id`
+ * of `bunny.jsonc`, else the linked one), then to an interactive picker
+ * (offering to remember the script for next time).
  *
  * @example
  * ```bash
- * # Roll back the linked script to release 42
+ * # Roll back the project's script to release 42
  * bunny scripts deployments publish 42
  *
  * # Roll back a specific script
@@ -53,7 +55,7 @@ export const scriptsDeploymentsPublishCommand = scripts.staged<PublishArgs>()({
   examples: [
     [
       "$0 scripts deployments publish 42",
-      "Roll back linked script to a release",
+      "Roll back the project's script to a release",
     ],
     ["$0 scripts deployments publish 42 12345", "Roll back a specific script"],
     [

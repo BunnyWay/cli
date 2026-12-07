@@ -1,0 +1,25 @@
+scenario: delete/config-typed-id-is-the-link-s
+harness: spawned
+argv: scripts delete 1003 --force
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  DELETE /compute/script/1003
+reads, as a set:
+  GET /compute/script/1003
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/ (empty)
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 

@@ -1,0 +1,26 @@
+scenario: delete/config-no-id-json
+harness: spawned
+argv: scripts delete --force --output json
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "hint": "<wording>"
+  }

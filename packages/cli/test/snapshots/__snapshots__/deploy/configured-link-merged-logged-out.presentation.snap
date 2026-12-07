@@ -1,0 +1,10 @@
+scenario: deploy/configured-link-merged-logged-out
+
+--- stdout
+
+--- stderr
+✓ Wrote scripts.id 1001 to bunny.jsonc and removed .bunny/script.json. Commit bunny.jsonc.
+✖ Not logged in.
+Run "bunny login" to authenticate.
+
+--- end

@@ -1,0 +1,8 @@
+scenario: env-set/config-broken-id-typed
+
+--- stdout
+
+--- stderr
+✓ Variable "NEW_NAME" set to "hello".
+
+--- end

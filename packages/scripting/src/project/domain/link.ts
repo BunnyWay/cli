@@ -12,6 +12,28 @@ export const SCRIPT_LINK_FILE = "script.json";
 /** Neither an id nor a linked directory says which script is meant. */
 export class NoLinkedScript extends Data.TaggedError("NoLinkedScript") {}
 
+/**
+ * The link file beside a project's configuration is there and cannot be
+ * used: it is not a plain file in a plain state directory, or the system
+ * refused to read it. It is never read as "no link": whether it names a
+ * script is not known.
+ */
+export class ScriptLinkUnusable extends Data.TaggedError("ScriptLinkUnusable")<{
+  /** The link file. Absolute here; whoever words it makes it relative. */
+  readonly link: string;
+  /** The configuration file it is beside. Absolute likewise. */
+  readonly path: string;
+  readonly reason: LinkRefusal;
+}> {}
+
+/** Why a link file was not read or not removed: the system's code, or which check of a plain file it failed. */
+export type LinkRefusal =
+  | { readonly kind: "unavailable"; readonly code: string }
+  | {
+      readonly kind: "not-plain";
+      readonly why: "link" | "directory-link" | "not-file" | "too-long";
+    };
+
 // The CLI writes the id as a number. A file edited by hand may hold it as text, which the old stack sent as it was:
 // read when it is digits and nothing else, so no other spelling of a number (`0x10`, `1e3`, ` 7 `) names a script.
 const DigitsOnly = Schema.String.pipe(Schema.pattern(/^[1-9][0-9]*$/));

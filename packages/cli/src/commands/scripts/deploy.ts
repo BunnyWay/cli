@@ -1,17 +1,14 @@
 import { statSync } from "node:fs";
 import { relative, resolve } from "node:path";
-import { decodeScriptsConfig, recordScriptId } from "@bunny.net/config";
 import { Progress } from "@bunny.net/effect-kit";
 import {
   type CreatableKind,
   createRecorded,
-  deployTarget,
-  type IdIn,
+  fileTarget,
   prepareRecording,
   publishLatest,
-  type RecordId,
-  resolveScript,
   ScriptCreatedNotRecorded,
+  type ScriptCreation,
   type ScriptCreationUnread,
   type ScriptId,
   ScriptIdNotRecordable,
@@ -29,9 +26,15 @@ import { printLiveAt, zonesOf } from "./live-at.ts";
 import {
   mainPath,
   printableKey,
-  readScriptsProject,
-  scriptsConfigErrors,
+  type ScriptsProjectFile,
 } from "./project-config.ts";
+import {
+  idIn,
+  noScript,
+  onNamedScript,
+  recordId,
+  resolveProjectScript,
+} from "./project-script.ts";
 import {
   type FlagGivenTwice,
   flagGivenTwiceError,
@@ -98,12 +101,6 @@ class ScriptsMainUnreadable extends Data.TaggedError("ScriptsMainUnreadable")<{
 /** No file was given and the project has no configuration that names one. */
 class DeployFileNotGiven extends Data.TaggedError("DeployFileNotGiven") {}
 
-/** The project's configuration names no script and no id was given. The link file is not consulted beside a configuration. */
-class ScriptsIdMissing extends Data.TaggedError("ScriptsIdMissing")<{
-  /** The configuration file. */
-  readonly path: string;
-}> {}
-
 /**
  * The project's configuration names a script to create, and `--force` was
  * not given. Creating a script and a pull zone is never done on the
@@ -131,18 +128,6 @@ class DeployCreationUnread extends Data.TaggedError("DeployCreationUnread")<{
   /** The configuration file. */
   readonly path: string;
 }> {}
-
-/** How a script's id is put into a `bunny.jsonc`: the config package's edit, in the model's terms. */
-const recordId: RecordId = (text, id) =>
-  Option.fromNullable(recordScriptId(text, id));
-
-/** The script a `bunny.jsonc` names by id, or none: when it names none, has no section, or does not decode. */
-const idIn: IdIn = (text) => {
-  const decoded = decodeScriptsConfig(text);
-  return decoded.kind === "config" && decoded.value.id !== undefined
-    ? scriptIdFrom(decoded.value.id)
-    : Option.none();
-};
 
 /** What a creation can fail with: the port's own channel, so that a member added there must be sorted here. */
 type CreationFailure = Effect.Effect.Error<
@@ -246,42 +231,34 @@ export const runDeploy = (
       yield* textFlag(ARG_FILE, args[ARG_FILE]),
       (text) => text !== "",
     );
-    const target = deployTarget({
-      id: idGiven,
-      file: fileGiven,
-      configuration: yield* readScriptsProject,
+    // The mode is the model's to say, once, for the script; the file follows the same configuration.
+    const resolved = yield* resolveProjectScript(idGiven, {
+      using: "always",
+      file: "needed",
     });
-
-    // The mode is the model's to say. Beside a configuration the link is not read: `resolveScript` is not called there.
+    const { script: named, configuration } = resolved;
     // The script, when it exists already; none when the configuration names one to create, which is done after the file is read.
     let known: Option.Option<ScriptId>;
-    if (target.mode === "link") {
-      known = Option.some(
-        yield* resolveScript(
-          target.script.from === "argument"
-            ? Option.some(target.script.id)
-            : Option.none(),
-        ),
-      );
+    let creation: Option.Option<
+      ScriptCreation & { readonly configuration: ScriptsProjectFile }
+    > = Option.none();
+    if (named._tag === "named") {
+      known = Option.some(named.id);
     } else {
-      const { path, here } = target.configuration;
-      if (target.script.from === "missing") {
-        return yield* Effect.fail(new ScriptsIdMissing({ path }));
+      if (Option.isNone(named.creation) || named.remember === "link") {
+        return yield* Effect.fail(noScript(named, "deploy"));
       }
-      known =
-        target.script.from === "creation"
-          ? Option.none()
-          : Option.some(target.script.id);
-      // Text output shows neither the id nor the file that chose it, and a file further up chooses for every directory below.
-      if (!here) {
-        yield* output.info(
-          target.script.from === "configuration"
-            ? `Using ${path} (script ${target.script.id})`
-            : `Using ${path}`,
-        );
-      }
-      if (args.verbose) yield* output.debug(`Configuration: ${path}`);
+      const project = named.remember.configuration;
+      known = Option.none();
+      creation = Option.some({
+        ...named.creation.value,
+        configuration: project,
+      });
     }
+    if (args.verbose && Option.isSome(configuration)) {
+      yield* output.debug(`Configuration: ${configuration.value.path}`);
+    }
+    const target = { file: fileTarget({ file: fileGiven, configuration }) };
 
     // What the configuration names is a mistake in the project's file when it is wrong, and is said as one, with the key; what was typed is read as it is.
     let source: {
@@ -292,13 +269,13 @@ export const runDeploy = (
       /** The configuration file that named it, when none was typed. */
       readonly namedBy: Option.Option<string>;
     };
-    if (target.mode === "configuration" && target.file.from === "main") {
-      const { configuration } = target;
-      const path = mainPath(configuration, target.file.main);
+    if (Option.isSome(configuration) && target.file.from === "main") {
+      const project = configuration.value;
+      const path = mainPath(project, target.file.main);
       source = {
         path,
-        file: relative(configuration.from, path),
-        namedBy: Option.some(configuration.path),
+        file: relative(project.from, path),
+        namedBy: Option.some(project.path),
       };
     } else if (target.file.from === "argument") {
       source = {
@@ -308,9 +285,10 @@ export const runDeploy = (
       };
     } else {
       return yield* Effect.fail(
-        target.mode === "link"
-          ? new DeployFileNotGiven()
-          : new ScriptsMainMissing({ path: target.configuration.path }),
+        Option.match(configuration, {
+          onNone: () => new DeployFileNotGiven(),
+          onSome: ({ path }) => new ScriptsMainMissing({ path }),
+        }),
       );
     }
     const { path, file, namedBy } = source;
@@ -369,13 +347,6 @@ export const runDeploy = (
     });
 
     // A script to create. Everything that can be refused here is refused before the login and before anything exists: the file could be read (above), the id can be recorded, and the flag was given.
-    const creation =
-      target.mode === "configuration" && target.script.from === "creation"
-        ? Option.some({
-            ...target.script,
-            configuration: target.configuration,
-          })
-        : Option.none();
     const recordable = yield* Effect.transposeMapOption(creation, (wanted) =>
       Effect.gen(function* () {
         const { configuration } = wanted;
@@ -477,7 +448,10 @@ export const runDeploy = (
       });
     }
 
-    yield* Progress.step("Uploading code...")(uploadCode(id, code));
+    // A script the project's file names and the API does not have is said with the file that names it.
+    yield* onNamedScript(resolved)(
+      Progress.step("Uploading code...")(uploadCode(id, code)),
+    );
     yield* output.success("Code uploaded.");
 
     const published = !args[ARG_SKIP_PUBLISH];
@@ -506,7 +480,6 @@ export const runDeploy = (
 
 /** How the failures of `deploy` read, beside the family's. */
 export const deployErrors = {
-  ...scriptsConfigErrors,
   FlagGivenTwice: (failure: FlagGivenTwice) => flagGivenTwiceError(failure),
   DeployFileMissing: (failure: DeployFileMissing) => ({
     message: `File not found: ${failure.file}`,
@@ -531,10 +504,6 @@ export const deployErrors = {
     message: "No file to deploy.",
     hint: "Pass the built file, or name it as scripts.main in bunny.jsonc.",
   },
-  ScriptsIdMissing: (failure: ScriptsIdMissing) => ({
-    message: `${failure.path} names no script.`,
-    hint: "Set scripts.id in it, or set scripts.name and pass --force to have the script created, or pass --id. The linked script is not used beside a scripts section.",
-  }),
   ScriptCreationNeedsForce: (failure: ScriptCreationNeedsForce) => ({
     message: `${failure.path} names script ${printableKey(failure.name)}, which has no id: deploying would create a new ${failure.kind} script and a pull zone.`,
     hint: "Pass --force to create them, or set scripts.id to deploy to an existing script.",

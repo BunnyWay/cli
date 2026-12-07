@@ -32,7 +32,7 @@ const SECRETS_WARNING =
  *
  * @example
  * ```bash
- * # Pull for linked script
+ * # Pull for the project's script
  * bunny scripts env pull
  *
  * # Pull by script ID
@@ -46,7 +46,7 @@ export const scriptsEnvPullCommand = scripts.staged<PullArgs>()({
   command: COMMAND,
   describe: DESCRIPTION,
   examples: [
-    ["$0 scripts env pull", "Pull for linked script"],
+    ["$0 scripts env pull", "Pull for the project's script"],
     ["$0 scripts env pull 12345", "Pull by script ID"],
     ["$0 scripts env pull --force", "Overwrite without prompting"],
   ],

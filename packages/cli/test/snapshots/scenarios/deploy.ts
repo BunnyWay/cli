@@ -25,7 +25,7 @@ const named = (extra = "") => ({
   ),
 });
 const NAMED = named();
-// A link to another script than the configuration's: beside a configuration it is never read.
+// A link to another script than the configuration's: beside a configuration that names a script it is not read.
 const LINKED_GAMMA_TOO = linkedTo(IDS.gamma, "gamma-bare");
 
 /** Recorded on the command as it was before it read `bunny.jsonc`, and moved by that change (D30). */
@@ -302,7 +302,7 @@ const scenarios = [
       files: { ...BUILD, ...LINKED_ALPHA, "bunny.jsonc/inside": "" },
     },
   ),
-  // A `bunny.jsonc` with a `scripts` section: the configuration decides, and nothing under `.bunny/` is read.
+  // A `bunny.jsonc` with a `scripts` section: the configuration decides. A link beside the file is read only when the section names no script (`scenarios/project-config.ts`).
   spawned(
     "deploy/configured",
     "scripts deploy",
@@ -362,11 +362,10 @@ const scenarios = [
   spawned(
     "deploy/configured-no-id",
     "scripts deploy",
-    "No `scripts.id` and no id given: an error naming both. The link, which names a script, is not used.",
+    "No `scripts.id`, no link beside the file and no id given: an error naming both.",
     {
       files: {
         ...BUILD,
-        ...LINKED_ALPHA,
         "bunny.jsonc": config('{ "main": "dist/index.js" }'),
       },
     },
@@ -686,8 +685,8 @@ const scenarios = [
   spawned(
     "deploy/create-needs-force",
     "scripts deploy",
-    "A `name` and no `id` is a script to create, and creating takes `--force`: without it nothing is created and nothing written. The link, which names a script, is not used.",
-    { files: { ...BUILD, ...LINKED_ALPHA, ...NAMED } },
+    "A `name` and no `id` is a script to create, and creating takes `--force`: without it nothing is created and nothing written.",
+    { files: { ...BUILD, ...NAMED } },
   ),
   spawned(
     "deploy/create-needs-force-json",

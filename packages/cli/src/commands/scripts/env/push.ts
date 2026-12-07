@@ -85,7 +85,7 @@ export const scriptsEnvPushCommand = scripts.staged<PushArgs>()({
   prepare: (args) =>
     Effect.gen(function* () {
       // The script first, then the file: a missing script is said before a missing file.
-      const selected = yield* selectScript(args);
+      const selected = yield* selectScript(args, "flag");
       const choice = yield* choosePush({
         file: args[ARG_FILE],
         all: args[ARG_ALL],

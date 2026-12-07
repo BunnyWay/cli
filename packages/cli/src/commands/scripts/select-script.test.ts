@@ -1,8 +1,14 @@
 import { describe, expect } from "bun:test";
-import { Progress, ProjectDirectory } from "@bunny.net/effect-kit";
+import {
+  Progress,
+  ProjectConfig,
+  ProjectDirectory,
+} from "@bunny.net/effect-kit";
 import {
   effectTest,
+  type MemoryConfigFile,
   MemoryFiles,
+  memoryProjectConfig,
   memoryProjectDirectory,
   recordingProgress,
 } from "@bunny.net/effect-kit/testing";
@@ -39,6 +45,8 @@ interface World {
     listed: ReadonlyArray<ScriptSummary>,
   ) => ReadonlyArray<ScriptedAnswer>;
   readonly loggedIn?: boolean;
+  /** The `bunny.jsonc` files, by absolute path. None: a project with no configuration. */
+  readonly configs?: Map<string, MemoryConfigFile>;
 }
 
 const world = (options: World = {}) => {
@@ -59,12 +67,14 @@ const world = (options: World = {}) => {
     delete: held.delete,
   };
   const files = options.files ?? new MemoryFiles("/work/project");
+  const configs = options.configs ?? new Map<string, MemoryConfigFile>();
   const prompt = scriptedPrompt(options.answers?.(listed) ?? []);
   const output = capturedOutput();
   const progress = recordingProgress();
   const layer = Layer.mergeAll(
     Layer.succeed(ScriptRepository, repository),
     Layer.succeed(ProjectDirectory, memoryProjectDirectory(files)),
+    Layer.succeed(ProjectConfig, memoryProjectConfig(configs, files.cwd)),
     Layer.succeed(Prompt, prompt.prompt),
     Layer.succeed(Output, output.output),
     Layer.succeed(Progress, progress.progress),
@@ -79,7 +89,7 @@ const world = (options: World = {}) => {
       }),
     }),
   );
-  return { reads, files, prompt, output, progress, layer };
+  return { reads, files, configs, prompt, output, progress, layer };
 };
 
 const LINKED = '{"id":1002,"name":"beta-middleware","scriptType":2}';
@@ -95,7 +105,7 @@ describe("selectScript", () => {
           w.layer,
         );
         expect(selected.script.id).toBe(SEEDED.alpha);
-        expect(selected.picked).toBe(false);
+        expect(selected.picked).toEqual(Option.none());
         expect(w.reads).toEqual([`get ${SEEDED.alpha}`]);
         expect(w.progress.events().map((event) => event.label)).toEqual([
           "Fetching Edge Script...",
@@ -128,7 +138,7 @@ describe("selectScript", () => {
         w.layer,
       );
       expect(selected.script.id).toBe(SEEDED.beta);
-      expect(selected.picked).toBe(false);
+      expect(selected.picked).toEqual(Option.none());
       expect(w.reads).toEqual([`get ${SEEDED.beta}`]);
     }),
   );
@@ -190,7 +200,7 @@ describe("selectScript", () => {
           selectScript({ output: "text" }),
           w.layer,
         );
-        expect(selected).toEqual({ script: beta, picked: true });
+        expect(selected).toEqual({ script: beta, picked: Option.some("link") });
         expect(w.reads).toEqual(["list", `get ${SEEDED.beta}`]);
         expect(w.prompt.asked()).toEqual([
           {
@@ -285,7 +295,7 @@ describe("selectScript", () => {
             selectScript({ output }),
             w.layer,
           );
-          expect(selected.picked).toBe(true);
+          expect(selected.picked).toEqual(Option.some("link"));
           expect(w.prompt.asked().length).toBe(1);
         }),
     );
@@ -319,7 +329,7 @@ describe("offerLink", () => {
     Effect.gen(function* () {
       const w = world();
       yield* Effect.provide(
-        offerLink({ script: alpha(), picked: false }, undefined),
+        offerLink({ script: alpha(), picked: Option.none() }, undefined),
         w.layer,
       );
       expect(w.prompt.asked()).toEqual([]);
@@ -331,7 +341,7 @@ describe("offerLink", () => {
     Effect.gen(function* () {
       const w = world();
       yield* Effect.provide(
-        offerLink({ script: alpha(), picked: false }, true),
+        offerLink({ script: alpha(), picked: Option.none() }, true),
         w.layer,
       );
       expect(w.files.read("/work/project/.bunny/script.json")).toBeUndefined();
@@ -344,7 +354,10 @@ describe("offerLink", () => {
       Effect.gen(function* () {
         const w = world({ answers: () => [true] });
         yield* Effect.provide(
-          offerLink({ script: alpha(), picked: true }, undefined),
+          offerLink(
+            { script: alpha(), picked: Option.some("link") },
+            undefined,
+          ),
           w.layer,
         );
         expect(w.files.read("/work/project/.bunny/script.json")).toEqual({
@@ -363,7 +376,7 @@ describe("offerLink", () => {
     Effect.gen(function* () {
       const w = world({ answers: () => [false] });
       yield* Effect.provide(
-        offerLink({ script: alpha(), picked: true }, undefined),
+        offerLink({ script: alpha(), picked: Option.some("link") }, undefined),
         w.layer,
       );
       expect(w.files.read("/work/project/.bunny/script.json")).toBeUndefined();
@@ -383,7 +396,7 @@ describe("offerLink", () => {
         Effect.gen(function* () {
           const w = world();
           yield* Effect.provide(
-            offerLink({ script: alpha(), picked: true }, flag),
+            offerLink({ script: alpha(), picked: Option.some("link") }, flag),
             w.layer,
           );
           expect(w.prompt.asked()).toEqual([]);
@@ -403,7 +416,7 @@ describe("offerLink", () => {
         const w = world({ files });
         const failure = yield* Effect.flip(
           Effect.provide(
-            offerLink({ script: alpha(), picked: true }, true),
+            offerLink({ script: alpha(), picked: Option.some("link") }, true),
             w.layer,
           ),
         );
@@ -412,6 +425,234 @@ describe("offerLink", () => {
         expect(
           w.output.lines().filter((line) => line.channel === "success"),
         ).toEqual([]);
+      }),
+  );
+});
+
+describe("selectScript and offerLink, in a project whose bunny.jsonc has a scripts section", () => {
+  const FILE = "/work/project/bunny.jsonc";
+  const LINK = "/work/project/.bunny/script.json";
+  const section = (body: string) =>
+    `{\n  "version": "2026-05-11",\n  "scripts": ${body}\n}\n`;
+  const NO_ID = section('{\n    "main": "dist/index.js"\n  }');
+  const withId = (id: number) =>
+    section(`{\n    "id": ${id},\n    "main": "dist/index.js"\n  }`);
+  const configured = (text: string, options: World = {}) =>
+    world({ ...options, configs: new Map([[FILE, { text }]]) });
+
+  effectTest(
+    "no id given: the section's script is read, not picked, and the link beside it is not the one read",
+    () =>
+      Effect.gen(function* () {
+        const files = new MemoryFiles("/work/project");
+        files.write(LINK, LINKED);
+        const w = configured(withId(SEEDED.alpha), { files });
+        const selected = yield* Effect.provide(
+          selectScript({ output: "text" }),
+          w.layer,
+        );
+        expect(selected.script.id).toBe(SEEDED.alpha);
+        expect(selected.picked).toEqual(Option.none());
+        expect(w.reads).toEqual([`get ${SEEDED.alpha}`]);
+        expect(files.read(LINK)?.content).toBe(LINKED);
+      }),
+  );
+
+  effectTest(
+    "an id given wins over the section, and nothing of the project is written",
+    () =>
+      Effect.gen(function* () {
+        const w = configured(withId(SEEDED.alpha));
+        const selected = yield* Effect.provide(
+          selectScript({ id: SEEDED.gamma, output: "text" }),
+          w.layer,
+        );
+        expect(selected.script.id).toBe(SEEDED.gamma);
+        expect(w.configs.get(FILE)?.text).toBe(withId(SEEDED.alpha));
+      }),
+  );
+
+  effectTest(
+    "no id in the section and a link beside it: the link's script is read, its id written, the link removed",
+    () =>
+      Effect.gen(function* () {
+        const files = new MemoryFiles("/work/project");
+        files.write(LINK, LINKED);
+        const w = configured(NO_ID, { files });
+        const selected = yield* Effect.provide(
+          selectScript({ output: "text" }),
+          w.layer,
+        );
+        expect(selected.script.id).toBe(SEEDED.beta);
+        expect(selected.picked).toEqual(Option.none());
+        expect(w.configs.get(FILE)?.text).toBe(withId(SEEDED.beta));
+        expect(files.read(LINK)).toBeUndefined();
+        expect(w.prompt.asked()).toEqual([]);
+      }),
+  );
+
+  effectTest(
+    "logged out: the login is what fails, and nothing of the project is read or written, a link to merge included",
+    () =>
+      Effect.gen(function* () {
+        const files = new MemoryFiles("/work/project");
+        files.write(LINK, LINKED);
+        const w = configured(NO_ID, { files, loggedIn: false });
+        const failure = yield* Effect.flip(
+          Effect.provide(selectScript({ output: "text" }), w.layer),
+        );
+        expect(failure._tag).toBe("NotLoggedIn");
+        expect(w.configs.get(FILE)?.text).toBe(NO_ID);
+        expect(files.read(LINK)?.content).toBe(LINKED);
+        // A file that cannot be read as one is not what is reported either.
+        const broken = configured('{\n  "scripts": \n', { loggedIn: false });
+        expect(
+          (yield* Effect.flip(
+            Effect.provide(
+              selectScript({ id: SEEDED.alpha, output: "text" }),
+              broken.layer,
+            ),
+          ))._tag,
+        ).toBe("NotLoggedIn");
+      }),
+  );
+
+  effectTest(
+    "a broken file: with no id given the command fails and no script is read; with an id given the file is passed over and that script is read",
+    () =>
+      Effect.gen(function* () {
+        const broken = configured('{\n  "scripts": \n');
+        const failure = yield* Effect.flip(
+          Effect.provide(selectScript({ output: "text" }), broken.layer),
+        );
+        expect(failure._tag).toBe("ScriptsConfigInvalid");
+        expect(broken.reads).toEqual([]);
+        const selected = yield* Effect.provide(
+          selectScript({ id: SEEDED.alpha, output: "text" }),
+          broken.layer,
+        );
+        expect(selected.script.id).toBe(SEEDED.alpha);
+        expect(broken.reads).toEqual([`get ${SEEDED.alpha}`]);
+        expect(broken.configs.get(FILE)?.text).toBe('{\n  "scripts": \n');
+      }),
+  );
+
+  effectTest(
+    "no id anywhere, under JSON: ScriptsIdMissing with how the command takes an id, nothing read, no picker",
+    () =>
+      Effect.gen(function* () {
+        for (const argument of ["positional", "flag"] as const) {
+          const w = configured(NO_ID);
+          const failure = yield* Effect.flip(
+            Effect.provide(selectScript({ output: "json" }, argument), w.layer),
+          );
+          expect(failure).toMatchObject({
+            _tag: "ScriptsIdMissing",
+            path: "bunny.jsonc",
+            argument,
+          });
+          expect(w.reads).toEqual([]);
+          expect(w.prompt.asked()).toEqual([]);
+        }
+      }),
+  );
+
+  effectTest(
+    "the section's script does not exist: the failure says which file names it; typed, it fails as ever",
+    () =>
+      Effect.gen(function* () {
+        const w = configured(withId(SEEDED.missing));
+        expect(
+          yield* Effect.flip(
+            Effect.provide(selectScript({ output: "text" }), w.layer),
+          ),
+        ).toMatchObject({
+          _tag: "ConfiguredScriptNotFound",
+          path: "bunny.jsonc",
+          cause: { _tag: "ScriptNotFound", id: SEEDED.missing },
+        });
+        expect(
+          (yield* Effect.flip(
+            Effect.provide(
+              selectScript({ id: SEEDED.missing, output: "text" }),
+              w.layer,
+            ),
+          ))._tag,
+        ).toBe("ScriptNotFound");
+      }),
+  );
+
+  effectTest(
+    "no id anywhere, in text: the picker, and what was picked is to be remembered in the file; accepted, its id is written and no link is",
+    () =>
+      Effect.gen(function* () {
+        const w = configured(NO_ID, {
+          answers: (listed) => [
+            ...listed.filter((script) => script.id === SEEDED.gamma),
+            true,
+          ],
+        });
+        const selected = yield* Effect.provide(
+          selectScript({ output: "text" }),
+          w.layer,
+        );
+        expect(
+          Option.isSome(selected.picked) &&
+            selected.picked.value !== "link" &&
+            selected.picked.value.configuration.path,
+        ).toBe("bunny.jsonc");
+        yield* Effect.provide(offerLink(selected, undefined), w.layer);
+        expect(w.prompt.asked().at(-1)).toMatchObject({
+          message: `Write scripts.id ${SEEDED.gamma} to bunny.jsonc?`,
+        });
+        expect(w.configs.get(FILE)?.text).toBe(withId(SEEDED.gamma));
+        expect(w.files.read(LINK)).toBeUndefined();
+        expect(w.output.lines()).toEqual([
+          { channel: "log", text: "" },
+          {
+            channel: "success",
+            text: `Wrote scripts.id ${SEEDED.gamma} to bunny.jsonc. Commit it.`,
+          },
+        ]);
+      }),
+  );
+
+  effectTest(
+    "the offer declined, and --no-link: nothing is written; --link: written with no question",
+    () =>
+      Effect.gen(function* () {
+        const pick = (listed: ReadonlyArray<ScriptSummary>) =>
+          listed.filter((script) => script.id === SEEDED.gamma);
+        const declined = configured(NO_ID, {
+          answers: (listed) => [...pick(listed), false],
+        });
+        yield* Effect.provide(
+          Effect.flatMap(selectScript({ output: "text" }), (selected) =>
+            offerLink(selected, undefined),
+          ),
+          declined.layer,
+        );
+        expect(declined.configs.get(FILE)?.text).toBe(NO_ID);
+
+        const skipped = configured(NO_ID, { answers: pick });
+        yield* Effect.provide(
+          Effect.flatMap(selectScript({ output: "text" }), (selected) =>
+            offerLink(selected, false),
+          ),
+          skipped.layer,
+        );
+        expect(skipped.configs.get(FILE)?.text).toBe(NO_ID);
+        expect(skipped.prompt.asked()).toHaveLength(1);
+
+        const flagged = configured(NO_ID, { answers: pick });
+        yield* Effect.provide(
+          Effect.flatMap(selectScript({ output: "text" }), (selected) =>
+            offerLink(selected, true),
+          ),
+          flagged.layer,
+        );
+        expect(flagged.configs.get(FILE)?.text).toBe(withId(SEEDED.gamma));
+        expect(flagged.prompt.asked()).toHaveLength(1);
       }),
   );
 });

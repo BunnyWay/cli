@@ -1,0 +1,15 @@
+scenario: show/config-is-a-directory
+harness: spawned
+argv: scripts show
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc/inside 644
+      | 

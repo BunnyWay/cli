@@ -372,3 +372,145 @@ export function recordScriptId(text: string, id: number): string | undefined {
     return undefined;
   }
 }
+
+const isSpace = (character: string | undefined): boolean =>
+  character === " " || character === "\t";
+
+/** Where the white space that starts at `offset` ends: spaces, tabs and line breaks. */
+function afterWhiteSpace(text: string, offset: number): number {
+  let at = offset;
+  while (isSpace(text[at]) || isBreak(text[at])) at += 1;
+  return at;
+}
+
+/** Where the line break that ends the line before the one holding `offset` starts, when only spaces and tabs sit between it and `offset`; nothing otherwise. */
+function breakBefore(text: string, offset: number): number | undefined {
+  let at = offset;
+  while (at > 0 && isSpace(text[at - 1])) at -= 1;
+  if (at === 0 || !isBreak(text[at - 1])) return undefined;
+  return text[at - 1] === "\n" && text[at - 2] === "\r" ? at - 2 : at - 1;
+}
+
+/** The run of characters that holds a section's `id` and goes with it: the reverse of `insertionOf` where the id was put by it, and the same kind of run elsewhere. Nothing when the id cannot be taken out alone. */
+function removalOf(
+  text: string,
+  section: Node,
+  id: Node,
+): { from: number; to: number } | undefined {
+  const start = id.offset;
+  const end = id.offset + id.length;
+  const siblings = section.children ?? [];
+  const index = siblings.indexOf(id);
+  const next = afterWhiteSpace(text, end);
+  const ownLine = breakBefore(text, start);
+  if (text[next] === ",") {
+    // Followed by its comma: the comma goes with it.
+    const comma = next + 1;
+    let rest = comma;
+    while (isSpace(text[rest])) rest += 1;
+    const aloneOnLine =
+      ownLine !== undefined && (rest >= text.length || isBreak(text[rest]));
+    return aloneOnLine
+      ? { from: ownLine, to: comma }
+      : { from: start, to: rest };
+  }
+  if (index < siblings.length - 1) return undefined;
+  const previous = siblings[index - 1];
+  if (previous !== undefined) {
+    // The last key: the comma before it goes with it, when nothing but white space is between them.
+    const comma = afterWhiteSpace(text, previous.offset + previous.length);
+    if (text[comma] !== "," || afterWhiteSpace(text, comma + 1) !== start) {
+      return undefined;
+    }
+    return { from: comma, to: end };
+  }
+  // The only key.
+  return { from: ownLine ?? start, to: end };
+}
+
+/**
+ * Whether `edited` is `original` with its script id taken out and nothing
+ * else done. The law of `removeScriptId`, as `isRecordingOf` is the law of
+ * `recordScriptId`:
+ *
+ * - `original` decodes to a `scripts` section whose `id` is `id`;
+ * - `edited` decodes to a section with no `id`;
+ * - the whole value of the file is the same apart from `scripts.id`;
+ * - `edited` is `original` with one run of characters deleted, and that
+ *   run is `"id": <id>` with at most one comma and white space round it
+ *   and nothing else: no comment, no second key.
+ */
+export function isRemovalOf(
+  original: string,
+  edited: string,
+  id: number,
+): boolean {
+  if (!Number.isSafeInteger(id) || id <= 0) return false;
+  try {
+    const before = decodeScriptsConfig(original);
+    if (before.kind !== "config" || before.value.id !== id) return false;
+    const after = decodeScriptsConfig(edited);
+    if (after.kind !== "config" || after.value.id !== undefined) return false;
+    if (apartFromId(fileValue(original)) !== apartFromId(fileValue(edited))) {
+      return false;
+    }
+    const removed = original.length - edited.length;
+    if (removed <= 0) return false;
+    let prefix = 0;
+    while (prefix < edited.length && original[prefix] === edited[prefix]) {
+      prefix += 1;
+    }
+    const space = "[ \\t\\r\\n]*";
+    const key = `"id"${space}:${space}${id}`;
+    const form = new RegExp(
+      `^${space}(?:,${space}${key}|${key}${space},?)${space}$`,
+    );
+    // One deletion can be read as starting at several places when what it took repeats what is beside it; any reading that is a pure deletion of the right form will do.
+    for (let at = prefix; at >= 0 && at >= prefix - removed; at -= 1) {
+      if (
+        original.slice(at + removed) === edited.slice(at) &&
+        form.test(original.slice(at, at + removed))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `text` with the `id` of its `scripts` section taken out, or nothing when
+ * that cannot be done: the section's `id` is not `id` (or it has none), the
+ * text does not decode, or a comment sits between the id and the comma
+ * that would go with it.
+ *
+ * One deletion at one place: the property, the comma that goes with it,
+ * and, when it has a line to itself, that line. No formatter runs. The
+ * section stays, also when the id was its only key. What it answers always
+ * satisfies `isRemovalOf`, and it undoes `recordScriptId`. Never throws.
+ */
+export function removeScriptId(text: string, id: number): string | undefined {
+  try {
+    if (!Number.isSafeInteger(id) || id <= 0) return undefined;
+    const decoded = decodeScriptsConfig(text);
+    if (decoded.kind !== "config" || decoded.value.id !== id) return undefined;
+    const mark = text.length - withoutMark(text).length;
+    const body = text.slice(mark);
+    const root = parseTree(body, [], { allowTrailingComma: true });
+    const section =
+      root === undefined
+        ? undefined
+        : property(root, "scripts")[0]?.children?.[1];
+    if (section === undefined || section.type !== "object") return undefined;
+    const held = property(section, "id")[0];
+    if (held === undefined) return undefined;
+    const span = removalOf(body, section, held);
+    if (span === undefined) return undefined;
+    const edited = `${text.slice(0, mark + span.from)}${text.slice(mark + span.to)}`;
+    return isRemovalOf(text, edited, id) ? edited : undefined;
+  } catch {
+    return undefined;
+  }
+}

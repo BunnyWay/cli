@@ -90,33 +90,34 @@ export interface ScriptsConfiguration {
   readonly main: Option.Option<MainFile>;
 }
 
+/** The script a configuration names to create when it names none by id: its name, and its kind, the default when it does not say. */
+export interface ScriptCreation {
+  readonly name: ConfiguredName;
+  readonly kind: CreatableKind;
+}
+
 /**
- * Where a deploy takes its script and its file from, and in which of its
- * two modes it runs. The mode is said here and nowhere else: a caller
- * switches on it, and does not look again at whether a configuration was
- * found.
+ * Which script a command means, and in which of the family's two modes it
+ * runs. The mode is said here and nowhere else: a caller switches on it,
+ * and does not look again at whether a configuration was found.
  *
  * - `link`: the project has no configuration. The script is the argument
- *   or the link's, and the file must be an argument. `link` for the script
- *   is an answer, not a read: whether the directory is linked is known only
- *   once the link file is looked for.
+ *   or the link's. `link` is an answer, not a read: whether the directory
+ *   is linked is known only once the link file is looked for.
  * - `configuration`: the project has one, carried here as it was given, so
  *   that a caller that knows more of it (where its file is) has that too.
- *   Nothing of the link is read: a script named by neither the argument nor
- *   the configuration is missing, unless the configuration names one to
- *   create (`creation`: no id anywhere, and a `name`). **Only `deploy`
- *   acts on `creation`**: a command that resolves a script to read or
- *   change it treats it as missing.
+ *   The script is the argument, else the configuration's `id`, else
+ *   `unnamed`: the configuration names none. What an `unnamed` project's
+ *   script is, is not said here, since it takes a read: a link beside the
+ *   configuration's file, else nothing. `creation` is what the
+ *   configuration names to create, for the one command that creates.
  */
-export type DeployTarget<Configuration extends ScriptsConfiguration> =
+export type ScriptTarget<Configuration extends ScriptsConfiguration> =
   | {
       readonly mode: "link";
       readonly script:
         | { readonly from: "argument"; readonly id: ScriptId }
         | { readonly from: "link" };
-      readonly file:
-        | { readonly from: "argument"; readonly path: string }
-        | { readonly from: "missing" };
     }
   | {
       readonly mode: "configuration";
@@ -125,44 +126,27 @@ export type DeployTarget<Configuration extends ScriptsConfiguration> =
         | { readonly from: "argument"; readonly id: ScriptId }
         | { readonly from: "configuration"; readonly id: ScriptId }
         | {
-            readonly from: "creation";
-            readonly name: ConfiguredName;
-            readonly kind: CreatableKind;
-          }
-        | { readonly from: "missing" };
-      readonly file:
-        | { readonly from: "argument"; readonly path: string }
-        | { readonly from: "main"; readonly main: MainFile }
-        | { readonly from: "missing" };
+            readonly from: "unnamed";
+            readonly creation: Option.Option<ScriptCreation>;
+          };
     };
 
-/**
- * The rule of `deploy`'s two modes. A project with a configuration is
- * deployed from it alone, an argument winning over each of its keys; one
- * without is deployed from the link, and needs its file as an argument.
- */
-export const deployTarget = <
+/** The rule of the family's two modes, for the script: an argument wins over a configuration's `id`, and a project without a configuration is the link's. */
+export const scriptTarget = <
   Configuration extends ScriptsConfiguration,
 >(given: {
   readonly id: Option.Option<ScriptId>;
-  readonly file: Option.Option<string>;
   readonly configuration: Option.Option<Configuration>;
-}): DeployTarget<Configuration> => {
-  const typed = Option.map(
-    given.file,
-    (path) => ({ from: "argument", path }) as const,
-  );
-  const missing = { from: "missing" } as const;
-  return Option.match(given.configuration, {
-    onNone: (): DeployTarget<Configuration> => ({
+}): ScriptTarget<Configuration> =>
+  Option.match(given.configuration, {
+    onNone: (): ScriptTarget<Configuration> => ({
       mode: "link",
       script: Option.match(given.id, {
         onSome: (id) => ({ from: "argument", id }) as const,
         onNone: () => ({ from: "link" }) as const,
       }),
-      file: Option.getOrElse(typed, () => missing),
     }),
-    onSome: (configuration): DeployTarget<Configuration> => ({
+    onSome: (configuration): ScriptTarget<Configuration> => ({
       mode: "configuration",
       configuration,
       script: Option.match(given.id, {
@@ -171,26 +155,40 @@ export const deployTarget = <
           Option.match(configuration.id, {
             onSome: (id) => ({ from: "configuration", id }) as const,
             onNone: () =>
-              Option.match(configuration.name, {
-                onSome: (name) =>
-                  ({
-                    from: "creation",
-                    name,
-                    kind: Option.getOrElse(
-                      configuration.kind,
-                      () => DEFAULT_CREATED_KIND,
-                    ),
-                  }) as const,
-                onNone: () => missing,
-              }),
+              ({
+                from: "unnamed",
+                creation: Option.map(configuration.name, (name) => ({
+                  name,
+                  kind: Option.getOrElse(
+                    configuration.kind,
+                    () => DEFAULT_CREATED_KIND,
+                  ),
+                })),
+              }) as const,
           }),
       }),
-      file: Option.getOrElse(typed, () =>
-        Option.match(configuration.main, {
-          onSome: (main) => ({ from: "main", main }) as const,
-          onNone: () => missing,
-        }),
-      ),
     }),
   });
-};
+
+/** Where a deploy takes its file from. */
+export type FileTarget =
+  | { readonly from: "argument"; readonly path: string }
+  | { readonly from: "main"; readonly main: MainFile }
+  | { readonly from: "missing" };
+
+/** The rule for a deploy's file: the argument, else the configuration's `main`. A project without a configuration needs it as an argument. */
+export const fileTarget = (given: {
+  readonly file: Option.Option<string>;
+  readonly configuration: Option.Option<ScriptsConfiguration>;
+}): FileTarget =>
+  Option.match(given.file, {
+    onSome: (path) => ({ from: "argument", path }) as const,
+    onNone: () =>
+      Option.match(
+        Option.flatMap(given.configuration, ({ main }) => main),
+        {
+          onSome: (main) => ({ from: "main", main }) as const,
+          onNone: () => ({ from: "missing" }) as const,
+        },
+      ),
+  });

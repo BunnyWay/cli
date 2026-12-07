@@ -145,7 +145,7 @@ export const scriptsEnvSetCommand = scripts.flow<SetArgs>()({
         }
       }
 
-      const selected = yield* selectScript(args);
+      const selected = yield* selectScript(args, "flag");
 
       if (fromFile !== undefined) {
         if (givenName) {

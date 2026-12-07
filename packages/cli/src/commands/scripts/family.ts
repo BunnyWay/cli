@@ -31,6 +31,11 @@ import {
 } from "@/core/effect/define-effect-command.ts";
 import { edgeLayer } from "@/core/effect/layer.ts";
 import type { LegacyFailure } from "@/core/effect/legacy.ts";
+import { scriptsConfigErrors } from "./project-config.ts";
+import {
+  type ConfiguredScriptNotFound,
+  projectScriptErrors,
+} from "./project-script.ts";
 
 /** The id given for a script is not one a script can have. Nothing was asked of the API. */
 export class InvalidScriptId extends Data.TaggedError("InvalidScriptId")<{
@@ -48,13 +53,23 @@ export class NoScriptsToPick extends Data.TaggedError("NoScriptsToPick") {}
  */
 const WITHHELD = ["Code"] as const;
 
+/** The one reading of a script that is not there: its sentence, its status, and the key of the API's error body. */
+const scriptNotFound = (failure: ScriptNotFound) => ({
+  message: `Edge Script ${failure.id} not found.`,
+  status: 404,
+  // The key the old commands printed from the API's error body.
+  ...(failure.field === undefined ? {} : { field: failure.field }),
+});
+
 const familyErrors = {
   ...sharedErrorsFor(WITHHELD),
-  ScriptNotFound: (failure: ScriptNotFound) => ({
-    message: `Edge Script ${failure.id} not found.`,
-    status: 404,
-    // The key the old commands printed from the API's error body.
-    ...(failure.field === undefined ? {} : { field: failure.field }),
+  ...scriptsConfigErrors,
+  ...projectScriptErrors,
+  ScriptNotFound: scriptNotFound,
+  // The same failure, for a script the project's file names: where the remedy is.
+  ConfiguredScriptNotFound: (failure: ConfiguredScriptNotFound) => ({
+    ...scriptNotFound(failure.cause),
+    hint: `${failure.path} names it as scripts.id. Correct or remove it there.`,
   }),
   PullZoneNotFound: (failure: PullZoneNotFound) => ({
     message: `Pull zone ${failure.zone} not found.`,

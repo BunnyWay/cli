@@ -1,0 +1,9 @@
+scenario: domains-list/config-broken-id-typed
+
+--- stdout
+
+--- stderr
+✖ Script has multiple linked pull zones.
+Pass --pull-zone <id> to choose one: 2002 (beta-zone-a), 2003 (beta-zone-b)
+
+--- end

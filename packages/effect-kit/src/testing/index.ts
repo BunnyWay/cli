@@ -62,4 +62,7 @@ export {
   type MemoryConfigHost,
   memoryProjectConfig,
 } from "./project-config.ts";
-export { memoryProjectDirectory } from "./project-directory.ts";
+export {
+  type MemoryDirectoryRefusals,
+  memoryProjectDirectory,
+} from "./project-directory.ts";

@@ -27,9 +27,11 @@ export {
 } from "./host/project-config.ts";
 export {
   isPlainFileName,
+  PLAIN_FILE_LIMIT,
   PROJECT_STATE_DIRECTORY,
   ProjectDirectory,
   type ProjectDirectoryService,
+  ProjectFileNotPlain,
   ProjectFileUnavailable,
   type ProjectLocation,
   UnsafeProjectPath,

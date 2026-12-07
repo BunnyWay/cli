@@ -239,6 +239,7 @@ describe("target documents (D1)", () => {
       "domains list",
       "create",
       "deploy",
+      "delete",
       "init",
       "docs",
     ];
@@ -267,6 +268,16 @@ describe("target documents (D1)", () => {
     // A deploy that created its script, and one that did not: the key is there for the first alone.
     expect(checked).toContain("deploy/create-forced-json");
     expect(checked).toContain("deploy/configured-json");
+    // A deletion in a project whose file named the script, with the id taken out and with it held, and one in a project with no file.
+    expect(checked).toContain("delete/config-json");
+    expect(checked).toContain("delete/config-id-held-json");
+    expect(checked).toContain("delete/force-json");
+    // The link beside the file: gone, gone with the id, and there and not removed.
+    expect(checked).toContain("delete/config-merged-json");
+    expect(checked).toContain("delete/config-both-name-it-json");
+    expect(checked).toContain(
+      "delete/config-link-is-a-directory-id-typed-json",
+    );
     expect(checked.length).toBeGreaterThan(20);
   });
 
@@ -536,6 +547,121 @@ describe("the reference mapping", () => {
       "archived",
     ]) {
       expect(all).toContain(`"${word}"`);
+    }
+  });
+
+  test("delete's schema: every shape the command can print fits, and a reason is there beside a false and nowhere else", () => {
+    const base = { Id: 1, Deleted: true };
+    const file = { ConfigFile: "bunny.jsonc" };
+    const link = { LinkFile: ".bunny/script.json" };
+    const fits = [
+      base,
+      { ...base, ...file, IdRemoved: true },
+      { ...base, ...file, IdRemoved: false, IdNotRemoved: "held" },
+      {
+        ...base,
+        ...file,
+        IdRemoved: false,
+        IdNotRemoved: "write-failed",
+        IdNotRemovedCode: "EROFS",
+      },
+      {
+        ...base,
+        ...file,
+        IdRemoved: false,
+        IdNotRemoved: "write-failed",
+        IdNotRemovedCode: "UNKNOWN",
+      },
+      { ...base, ...link, LinkRemoved: true },
+      {
+        ...base,
+        ...link,
+        LinkRemoved: false,
+        LinkNotRemoved: "not-removed",
+        LinkNotRemovedReason: "EPERM",
+      },
+      {
+        ...base,
+        ...link,
+        LinkRemoved: false,
+        LinkNotRemoved: "not-read",
+        LinkNotRemovedReason: "directory-link",
+      },
+      {
+        ...base,
+        ...file,
+        IdRemoved: true,
+        ...link,
+        LinkRemoved: true,
+      },
+    ];
+    for (const document of fits) {
+      expect([document, DOCUMENTS.delete.safeParse(document).success]).toEqual([
+        document,
+        true,
+      ]);
+    }
+    const refused = [
+      { Id: 1 },
+      { ...base, Deleted: false },
+      { ...base, Extra: 1 },
+      // Half a pair.
+      { ...base, ...file },
+      { ...base, IdRemoved: true },
+      { ...base, ...link },
+      { ...base, LinkRemoved: true },
+      // A true with a reason.
+      { ...base, ...file, IdRemoved: true, IdNotRemoved: "held" },
+      {
+        ...base,
+        ...link,
+        LinkRemoved: true,
+        LinkNotRemoved: "not-read",
+        LinkNotRemovedReason: "EACCES",
+      },
+      // A false with none, or with half of one.
+      { ...base, ...file, IdRemoved: false },
+      { ...base, ...file, IdRemoved: false, IdNotRemoved: "write-failed" },
+      { ...base, ...link, LinkRemoved: false },
+      { ...base, ...link, LinkRemoved: false, LinkNotRemoved: "not-read" },
+      // A code where none belongs, a word that is no reason, a code that is not one.
+      {
+        ...base,
+        ...file,
+        IdRemoved: false,
+        IdNotRemoved: "held",
+        IdNotRemovedCode: "EROFS",
+      },
+      { ...base, ...file, IdRemoved: false, IdNotRemoved: "other" },
+      {
+        ...base,
+        ...file,
+        IdRemoved: false,
+        IdNotRemoved: "write-failed",
+        IdNotRemovedCode: "permission denied",
+      },
+      {
+        ...base,
+        ...link,
+        LinkRemoved: false,
+        LinkNotRemoved: "removed",
+        LinkNotRemovedReason: "EACCES",
+      },
+      {
+        ...base,
+        ...link,
+        LinkRemoved: false,
+        LinkNotRemoved: "not-read",
+        LinkNotRemovedReason: "a thrown message",
+      },
+      // Nothing is ever null.
+      { ...base, ...file, IdRemoved: null },
+    ];
+    for (const document of refused) {
+      expect([document, DOCUMENTS.delete.safeParse(document).success]).toEqual([
+        document,
+        false,
+      ]);
     }
   });
 

@@ -1,0 +1,8 @@
+scenario: link/config-no-id
+
+--- stdout
+{"error":"bunny.jsonc has a scripts section: the script is its scripts.id, and no link is written.","hint":"Set scripts.id in bunny.jsonc, or run `bunny scripts show` there and pick a script: it offers to write the id."}
+
+--- stderr
+
+--- end

@@ -35,12 +35,11 @@ import { seededAccount } from "../../testing/account.ts";
 import { memoryStore } from "../../testing/memory/account.ts";
 import { memoryScriptRepository } from "../../testing/memory/script-repository.ts";
 import { configuredNameFrom } from "../domain/deploy-target.ts";
+import type { IdIn, RecordId } from "../domain/recording.ts";
 import {
   createRecorded,
-  type IdIn,
   prepareRecording,
   Recordable,
-  type RecordId,
   type RecordingSaid,
   ScriptCreatedNotRecorded,
 } from "./record-created-script.ts";

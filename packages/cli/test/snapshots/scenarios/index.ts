@@ -11,6 +11,7 @@ import { linkScenarios } from "./link.ts";
 import { listScenarios } from "./list.ts";
 import { outsideScenarios } from "./outside.ts";
 import { PASCAL_DOCUMENTS } from "./pascal-documents.ts";
+import { projectConfigScenarios } from "./project-config.ts";
 import { showScenarios } from "./show.ts";
 import { statsScenarios } from "./stats.ts";
 import { writeCommandScenarios } from "./write-commands.ts";
@@ -28,6 +29,7 @@ const TABLE: Scenario[] = [
   ...createScenarios,
   ...initScenarios,
   ...domainsScenarios,
+  ...projectConfigScenarios,
   ...helpScenarios,
   ...outsideScenarios,
 ];

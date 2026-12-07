@@ -7,7 +7,8 @@ Add a custom domain to a pull zone.
 
 Positionals:
   domain  Custom domain to add (e.g. shop.example.com)       [string] [required]
-  id      Edge Script ID (uses linked script if omitted)                [number]
+  id      Edge Script ID (default: scripts.id of bunny.jsonc, else the linked
+          script)                                                       [number]
 
 Options:
       --ssl        Issue a free SSL certificate now and force HTTPS (requires

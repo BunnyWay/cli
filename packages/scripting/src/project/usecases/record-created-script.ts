@@ -1,6 +1,6 @@
 import { ProjectConfig, type ProjectConfigFile } from "@bunny.net/effect-kit";
 import type { RemoteFailure } from "@bunny.net/effect-kit/api";
-import { Data, Effect, Either, Option, type Scope } from "effect";
+import { Data, Effect, Option, type Scope } from "effect";
 import {
   type CreatableKind,
   pullZoneNamed,
@@ -10,12 +10,11 @@ import {
 } from "../../script/domain/script.ts";
 import { ScriptRepository } from "../../script/ports/script-repository.ts";
 import type { ConfiguredName } from "../domain/deploy-target.ts";
-
-/** How a script's id is put into a configuration's text, handed in by whoever knows the file's format: the new text, or nothing when it cannot be done. */
-export type RecordId = (text: string, id: ScriptId) => Option.Option<string>;
-
-/** The script a configuration's text names by id, handed in likewise: none when it names none. */
-export type IdIn = (text: string) => Option.Option<ScriptId>;
+import {
+  type IdIn,
+  type RecordId,
+  recordingChange,
+} from "../domain/recording.ts";
 
 /**
  * A new script's id could not be recorded in the configuration, found out
@@ -228,25 +227,7 @@ export const createRecorded = (
           path,
           reason,
         });
-      type Refusal = Extract<
-        ScriptCreatedNotRecorded["reason"],
-        { kind: "changed" | "has-id" }
-      >;
-      // Never throws: what is handed in is called under a catch, and a throw is a text that does not take the id.
-      const change = (text: string): Either.Either<string, Refusal> => {
-        try {
-          const found = idIn(text);
-          if (Option.isSome(found)) {
-            return Either.left({ kind: "has-id", found: found.value });
-          }
-          return Option.match(edit(text, created.id), {
-            onNone: () => Either.left({ kind: "changed" } as const),
-            onSome: (edited) => Either.right(edited),
-          });
-        } catch {
-          return Either.left({ kind: "changed" });
-        }
-      };
+      const change = recordingChange({ edit, idIn }, created.id);
       const recording = config.rewrite(file, change).pipe(
         Effect.mapError((refused) =>
           notRecorded(

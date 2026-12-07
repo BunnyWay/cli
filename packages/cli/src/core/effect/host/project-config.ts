@@ -144,6 +144,7 @@ export const liveProjectConfig = (
           }
         },
       ),
+    directoryOf: (file) => Effect.sync(() => dirname(handed.known(file))),
     writable: (file) =>
       Effect.suspend(() => {
         const path = handed.known(file);

@@ -6,7 +6,8 @@ bunny scripts delete [id]
 Delete an Edge Script.
 
 Positionals:
-  id  Edge Script ID (uses linked script if omitted)                    [number]
+  id  Edge Script ID (default: scripts.id of bunny.jsonc, else the linked
+      script)                                                           [number]
 
 Options:
   -f, --force  Skip confirmation prompts              [boolean] [default: false]
@@ -23,7 +24,7 @@ Global Options:
 
 Examples:
   bunny scripts delete 12345          Interactive — double confirmation
-  bunny scripts delete                Delete linked script
+  bunny scripts delete                Delete the project's script
   bunny scripts delete 12345 --force  Skip confirmation
 
 --- stderr

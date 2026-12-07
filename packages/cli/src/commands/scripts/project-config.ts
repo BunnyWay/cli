@@ -1,4 +1,4 @@
-import { dirname, relative, resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import {
   decodeScriptsConfig,
   type ScriptsConfig,
@@ -227,7 +227,8 @@ export const readScriptsProject: Effect.Effect<
       new ScriptsConfigInvalid({ path, of: "section", issues: project.left }),
     );
   }
-  const directory = dirname(found.value.path);
+  // Where the file is: the kit's answer, the same one the link beside the file is looked for in.
+  const directory = yield* config.directoryOf(found.value);
   return Option.some({
     ...project.right,
     path,

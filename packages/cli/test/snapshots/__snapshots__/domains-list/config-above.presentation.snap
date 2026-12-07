@@ -1,0 +1,12 @@
+scenario: domains-list/config-above
+
+--- stdout
+ Domain                          Type     SSL   Force SSL
+ https://alpha-zone.b-cdn.test   System   Yes   No       
+ http://plain.example.org        Custom   No    No       
+ https://shop.example.com        Custom   Yes   Yes      
+
+--- stderr
+ℹ Using ../../bunny.jsonc (script 1001)
+
+--- end

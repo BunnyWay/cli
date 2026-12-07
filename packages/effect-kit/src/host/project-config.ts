@@ -37,6 +37,13 @@ export interface ProjectConfigService {
     ProjectFileUnavailable
   >;
   /**
+   * The directory of the name a `read` found the file at: where what is
+   * "beside the file" is. For a file that is a symbolic link, the
+   * directory of the link's name, not of where it leads. A file this
+   * service did not hand out is a defect, as for `rewrite`.
+   */
+  readonly directoryOf: (file: ProjectConfigFile) => Effect.Effect<string>;
+  /**
    * Whether the process may read and write the file a `read` answered, as
    * the system says now. It can be stale by the time of a `rewrite`: it is
    * for refusing early, before something that cannot be undone.

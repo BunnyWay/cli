@@ -4,7 +4,6 @@ import {
   type NoLinkedPullZone,
   type PullZoneNotLinked,
   pullZoneOf,
-  resolveScript,
   ScriptRepository,
   scriptIdFrom,
 } from "@bunny.net/scripting";
@@ -16,6 +15,11 @@ import {
 import { Data, Effect, Either, Option } from "effect";
 import type { Argv } from "yargs";
 import { InvalidScriptId } from "@/commands/scripts/family.ts";
+import {
+  noScript,
+  onNamedScript,
+  resolveProjectScript,
+} from "@/commands/scripts/project-script.ts";
 import { requireLogin } from "@/core/effect/credential.ts";
 
 /**
@@ -24,7 +28,8 @@ import { requireLogin } from "@/core/effect/credential.ts";
  * wording of what can go wrong on the way.
  */
 
-const ARG_ID_DESCRIPTION = "Edge Script ID (uses linked script if omitted)";
+const ARG_ID_DESCRIPTION =
+  "Edge Script ID (default: scripts.id of bunny.jsonc, else the linked script)";
 const ARG_PULL_ZONE = "pull-zone";
 const ARG_PULL_ZONE_DESCRIPTION =
   "Pull zone ID (required if the script has multiple linked zones)";
@@ -70,7 +75,7 @@ export const domainGiven = (
 
 /**
  * The pull zone a `domains` command acts on: the script named, else the
- * linked one, and of its zones the one chosen with `--pull-zone`, else its
+ * project's (its configuration's, or the linked one), and of its zones the one chosen with `--pull-zone`, else its
  * only one. The login is checked first. Nobody is asked to pick a script
  * here, in any format.
  */
@@ -88,9 +93,12 @@ export const targetZone = (args: DomainTargetArgs) =>
               onNone: () => Effect.fail(new InvalidScriptId({ given })),
             }),
           );
-    const known = yield* resolveScript(id);
-    const script = yield* Progress.step("Fetching Edge Script...")(
-      scripts.get(known),
+    const resolved = yield* resolveProjectScript(id);
+    if (resolved.script._tag === "unnamed") {
+      return yield* Effect.fail(noScript(resolved.script, "positional"));
+    }
+    const script = yield* onNamedScript(resolved)(
+      Progress.step("Fetching Edge Script...")(scripts.get(resolved.script.id)),
     );
     const linked = yield* Either.match(
       pullZoneOf(script, Option.fromNullable(args[ARG_PULL_ZONE])),

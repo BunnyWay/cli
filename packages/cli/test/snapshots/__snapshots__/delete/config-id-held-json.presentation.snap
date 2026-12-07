@@ -1,0 +1,14 @@
+scenario: delete/config-id-held-json
+
+--- stdout
+{
+  "Id": 1003,
+  "Deleted": true,
+  "ConfigFile": "bunny.jsonc",
+  "IdRemoved": false,
+  "IdNotRemoved": "held"
+}
+
+--- stderr
+
+--- end

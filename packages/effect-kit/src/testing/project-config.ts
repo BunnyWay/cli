@@ -86,6 +86,7 @@ export const memoryProjectConfig = (
           }
         },
       ),
+    directoryOf: (file) => Effect.sync(() => posix.dirname(handed.known(file))),
     writable: (file) => Effect.asVoid(current(file)),
     rewrite: (file, change) =>
       Effect.map(current(file), ({ path, held }) =>

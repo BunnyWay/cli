@@ -1,0 +1,13 @@
+scenario: delete/config-merged-json
+
+--- stdout
+{
+  "Id": 1003,
+  "Deleted": true,
+  "LinkFile": ".bunny/script.json",
+  "LinkRemoved": true
+}
+
+--- stderr
+
+--- end

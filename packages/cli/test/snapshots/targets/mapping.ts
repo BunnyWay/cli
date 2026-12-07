@@ -280,6 +280,7 @@ export function documentOf(scenario: Scenario): DocumentName | undefined {
   if (first === "list" || first === "ls") return "list";
   if (first === "show" || first === "stats" || first === "create") return first;
   if (first === "init" || first === "docs" || first === "deploy") return first;
+  if (first === "delete" || first === "rm") return "delete";
   if (first === "deployments" && (second === "list" || second === "ls")) {
     return "deployments list";
   }

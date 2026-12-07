@@ -169,8 +169,13 @@ describe("liveProjectConfig: what is there and cannot be read", () => {
         writeFileSync(join(elsewhere, "real.jsonc"), "{}");
         const path = join(project, PROJECT_CONFIG_FILE);
         symlinkSync(join(elsewhere, "real.jsonc"), path);
-        const found = yield* liveProjectConfig({ cwd: () => project }).read();
+        const config = liveProjectConfig({ cwd: () => project });
+        const found = yield* config.read();
         expect(found).toEqual(Option.some({ text: "{}", path }));
+        // What is beside the file is beside the link, not beside what it leads to.
+        expect(yield* config.directoryOf(Option.getOrThrow(found))).toBe(
+          project,
+        );
       }),
     ));
 });

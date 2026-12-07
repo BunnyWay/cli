@@ -3,7 +3,9 @@ import { CURRENT_VERSION } from "./schema.ts";
 import {
   decodeScriptsConfig,
   isRecordingOf,
+  isRemovalOf,
   recordScriptId,
+  removeScriptId,
 } from "./scripts-config.ts";
 
 const V = `"version": "${CURRENT_VERSION}"`;
@@ -126,6 +128,13 @@ describe("recordScriptId: one insertion, and nothing else of the file moves", ()
     expect(isRecordingOf(text, expected, ID)).toBe(true);
     const decoded = decodeScriptsConfig(expected);
     expect(decoded.kind === "config" && decoded.value.id).toBe(ID);
+  });
+
+  test.each(
+    rows,
+  )("taken out again, the text is as it was: %s", (_name, text, expected) => {
+    expect(removeScriptId(expected, ID)).toBe(text);
+    expect(isRemovalOf(expected, text, ID)).toBe(true);
   });
 
   const refused: ReadonlyArray<readonly [string, string]> = [
@@ -341,5 +350,222 @@ describe("the two keys a script is created with", () => {
     expect(
       issues(file(`{ "type": "standalone", "type": "standalone" }`)),
     ).toEqual([{ code: "duplicate-key", path: "scripts.type" }]);
+  });
+});
+
+describe("removeScriptId: one deletion, and nothing else of the file moves", () => {
+  const S = (section: string) => `{\n  ${V},\n  "scripts": ${section}\n}\n`;
+  // Every expected text is written out: the table is the specification of what goes with the id.
+  const rows: ReadonlyArray<readonly [string, string, string]> = [
+    [
+      "the id first, on its own line",
+      S(`{\n    "id": 12345,\n    "main": "x.js"\n  }`),
+      S(`{\n    "main": "x.js"\n  }`),
+    ],
+    [
+      "the id in the middle",
+      S(`{\n    "name": "a",\n    "id": 12345,\n    "main": "x.js"\n  }`),
+      S(`{\n    "name": "a",\n    "main": "x.js"\n  }`),
+    ],
+    [
+      "the id last: the comma before it goes with it",
+      S(`{\n    "main": "x.js",\n    "id": 12345\n  }`),
+      S(`{\n    "main": "x.js"\n  }`),
+    ],
+    [
+      "the id last, with a trailing comma of its own",
+      S(`{\n    "main": "x.js",\n    "id": 12345,\n  }`),
+      S(`{\n    "main": "x.js",\n  }`),
+    ],
+    [
+      "the only key, on one line: the section stays, empty",
+      S(`{ "id": 12345 }`),
+      S(`{  }`),
+    ],
+    ["the only key, with no spaces", S(`{"id":12345}`), S(`{}`)],
+    [
+      "the only key, on its own line",
+      S(`{\n    "id": 12345\n  }`),
+      S(`{\n  }`),
+    ],
+    [
+      "several keys on one line, the id first",
+      S(`{ "id": 12345, "main": "x.js" }`),
+      S(`{ "main": "x.js" }`),
+    ],
+    [
+      "several keys on one line, the id last",
+      S(`{ "main": "x.js", "id": 12345 }`),
+      S(`{ "main": "x.js" }`),
+    ],
+    [
+      "a line comment above the id that describes it: the comment stays",
+      S(`{\n    // the script\n    "id": 12345,\n    "main": "x.js"\n  }`),
+      S(`{\n    // the script\n    "main": "x.js"\n  }`),
+    ],
+    [
+      "a line comment after the id's comma: the comment keeps its line",
+      S(`{\n    "id": 12345, // the script\n    "main": "x.js"\n  }`),
+      S(`{\n    // the script\n    "main": "x.js"\n  }`),
+    ],
+    [
+      "CRLF line ends",
+      `{\r\n  ${V},\r\n  "scripts": {\r\n    "id": 12345,\r\n    "main": "x.js"\r\n  }\r\n}\r\n`,
+      `{\r\n  ${V},\r\n  "scripts": {\r\n    "main": "x.js"\r\n  }\r\n}\r\n`,
+    ],
+    [
+      "a byte-order mark is kept",
+      `${MARK}${S(`{\n    "id": 12345,\n    "main": "x.js"\n  }`)}`,
+      `${MARK}${S(`{\n    "main": "x.js"\n  }`)}`,
+    ],
+    [
+      "an id written with spaces round its colon",
+      S(`{\n    "id" : 12345 ,\n    "main": "x.js"\n  }`),
+      S(`{\n    "main": "x.js"\n  }`),
+    ],
+  ];
+
+  test.each(rows)("%s", (_name, text, expected) => {
+    expect(removeScriptId(text, ID)).toBe(expected);
+    expect(isRemovalOf(text, expected, ID)).toBe(true);
+    const decoded = decodeScriptsConfig(expected);
+    expect(decoded.kind === "config" && decoded.value.id).toBe(undefined);
+  });
+
+  const refused: ReadonlyArray<readonly [string, string]> = [
+    ["the section names another script", S(`{ "id": 7 }`)],
+    ["the section names none", S(`{ "main": "x.js" }`)],
+    ["no section", `{\n  ${V}\n}\n`],
+    ["a text that does not decode", `{ "scripts": `],
+    [
+      "a comment between the id and its comma",
+      S(`{\n    "id": 12345 /* kept */,\n    "main": "x.js"\n  }`),
+    ],
+    [
+      "a comment between the comma before a last id and the id",
+      S(`{\n    "main": "x.js", /* kept */\n    "id": 12345\n  }`),
+    ],
+  ];
+
+  test.each(refused)("refused: %s", (_name, text) => {
+    expect(removeScriptId(text, ID)).toBe(undefined);
+  });
+
+  test.each([
+    0,
+    -1,
+    1.5,
+    Number.NaN,
+    Number.MAX_SAFE_INTEGER + 1,
+  ])("an id that is not a positive whole number takes nothing out (%p)", (id) => {
+    expect(removeScriptId(S(`{ "id": 12345 }`), id)).toBe(undefined);
+  });
+});
+
+describe("isRemovalOf: the law, held against edits removeScriptId never makes", () => {
+  const S = (section: string) => `{\n  ${V},\n  "scripts": ${section}\n}\n`;
+  const original = S(
+    `{\n    "name": "a",\n    "id": 12345,\n    "main": "x.js"\n  }`,
+  );
+  const removed = S(`{\n    "name": "a",\n    "main": "x.js"\n  }`);
+
+  test("control: the one deletion is a removal", () => {
+    expect(isRemovalOf(original, removed, ID)).toBe(true);
+  });
+
+  // Each row is refused by the law. Which clause refuses it was checked by mutation where the title says "only"; the others are refused by more than one (the form of the run refuses an original that names another script, for one).
+  const forged: ReadonlyArray<readonly [string, string, string]> = [
+    [
+      "the original names another script",
+      S(`{\n    "name": "a",\n    "id": 7,\n    "main": "x.js"\n  }`),
+      removed,
+    ],
+    ["the original names none", removed, removed],
+    [
+      "the edited text still names it",
+      original,
+      S(`{\n    "name": "a",\n    "id": 12345,\n    "main": "x.js" \n  }`),
+    ],
+    [
+      "a deletion and a change elsewhere",
+      original,
+      S(`{\n    "name": "b",\n    "main": "x.js"\n  }`),
+    ],
+    [
+      "two deletions: the id, and white space elsewhere",
+      original,
+      `{\n  ${V},\n  "scripts": {\n    "name": "a",\n    "main": "x.js"\n  }\n}`,
+    ],
+    [
+      "a neighbouring key taken with it",
+      original,
+      S(`{\n    "name": "a"\n  }`),
+    ],
+    [
+      "a second comma taken with it: the id last, with a trailing comma of its own, and the comma before it. Only the rule of one comma refuses it",
+      S(`{\n    "name": "a",\n    "id": 12345,\n  }`),
+      S(`{\n    "name": "a"\n  }`),
+    ],
+    [
+      "a comment taken with it",
+      S(
+        `{\n    "name": "a",\n    "id": 12345, /* why */\n    "main": "x.js"\n  }`,
+      ),
+      S(`{\n    "name": "a",\n    "main": "x.js"\n  }`),
+    ],
+    [
+      "an insertion, not a deletion",
+      original,
+      S(`{\n    "name": "a",\n      "main": "x.js"\n  }`).replace(
+        "      ",
+        "                   ",
+      ),
+    ],
+  ];
+
+  test.each(forged)("not a removal: %s", (_name, from, to) => {
+    expect(isRemovalOf(from, to, ID)).toBe(false);
+  });
+
+  test("not a removal: a deletion that takes the line break ending a line comment, so that the next key is swallowed by the comment. Only the rule that every other value is as it was refuses it", () => {
+    const from = S(
+      `{\n    "name": "a", // note\n    "id": 12345,\n    "main": "x.js"\n  }`,
+    );
+    // The run deleted is white space, the property and its comma: the right form. What follows it lands on the comment's line.
+    const to = S(
+      `{\n    "name": "a", // note\n    "main": "x.js"\n  }`,
+    ).replace('// note\n    "main": "x.js"', '// note "main": "x.js"');
+    expect(from.length - to.length).toBeGreaterThan(0);
+    expect(isRemovalOf(from, to, ID)).toBe(false);
+  });
+
+  test("not a removal: a copy of the property deleted from inside a comment, the real one left. Only the rule that the edited text names no script refuses it", () => {
+    const from = S(
+      `{\n    /* "id": 12345, */\n    "id": 12345,\n    "main": "x.js"\n  }`,
+    );
+    const to = S(`{\n    /* */\n    "id": 12345,\n    "main": "x.js"\n  }`);
+    expect(isRemovalOf(from, to, ID)).toBe(false);
+  });
+
+  test("not a removal: a copy of the property deleted from inside a string. Only the rule that every other value is as it was refuses it", () => {
+    const from = S(
+      `{\n    "name": "x \\"id\\": 12345, y",\n    "main": "x.js"\n  }`,
+    );
+    const to = S(`{\n    "name": "x y",\n    "main": "x.js"\n  }`);
+    expect(isRemovalOf(from, to, ID)).toBe(false);
+  });
+
+  test("an id that is not a positive whole number is no removal of anything", () => {
+    for (const id of [0, -1, 1.5, Number.NaN]) {
+      expect(isRemovalOf(original, removed, id)).toBe(false);
+    }
+  });
+
+  test("a deletion whose last characters repeat what comes before it is still read as one deletion", () => {
+    const from = S(`{ "id": 12345, "id2": 1 }`).replace(
+      '"id2": 1',
+      '"main": "x.js"',
+    );
+    expect(removeScriptId(from, ID)).toBe(S(`{ "main": "x.js" }`));
   });
 });

@@ -93,6 +93,8 @@ export const ALLOWED_PATHS: ReadonlyArray<string> = [
   "reviewer/",
   "packages/cli/README.md",
   "skills/bunny-cli/references/scripts.md",
+  // Temporary (owner, 2026-12-03): the skill's own file says what `deploy --force` does, changed with the creation by `deploy` and corrected when a link came to win over it. To be removed once that change is in the base this check compares with.
+  "skills/bunny-cli/SKILL.md",
   ".changeset/",
   ".gitignore",
   // The owner excluded Bunny's own Effect clients from the release age on 2026-11-16; `reviewer/security.md` holds what a further change must answer.
@@ -107,7 +109,7 @@ export const ALLOWED_PATHS: ReadonlyArray<string> = [
   "packages/config/generated/schema.json",
   "packages/config/package.json",
   "packages/config/README.md",
-  // For the changes that add the `scripts` section and its keys, while they are on a branch: the section itself, then `name` and `type` with the edit that records a created script's id. To be removed once those changes are in the base this check compares with (`main` in CI): if they are removed sooner, each of these files fails rule 1 on the branch that changed it. They are the root schema and the package's entry, which hold the apps schemas too; the two apps files that keep the section on save and on pull; the root README's line on what the file holds.
+  // For the changes that add the `scripts` section and its keys, while they are on a branch: the section itself, then `name` and `type` with the edit that records a created script's id, then the edit that takes an id out with its law (`removeScriptId` and `isRemovalOf`, which the package's entry exports). To be removed once those changes are in the base this check compares with (`main` in CI): if they are removed sooner, each of these files fails rule 1 on the branch that changed it. They are the root schema and the package's entry, which hold the apps schemas too; the two apps files that keep the section on save and on pull; the root README's line on what the file holds.
   "packages/config/src/schema.ts",
   "packages/config/src/index.ts",
   "packages/cli/src/commands/apps/config.test.ts",

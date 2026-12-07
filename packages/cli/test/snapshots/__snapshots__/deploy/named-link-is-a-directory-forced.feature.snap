@@ -1,0 +1,27 @@
+scenario: deploy/named-link-is-a-directory-forced
+harness: spawned
+argv: scripts deploy --force
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json/keep 644
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "name": "my-script",
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 

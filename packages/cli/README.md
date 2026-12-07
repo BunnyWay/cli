@@ -695,6 +695,111 @@ Manage Edge Scripts.
 
 With `--output json`, every key of the document these commands print is PascalCase (`Id`, `Name`, `PullZones`). An error is printed as for every `bunny` command, with lower-case keys: `{ "error": …, "hint": …, "status": … }`.
 
+The commands that need a script (`show`, `stats`, `delete`, `deploy`, `env`, `deployments`, `domains`) take the id you type, else `scripts.id` of the nearest `bunny.jsonc` when that file has a `scripts` section, else the linked script. The next entry has the rules.
+
+#### The `scripts` section of `bunny.jsonc`
+
+A project can say which script its commands act on, and which file `deploy` uploads, in `bunny.jsonc`:
+
+```jsonc
+{
+  "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+  "version": "2026-05-11",
+  "scripts": {
+    "id": 12345,
+    "main": "dist/index.js",
+    "engine": { "kind": "bunny-deno", "compatibilityDate": "2026-12-01" },
+  },
+}
+```
+
+| Key                                | Description                                                                                                  |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `scripts.id`                       | The Edge Script the project's commands act on. `bunny scripts list` shows the ids                            |
+| `scripts.name`                     | The name a script is created under by `deploy --force` when the section has no `id`                          |
+| `scripts.type`                     | The kind of that script: `"standalone"` (when left out) or `"middleware"`                                    |
+| `scripts.main`                     | The built file `deploy` uploads, relative to `bunny.jsonc`, inside the project, with `/` between directories |
+| `scripts.engine.kind`              | The runtime the script is written for: `"bunny-deno"`. Checked; nothing is sent yet                          |
+| `scripts.engine.compatibilityDate` | The date whose runtime behaviour the script expects (`YYYY-MM-DD`). Checked; nothing is sent yet             |
+
+Every key is optional; an `engine` must say its `kind`. `name` and `type` are used only to create a script: beside an `id` they are checked and nothing more, and changing `name` does not rename the script. A key the section does not have is refused. `version` is required beside a `scripts` section.
+
+**Which script a command acts on.** `show`, `stats`, `delete`, `deploy` and every `env`, `deployments` and `domains` command need a script. When the nearest `bunny.jsonc` has a `scripts` section, each of them finds it in this order:
+
+1. The id you typed (`[id]` or `--id`). Nothing in the project is written and no link is read. `delete` is the one exception: see its entry.
+2. `scripts.id`.
+3. When the section has no `id`: the script that `.bunny/script.json` names, in the directory of that `bunny.jsonc` and nowhere else. Its id is moved into the file (see "A link beside the file" below).
+4. When nothing names a script, the command asks, creates or fails, depending on the command (see "When nothing names a script" below).
+
+`init`, `create` and `list` do not read the section, and `link` refuses in a project that has one.
+
+A `bunny.jsonc` without a `scripts` section (one that only holds `app` or `sites`), and a directory with no `bunny.jsonc` above it, change nothing: the script is the id you typed, else the one the nearest `.bunny/script.json` names, and no file and no section is created.
+
+Once `scripts.id` is set, none of these commands uses a link. A directory linked to another script with `bunny scripts link` before the section was added acts on `scripts.id`. A link nearer to the working directory than the file is not read either: from `packages/b/` with a link there and a `bunny.jsonc` with a `scripts` section at the top of the repository, the script is the one the top file names, or, when it names none, the command goes on from step 3 with the top file: the link beside it, then step 4.
+
+**A link beside the file is merged into it.** When the section has no `id` and `.bunny/script.json` in the directory of that `bunny.jsonc` names a script, the command writes the id into `bunny.jsonc` as `scripts.id`, removes the link file, and goes on with that script. Every command of the list above does this except `delete`. The ones that only read (`show`, `stats`, `env list`) do it too, with no flag and no question:
+
+```bash
+bunny scripts show
+# ✓ Wrote scripts.id 12345 to bunny.jsonc and removed .bunny/script.json. Commit bunny.jsonc.
+```
+
+- Only the id is written, as `deploy --force` writes it (see `bunny scripts deploy`). Only `.bunny/script.json` is removed: `.bunny/` and what else it holds stay.
+- **The merge moves one developer's linked script into the committed file.** `.bunny/` belongs to one checkout; `bunny.jsonc` is read by everyone who uses the repository. Check the id before you commit the file.
+- The link also remembered the script's type, which `bunny scripts create` took as its default. After a merge, `create` with no `--type` and no terminal to ask in fails in that directory: pass `--type`.
+- `show`, `stats` and the `env`, `deployments` and `domains` commands check the login first: logged out, they read and write nothing in the project. `deploy`, and only `deploy`, merges before it checks its file and the login, so a deploy that then fails (the file is missing, you are logged out) has already written the id and removed the link.
+- The write and the removal are finished together: a Ctrl-C between them waits for both. If the process is killed between them, both the id and the link are left; the next command reads `scripts.id` and does not look at the link.
+- A `.bunny/script.json` that names no script (it holds only the type, as `bunny scripts init` writes it, or it is not JSON) is not a link. It is left as it is, and the command goes on as in step 4.
+
+A merge that cannot be finished does not fail the command. It says what happened on stderr, in text mode and under `--output json`:
+
+| What happened                                                    | What is printed                                                                                                                                   | The script used |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| The id was written and the link could not be removed             | `✓ Wrote scripts.id <id> to <path>. Commit it.` then `⚠ Could not remove <link> (<why>). It is no longer read: remove it.`                        | the link's      |
+| The file names another script by then (two commands ran at once) | `⚠ <path> names script <found>, and <link> names script <id>. Using <found>; remove <link>.`                                                      | **the file's**  |
+| A comment is where the id would go                               | `⚠ Could not add scripts.id to <path>: a comment is where it would go. Add "id": <id> to the scripts section by hand; <link> is used until then.` | the link's      |
+| The system refused the write                                     | `⚠ Could not write scripts.id to <path> (<code>). Check the file, then add "id": <id> to the scripts section by hand; <link> is used until then.` | the link's      |
+
+`<path>` and `<link>` are the two files as they read from the working directory (`../../.bunny/script.json` from two directories below). `<code>` is the system's code (`EACCES`). `<why>` is that code, or one of `it is a symbolic link`, `.bunny is a symbolic link`, `it is not a file`, `it is larger than 64 KiB`. The last two warnings are printed on every run until the id is in the file. A write the system cuts short can leave `bunny.jsonc` damaged, which is why the last one says to check it.
+
+**A link beside the file that cannot be used stops the command.** When the section has no `id` and no id is typed, a `.bunny/script.json` beside the file that is there and is not a plain file in a plain `.bunny/` directory is never treated as "no link": the command exits 1, and `deploy --force` creates nothing. The error is one of:
+
+- `<link> cannot be used: it is a symbolic link.`
+- `<link> cannot be used: .bunny is a symbolic link.`
+- `<link> cannot be used: it is not a file.` (a directory, a pipe, a device)
+- `<link> cannot be used: it is larger than 64 KiB.`
+- `Could not read <link> (<code>).` when the system refuses the read.
+
+Each comes with the hint `Remove it, or set scripts.id in <path>.` A project whose `.bunny` is itself a symbolic link fails this way until `scripts.id` is set. A `.bunny` that is a plain file holds nothing: that is no link.
+
+**When nothing names a script.** The section has no `id`, there is no link beside the file, and no id is typed:
+
+- `show`, `stats`, `env list`, `env set`, `env remove`, `env pull`, `env push`, `deployments list` and `deployments publish`, in a terminal, list your scripts and ask you to pick one. After the command's own output they ask `Write scripts.id <id> to <path>?`. `--link` answers yes and `--no-link` answers no. On yes: `✓ Wrote scripts.id <id> to <path>. Commit it.` When the id cannot be written the command has still done its work and exits 0, with one of: `⚠ Could not add scripts.id to <path>: a comment is where it would go. Add "id": <id> to the scripts section by hand.`, `⚠ Could not write scripts.id to <path> (<code>). Check the file, then add "id": <id> to the scripts section by hand.`, or, when another command wrote an id in the meantime, `⚠ <path> now names script <found>; it was not changed.`
+- The same commands without a terminal fail with `A script is required.` Under `--output json` they ask nothing and fail with `<path> names no script.` and the hint ``Set scripts.id in it, or pass an id; `bunny scripts list` shows the ids.`` (`pass --id` on `env set`, `env remove` and `env push`).
+- The `domains` commands and `delete` have no picker: they fail with `<path> names no script.` and that hint in every mode.
+- `deploy` fails with `<path> names no script.` when the section has no `name`. With a `name` it creates the script under `--force`, and without `--force` says what it would create and stops (see `bunny scripts deploy`).
+
+**The nearest `bunny.jsonc` is the one used.** The file is looked for in the working directory and then in each directory above it, and the nearest one is used, whether or not it has a `scripts` section. Two things follow:
+
+- A `bunny.jsonc` at the top of a repository decides the script of every directory below it that has none of its own. When the script comes from a file that is not in the working directory, the command names the file on stderr: `Using ../bunny.jsonc (script 12345)`, or `Using ../bunny.jsonc` with no id when the script comes from a link beside that file. `deploy` reads the file whatever is typed, so from a directory below it prints the line whenever it has a script to deploy to or to create: with the id when the file names the script, with no id when the id was typed (the file typed too or not), when the script is to be created or when it comes from a link. A file above that names no script, with no id typed, gives the failure alone. `deploy --verbose` prints the file's path in every case.
+- A nearer `bunny.jsonc` without a `scripts` section hides one further up that has it.
+
+`scripts.id` is committed with the file, and an id belongs to one account: everyone who runs a command from the repository, a CI job included, acts on that script with their own credentials. With another account the command fails, or reaches a script of that account that happens to have the same id.
+
+When the script that the file names does not exist, the error says where the id is: `Edge Script 12345 not found.` with the hint `<path> names it as scripts.id. Correct or remove it there.` An id you typed gets the first sentence alone.
+
+**A `bunny.jsonc` that cannot be used stops a command that needs it.** That is every command of the list, and `link`, when no id is typed, and `deploy` always. A file cannot be used when it is:
+
+- a file that does not parse (comments, trailing commas and a byte-order mark are fine; an empty file is a file with no section);
+- an invalid `scripts` section: the error lists each issue on its own line (under `--output json`, in `hint`), the first twenty when there are more;
+- a file that is there and cannot be read.
+
+For a file that does not parse or cannot be read, the command cannot know whether it holds a `scripts` section, so it stops in every project. With an id typed, a file that cannot be used is passed over by every command that takes only the script from it (`show`, `stats`, `delete` and the `env`, `deployments` and `domains` commands): the command acts on the script you named and touches nothing of the project, as it did before these commands read the file. `link --id` passes over it too, and links the directory. `deploy` also takes its file from `bunny.jsonc`, so it stops on such a file whatever is typed. `show`, `stats` and the `env`, `deployments` and `domains` commands check the login before they read the file, so logged out they say that first.
+
+**Whose file it is, is not checked.** A `bunny.jsonc` is read whoever it belongs to, here or in a directory above. It chooses the script that `env set` writes to and that `delete --force` deletes. It can also be written: a merge and the picker's offer add `scripts.id`, `delete` removes it, and `deploy --force` can have a script and a pull zone created on your account under the name the file chooses, with the file it chooses uploaded. Run these commands in directories whose parents you trust.
+
+**`create` and `init` do not know the section.** In a project that has one, `bunny scripts create` still writes a link and prints `Linked .bunny/script.json`. Run in the directory of `bunny.jsonc`, that link is merged by the next command when the section has no `id`, and is not used when it has one. Run in a directory below, the link is not used. When `create` or `init` could not write the link, their hint still says to run `bunny scripts link --id <id>`, which refuses in such a project: set `scripts.id` in `bunny.jsonc` instead.
+
 #### `bunny scripts init`
 
 Create a new Edge Script project from a template.
@@ -820,36 +925,9 @@ bunny scripts deploy --id 12345
 
 A single argument is always the file, so `bunny scripts deploy 12345` looks for a file named `12345`; name a script without a file with `--id`.
 
-##### The `scripts` section of `bunny.jsonc`
+The script and the file can come from [the `scripts` section of `bunny.jsonc`](#the-scripts-section-of-bunnyjsonc). The script is found as that section describes: the id you typed, else `scripts.id`, else a link beside the file, which is merged into it. The file is `scripts.main`, an argument winning over it. Without a `scripts` section the linked script is deployed and the file is required.
 
-A project can say which script it deploys to, and which file, in `bunny.jsonc`:
-
-```jsonc
-{
-  "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
-  "version": "2026-05-11",
-  "scripts": {
-    "id": 12345,
-    "main": "dist/index.js",
-    "engine": { "kind": "bunny-deno", "compatibilityDate": "2026-12-01" },
-  },
-}
-```
-
-| Key                                | Description                                                                                           |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `scripts.id`                       | The Edge Script to deploy to. `bunny scripts list` shows the ids                                      |
-| `scripts.name`                     | The name a script is created under by `deploy --force` when the section has no `id`                   |
-| `scripts.type`                     | The kind of that script: `"standalone"` (when left out) or `"middleware"`                             |
-| `scripts.main`                     | The built file to upload, relative to `bunny.jsonc`, inside the project, with `/` between directories |
-| `scripts.engine.kind`              | The runtime the script is written for: `"bunny-deno"`. Checked; nothing is sent yet                   |
-| `scripts.engine.compatibilityDate` | The date whose runtime behaviour the script expects (`YYYY-MM-DD`). Checked; nothing is sent yet      |
-
-Every key is optional; an `engine` must say its `kind`. `name` and `type` are used only to create a script: beside an `id` they are checked and nothing more, and changing `name` does not rename the script. A key the section does not have is refused. `version` is required beside a `scripts` section.
-
-**With a `scripts` section, `deploy` is decided by `bunny.jsonc` alone.** The script is `scripts.id` and the file is `scripts.main`, an argument winning over each. Nothing under `.bunny/` is read: a directory linked to another script with `bunny scripts link` is still deployed to `scripts.id`, and `bunny scripts link --id` does not change what `deploy` does. Without `scripts.id`, without `scripts.name` and without an id, the command stops and says so; it does not fall back to the link. A `bunny.jsonc` without a `scripts` section (one that only holds `app` or `sites`) changes nothing: the linked script is deployed and the file is required.
-
-**A section with a `name` and no `id` names a script to create.** `bunny scripts deploy --force` (or `-f`) creates it, with a linked pull zone as `bunny scripts create` does, writes its id into that `bunny.jsonc` as the first key of the section, and deploys the code to it:
+**A section with a `name`, no `id` and no link beside the file names a script to create.** `bunny scripts deploy --force` (or `-f`) creates it, with a linked pull zone as `bunny scripts create` does, writes its id into that `bunny.jsonc` as the first key of the section, and deploys the code to it:
 
 ```jsonc
 {
@@ -865,30 +943,16 @@ bunny scripts deploy --force
 ```
 
 - Without `--force` nothing is created: the command says what it would create and stops (exit 1). It never asks. `--force` where there is nothing to create changes nothing, and `deploy -f dist/index.js` is `--force` with that file.
+- A `.bunny/script.json` in the directory of `bunny.jsonc` that names a script wins over the creation: its id is merged into the file and the code is deployed to that script, with or without `--force`. `bunny scripts create` and then `bunny scripts deploy`, both run in the directory of `bunny.jsonc`, therefore make one script. A link in a directory below is not read: there, `create` and then `deploy --force` make two.
 - Before anything is created, the file to upload is read and `bunny.jsonc` is checked: it must be writable and able to take the id. A section whose opening line starts a `/* comment */` that ends on a later line cannot take it, and is refused. An upload that fails after the creation leaves the script, with its id in the file: deploy again, without `--force`.
-- **Commit the file.** A script's name is not unique: `deploy --force` with a `name` and no `id` creates another script and another pull zone every time it runs. Do not put `--force` in a pipeline that starts from a fresh checkout. `bunny scripts create` does not write `bunny.jsonc`: use one or the other, not both, or two scripts are made.
+- **Commit the file.** A script's name is not unique: `deploy --force` with a `name`, no `id` and no link beside the file creates another script and another pull zone every time it runs. Do not put `--force` in a pipeline that starts from a fresh checkout.
 - Only the id is added: `"id": <id>` as the first key of the section, on a line of its own, or beside the first key when that key is on the section's opening line. Nothing else of the text moves. The file is read and written as UTF-8, so in a file that holds bytes that are not valid UTF-8 (an accent saved in another encoding, say) those bytes are changed as well: each becomes the replacement character.
 - **Press Ctrl-C once and wait.** While the script is created and its id written, the first Ctrl-C waits for both to finish (several minutes if the API never answers: the wait ends when the connection gives up), prints what was created, and exits. A second Ctrl-C, or anything else that ends the process then, can leave a script whose id is written nowhere.
 - When the id could not be written, the error gives it: add `"id": <id>` to the section by hand. When the API's answer was lost (no network, a 5xx), a warning says a script may have been created: check `bunny scripts list` before deploying again. A write the system cuts short can leave the file damaged; the error says to check it.
 
-The other `bunny scripts` commands that take a script (`show`, `stats`, `delete`, `env`, `domains`, `deployments`) still follow the link in `.bunny/`. In a directory that has both, and where they name different scripts, `deploy` and those commands act on different scripts.
+Without `scripts.id`, without a link beside the file, without `scripts.name` and without an id, the command stops with `<path> names no script.` and the hint `Set scripts.id in it, or set scripts.name and pass --force to have the script created, or pass --id. A link is read only from the directory of that file.`
 
-`bunny.jsonc` is looked for in the working directory and then in each directory above it, and the nearest one is used, whether or not it has a `scripts` section. Two things follow:
-
-- A `bunny.jsonc` at the top of a repository decides the deploy of every directory below it that has none of its own. When the file used is not in the working directory, `deploy` names it on stderr, with the script when the file chose it: `Using ../bunny.jsonc (script 12345)`. `--verbose` prints its path in every case.
-- A nearer `bunny.jsonc` without a `scripts` section hides one further up that has it.
-
-`scripts.id` is committed with the file, and an id belongs to one account: everyone who deploys from the repository, a CI job included, deploys to that script with their own credentials. With another account the deploy fails, or reaches a script of that account that happens to have the same id.
-
-A `bunny.jsonc` that cannot be used stops `deploy`, with or without arguments:
-
-- a file that does not parse (comments, trailing commas and a byte-order mark are fine; an empty file is a file with no section);
-- an invalid `scripts` section: the error lists each issue on its own line (under `--output json`, in `hint`), the first twenty when there are more;
-- a file that is there and cannot be read.
-
-For a file that does not parse or cannot be read, the command cannot know whether it holds a `scripts` section, so it stops in every project.
-
-A `bunny.jsonc` is read whoever it belongs to, here or in a directory above: who owns it is not checked. With `--force` it can also be written, and a `bunny.jsonc` above the directory you deploy from can then have a script and a pull zone created on your account under the name it chooses, with the file it chooses uploaded. Deploy from directories whose parents you trust.
+`deploy` reads `bunny.jsonc`, and merges a link beside it, before it checks the file to upload and the login. A deploy that fails on one of those has already written `scripts.id` and removed the link.
 
 A `scripts.main` that names a directory, something that is not a file, a file that cannot be read, or a file that is not there, stops the deploy with an error that names the key.
 
@@ -899,6 +963,17 @@ After publishing, the live URL and any custom domains are printed. A pull zone w
 #### `bunny scripts link`
 
 Link the current directory to a remote Edge Script. Creates a `.bunny/script.json` manifest file.
+
+In a project whose nearest `bunny.jsonc` has a `scripts` section, `link` refuses, with or without `--id`, before the login is checked. Nothing is written and the exit code is 1:
+
+```
+✖ bunny.jsonc has a scripts section: the script is its scripts.id, and no link is written.
+The project's script is 12345. Change scripts.id in bunny.jsonc to act on another.
+```
+
+When the section names no script, the second line says how to have one written: ``Set scripts.id in bunny.jsonc, or run `bunny scripts show` there and pick a script: it offers to write the id.``
+
+There the script is the section's `id`: see [the `scripts` section of `bunny.jsonc`](#the-scripts-section-of-bunnyjsonc).
 
 ```bash
 # Interactive — select from list
@@ -945,7 +1020,7 @@ bunny scripts list --output json
 
 #### `bunny scripts show`
 
-Show details for an Edge Script. Uses the linked script from `.bunny/script.json` if no ID is provided. Output includes the script's hostnames (system and custom) with their SSL status.
+Show details for an Edge Script. With no ID, the script is `scripts.id` of `bunny.jsonc`, else the linked script from `.bunny/script.json`: see [the `scripts` section of `bunny.jsonc`](#the-scripts-section-of-bunnyjsonc). Output includes the script's hostnames (system and custom) with their SSL status.
 
 ```bash
 bunny scripts show <script-id>
@@ -963,7 +1038,7 @@ If the hostnames of a linked pull zone cannot be read, the command still succeed
 
 Show usage statistics for an Edge Script — request, CPU, and cost totals over the period, plus a per-bucket requests-served bar chart in text mode (buckets are labelled with friendly UTC dates, e.g. `May 19, 2026`, or date + time with `--hourly`). Defaults to the last 30 days.
 
-When no ID is given, the command resolves the linked script from `.bunny/script.json`. If there is no link either, it prompts you to pick a script and offers to link the directory for next time. In `--output json` mode the picker is skipped and the command errors instead — pass an ID or run `bunny scripts link` in CI.
+When no ID is given, the command uses `scripts.id` of `bunny.jsonc`, else the linked script from `.bunny/script.json`: see [the `scripts` section of `bunny.jsonc`](#the-scripts-section-of-bunnyjsonc). If nothing names a script, it prompts you to pick one and offers to remember it for next time: as `scripts.id` when `bunny.jsonc` has a `scripts` section, else as a link. In `--output json` mode the picker is skipped and the command errors instead. In CI, pass an ID or commit a `bunny.jsonc` with `scripts.id`; `bunny scripts link` works only in a project whose `bunny.jsonc` has no `scripts` section.
 
 ```bash
 bunny scripts stats
@@ -971,16 +1046,16 @@ bunny scripts stats 12345 --from 2026-05-01 --to 2026-05-31
 bunny scripts stats 12345 --hourly
 bunny scripts stats 12345 --output json
 
-# Pick interactively without being asked to link (e.g. one-off checks)
+# Pick interactively without being asked to remember the script (e.g. one-off checks)
 bunny scripts stats --no-link
 ```
 
-| Flag       | Description                                                                        |
-| ---------- | ---------------------------------------------------------------------------------- |
-| `--from`   | Start: `YYYY-MM-DD`, or an ISO 8601 date and time; defaults to 30 days ago         |
-| `--to`     | End: `YYYY-MM-DD`, or an ISO 8601 date and time; defaults to today                 |
-| `--hourly` | Group statistics by hour instead of by day                                         |
-| `--link`   | After an interactive pick, link the directory (use `--no-link` to skip the prompt) |
+| Flag       | Description                                                                                                                      |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `--from`   | Start: `YYYY-MM-DD`, or an ISO 8601 date and time; defaults to 30 days ago                                                       |
+| `--to`     | End: `YYYY-MM-DD`, or an ISO 8601 date and time; defaults to today                                                               |
+| `--hourly` | Group statistics by hour instead of by day                                                                                       |
+| `--link`   | Remember the picked script: as `scripts.id` when `bunny.jsonc` has a `scripts` section, else as a link (`--no-link`: do not ask) |
 
 `--from` and `--to` are read as UTC. A date alone (`2026-05-01`) is midnight UTC at the start of that day. A date and time (`2026-05-01T10:00`, with optional seconds) is UTC unless it carries a zone (`Z` or `+02:00`). Anything else, such as `2026/05/01` or `May 1 2026`, is refused before any request, and so is a date that does not exist.
 
@@ -1010,7 +1085,7 @@ bunny scripts stats --no-link
 
 #### `bunny scripts delete`
 
-Delete an Edge Script. Uses the linked script if no ID is provided. Requires double confirmation (or `--force` to skip). Under `--output json`, and wherever there is no terminal to answer, `--force` is required.
+Delete an Edge Script. With no ID, the script is `scripts.id` of `bunny.jsonc`, else the linked script: see [the `scripts` section of `bunny.jsonc`](#the-scripts-section-of-bunnyjsonc). Requires double confirmation (or `--force` to skip). Under `--output json`, and wherever there is no terminal to answer, `--force` is required.
 
 ```bash
 bunny scripts delete <script-id>
@@ -1022,13 +1097,45 @@ bunny scripts delete <script-id> --force
 | --------- | ------------------------- |
 | `--force` | Skip confirmation prompts |
 
+In a project whose `bunny.jsonc` has a `scripts` section, `delete` also takes the deleted script out of the project's files, whether the id was typed or came from the project:
+
+- When `scripts.id` is the deleted script, it is removed from the file: `✓ Removed scripts.id from bunny.jsonc.` The section stays, also when the id was its only key, so the next command there says `bunny.jsonc names no script.` or asks you to pick one.
+- When `.bunny/script.json` in the directory of that `bunny.jsonc` names the deleted script, the link file is removed: `✓ Removed .bunny/script.json.` Left there, it would be merged into the file by the next command, as the id of a script that is gone. A link that names another script is left.
+- `delete` never merges a link. When the section has no `id` and the link beside the file names a script, that script is the one deleted, the id is not written into `bunny.jsonc`, and the link is removed after.
+
+When a file cannot be updated, the script is deleted all the same and the exit code is 0. A warning says what is left to do:
+
+- `⚠ <path> still names the deleted script. Remove scripts.id from it.` The id could not be taken out of the text alone: a comment is beside it, or the number is written in a form the edit does not take (`1e3`).
+- `⚠ <path> could not be rewritten (<code>); it may still name the deleted script. Check it.` A write the system cuts short can leave the file damaged.
+- `⚠ <link> still names the deleted script and could not be removed (<why>). Remove it.`
+- `⚠ <link> was not read (<why>); if it names the deleted script, remove it.`
+
+`<code>` and `<why>` are as in the `scripts` section's entry. Fix these by hand: a `scripts.id` or a link that names a deleted script sends the next command to a script that does not exist.
+
+Outside such a project `delete` changes no file: a link that names the deleted script stays.
+
+`--output json` prints `{ "Id": 12345, "Deleted": true }`. When `bunny.jsonc` named the deleted script, the document gains two keys:
+
+```json
+{
+  "Id": 12345,
+  "Deleted": true,
+  "ConfigFile": "bunny.jsonc",
+  "IdRemoved": true
+}
+```
+
+`ConfigFile` is the path of the file, as read from the working directory. `IdRemoved` is `false` when the id is still in the file, and `IdNotRemoved` then says why: `"held"` (the id cannot be taken out of the text alone, because a comment is beside it or the number is written in a form the edit does not take, such as `1e3`: remove `scripts.id` by hand) or `"write-failed"` (the system refused the write, with its code in `IdNotRemovedCode`; a write cut short can leave the file damaged, so check it). Both keys are left out, not `null`, when the file did not name the script, so the document of a project without a `scripts` section is unchanged. In the same way `LinkFile` (the link's path) and `LinkRemoved` are there when the link beside the file named the deleted script, or could not be read to find out. `LinkRemoved` is `false` when that file is still there, and `LinkNotRemoved` says which case it is: `"not-removed"` (it names the deleted script: remove it) or `"not-read"` (it could not be read, so whether it names the script is not known: look at it). `LinkNotRemovedReason` is the system's code, or which check the file failed: `link`, `directory-link`, `not-file`, `too-long`. Under `--output json` the lines above are not printed: the document is where a program reads what was done, and a `false` in it means the file is still to be fixed by hand. Documents have PascalCase keys; an error document keeps its lower-case keys (`error`, `hint`, `status`).
+
+Ctrl-C while the deletion request is running stops the command, as it did before: the request may or may not have reached the API. Once the API has answered that the script is deleted, the project's files are still updated: a Ctrl-C then does not stop that. The command then ends without printing what it did: check `bunny.jsonc` and `bunny scripts list`.
+
 #### `bunny scripts deployments`
 
 Manage Edge Script deployments.
 
 ##### `bunny scripts deployments list`
 
-List deployments for an Edge Script. Uses the linked script if no ID is provided.
+List deployments for an Edge Script. With no ID, the script is `scripts.id` of `bunny.jsonc`, else the linked script: see [the `scripts` section of `bunny.jsonc`](#the-scripts-section-of-bunnyjsonc).
 
 ```bash
 bunny scripts deployments list
@@ -1038,10 +1145,10 @@ bunny scripts deployments list --limit 10
 bunny scripts deployments list --output json
 ```
 
-| Flag      | Description                                                                        |
-| --------- | ---------------------------------------------------------------------------------- |
-| `--limit` | Show at most this many deployments, newest first                                   |
-| `--link`  | After an interactive pick, link the directory (use `--no-link` to skip the prompt) |
+| Flag      | Description                                                                                                                      |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `--limit` | Show at most this many deployments, newest first                                                                                 |
+| `--link`  | Remember the picked script: as `scripts.id` when `bunny.jsonc` has a `scripts` section, else as a link (`--no-link`: do not ask) |
 
 Without `--limit` the command shows the start of the history, as much as the API returns in one request. With it, it shows at most that many, newest first; deleted ones are not counted. A bare `--limit`, or one given more than once, is an error. Dates are shown in your local time.
 
@@ -1069,7 +1176,7 @@ In text mode, when the script is serving a release, the addresses it is live at 
 
 ##### `bunny scripts deployments publish`
 
-Publish (roll back to) a past deployment by its release ID, as shown in `deployments list`. `bunny scripts deploy` already uploads and publishes in one step; use this to re-publish an earlier release without touching the current code. Uses the linked script if no ID is provided. Asks for confirmation unless `--force`; under `--output json`, and wherever there is no terminal to answer, `--force` is required.
+Publish (roll back to) a past deployment by its release ID, as shown in `deployments list`. `bunny scripts deploy` already uploads and publishes in one step; use this to re-publish an earlier release without touching the current code. With no script ID, the script is `scripts.id` of `bunny.jsonc`, else the linked script: see [the `scripts` section of `bunny.jsonc`](#the-scripts-section-of-bunnyjsonc). Asks for confirmation unless `--force`; under `--output json`, and wherever there is no terminal to answer, `--force` is required.
 
 ```bash
 bunny scripts deployments publish <release-id>
@@ -1083,7 +1190,7 @@ bunny scripts deployments publish <release-id> --force
 
 #### `bunny scripts env`
 
-Manage environment variables and secrets for an Edge Script. All subcommands default to the linked script; pass `--id <script-id>` to target another.
+Manage environment variables and secrets for an Edge Script. All subcommands default to `scripts.id` of `bunny.jsonc`, else the linked script (see [the `scripts` section of `bunny.jsonc`](#the-scripts-section-of-bunnyjsonc)); pass `--id <script-id>` to target another.
 
 ##### `bunny scripts env list`
 
@@ -1107,11 +1214,11 @@ bunny scripts env set API_KEY secret-value --secret
 bunny scripts env set --from-file .env   # same as `scripts env push .env`
 ```
 
-| Flag          | Description                                          |
-| ------------- | ---------------------------------------------------- |
-| `--secret`    | Store as an encrypted secret                         |
-| `--from-file` | Push a `.env` file to the script, as `env push` does |
-| `--id`        | Edge Script ID (uses linked if omitted)              |
+| Flag          | Description                                                                     |
+| ------------- | ------------------------------------------------------------------------------- |
+| `--secret`    | Store as an encrypted secret                                                    |
+| `--from-file` | Push a `.env` file to the script, as `env push` does                            |
+| `--id`        | Edge Script ID (default: `scripts.id` of `bunny.jsonc`, else the linked script) |
 
 ##### `bunny scripts env remove`
 
@@ -1153,16 +1260,16 @@ bunny scripts env push --all --secrets DB_TOKEN,API_KEY
 bunny scripts env push --all --plain PUBLIC_URL
 ```
 
-| Flag        | Description                                                    |
-| ----------- | -------------------------------------------------------------- |
-| `--all`     | Push every variable in the file without prompting              |
-| `--secrets` | Names to store as encrypted secrets, overriding the name guess |
-| `--plain`   | Names to store as plain variables, overriding the name guess   |
-| `--id`      | Edge Script ID (uses linked if omitted)                        |
+| Flag        | Description                                                                     |
+| ----------- | ------------------------------------------------------------------------------- |
+| `--all`     | Push every variable in the file without prompting                               |
+| `--secrets` | Names to store as encrypted secrets, overriding the name guess                  |
+| `--plain`   | Names to store as plain variables, overriding the name guess                    |
+| `--id`      | Edge Script ID (default: `scripts.id` of `bunny.jsonc`, else the linked script) |
 
 #### `bunny scripts domains`
 
-Manage custom domains for an Edge Script. A script's domains live on its linked pull zone, so these commands operate on that pull zone. All subcommands default to the linked script; pass a trailing `[id]` positional (or the equivalent `--id <script-id>` flag) to target another, and `--pull-zone <id>` when a script has more than one linked pull zone. (`bunny scripts hostnames` is kept as a hidden alias.)
+Manage custom domains for an Edge Script. A script's domains live on its linked pull zone, so these commands operate on that pull zone. All subcommands default to `scripts.id` of `bunny.jsonc`, else the linked script (see [the `scripts` section of `bunny.jsonc`](#the-scripts-section-of-bunnyjsonc)); pass a trailing `[id]` positional (or the equivalent `--id <script-id>` flag) to target another, and `--pull-zone <id>` when a script has more than one linked pull zone. (`bunny scripts hostnames` is kept as a hidden alias.)
 
 ##### `bunny scripts domains add`
 
@@ -1183,17 +1290,17 @@ bunny scripts domains add shop.example.com --ssl
 # Add and request SSL without forcing HTTPS
 bunny scripts domains add shop.example.com --ssl --no-force-ssl
 
-# Target a script other than the linked one
+# Target a script other than the project's
 bunny scripts domains add shop.example.com 12345
 ```
 
-| Flag             | Description                                                             |
-| ---------------- | ----------------------------------------------------------------------- |
-| `--ssl`          | Issue a free SSL certificate now and force HTTPS (requires DNS pointed) |
-| `--wait`         | Wait for DNS to point at bunny.net (up to 10 minutes), then issue SSL   |
-| `--no-force-ssl` | When issuing SSL, keep serving HTTP instead of redirecting to HTTPS     |
-| `[id]` / `--id`  | Edge Script ID (uses linked script if omitted)                          |
-| `--pull-zone`    | Pull zone ID (required if the script has multiple linked zones)         |
+| Flag             | Description                                                                     |
+| ---------------- | ------------------------------------------------------------------------------- |
+| `--ssl`          | Issue a free SSL certificate now and force HTTPS (requires DNS pointed)         |
+| `--wait`         | Wait for DNS to point at bunny.net (up to 10 minutes), then issue SSL           |
+| `--no-force-ssl` | When issuing SSL, keep serving HTTP instead of redirecting to HTTPS             |
+| `[id]` / `--id`  | Edge Script ID (default: `scripts.id` of `bunny.jsonc`, else the linked script) |
+| `--pull-zone`    | Pull zone ID (required if the script has multiple linked zones)                 |
 
 `--output json` prints `Hostname`, `PullZoneId`, `CnameTarget`, `Ssl`, `ForceSSL` and `SslError`, and asks nothing. The exit code is 1 when a certificate was asked for and was not issued (`--ssl`, or `--wait` when the pull zone has a hostname to point the domain at); the domain is on the pull zone all the same, and `SslError` says why. The wait gives up after 10 minutes, and stops at once on a failure that waiting cannot fix, such as a rejected API key or a hostname that is no longer on the pull zone.
 

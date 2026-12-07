@@ -16,7 +16,6 @@ import {
   linkedScript,
   linkFileText,
   rememberKindAt,
-  resolveScript,
 } from "./project-link.ts";
 
 const ALPHA: ScriptSummary = {
@@ -36,24 +35,11 @@ const within =
       memoryProjectDirectory(files),
     );
 
-effectTest(
-  "an id that was given is the script meant, whatever the directory is linked to",
-  () =>
-    Effect.gen(function* () {
-      const files = new MemoryFiles("/work/project");
-      files.write("/work/project/.bunny/script.json", LINK);
-      const given = ScriptId.make(7);
-      expect(yield* within(files)(resolveScript(Option.some(given)))).toBe(
-        given,
-      );
-    }),
-);
-
 effectTest("without an id, the script the directory is linked to", () =>
   Effect.gen(function* () {
     const files = new MemoryFiles("/work/project");
     files.write("/work/project/.bunny/script.json", LINK);
-    expect(yield* within(files)(resolveScript(Option.none()))).toBe(ALPHA.id);
+    expect(yield* within(files)(linkedScript)).toEqual(Option.some(ALPHA.id));
   }),
 );
 
@@ -65,12 +51,11 @@ effectTest("the link of a directory above counts", () =>
   }),
 );
 
-effectTest("without an id or a link, NoLinkedScript", () =>
+effectTest("without a link, none: which failure that is, is the caller's", () =>
   Effect.gen(function* () {
-    const failure = yield* Effect.flip(
-      within(new MemoryFiles("/work/project"))(resolveScript(Option.none())),
-    );
-    expect(failure._tag).toBe("NoLinkedScript");
+    expect(
+      yield* within(new MemoryFiles("/work/project"))(linkedScript),
+    ).toEqual(Option.none());
   }),
 );
 

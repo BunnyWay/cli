@@ -1,0 +1,25 @@
+scenario: delete/config-link-is-a-symlink
+harness: spawned
+argv: scripts delete --force
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json -> ../elsewhere.json
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+  elsewhere.json 644
+      | {"id":1004}
+      | 

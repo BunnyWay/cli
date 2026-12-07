@@ -9,11 +9,12 @@ import {
   type ConfiguredName,
   configuredNameFrom,
   DEFAULT_CREATED_KIND,
-  type DeployTarget,
-  deployTarget,
+  fileTarget,
   type MainFile,
   type MainFileRefusal,
   mainFileFrom,
+  type ScriptTarget,
+  scriptTarget,
 } from "./deploy-target.ts";
 import { isInvisible } from "./invisible.ts";
 
@@ -121,7 +122,7 @@ describe("isInvisible", () => {
   });
 });
 
-describe("deployTarget", () => {
+describe("scriptTarget", () => {
   const id = Option.getOrThrow(scriptIdFrom(7));
   const configured = Option.getOrThrow(scriptIdFrom(1001));
   const main = Either.getOrThrow(mainFileFrom("dist/index.js"));
@@ -136,233 +137,117 @@ describe("deployTarget", () => {
   };
   const project = (
     withId: boolean,
-    withMain: boolean,
     named: Pick<Configured, "name" | "kind"> = { name: none(), kind: none() },
   ): Option.Option<Configured> =>
     some({
       id: withId ? some(configured) : none(),
       ...named,
-      main: withMain ? some(main) : none(),
+      main: some(main),
     });
-  const creates = (kind: Option.Option<CreatableKind>) => ({
-    name: some(name),
-    kind,
-  });
   // What is expected of a row, without the configuration a configuration-mode answer carries: the test adds the one that was given.
   type Expected =
-    DeployTarget<Configured> extends infer Target
+    ScriptTarget<Configured> extends infer Target
       ? Target extends { readonly mode: "configuration" }
         ? Omit<Target, "configuration">
         : Target
       : never;
   const rows: ReadonlyArray<
-    readonly [
-      string,
-      {
-        id: Option.Option<typeof id>;
-        file: Option.Option<string>;
-        configuration: Option.Option<Configured>;
-      },
-      Expected,
-    ]
+    readonly [string, Parameters<typeof scriptTarget<Configured>>[0], Expected]
   > = [
     [
-      "link mode: nothing given",
-      { id: none(), file: none(), configuration: none() },
-      { mode: "link", script: { from: "link" }, file: { from: "missing" } },
+      "no configuration, an id: the argument",
+      { id: some(id), configuration: none() },
+      { mode: "link", script: { from: "argument", id } },
     ],
     [
-      "link mode: a file",
-      { id: none(), file: some("a.js"), configuration: none() },
-      {
-        mode: "link",
-        script: { from: "link" },
-        file: { from: "argument", path: "a.js" },
-      },
+      "no configuration, no id: the link, which is an answer and not a read",
+      { id: none(), configuration: none() },
+      { mode: "link", script: { from: "link" } },
     ],
     [
-      "link mode: an id and no file",
-      { id: some(id), file: none(), configuration: none() },
-      {
-        mode: "link",
-        script: { from: "argument", id },
-        file: { from: "missing" },
-      },
+      "a configuration with an id, and an id given: the argument wins",
+      { id: some(id), configuration: project(true) },
+      { mode: "configuration", script: { from: "argument", id } },
     ],
     [
-      "link mode: both",
-      { id: some(id), file: some("a.js"), configuration: none() },
-      {
-        mode: "link",
-        script: { from: "argument", id },
-        file: { from: "argument", path: "a.js" },
-      },
-    ],
-    [
-      "configuration mode: everything from the configuration",
-      { id: none(), file: none(), configuration: project(true, true) },
+      "a configuration with an id: the configuration's",
+      { id: none(), configuration: project(true) },
       {
         mode: "configuration",
         script: { from: "configuration", id: configured },
-        file: { from: "main", main },
       },
     ],
     [
-      "configuration mode: the arguments win over both keys",
-      { id: some(id), file: some("a.js"), configuration: project(true, true) },
-      {
-        mode: "configuration",
-        script: { from: "argument", id },
-        file: { from: "argument", path: "a.js" },
-      },
-    ],
-    [
-      "configuration mode: the id argument over scripts.id, the file from main",
-      { id: some(id), file: none(), configuration: project(true, true) },
-      {
-        mode: "configuration",
-        script: { from: "argument", id },
-        file: { from: "main", main },
-      },
-    ],
-    [
-      "configuration mode: the file argument over main, the script from scripts.id",
-      { id: none(), file: some("a.js"), configuration: project(true, true) },
-      {
-        mode: "configuration",
-        script: { from: "configuration", id: configured },
-        file: { from: "argument", path: "a.js" },
-      },
-    ],
-    [
-      "configuration mode: no scripts.id and no id: missing, never the link",
-      { id: none(), file: none(), configuration: project(false, true) },
-      {
-        mode: "configuration",
-        script: { from: "missing" },
-        file: { from: "main", main },
-      },
-    ],
-    [
-      "configuration mode: no main and no file",
-      { id: none(), file: none(), configuration: project(true, false) },
-      {
-        mode: "configuration",
-        script: { from: "configuration", id: configured },
-        file: { from: "missing" },
-      },
-    ],
-    [
-      "configuration mode: an id and no file, no main: the same sources as link mode, another mode",
-      { id: some(id), file: none(), configuration: project(false, false) },
-      {
-        mode: "configuration",
-        script: { from: "argument", id },
-        file: { from: "missing" },
-      },
-    ],
-    [
-      "configuration mode: an empty section, nothing given: both missing",
-      { id: none(), file: none(), configuration: project(false, false) },
-      {
-        mode: "configuration",
-        script: { from: "missing" },
-        file: { from: "missing" },
-      },
-    ],
-    [
-      "configuration mode: a name and no id is a script to create, of the kind the model defaults to",
+      "a configuration with an id and a name: the id, and nothing to create",
       {
         id: none(),
-        file: none(),
-        configuration: project(false, true, creates(none())),
-      },
-      {
-        mode: "configuration",
-        script: { from: "creation", name, kind: "standalone" },
-        file: { from: "main", main },
-      },
-    ],
-    [
-      "configuration mode: the kind written is the kind created, standalone",
-      {
-        id: none(),
-        file: none(),
-        configuration: project(false, true, creates(some("standalone"))),
-      },
-      {
-        mode: "configuration",
-        script: { from: "creation", name, kind: "standalone" },
-        file: { from: "main", main },
-      },
-    ],
-    [
-      "configuration mode: the kind written is the kind created, middleware",
-      {
-        id: none(),
-        file: none(),
-        configuration: project(false, true, creates(some("middleware"))),
-      },
-      {
-        mode: "configuration",
-        script: { from: "creation", name, kind: "middleware" },
-        file: { from: "main", main },
-      },
-    ],
-    [
-      "configuration mode: a name beside an id creates nothing, the id is the script",
-      {
-        id: none(),
-        file: none(),
-        configuration: project(true, true, creates(some("middleware"))),
+        configuration: project(true, { name: some(name), kind: none() }),
       },
       {
         mode: "configuration",
         script: { from: "configuration", id: configured },
-        file: { from: "main", main },
       },
     ],
     [
-      "configuration mode: an id typed beside a name creates nothing, the argument is the script",
+      "a configuration with no id and no name: unnamed, and nothing to create",
+      { id: none(), configuration: project(false) },
       {
-        id: some(id),
-        file: none(),
-        configuration: project(false, true, creates(none())),
+        mode: "configuration",
+        script: { from: "unnamed", creation: none() },
+      },
+    ],
+    [
+      "a configuration with a name and no id: unnamed, with the script to create, standalone when it does not say",
+      {
+        id: none(),
+        configuration: project(false, { name: some(name), kind: none() }),
       },
       {
         mode: "configuration",
-        script: { from: "argument", id },
-        file: { from: "main", main },
+        script: {
+          from: "unnamed",
+          creation: some({ name, kind: "standalone" }),
+        },
       },
     ],
     [
-      "configuration mode: a kind and no name names no script",
+      "the kind written is the kind created",
       {
         id: none(),
-        file: some("a.js"),
-        configuration: project(false, false, {
+        configuration: project(false, {
+          name: some(name),
+          kind: some("middleware"),
+        }),
+      },
+      {
+        mode: "configuration",
+        script: {
+          from: "unnamed",
+          creation: some({ name, kind: "middleware" }),
+        },
+      },
+    ],
+    [
+      "a kind with no name creates nothing",
+      {
+        id: none(),
+        configuration: project(false, {
           name: none(),
           kind: some("middleware"),
         }),
       },
       {
         mode: "configuration",
-        script: { from: "missing" },
-        file: { from: "argument", path: "a.js" },
+        script: { from: "unnamed", creation: none() },
       },
     ],
     [
-      "configuration mode: a script to create, and a typed file",
+      "a name with an id given: the argument, and nothing to create",
       {
-        id: none(),
-        file: some("a.js"),
-        configuration: project(false, true, creates(none())),
+        id: some(id),
+        configuration: project(false, { name: some(name), kind: none() }),
       },
-      {
-        mode: "configuration",
-        script: { from: "creation", name, kind: "standalone" },
-        file: { from: "argument", path: "a.js" },
-      },
+      { mode: "configuration", script: { from: "argument", id } },
     ],
   ];
 
@@ -372,7 +257,7 @@ describe("deployTarget", () => {
   });
 
   test.each(rows)("%s", (_name, given, expected) => {
-    expect(deployTarget(given)).toEqual(
+    expect(scriptTarget(given)).toEqual(
       expected.mode === "configuration"
         ? { ...expected, configuration: Option.getOrThrow(given.configuration) }
         : expected,
@@ -387,12 +272,51 @@ describe("deployTarget", () => {
       main: some(main),
       path: "bunny.jsonc",
     };
-    const target = deployTarget({
+    const target = scriptTarget({
       id: none<typeof id>(),
-      file: none(),
       configuration: some(held),
     });
     expect(target.mode === "configuration" && target.configuration).toBe(held);
+  });
+});
+
+describe("fileTarget", () => {
+  const main = Either.getOrThrow(mainFileFrom("dist/index.js"));
+  const configuration = (withMain: boolean) =>
+    Option.some({
+      id: Option.none(),
+      name: Option.none(),
+      kind: Option.none(),
+      main: withMain ? Option.some(main) : Option.none(),
+    });
+  test.each([
+    [
+      "a file given, no configuration",
+      { file: Option.some("a.js"), configuration: Option.none() },
+      { from: "argument", path: "a.js" },
+    ],
+    [
+      "a file given wins over main",
+      { file: Option.some("a.js"), configuration: configuration(true) },
+      { from: "argument", path: "a.js" },
+    ],
+    [
+      "no file given: the configuration's main",
+      { file: Option.none(), configuration: configuration(true) },
+      { from: "main", main },
+    ],
+    [
+      "no file given and no main: missing",
+      { file: Option.none(), configuration: configuration(false) },
+      { from: "missing" },
+    ],
+    [
+      "no file given and no configuration: missing",
+      { file: Option.none(), configuration: Option.none() },
+      { from: "missing" },
+    ],
+  ] as const)("%s", (_name, given, expected) => {
+    expect(fileTarget(given)).toEqual(expected);
   });
 });
 

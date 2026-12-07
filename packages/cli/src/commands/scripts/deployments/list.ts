@@ -58,13 +58,13 @@ const releaseDocument = (release: Release) => ({
  * Without `--limit` it shows what the API returns in one request. With it,
  * it shows that many at most, newest first.
  *
- * When no ID is given it falls back to the linked script from the local
- * manifest, then to an interactive picker (offering to link the directory
- * for next time).
+ * When no ID is given it falls back to the project's script (`scripts.id`
+ * of `bunny.jsonc`, else the linked one), then to an interactive picker
+ * (offering to remember the script for next time).
  *
  * @example
  * ```bash
- * # List deployments for linked script
+ * # List deployments for the project's script
  * bunny scripts deployments list
  *
  * # List by script ID
@@ -85,7 +85,10 @@ export const scriptsDeploymentsListCommand = scripts.staged<ListArgs>()({
   aliases: ALIASES,
   describe: DESCRIPTION,
   examples: [
-    ["$0 scripts deployments list", "List deployments for linked script"],
+    [
+      "$0 scripts deployments list",
+      "List deployments for the project's script",
+    ],
     ["$0 scripts deployments list 12345", "List by script ID"],
     ["$0 scripts deployments list --limit 10", "The ten most recent"],
     ["$0 scripts deployments list --output json", "JSON output"],

@@ -1,8 +1,12 @@
 import { describe, expect } from "bun:test";
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import {
+  ProjectFileNotPlain,
+  ProjectFileUnavailable,
+} from "@bunny.net/effect-kit";
 import { effectTest } from "@bunny.net/effect-kit/testing";
-import { Cause, Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Option } from "effect";
 import { temporaryDirectory } from "@/core/effect/testing/temporary-directory.ts";
 import { liveProjectDirectory } from "./project-directory.ts";
 
@@ -56,6 +60,34 @@ describe.skipIf(asRoot)("liveProjectDirectory: what the system refuses", () => {
         expect(
           yield* Effect.flip(files.write(root, "script.json", "new")),
         ).toMatchObject(failed("write", "EACCES", path));
+        // The whole failure, as the in-memory service's `refusals.read` stands for it.
+        expect(
+          yield* Effect.flip(files.readPlain(root, "script.json")),
+        ).toEqual(
+          new ProjectFileUnavailable({
+            path,
+            operation: "read",
+            code: "EACCES",
+          }),
+        );
+      }),
+  );
+
+  effectTest(
+    "a directory that may not be written in: remove fails with the system's code, and the file stays",
+    () =>
+      Effect.gen(function* () {
+        const { root, state, files } = yield* project;
+        const path = join(state, "script.json");
+        mkdirSync(state);
+        writeFileSync(path, '{"id":7}');
+        chmodSync(state, 0o500);
+        expect(
+          yield* Effect.flip(files.remove(root, "script.json")),
+        ).toMatchObject(failed("remove", "EACCES", path));
+        expect(yield* files.readPlain(root, "script.json")).toEqual(
+          Option.some('{"id":7}'),
+        );
       }),
   );
 
@@ -83,7 +115,7 @@ describe.skipIf(asRoot)("liveProjectDirectory: what the system refuses", () => {
 
 describe("liveProjectDirectory: links that lead nowhere, and bugs", () => {
   effectTest(
-    "a state directory, or a file, that is a link to itself: write and remove fail with ELOOP",
+    "a state directory, or a file, that is a link to itself: write and read fail with ELOOP, and readPlain and remove refuse the link",
     () =>
       Effect.gen(function* () {
         const looped = yield* project;
@@ -94,9 +126,19 @@ describe("liveProjectDirectory: links that lead nowhere, and bugs", () => {
             looped.files.write(looped.root, "script.json", "x"),
           ),
         ).toMatchObject(failed("write", "ELOOP", path));
+        // A removal does not follow the link to find that out: it refuses the link as one.
+        const stateIsLink = new ProjectFileNotPlain({
+          path,
+          why: "directory-link",
+        });
         expect(
           yield* Effect.flip(looped.files.remove(looped.root, "script.json")),
-        ).toMatchObject(failed("remove", "ELOOP", path));
+        ).toEqual(stateIsLink);
+        expect(
+          yield* Effect.flip(
+            looped.files.readPlain(looped.root, "script.json"),
+          ),
+        ).toEqual(stateIsLink);
 
         const file = yield* project;
         mkdirSync(file.state);
@@ -108,6 +150,52 @@ describe("liveProjectDirectory: links that lead nowhere, and bugs", () => {
         expect(
           yield* Effect.flip(file.files.read(file.root, "script.json")),
         ).toMatchObject(failed("read", "ELOOP", link));
+        const fileIsLink = new ProjectFileNotPlain({ path: link, why: "link" });
+        expect(
+          yield* Effect.flip(file.files.readPlain(file.root, "script.json")),
+        ).toEqual(fileIsLink);
+        expect(
+          yield* Effect.flip(file.files.remove(file.root, "script.json")),
+        ).toEqual(fileIsLink);
+      }),
+  );
+
+  effectTest(
+    "a pipe where the file should be: readPlain refuses it without waiting for a writer, and remove refuses it",
+    () =>
+      Effect.gen(function* () {
+        const { root, state, files } = yield* project;
+        mkdirSync(state);
+        const path = join(state, "script.json");
+        expect(Bun.spawnSync(["mkfifo", path]).exitCode).toBe(0);
+        // In a child with a timer: a read that waited for a writer would hang this process for good.
+        const probe = `
+          import { Effect } from "effect";
+          import { liveProjectDirectory } from ${JSON.stringify(join(import.meta.dir, "project-directory.ts"))};
+          const exit = await Effect.runPromiseExit(
+            liveProjectDirectory(() => ${JSON.stringify(root)}).readPlain(${JSON.stringify(root)}, "script.json"),
+          );
+          console.log(JSON.stringify(exit));
+        `;
+        const child = Bun.spawn(
+          [process.execPath, "--no-install", "-e", probe],
+          {
+            cwd: import.meta.dir,
+            stdout: "pipe",
+            stderr: "pipe",
+          },
+        );
+        const timer = setTimeout(() => child.kill(), 10_000);
+        const printed = yield* Effect.promise(() =>
+          new Response(child.stdout).text(),
+        );
+        yield* Effect.promise(() => child.exited);
+        clearTimeout(timer);
+        expect(child.signalCode).toBeNull();
+        expect(printed).toContain('"why":"not-file"');
+        expect(yield* Effect.flip(files.remove(root, "script.json"))).toEqual(
+          new ProjectFileNotPlain({ path, why: "not-file" }),
+        );
       }),
   );
 

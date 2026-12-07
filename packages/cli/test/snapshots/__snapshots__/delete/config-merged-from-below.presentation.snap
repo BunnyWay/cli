@@ -1,0 +1,10 @@
+scenario: delete/config-merged-from-below
+
+--- stdout
+
+--- stderr
+ℹ Using ../../bunny.jsonc
+✓ Edge Script "delta-dns" (1004) deleted.
+✓ Removed ../../.bunny/script.json.
+
+--- end
