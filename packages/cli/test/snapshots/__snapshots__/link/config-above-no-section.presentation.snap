@@ -1,0 +1,10 @@
+scenario: link/config-above-no-section
+
+--- stdout
+
+--- stderr
+✓ Linked to alpha-standalone (1001).
+✓ Wrote bunny.jsonc (script 1001). Commit it.
+⚠ ../bunny.jsonc is not used here: this directory now has its own bunny.jsonc.
+
+--- end

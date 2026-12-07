@@ -11,9 +11,8 @@ Positionals:
 Options:
       --id       Edge Script ID (default: scripts.id of bunny.jsonc, else the
                  linked script)                                         [number]
-      --link     Remember the picked script: as scripts.id when bunny.jsonc has
-                 a scripts section, else as a link (--no-link: do not ask)
-                                                                       [boolean]
+      --link     Remember the picked script as scripts.id in bunny.jsonc
+                 (--no-link: do not ask)                               [boolean]
       --all      Push every variable in the file without prompting     [boolean]
       --secrets  Names to store as encrypted secrets (comma-separated or
                  repeated)                                              [string]

@@ -1,15 +1,10 @@
 import {
   ProjectDirectory,
   type ProjectFileUnavailable,
-  type UnsafeProjectPath,
 } from "@bunny.net/effect-kit";
 import { Effect, Option } from "effect";
-import type { ScriptId, ScriptSummary } from "../../script/domain/script.ts";
-import {
-  linkedScriptId,
-  linkFileFor,
-  SCRIPT_LINK_FILE,
-} from "../domain/link.ts";
+import type { ScriptId } from "../../script/domain/script.ts";
+import { linkedScriptId, SCRIPT_LINK_FILE } from "../domain/link.ts";
 
 /** The script the working directory, or a directory above it, is linked to. */
 export const linkedScript: Effect.Effect<
@@ -53,20 +48,3 @@ export const linkFileText: Effect.Effect<
   ProjectFileUnavailable,
   ProjectDirectory
 > = Effect.map(nearestLinkFile, (link) => link.text);
-
-/**
- * Link the project to a script: the project that already has a link file,
- * else the working directory.
- */
-export const linkDirectory = (
-  script: ScriptSummary,
-): Effect.Effect<
-  void,
-  UnsafeProjectPath | ProjectFileUnavailable,
-  ProjectDirectory
-> =>
-  Effect.gen(function* () {
-    const directory = yield* ProjectDirectory;
-    const { root } = yield* directory.locate(SCRIPT_LINK_FILE);
-    yield* directory.write(root, SCRIPT_LINK_FILE, linkFileFor(script));
-  });

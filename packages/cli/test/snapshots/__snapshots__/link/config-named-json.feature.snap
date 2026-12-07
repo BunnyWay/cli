@@ -1,0 +1,31 @@
+scenario: link/config-named-json
+harness: spawned
+argv: scripts link --id 1001 --output json
+declared changes: D29
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1001,
+      |     "type": "standalone",
+      |     "name": "my-script",
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+json document, keys sorted:
+  {
+    "Id": 1001,
+    "Name": "alpha-standalone"
+  }

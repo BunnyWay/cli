@@ -1,0 +1,13 @@
+scenario: link/config-named-json
+
+--- stdout
+{
+  "Id": 1001,
+  "Name": "alpha-standalone"
+}
+
+--- stderr
+✓ Wrote the scripts section of bunny.jsonc (script 1001). Commit it.
+⚠ bunny.jsonc keeps "name": "my-script"; script 1001 is named "alpha-standalone".
+
+--- end

@@ -10,8 +10,8 @@ Positionals:
       script)                                                           [number]
 
 Options:
-      --link   Remember the picked script: as scripts.id when bunny.jsonc has a
-               scripts section, else as a link (--no-link: do not ask) [boolean]
+      --link   Remember the picked script as scripts.id in bunny.jsonc
+               (--no-link: do not ask)                                 [boolean]
       --limit  Show at most this many deployments, newest first         [number]
 
 Global Options:

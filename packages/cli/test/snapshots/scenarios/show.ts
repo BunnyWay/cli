@@ -7,6 +7,7 @@ import {
   DELTA,
   fault,
   GAMMA,
+  LINK_BY_ID_CONFIG,
   LINKED_ALPHA,
   LINKED_GAMMA,
   MISSING,
@@ -263,7 +264,7 @@ export const showScenarios = [
     "show/picker-link-accepted",
     "scripts show",
     [PICK_ALPHA, true],
-    "The picker, then the output, then the link offer: accepted, the manifest is written.",
+    "The picker, then the output, then the offer to record the script: accepted, `bunny.jsonc` is made.",
   ),
   atTerminal(
     "show/picker-link-declined",
@@ -275,7 +276,7 @@ export const showScenarios = [
     "show/picker-link-flag",
     "scripts show --link",
     [PICK_ALPHA],
-    "`--link` links without asking.",
+    "`--link` records the script without asking.",
   ),
   atTerminal(
     "show/picker-no-link-flag",
@@ -294,6 +295,89 @@ export const showScenarios = [
     "scripts show --output csv",
     [PICK_ALPHA, true],
     "The link offer runs in every format but JSON.",
+  ),
+  // Each offer below was recorded first on the command that wrote the link file, on `259a4f5a`, and its description says what it showed then. Where the old command asked and the new one does not, the answer it was given is gone.
+  atTerminal(
+    "show/picker-link-no-section",
+    "scripts show",
+    [PICK_ALPHA, true],
+    "A `bunny.jsonc` here with no section: the question names the file, and a yes appends the section. Recorded on the old command first, which wrote the link file beside it.",
+    { files: { "bunny.jsonc": '{\n  "version": "2026-05-11"\n}\n' } },
+  ),
+  atTerminal(
+    "show/picker-link-type-only-here",
+    "scripts show",
+    [PICK_ALPHA, true],
+    "A link file here that names only a type: the question offers to create `bunny.jsonc`, and a yes makes it and removes the link file. Recorded on the old command first, which replaced the link file.",
+    {
+      files: {
+        ".bunny/script.json": { content: '{"scriptType":1}\n', mode: 0o600 },
+      },
+    },
+  ),
+  atTerminal(
+    "show/picker-link-version-missing",
+    "scripts show",
+    [PICK_ALPHA],
+    "A `bunny.jsonc` here with an `app` block and no `version`: nothing is asked, a line says why, nothing is written, exit 0. Recorded on the old command first, which asked and, on a yes, wrote the link file.",
+    {
+      files: {
+        "bunny.jsonc":
+          '{\n  "app": {\n    "name": "shop",\n    "containers": {}\n  }\n}\n',
+      },
+    },
+  ),
+  atTerminal(
+    "show/picker-link-blank-config",
+    "scripts show",
+    [PICK_ALPHA],
+    "A blank `bunny.jsonc` here: it reads as no section, so the picker opens; then nothing is asked, and a line says the file holds no configuration, exit 0. Recorded on the old command first, which asked and, on a yes, wrote the link file.",
+    { files: { "bunny.jsonc": "// nothing yet\n" } },
+  ),
+  atTerminal(
+    "show/picker-link-below-apps-file",
+    "scripts show",
+    [PICK_ALPHA],
+    "Below a `bunny.jsonc` with an app and no section, none here: nothing is asked, a line says a file made here would hide the one above, nothing is written. Recorded on the old command first, which asked and, on a yes, wrote the link file.",
+    {
+      files: {
+        "bunny.jsonc":
+          '{\n  "version": "2026-05-11",\n  "app": {\n    "name": "shop",\n    "containers": {}\n  }\n}\n',
+      },
+      cwd: "app",
+    },
+  ),
+  atTerminal(
+    "show/picker-link-below-apps-file-link",
+    "scripts show --link",
+    [PICK_ALPHA],
+    "The same with `--link`: `bunny.jsonc` is made below, a warning names the file above, which is as it was. Recorded on the old command first, which wrote the link file.",
+    {
+      files: {
+        "bunny.jsonc":
+          '{\n  "version": "2026-05-11",\n  "app": {\n    "name": "shop",\n    "containers": {}\n  }\n}\n',
+      },
+      cwd: "app",
+    },
+  ),
+  atTerminal(
+    "show/picker-link-below-section",
+    "scripts show",
+    [PICK_ALPHA, true],
+    "Below a `bunny.jsonc` whose section names no script: the offer writes `scripts.id` into that file, above, and makes none here.",
+    {
+      files: {
+        "bunny.jsonc":
+          '{\n  "version": "2026-05-11",\n  "scripts": {\n    "main": "dist/index.js"\n  }\n}\n',
+      },
+      cwd: "app",
+    },
+  ),
+  spawned(
+    "show/after-link",
+    "scripts show",
+    "A project seeded with the `bunny.jsonc` `link/by-id` records: `show` reads script 1001, with one read and no picker.",
+    { files: { "bunny.jsonc": LINK_BY_ID_CONFIG } },
   ),
   atTerminal(
     "show/id-given-no-offer",

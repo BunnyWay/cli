@@ -3,10 +3,9 @@ import {
   type CreatableKind,
   codeOfKind,
   ScriptId,
-  type ScriptSummary,
 } from "../../script/domain/script.ts";
 
-/** The file, in a project's state directory, that links the directory to a script. */
+/** The file, in a project's state directory, that links the directory to a script: written by versions of `link` and `init` before they recorded in `bunny.jsonc`, and by no command now. It is still read, merged and removed. */
 export const SCRIPT_LINK_FILE = "script.json";
 
 /** Neither an id nor a linked directory says which script is meant. */
@@ -57,14 +56,6 @@ const LinkedId = Schema.parseJson(
  */
 export const linkedScriptId = (text: string): Option.Option<ScriptId> =>
   Option.map(Schema.decodeUnknownOption(LinkedId)(text), (link) => link.id);
-
-/** The link file for a script. The kind is stored as the API's number: link files written by earlier versions hold it that way, and commands on the old stack still read it. */
-export const linkFileFor = (script: ScriptSummary): string =>
-  `${JSON.stringify(
-    { id: script.id, name: script.name, scriptType: codeOfKind(script.kind) },
-    null,
-    2,
-  )}\n`;
 
 /** A link file as loosely as the commands that run before a script exists read it: any JSON object, else nothing. */
 const fieldsOf = (text: string): Readonly<Record<string, unknown>> => {

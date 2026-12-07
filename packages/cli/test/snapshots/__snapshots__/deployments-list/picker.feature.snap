@@ -6,7 +6,7 @@ terminal: yes
 answers: [{"Id":1001,"Name":"alpha-standalone"},false]
 prompts opened, in order:
   select: Select a script:
-  confirm: Link this directory to alpha-standalone?
+  confirm: Create bunny.jsonc with scripts.id 1001 ("alpha-standalone")?
 
 exit: 0
 

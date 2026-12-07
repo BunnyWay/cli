@@ -1,7 +1,7 @@
 scenario: link/existing-loose-mode
 harness: spawned
 argv: scripts link --id 1001
-declared changes: D13
+declared changes: (none)
 
 exit: 0
 
@@ -13,10 +13,15 @@ credentials seen by the API:
 network refused: (none)
 processes started: (none)
 files:
-  .bunny/script.json 600
+  .bunny/ (empty)
+  bunny.jsonc 644
       | {
-      |   "id": 1001,
-      |   "name": "alpha-standalone",
-      |   "scriptType": 1
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1001,
+      |     "name": "alpha-standalone",
+      |     "type": "standalone"
+      |   }
       | }
       | 

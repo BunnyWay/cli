@@ -7,12 +7,7 @@ import {
 } from "@bunny.net/effect-kit/testing";
 import { Effect, Option } from "effect";
 import { ScriptId, type ScriptSummary } from "../../script/domain/script.ts";
-import {
-  linkDirectory,
-  linkedScript,
-  linkFileText,
-  nearestLinkFile,
-} from "./project-link.ts";
+import { linkedScript, linkFileText, nearestLinkFile } from "./project-link.ts";
 
 const ALPHA: ScriptSummary = {
   id: ScriptId.make(1001),
@@ -61,50 +56,6 @@ effectTest("a link file that cannot be read as one is no link", () =>
     files.write("/work/project/.bunny/script.json", "{ not json");
     expect(Option.isNone(yield* within(files)(linkedScript))).toBe(true);
   }),
-);
-
-effectTest(
-  "linking writes the link file in the working directory, readable by its owner only",
-  () =>
-    Effect.gen(function* () {
-      const files = new MemoryFiles("/work/project");
-      yield* within(files)(linkDirectory(ALPHA));
-      expect(files.read("/work/project/.bunny/script.json")).toEqual({
-        content: LINK,
-        mode: 0o600,
-      });
-      expect(Option.getOrNull(yield* within(files)(linkedScript))).toBe(
-        ALPHA.id,
-      );
-    }),
-);
-
-effectTest(
-  "linking from below a linked project replaces that project's link",
-  () =>
-    Effect.gen(function* () {
-      const files = new MemoryFiles("/work/project/src");
-      files.write("/work/project/.bunny/script.json", '{"id":5}');
-      yield* within(files)(linkDirectory(ALPHA));
-      expect(files.read("/work/project/.bunny/script.json")?.content).toBe(
-        LINK,
-      );
-      expect(
-        files.read("/work/project/src/.bunny/script.json"),
-      ).toBeUndefined();
-    }),
-);
-
-effectTest(
-  "linking through a state directory that leaves the project is refused, and nothing is written",
-  () =>
-    Effect.gen(function* () {
-      const files = new MemoryFiles("/work/project");
-      files.link("/work/project/.bunny", "/elsewhere");
-      const failure = yield* Effect.flip(within(files)(linkDirectory(ALPHA)));
-      expect(failure._tag).toBe("UnsafeProjectPath");
-      expect(files.read("/elsewhere/script.json")).toBeUndefined();
-    }),
 );
 
 effectTest(

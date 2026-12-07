@@ -19,10 +19,12 @@ import { printableKey } from "./project-config.ts";
 import { linkNotRemovedLine } from "./project-script.ts";
 
 /**
- * What the commands that create a script say of its recording in
+ * What the commands that record a script say of its recording in
  * `bunny.jsonc`: the lines `deploy --force`, `create` and `init` share,
- * and the reasons a write was not made, in words. One place, so that the
- * commands cannot come to say the same thing in two ways.
+ * the reasons a write was not made, in words, and the words of a link
+ * file removed beside the file, which `link` and the picker's offer use
+ * too. One place, so that the commands cannot come to say the same thing
+ * in two ways.
  */
 
 /** A path as the person reads it from `from`, the directory they ran the command in. One that is not absolute is a bare name already: the directory was gone when it was made. */
@@ -84,7 +86,7 @@ export const wroteIdLine = (path: string): string =>
   `Wrote scripts.id to ${path}. Commit it: without it, deploy --force creates another script.`;
 
 /** What the line of a write says of the link beside the file: where one was removed, it names it, and then "Commit it" would follow the removed file, so the file to commit is named, as the merge's line does. A link that could not be removed has a warning of its own. */
-const removedLinkWords = (
+export const removedLinkWords = (
   link: CreatedHere["link"],
   written: string,
   shown: (path: string) => string,

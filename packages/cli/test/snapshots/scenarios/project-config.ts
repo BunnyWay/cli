@@ -418,11 +418,16 @@ const deleteScenarios: Scenario[] = [
 ];
 
 const LINK = `scripts link --id ${ALPHA}`;
+/** A `bunny.jsonc` that holds an app and no `scripts` section, with a comment of its own. */
+const APPS_ONLY: Files = {
+  "bunny.jsonc":
+    '{\n  // the app this directory deploys\n  "version": "2026-05-11",\n  "app": {\n    "name": "shop",\n    "containers": {}\n  }\n}\n',
+};
 const linkScenarios: Scenario[] = [
   spawned(
     "link/config",
     LINK,
-    "`link` in a project whose `bunny.jsonc` has a `scripts` section: refused, nothing fetched or written.",
+    "`link` beside a section that names another script: refused before the login, nothing fetched or written, the hint says to change `scripts.id` by hand.",
     { files: withId(GAMMA) },
   ),
   spawned("link/config-json", `${LINK} --output json`, "The same under JSON.", {
@@ -431,19 +436,19 @@ const linkScenarios: Scenario[] = [
   spawned(
     "link/config-section-without-id",
     LINK,
-    "The same where the section names no script: the hint says how to have one written.",
+    "A section that names no script: the script's id, name and type are written into it. Until 2026-12-07 `link` refused there.",
     { files: NO_ID },
   ),
   spawned(
     "link/config-no-id",
     "scripts link --output json",
-    "The same with no id typed.",
+    "The same with no id typed, under JSON: nobody picks, so the id is required.",
     { files: NO_ID },
   ),
   spawned(
     "link/config-logged-out",
     LINK,
-    "The same, logged out: the refusal comes before the login.",
+    "A section that names another script, logged out: the refusal comes before the login.",
     {
       files: withId(GAMMA),
       auth: "none",
@@ -452,20 +457,118 @@ const linkScenarios: Scenario[] = [
   spawned(
     "link/config-broken-no-id",
     "scripts link --output json",
-    "`link` with no id beside a `bunny.jsonc` that cannot be read as one: the file's failure.",
+    "`link` with no id beside a `bunny.jsonc` that cannot be read as one: refused before the login, with the issues and a hint.",
     { files: BROKEN },
   ),
   spawned(
     "link/config-broken",
     LINK,
-    "`link --id` beside a `bunny.jsonc` that cannot be read as one: the file is passed over and the directory is linked, as it was before the family read the file.",
+    "`link --id` beside a `bunny.jsonc` that cannot be read as one: refused before the login, with or without an id. Until 2026-12-07 the file was passed over and the directory linked.",
     { files: BROKEN },
   ),
   spawned(
     "link/config-no-section",
     LINK,
-    "A `bunny.jsonc` with no `scripts` section: the directory is linked as ever.",
+    "A `bunny.jsonc` with no `scripts` section: the section is added, and the rest of the file is as it was.",
     { files: NO_SECTION },
+  ),
+  // Each scenario below was recorded first on the command that wrote the link file, on `259a4f5a`, and its description says what it showed then.
+  spawned(
+    "link/config-same-id",
+    LINK,
+    "A section that names the script typed: nothing is written, and one line says the file names it already. Recorded on the old command first, which refused it as a configured project.",
+    { files: withId(ALPHA) },
+  ),
+  spawned(
+    "link/config-same-id-json",
+    `${LINK} --output json`,
+    "The same under JSON: the document, and the line on stderr. Recorded on the old command first, which refused it.",
+    { files: withId(ALPHA) },
+  ),
+  spawned(
+    "link/config-same-id-link-here",
+    LINK,
+    "The same with a link file here: the file is as it was, the link file is removed, and the line says so. Recorded on the old command first, which refused it.",
+    { files: { ...withId(ALPHA), ...link(ALPHA) } },
+  ),
+  spawned(
+    "link/config-id-no-id-typed",
+    "scripts link",
+    "A section that names a script and no id typed: refused before the login and before the listing, no request.",
+    { files: withId(GAMMA) },
+  ),
+  spawned(
+    "link/config-named",
+    LINK,
+    "A section with a name and no id: the id and the type are written, the name is kept, and a warning says it is not the script's. Recorded on the old command first, which refused it as a configured project.",
+    { files: NAMED },
+  ),
+  spawned(
+    "link/config-named-json",
+    `${LINK} --output json`,
+    "The same under JSON: the document, and the lines on stderr. Recorded on the old command first, which refused it.",
+    { files: NAMED },
+  ),
+  spawned(
+    "link/config-apps-only",
+    LINK,
+    "A `bunny.jsonc` with an `app` block, a comment and no `scripts` section: the section is appended, and every byte that was there is as it was. Recorded on the old command first, which wrote the link file beside it.",
+    { files: APPS_ONLY },
+  ),
+  spawned(
+    "link/config-no-id-link-here-other",
+    LINK,
+    "A section with no id and a link file here naming another script: the section is filled with the script typed, and the link file is removed. Recorded on the old command first, which refused it as a configured project.",
+    { files: { ...NO_ID, ...link(GAMMA) } },
+  ),
+  spawned(
+    "link/config-above",
+    LINK,
+    "A `bunny.jsonc` above with a section naming another script, none here: a `bunny.jsonc` is made here, the file above is as it was, and a warning says it is not used here. Recorded on the old command first, which refused it as a configured project.",
+    { files: withId(GAMMA), cwd: "app" },
+  ),
+  spawned(
+    "link/config-above-no-section",
+    LINK,
+    "A `bunny.jsonc` above with no section, none here: the same. Recorded on the old command first, which wrote the link file here.",
+    { files: NO_SECTION, cwd: "app" },
+  ),
+  spawned(
+    "link/config-above-same-id",
+    LINK,
+    "A `bunny.jsonc` above whose section names the script typed, none here: a file is made here all the same, with the warning. Recorded on the old command first, which refused it as a configured project.",
+    { files: withId(ALPHA), cwd: "app" },
+  ),
+  spawned(
+    "link/config-above-broken",
+    LINK,
+    "A `bunny.jsonc` above that does not parse, none here: a file is made here, and the warning names `../bunny.jsonc`. Recorded on the old command first, which passed over the file with `--id` and wrote the link file here.",
+    { files: BROKEN, cwd: "app" },
+  ),
+  spawned(
+    "link/config-above-unreadable",
+    LINK,
+    "A `bunny.jsonc` above that is a directory, none here: the same, and the directory above is as it was. Recorded on the old command first, which passed over it with `--id`.",
+    { files: { "bunny.jsonc/inside": "" }, cwd: "app" },
+  ),
+  spawned(
+    "link/config-above-dangling",
+    LINK,
+    "A `bunny.jsonc` above that is a symbolic link leading nowhere, none here: the same. Recorded on the old command first, which passed over it with `--id`.",
+    { links: { "bunny.jsonc": "nowhere" }, cwd: "app" },
+  ),
+  spawned(
+    "link/config-symlink-out",
+    LINK,
+    "A `bunny.jsonc` that is a symbolic link to a file outside the project: the file it points at gains the section, and the name here is still a link. Recorded on the old command first, which wrote the link file beside it.",
+    {
+      files: {
+        "../outside/bunny.jsonc":
+          '{\n  "version": "2026-05-11",\n  "app": {\n    "name": "shop",\n    "containers": {}\n  }\n}\n',
+      },
+      links: { "bunny.jsonc": "{SANDBOX}/outside/bunny.jsonc" },
+      outside: true,
+    },
   ),
 ];
 

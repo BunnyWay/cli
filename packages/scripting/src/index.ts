@@ -77,6 +77,7 @@ export {
   type CreationRefusal,
   type CreationWritten,
   type EditDefect,
+  type ExistingRecordRefusal,
   type FileHere,
   type IdIn,
   type JudgeText,
@@ -155,7 +156,6 @@ export {
 } from "./project/usecases/delete-script-forgetting.ts";
 export { nestedRecords } from "./project/usecases/nested-records.ts";
 export {
-  linkDirectory,
   linkedScript,
   linkFileText,
 } from "./project/usecases/project-link.ts";
@@ -173,6 +173,7 @@ export {
 } from "./project/usecases/record-chosen-script.ts";
 export {
   type CreatedHere,
+  type CreatedKeyFate,
   type CreationGiven,
   type CreationJudge,
   type CreationNotPrepared,
@@ -201,6 +202,16 @@ export {
   ScriptIdNotRecordable,
   said,
 } from "./project/usecases/record-created-script.ts";
+export {
+  type ExistingNotPrepared,
+  type ExistingNotWrittenReason,
+  ExistingRecordable,
+  type ExistingRecordPrepared,
+  prepareExistingRecord,
+  type RecordedExisting,
+  type RecordedExistingSaid,
+  recordExistingHere,
+} from "./project/usecases/record-existing-here.ts";
 export {
   type ProjectLinkFate,
   type ProjectRecordSaid,
@@ -250,6 +261,7 @@ export {
   CREATABLE_KINDS,
   type CreatableKind,
   type Integration,
+  isCreatable,
   type LinkedPullZone,
   type ListedScript,
   linkedZoneOf,

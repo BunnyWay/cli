@@ -11,8 +11,8 @@ Positionals:
 Options:
       --id     Edge Script ID (default: scripts.id of bunny.jsonc, else the
                linked script)                                           [number]
-      --link   Remember the picked script: as scripts.id when bunny.jsonc has a
-               scripts section, else as a link (--no-link: do not ask) [boolean]
+      --link   Remember the picked script as scripts.id in bunny.jsonc
+               (--no-link: do not ask)                                 [boolean]
   -f, --force  Skip confirmation prompt               [boolean] [default: false]
 
 Global Options:

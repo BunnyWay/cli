@@ -9,11 +9,12 @@ scenario: env-push/all-at-terminal-then-link
 - Pushing variables...
 ✓ Variable "FRESH" created.
 ✓ Linked to alpha-standalone (1001).
+✓ Wrote bunny.jsonc (script 1001). Commit it.
 
 --- prompts
 select: Select a script:
   - alpha-standalone (1001)
   - beta-middleware (1002)
   - gamma-bare (1003)
-confirm: Link this directory to alpha-standalone? (initial: false)
+confirm: Create bunny.jsonc with scripts.id 1001 ("alpha-standalone")? (initial: false)
 --- end

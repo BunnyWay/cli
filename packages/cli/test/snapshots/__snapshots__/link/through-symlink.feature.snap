@@ -3,7 +3,7 @@ harness: spawned
 argv: scripts link --id 1001
 declared changes: D13
 
-exit: 1
+exit: 0
 
 writes, in order: (none)
 reads, as a set:
@@ -14,3 +14,22 @@ network refused: (none)
 processes started: (none)
 files:
   .bunny -> <SANDBOX>/outside
+  bunny.jsonc 644
+      | {
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1001,
+      |     "name": "alpha-standalone",
+      |     "type": "standalone"
+      |   }
+      | }
+      | 
+files outside the project:
+  script.json 600
+      | {
+      |   "id": 1003,
+      |   "name": "gamma-bare",
+      |   "scriptType": 1
+      | }
+      | 

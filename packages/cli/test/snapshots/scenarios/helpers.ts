@@ -80,6 +80,15 @@ export const PICK_GAMMA = pick(IDS.gamma, "gamma-bare");
 export const INIT_DEFAULTS_CONFIG =
   '{\n  "$schema": "./node_modules/@bunny.net/config/generated/schema.json",\n  "version": "2026-05-11",\n  "scripts": {\n    "name": "my-script",\n    "type": "standalone"\n  }\n}\n';
 
+/**
+ * The `bunny.jsonc` `bunny scripts link --id 1001` makes, as `link/by-id`
+ * records it: the seed of the scenario that runs a command in a directory
+ * `link` recorded. `harness.test.ts` holds it to that snapshot, so it
+ * cannot go stale.
+ */
+export const LINK_BY_ID_CONFIG =
+  '{\n  "$schema": "./node_modules/@bunny.net/config/generated/schema.json",\n  "version": "2026-05-11",\n  "scripts": {\n    "id": 1001,\n    "name": "alpha-standalone",\n    "type": "standalone"\n  }\n}\n';
+
 export const TEMPLATE: TemplateSpec = {
   files: {
     "package.json": '{ "name": "template", "scripts": {} }\n',

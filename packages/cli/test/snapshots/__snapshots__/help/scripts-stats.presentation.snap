@@ -10,8 +10,8 @@ Positionals:
       script)                                                           [number]
 
 Options:
-      --link    Remember the picked script: as scripts.id when bunny.jsonc has a
-                scripts section, else as a link (--no-link: do not ask)[boolean]
+      --link    Remember the picked script as scripts.id in bunny.jsonc
+                (--no-link: do not ask)                                [boolean]
       --from    Start: YYYY-MM-DD, or an ISO 8601 date and time (UTC unless it
                 has a zone); defaults to 30 days ago                    [string]
       --to      End: YYYY-MM-DD, or an ISO 8601 date and time (UTC unless it has

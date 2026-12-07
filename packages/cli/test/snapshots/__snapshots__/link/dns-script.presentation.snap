@@ -3,6 +3,7 @@ scenario: link/dns-script
 --- stdout
 
 --- stderr
-✓ Linked to delta-dns (1004).
+✖ Script 1004 is a DNS script, which bunny.jsonc does not record.
+Give its id to each `bunny scripts` command you run; `bunny dns scripts link 1004` links it for `bunny dns scripts` only.
 
 --- end

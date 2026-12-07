@@ -18,8 +18,13 @@ import {
   creationFileText,
   creationRecord,
   creationRecordChange,
+  type ExistingFacts,
+  type ExistingRecordRefusal,
+  existingRecord,
   type FileHere,
+  type FileHereRead,
   type KindGiven,
+  keptFate,
   type LinkThatCounts,
   type ListedZone,
   type ProjectChangeRefusal,
@@ -781,6 +786,207 @@ describe("creationRecord: whether and how create records here", () => {
       });
       expect(linked.after(Option.none())).toEqual({ kind: "nothing" });
     });
+  });
+});
+
+describe("existingRecord: whether and how link records an existing script here", () => {
+  // The caller's own reason and its own handle on the file: the rule carries both and reads neither.
+  type Why = "unreadable" | "blank" | "not-json" | "section";
+  type File = "the file here";
+  const FILE: File = "the file here";
+  const named = (name: string): ConfiguredName =>
+    Either.getOrThrow(configuredNameFrom(name));
+  const SEVEN = ScriptId.make(7);
+  const EIGHT = ScriptId.make(8);
+
+  const ABSENT: FileHereRead<Why, File> = { kind: "absent" };
+  const noSection = (version: VersionHere): FileHereRead<Why, File> => ({
+    kind: "no-section",
+    file: FILE,
+    version,
+  });
+  const section = (
+    given: {
+      readonly id?: number;
+      readonly name?: string;
+      readonly type?: CreatableKind;
+    } = {},
+  ): FileHereRead<Why, File> => ({
+    kind: "section",
+    file: FILE,
+    id: Option.map(Option.fromNullable(given.id), ScriptId.make),
+    name: Option.map(Option.fromNullable(given.name), named),
+    type: Option.fromNullable(given.type),
+    listed: [],
+  });
+  const facts = (
+    file: FileHereRead<Why, File>,
+    given: Option.Option<ScriptId>,
+  ): ExistingFacts<Why, File> => ({ file, given });
+  const refused = (reason: ExistingRecordRefusal<Why>) => Either.left(reason);
+  const BOTH = { name: true, type: true };
+  const NOTHING_KEPT = { name: Option.none(), type: Option.none() };
+
+  test("one row per kind of file here, with no id given, the same id and another", () => {
+    const files: ReadonlyArray<readonly [string, FileHereRead<Why, File>]> = [
+      ["unusable", { kind: "unusable", why: "blank" }],
+      ["section-invalid", { kind: "section-invalid", why: "section" }],
+      ["section with id 7", section({ id: 7 })],
+      ["section with no id", section()],
+      ["no section, version missing", noSection("missing")],
+      ["no section, version unknown", noSection({ unknown: "2999-01-01" })],
+      ["no section, version known", noSection("known")],
+      ["absent", ABSENT],
+    ];
+    const givens = [
+      ["none given", Option.none()],
+      ["7 given", Option.some(SEVEN)],
+      ["8 given", Option.some(EIGHT)],
+    ] as const;
+    const table = files.flatMap(([file, here]) =>
+      givens.map(([given, id]) => [
+        file,
+        given,
+        existingRecord(facts(here, id)),
+      ]),
+    );
+    const fill = Either.right({
+      target: { row: "fill-section", file: FILE },
+      keys: BOTH,
+      kept: NOTHING_KEPT,
+    });
+    const add = Either.right({
+      target: { row: "add-section", file: FILE },
+      keys: BOTH,
+      kept: NOTHING_KEPT,
+    });
+    const fresh = Either.right({
+      target: { row: "new-file" },
+      keys: BOTH,
+      kept: NOTHING_KEPT,
+    });
+    const blank = refused({ kind: "unusable", why: "blank" });
+    const invalid = refused({ kind: "unusable", why: "section" });
+    const namesSeven = refused({ kind: "names-a-script", id: SEVEN });
+    const missing = refused({ kind: "version", found: Option.none() });
+    const unknown = refused({
+      kind: "version",
+      found: Option.some("2999-01-01"),
+    });
+    expect<unknown>(table).toEqual([
+      ["unusable", "none given", blank],
+      ["unusable", "7 given", blank],
+      ["unusable", "8 given", blank],
+      ["section-invalid", "none given", invalid],
+      ["section-invalid", "7 given", invalid],
+      ["section-invalid", "8 given", invalid],
+      ["section with id 7", "none given", namesSeven],
+      [
+        "section with id 7",
+        "7 given",
+        Either.right({
+          target: { row: "already", file: FILE, id: SEVEN },
+          keys: BOTH,
+          kept: NOTHING_KEPT,
+        }),
+      ],
+      ["section with id 7", "8 given", namesSeven],
+      ["section with no id", "none given", fill],
+      ["section with no id", "7 given", fill],
+      ["section with no id", "8 given", fill],
+      ["no section, version missing", "none given", missing],
+      ["no section, version missing", "7 given", missing],
+      ["no section, version missing", "8 given", missing],
+      ["no section, version unknown", "none given", unknown],
+      ["no section, version unknown", "7 given", unknown],
+      ["no section, version unknown", "8 given", unknown],
+      ["no section, version known", "none given", add],
+      ["no section, version known", "7 given", add],
+      ["no section, version known", "8 given", add],
+      ["absent", "none given", fresh],
+      ["absent", "7 given", fresh],
+      ["absent", "8 given", fresh],
+    ]);
+  });
+
+  test("a section with an id and none given is refused, never already", () => {
+    for (const id of [7, 8]) {
+      expect(existingRecord(facts(section({ id }), Option.none()))).toEqual(
+        refused({ kind: "names-a-script", id: ScriptId.make(id) }),
+      );
+    }
+  });
+
+  test("keys and kept for a section with no id, with neither, a name, a type, both", () => {
+    const rows = [
+      [{}, { name: true, type: true }, NOTHING_KEPT],
+      [
+        { name: "site" },
+        { name: false, type: true },
+        { name: Option.some(named("site")), type: Option.none() },
+      ],
+      [
+        { type: "middleware" as const },
+        { name: true, type: false },
+        { name: Option.none(), type: Option.some("middleware") },
+      ],
+      [
+        { name: "site", type: "middleware" as const },
+        { name: false, type: false },
+        {
+          name: Option.some(named("site")),
+          type: Option.some("middleware"),
+        },
+      ],
+    ] as const;
+    for (const [held, keys, kept] of rows) {
+      expect<unknown>(
+        existingRecord(facts(section(held), Option.some(SEVEN))),
+      ).toEqual(
+        Either.right({
+          target: { row: "fill-section", file: FILE },
+          keys,
+          kept,
+        }),
+      );
+    }
+  });
+
+  test("when two rows are true, the earlier one answers", () => {
+    // A section with an id that is the one given, and that names a type: already, the type kept, nothing refused for the id.
+    expect(
+      existingRecord(
+        facts(section({ id: 7, type: "standalone" }), Option.some(SEVEN)),
+      ),
+    ).toEqual(
+      Either.right({
+        target: { row: "already", file: FILE, id: SEVEN },
+        keys: { name: true, type: false },
+        kept: { name: Option.none(), type: Option.some("standalone") },
+      }),
+    );
+    // A section that does not decode is unusable, whatever id is given: the id it may hold is not known.
+    expect(
+      existingRecord(
+        facts({ kind: "section-invalid", why: "section" }, Option.some(SEVEN)),
+      ),
+    ).toEqual(refused({ kind: "unusable", why: "section" }));
+    // A section naming a script is refused before anything of the version beside it is asked: it is a section, never a missing version.
+    expect(
+      existingRecord(facts(section({ id: 8 }), Option.some(SEVEN))),
+    ).toEqual(refused({ kind: "names-a-script", id: EIGHT }));
+  });
+});
+
+describe("keptFate: a key the section may keep", () => {
+  test("kept and the same; kept and another; absent", () => {
+    expect(keptFate(Option.some("site"), "site")).toEqual(
+      Option.some({ kind: "kept", value: "site", differs: false }),
+    );
+    expect(keptFate(Option.some("site"), "shop")).toEqual(
+      Option.some({ kind: "kept", value: "site", differs: true }),
+    );
+    expect(keptFate(Option.none<string>(), "shop")).toEqual(Option.none());
   });
 });
 

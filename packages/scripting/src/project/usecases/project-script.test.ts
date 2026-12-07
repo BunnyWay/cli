@@ -380,7 +380,7 @@ describe("projectScript, in a project with a configuration", () => {
       expect(answer._tag).toBe("unnamed");
       expect(
         answer._tag === "unnamed" &&
-          answer.remember !== "link" &&
+          answer.remember !== "here" &&
           answer.remember.configuration.file.path,
       ).toBe(PATH);
     }),

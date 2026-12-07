@@ -9,6 +9,7 @@ scenario: env-set/from-file-picked-script-then-link
 - Pushing variables...
 ✓ Variable "FRESH" created.
 ✓ Linked to gamma-bare (1003).
+✓ Wrote bunny.jsonc (script 1003). Commit it.
 
 --- prompts
 select: Select a script:
@@ -19,5 +20,5 @@ multiselect: Variables to push (space to toggle):
   - [x] FRESH
 multiselect: Which are secrets? (stored encrypted, never readable again)
   - FRESH
-confirm: Link this directory to gamma-bare? (initial: false)
+confirm: Create bunny.jsonc with scripts.id 1003 ("gamma-bare")? (initial: false)
 --- end

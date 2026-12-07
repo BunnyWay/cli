@@ -1,7 +1,7 @@
 scenario: link/config-broken-no-id
 
 --- stdout
-{"error":"bunny.jsonc cannot be used (1 issue).","hint":"- line 3, column 1: not valid JSONC"}
+{"error":"bunny.jsonc cannot be used (1 issue).","hint":"- line 3, column 1: not valid JSONC\nFix it."}
 
 --- stderr
 

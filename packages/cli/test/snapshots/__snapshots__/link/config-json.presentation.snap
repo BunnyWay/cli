@@ -1,7 +1,7 @@
 scenario: link/config-json
 
 --- stdout
-{"error":"bunny.jsonc has a scripts section: the script is its scripts.id, and no link is written.","hint":"The project's script is 1003. Change scripts.id in bunny.jsonc to act on another."}
+{"error":"bunny.jsonc names script 1003 already (scripts.id).","hint":"To link script 1001 instead, change scripts.id in bunny.jsonc by hand."}
 
 --- stderr
 

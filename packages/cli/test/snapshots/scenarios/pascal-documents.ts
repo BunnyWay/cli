@@ -152,6 +152,8 @@ export const PASCAL_DOCUMENTS: ReadonlySet<string> = new Set([
   "init/template-records-json",
   "init/template-section-middleware-json",
   "link/by-id-json",
+  "link/config-named-json",
+  "link/config-same-id-json",
   "list/alias-ls",
   "list/json",
   "show/bare-script-json",

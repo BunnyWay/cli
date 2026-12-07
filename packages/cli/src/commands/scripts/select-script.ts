@@ -1,16 +1,26 @@
 import { Progress } from "@bunny.net/effect-kit";
 import {
-  linkDirectory,
+  isCreatable,
+  recordExistingHere,
   type Script,
   ScriptRepository,
   scriptIdFrom,
 } from "@bunny.net/scripting";
-import { Effect, Option } from "effect";
+import { Effect, Either, Option } from "effect";
 import { requireLogin } from "@/core/effect/credential.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
 import type { OutputFormat } from "@/core/types.ts";
 import { InvalidScriptId, NoScriptsToPick } from "./family.ts";
+import {
+  dnsNotLinkedLine,
+  linkedSays,
+  linkRefusedReasonOf,
+  notOfferedLine,
+  offerQuestion,
+  offerRefusedLine,
+  prepareHere,
+} from "./link-record.ts";
 import type { ScriptsProjectFile } from "./project-config.ts";
 import {
   type IdArgument,
@@ -19,14 +29,15 @@ import {
   recordPicked,
   resolveProjectScript,
 } from "./project-script.ts";
+import { shownFrom } from "./recording-lines.ts";
 import type { ScriptSelectorArgs } from "./selector-flags.ts";
 
 /** The script a command acts on, and how it was found. */
 export interface SelectedScript {
   readonly script: Script;
-  /** Where the script is remembered when it was chosen at the picker, which is when remembering it is worth offering: the link, or the project's configuration. None for a script that was named. */
+  /** Where the script is remembered when it was chosen at the picker, which is when remembering it is worth offering: the working directory's `bunny.jsonc`, or the section of the configuration. None for a script that was named. */
   readonly picked: Option.Option<
-    "link" | { readonly configuration: ScriptsProjectFile }
+    "here" | { readonly configuration: ScriptsProjectFile }
   >;
 }
 
@@ -94,9 +105,25 @@ export const selectScript = (
 
 /**
  * After a command's own output: offer to remember a script that was
- * picked, as the directory's link or, in a project with a configuration,
- * as its `scripts.id`. `--link` and `--no-link` answer in advance. Does
- * nothing for a script that was named.
+ * picked, as `scripts.id` in `bunny.jsonc`. `--link` and `--no-link`
+ * answer in advance. Does nothing for a script that was named. It never
+ * fails the command: what stops it is said, and it returns.
+ *
+ * In order: the blank line; `--no-link`, done; a DNS script, which
+ * `bunny.jsonc` does not record, one line and done, in either branch.
+ * Then:
+ *
+ * - **In a configured project** (a section with no id, here or above): the
+ *   question names that file, and a yes writes `scripts.id` into it.
+ * - **Outside one**: the working directory's file is judged as `link`
+ *   judges it. Below a `bunny.jsonc` that has no section, with none here,
+ *   nothing is asked without `--link`, since a file made here would hide
+ *   that one: one line says so. In this branch a file above has no
+ *   section, or cannot be read or parsed: the resolver routes a file above
+ *   with a section to the configured branch, and fails the command on one
+ *   it cannot read before the picker. A refusal is a warning and nothing
+ *   is asked; otherwise the question names what a yes writes, and a yes
+ *   records the script as `link` does, with its lines.
  */
 export const offerLink = (
   selected: SelectedScript,
@@ -109,19 +136,67 @@ export const offerLink = (
     const prompt = yield* Prompt;
     const { script } = selected;
     yield* output.log();
+    if (link === false) return;
+    // Before the two branches split: no branch records a DNS script, and the check is not to be moved into one.
+    if (!isCreatable(script.kind)) {
+      yield* output.info(dnsNotLinkedLine(script.id));
+      return;
+    }
+    if (remember !== "here") {
+      const wanted =
+        link ??
+        (yield* prompt.offer({
+          message: `Write scripts.id ${script.id} to ${remember.configuration.path}?`,
+        }));
+      if (!wanted) return;
+      yield* recordPicked(remember.configuration, script.id);
+      return;
+    }
+    const given = Option.some(script.id);
+    const prepared = yield* prepareHere(given);
+    const { directory, above } = Either.merge(prepared);
+    if (Option.isSome(above) && link !== true) {
+      yield* output.info(
+        notOfferedLine(shownFrom(directory, above.value), script.id),
+      );
+      return;
+    }
+    if (Either.isLeft(prepared)) {
+      yield* output.warn(
+        offerRefusedLine(linkRefusedReasonOf(prepared.left.refused, given)),
+      );
+      return;
+    }
+    const { recordable } = prepared.right;
     const wanted =
       link ??
       (yield* prompt.offer({
-        message:
-          remember === "link"
-            ? `Link this directory to ${script.name}?`
-            : `Write scripts.id ${script.id} to ${remember.configuration.path}?`,
+        message: offerQuestion(
+          recordable.target.kind === "file",
+          script.id,
+          script.name,
+        ),
       }));
     if (!wanted) return;
-    if (remember === "link") {
-      yield* linkDirectory(script);
-      yield* output.success(`Linked to ${script.name} (${script.id}).`);
-      return;
+    const recorded = yield* recordExistingHere(
+      recordable,
+      script,
+      linkedSays(output, {
+        text: true,
+        from: directory,
+        above,
+        asked: given,
+        caller: "offer",
+      }),
+    );
+    switch (recorded.kind) {
+      case "dns-script":
+        return yield* Effect.dieMessage(
+          "offerLink recorded a DNS script, which the check before the two branches refuses.",
+        );
+      case "written":
+      case "already":
+      case "not-written":
+        return;
     }
-    yield* recordPicked(remember.configuration, script.id);
   });

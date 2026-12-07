@@ -3,7 +3,7 @@ scenario: link/config-section-without-id
 --- stdout
 
 --- stderr
-✖ bunny.jsonc has a scripts section: the script is its scripts.id, and no link is written.
-Set scripts.id in bunny.jsonc, or run `bunny scripts show` there and pick a script: it offers to write the id.
+✓ Linked to alpha-standalone (1001).
+✓ Wrote the scripts section of bunny.jsonc (script 1001). Commit it.
 
 --- end

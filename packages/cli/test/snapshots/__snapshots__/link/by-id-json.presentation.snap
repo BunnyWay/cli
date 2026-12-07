@@ -7,5 +7,6 @@ scenario: link/by-id-json
 }
 
 --- stderr
+✓ Wrote bunny.jsonc (script 1001). Commit it.
 
 --- end

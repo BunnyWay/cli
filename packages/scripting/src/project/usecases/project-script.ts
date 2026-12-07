@@ -78,8 +78,9 @@ export interface MergeSite {
  *   the configuration's file as far as this run knows: a script that then
  *   turns out not to exist is one the file names.
  * - `unnamed`: nothing names one. `remember` is where a script picked for
- *   the project is remembered (the link, or the configuration's file), and
- *   `creation` what the configuration names to create.
+ *   the project is remembered (the working directory's `bunny.jsonc`, or
+ *   the configuration's file), and `creation` what the configuration names
+ *   to create.
  */
 export type ProjectScript<Configuration extends ConfigurationRead> =
   | {
@@ -91,7 +92,7 @@ export type ProjectScript<Configuration extends ConfigurationRead> =
     }
   | {
       readonly _tag: "unnamed";
-      readonly remember: "link" | { readonly configuration: Configuration };
+      readonly remember: "here" | { readonly configuration: Configuration };
       readonly creation: Option.Option<ScriptCreation>;
     };
 
@@ -264,7 +265,7 @@ export const projectScript = <Configuration extends ConfigurationRead>(
         onSome: (id) => named(id, "link", false),
         onNone: (): ProjectScript<Configuration> => ({
           _tag: "unnamed",
-          remember: "link",
+          remember: "here",
           creation: Option.none(),
         }),
       });

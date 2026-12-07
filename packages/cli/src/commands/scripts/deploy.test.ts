@@ -143,6 +143,7 @@ import { Interactivity } from "@/core/effect/interactivity.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
 import { capturedOutput } from "@/core/effect/testing/captured-output.ts";
+import { inOneOrder } from "@/core/effect/testing/in-one-order.ts";
 import {
   type ScriptedAnswer,
   scriptedPrompt,
@@ -625,26 +626,6 @@ const run = (
       link: () => files.read(`${from}/.bunny/script.json`)?.content,
     };
   });
-
-/** Step events and printed lines merged in the order they happened; a line is placed before the events recorded after it was printed. */
-const inOneOrder = (
-  events: ReadonlyArray<{ readonly event: string; readonly label: string }>,
-  lines: ReadonlyArray<readonly [string, number]>,
-): ReadonlyArray<string> => {
-  const merged: string[] = [];
-  let line = 0;
-  const linesUpTo = (count: number) => {
-    for (; line < lines.length && (lines[line]?.[1] ?? 0) <= count; line += 1) {
-      merged.push(lines[line]?.[0] ?? "");
-    }
-  };
-  events.forEach((step, index) => {
-    linesUpTo(index);
-    merged.push(`${step.event} ${step.label}`);
-  });
-  linesUpTo(events.length);
-  return merged;
-};
 
 const scoped = <A, E>(effect: Effect.Effect<A, E, Scope.Scope>) =>
   runEffect(Effect.scoped(Effect.orDie(effect)));

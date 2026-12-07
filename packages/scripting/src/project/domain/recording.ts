@@ -227,8 +227,9 @@ export type VersionHere = "known" | "missing" | { readonly unknown: unknown };
 
 /**
  * The project's own configuration file, as it was found before anything
- * else was done: the working directory's for `create`, a new project's
- * for `init`. Plain facts: nothing here reads a file. `Why` is the
+ * else was done: the working directory's for `create`, `link` and the
+ * picker's offer, a new project's for `init`. Plain facts: nothing here
+ * reads a file. `Why` is the
  * caller's reason for a file it cannot use, carried through to the
  * refusal; `File` is the handle on a file that is there, carried through
  * to the answer.
@@ -300,7 +301,7 @@ export type CreationRefusal<Why> =
   /** The file here has no section and no `version` a section can be added under: `found` is the value it has, none when it has no `version`. Its `version` is someone else's and is never changed. */
   | { readonly kind: "version"; readonly found: Option.Option<unknown> };
 
-/** Where a new script is recorded: a file made new, a section added to a file that has none, or the missing keys of a section that names no script. */
+/** Where a script is recorded, a new one by `create` and `init` or an existing one by `link` and the picker's offer: a file made new, a section added to a file that has none, or the missing keys of a section that names no script. */
 export type CreationTarget<File> =
   | { readonly row: "new-file" }
   | { readonly row: "add-section"; readonly file: File }
@@ -482,7 +483,7 @@ export const creationRecord = <Why, File>(
   }
 };
 
-/** A new script as it is written into a configuration: its id, and of the name, the kind and the linked zone those that are written. */
+/** A script as it is written into a configuration, a new one or one `link` records: its id, and of the name, the kind and the linked zone those that are written (`link` writes no zone). */
 export interface CreationWritten {
   readonly id: ScriptId;
   readonly name: Option.Option<string>;
@@ -526,9 +527,10 @@ export type CreationRecordRefusal =
   | { readonly kind: "has-id"; readonly found: ScriptId };
 
 /**
- * The rule of `create`'s one write to a file that exists, as the change a
- * rewrite of the file is handed. `planned` is what was decided before the
- * creation, with the keys really written:
+ * The rule of the one write to a file that exists, as the change a rewrite
+ * of the file is handed: `create`'s once the script exists, and `link`'s
+ * and the offer's once the script is read. `planned` is what was decided
+ * before the creation or the request, with the keys really written:
  *
  * - a text that names a script by now is not overwritten;
  * - a section is added only to a text that has none, and keys are put
@@ -595,6 +597,148 @@ export const creationFileText = (
     return how.edit(Option.none(), written);
   } catch {
     return Option.none();
+  }
+};
+
+/** The working directory's file as `link` and the offer read it: through a link, as every command reads it, so never `not-plain`. */
+export type FileHereRead<Why, File> = Exclude<
+  FileHere<Why, File>,
+  { readonly kind: "not-plain" }
+>;
+
+/** A key the section keeps: its value, and whether that value is another than the script's. */
+export interface KeptKey<Kept> {
+  readonly kind: "kept";
+  readonly value: Kept;
+  readonly differs: boolean;
+}
+
+/**
+ * What becomes of a key the section may keep, when a script is recorded
+ * beside it: none when the section has no such key, so that it is written;
+ * otherwise the value it keeps, and whether that value is another than the
+ * script's (`value`). The one comparison of a kept key, for `create` and
+ * for `link`.
+ */
+export const keptFate = <Value, Kept extends Value>(
+  kept: Option.Option<Kept>,
+  value: Value,
+): Option.Option<KeptKey<Kept>> =>
+  Option.map(kept, (held) => ({
+    kind: "kept",
+    value: held,
+    differs: held !== value,
+  }));
+
+/** What `existingRecord` is asked with. Gathered by `prepareExistingRecord` itself, never by a command: the package's entry does not export it. */
+export interface ExistingFacts<Why, File> {
+  readonly file: FileHereRead<Why, File>;
+  /** The id the command was given, when it is one a script can have; none otherwise. */
+  readonly given: Option.Option<ScriptId>;
+}
+
+/** Where an existing script is recorded: as a new script is, or nowhere, since the section names that script already. */
+export type ExistingTarget<File> =
+  | CreationTarget<File>
+  | { readonly row: "already"; readonly file: File; readonly id: ScriptId };
+
+/** How an existing script is recorded here, decided before anything is sent. */
+export interface ExistingPlan<File> {
+  readonly target: ExistingTarget<File>;
+  /** Which of the two keys beside the id are to be written: one the section has is left as it is. An upper bound: a name the section cannot hold is dropped once the script is read. */
+  readonly keys: { readonly name: boolean; readonly type: boolean };
+  /** The values of the keys that are left as they are, as the section has them. */
+  readonly kept: {
+    readonly name: Option.Option<ConfiguredName>;
+    readonly type: Option.Option<CreatableKind>;
+  };
+}
+
+/** Why an existing script is not recorded here, and so nothing is sent. A reason, not a sentence. */
+export type ExistingRecordRefusal<Why> =
+  /** The configuration here cannot be used, with the caller's reason. */
+  | { readonly kind: "unusable"; readonly why: Why }
+  /** The section here names a script, and it is not the one given, or none was given. */
+  | { readonly kind: "names-a-script"; readonly id: ScriptId }
+  /** The file here has no section and no `version` a section can be added under: `found` is the value it has, none when it has no `version`. Its `version` is someone else's and is never changed. */
+  | { readonly kind: "version"; readonly found: Option.Option<unknown> };
+
+/**
+ * Whether and how `link`, or the picker's offer, records an existing
+ * script in the working directory's configuration: the one rule, asked
+ * before anything is sent. The first row that is true answers.
+ *
+ * | the working directory                                         | answer                        |
+ * | ------------------------------------------------------------- | ----------------------------- |
+ * | the file here cannot say whether it has a section             | refused: `unusable(why)`      |
+ * | the file here has a section that does not decode              | refused: `unusable(why)`      |
+ * | the file here has a section whose `id` is the one given       | `already`                     |
+ * | the file here has a section with an `id`                      | refused: `names-a-script(id)` |
+ * | the file here has no section, `version` missing or unknown    | refused: `version(found)`     |
+ * | the file here has no section, a known `version`               | `add-section`                 |
+ * | the file here has a section with no `id`                      | `fill-section`                |
+ * | no file here                                                  | `new-file`                    |
+ *
+ * It is a rule of its own beside `creationRecord`: no link counts against
+ * it (whatever is at `.bunny/script.json` here is replaced), a section that
+ * names the script given is `already`, and nothing is created, so it gives
+ * no name or kind to create with.
+ *
+ * Each answer carries the keys to write beside the id, `name` and `type`
+ * unless the section has them, and the values kept.
+ */
+export const existingRecord = <Why, File>(
+  facts: ExistingFacts<Why, File>,
+): Either.Either<ExistingPlan<File>, ExistingRecordRefusal<Why>> => {
+  const { file, given } = facts;
+  const planned = (
+    target: ExistingTarget<File>,
+    section: {
+      readonly name: Option.Option<ConfiguredName>;
+      readonly type: Option.Option<CreatableKind>;
+    },
+  ): ExistingPlan<File> => ({
+    target,
+    keys: {
+      name: Option.isNone(section.name),
+      type: Option.isNone(section.type),
+    },
+    kept: { name: section.name, type: section.type },
+  });
+  const nothing = { name: Option.none(), type: Option.none() };
+  switch (file.kind) {
+    case "unusable":
+    case "section-invalid":
+      return Either.left({ kind: "unusable", why: file.why });
+    case "section": {
+      if (Option.isNone(file.id)) {
+        return Either.right(
+          planned({ row: "fill-section", file: file.file }, file),
+        );
+      }
+      const id = file.id.value;
+      if (Option.contains(given, id)) {
+        return Either.right(
+          planned({ row: "already", file: file.file, id }, file),
+        );
+      }
+      return Either.left({ kind: "names-a-script", id });
+    }
+    case "no-section":
+      if (file.version === "known") {
+        return Either.right(
+          planned({ row: "add-section", file: file.file }, nothing),
+        );
+      }
+      return Either.left({
+        kind: "version",
+        found:
+          file.version === "missing"
+            ? Option.none()
+            : Option.some(file.version.unknown),
+      });
+    case "absent":
+      return Either.right(planned({ row: "new-file" }, nothing));
   }
 };
 

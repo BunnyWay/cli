@@ -31,7 +31,6 @@ import {
   recordPicked,
   resolveProjectScript,
   ScriptsIdMissing,
-  ScriptsProjectConfigured,
 } from "./project-script.ts";
 
 /**
@@ -148,7 +147,7 @@ describe("resolveProjectScript: a project with no configuration", () => {
         const unnamed = yield* resolve(bare);
         expect(unnamed.script).toEqual({
           _tag: "unnamed",
-          remember: "link",
+          remember: "here",
           creation: Option.none(),
         });
         expect(missing(unnamed, "positional")._tag).toBe("NoLinkedScript");
@@ -363,7 +362,7 @@ describe("resolveProjectScript: a project with a scripts section", () => {
         });
         expect(
           resolved.script._tag === "unnamed" &&
-            resolved.script.remember !== "link" &&
+            resolved.script.remember !== "here" &&
             resolved.script.remember.configuration.path,
         ).toBe("bunny.jsonc");
         expect(missing(resolved, "flag")).toEqual(
@@ -949,22 +948,6 @@ describe("the sentences", () => {
       message: ".bunny/script.json cannot be used: it is a symbolic link.",
       hint: "Remove it, or set scripts.id in bunny.jsonc.",
     });
-  });
-
-  test("link refused in a project with a section: the hint says what to do there, by whether the section names a script", () => {
-    const of = (id: Option.Option<ScriptId>) =>
-      projectScriptErrors.ScriptsProjectConfigured(
-        new ScriptsProjectConfigured({ path: "bunny.jsonc", id }),
-      );
-    expect(of(Option.none())).toEqual({
-      message:
-        "bunny.jsonc has a scripts section: the script is its scripts.id, and no link is written.",
-      hint: "Set scripts.id in bunny.jsonc, or run `bunny scripts show` there and pick a script: it offers to write the id.",
-    });
-    // With an id there, no picker opens: the hint does not send the person to one.
-    expect(of(Option.some(SEEDED.alpha)).hint).toBe(
-      `The project's script is ${SEEDED.alpha}. Change scripts.id in bunny.jsonc to act on another.`,
-    );
   });
 
   test("the file names the script already and the link cannot be removed: nothing but the warning about the link", () => {

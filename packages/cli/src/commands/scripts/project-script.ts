@@ -119,16 +119,6 @@ export class ConfiguredScriptNotFound extends Data.TaggedError(
   readonly path: string;
 }> {}
 
-/** `link` was run in a project whose configuration has a `scripts` section: the script is the section's, and no link is written. */
-export class ScriptsProjectConfigured extends Data.TaggedError(
-  "ScriptsProjectConfigured",
-)<{
-  /** The configuration file. */
-  readonly path: string;
-  /** The script its section names, when it names one. */
-  readonly id: Option.Option<ScriptId>;
-}> {}
-
 /** A reason a link file was not read or not removed, as the words that follow a link's name. One closed list. */
 export const linkRefusalText = (reason: LinkRefusal): string => {
   if (reason.kind === "unavailable") return reason.code;
@@ -312,7 +302,7 @@ export const noScript = (
   offersCreate = true,
 ): NoLinkedScript | ScriptsIdMissing =>
   // The model's answer says which project this is: where a picked script would be remembered.
-  unnamed.remember === "link"
+  unnamed.remember === "here"
     ? new NoLinkedScript()
     : new ScriptsIdMissing({
         path: unnamed.remember.configuration.path,
@@ -451,14 +441,5 @@ export const projectScriptErrors = {
         ? `Could not read ${failure.link} (${failure.reason.code}).`
         : `${failure.link} cannot be used: ${linkRefusalText(failure.reason)}.`,
     hint: `Remove it, or set scripts.id in ${failure.path}.`,
-  }),
-  ScriptsProjectConfigured: (failure: ScriptsProjectConfigured) => ({
-    message: `${failure.path} has a scripts section: the script is its scripts.id, and no link is written.`,
-    hint: Option.match(failure.id, {
-      onSome: (id) =>
-        `The project's script is ${id}. Change scripts.id in ${failure.path} to act on another.`,
-      onNone: () =>
-        `Set scripts.id in ${failure.path}, or run \`bunny scripts show\` there and pick a script: it offers to write the id.`,
-    }),
   }),
 };

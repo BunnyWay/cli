@@ -18,7 +18,10 @@ import {
   ZONE_PASSWORD_FORM,
   zonePasswordOf,
 } from "@bunny.net/scripting/testing";
-import { INIT_DEFAULTS_CONFIG } from "../scenarios/helpers.ts";
+import {
+  INIT_DEFAULTS_CONFIG,
+  LINK_BY_ID_CONFIG,
+} from "../scenarios/helpers.ts";
 import { SCENARIOS } from "../scenarios/index.ts";
 import { installGuard, NetworkRefused } from "./guard.ts";
 import { runInProcess, runSpawned } from "./run.ts";
@@ -259,7 +262,7 @@ describe("in-process harness", () => {
   test("the prompts a command opens are in the snapshots: which ones in the feature snapshot, their choices and defaults in the presentation", async () => {
     const run = await runInProcess(picker);
     expect(run.feature).toContain(
-      "prompts opened, in order:\n  select: Select a script:\n  confirm: Link this directory to alpha-standalone?",
+      'prompts opened, in order:\n  select: Select a script:\n  confirm: Create bunny.jsonc with scripts.id 1001 ("alpha-standalone")?',
     );
     expect(run.presentation).toContain("  - alpha-standalone (1001)");
     expect(run.presentation).toContain("(initial: false)");
@@ -1343,5 +1346,20 @@ describe("seeded scenarios", () => {
       content.push(line.slice("      | ".length));
     }
     expect(content.join("\n")).toBe(INIT_DEFAULTS_CONFIG);
+  });
+
+  test("the bunny.jsonc seeded as one link wrote is the one link/by-id records: the seed cannot go stale", () => {
+    const lines = readFileSync(
+      join(SNAPSHOTS_DIR, "link", "by-id.feature.snap"),
+      "utf-8",
+    ).split("\n");
+    const at = lines.indexOf("  bunny.jsonc 644");
+    expect(at).toBeGreaterThan(-1);
+    const content: string[] = [];
+    for (const line of lines.slice(at + 1)) {
+      if (!line.startsWith("      |")) break;
+      content.push(line.slice("      | ".length));
+    }
+    expect(content.join("\n")).toBe(LINK_BY_ID_CONFIG);
   });
 });

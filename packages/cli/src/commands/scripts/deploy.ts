@@ -1688,7 +1688,7 @@ const deploying = (
     if (named._tag === "named") {
       known = Option.some(named.id);
     } else {
-      if (Option.isNone(named.creation) || named.remember === "link") {
+      if (Option.isNone(named.creation) || named.remember === "here") {
         return yield* Effect.fail(noScript(named, "deploy"));
       }
       const project = named.remember.configuration;

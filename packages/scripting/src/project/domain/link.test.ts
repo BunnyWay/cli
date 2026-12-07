@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Option } from "effect";
 import { ScriptId } from "../../script/domain/script.ts";
-import { linkedScriptId, linkFileFor, rememberedKind } from "./link.ts";
+import { linkedScriptId, rememberedKind } from "./link.ts";
 
 describe("reading a link file", () => {
   test("the id of the script it names", () => {
@@ -44,29 +44,6 @@ describe("reading a link file", () => {
     ["null", "null"],
   ])("%s is no link", (_, text) => {
     expect(Option.isNone(linkedScriptId(text))).toBe(true);
-  });
-});
-
-describe("writing a link file", () => {
-  test("id, name and the kind as the API's number, indented, with a final newline", () => {
-    expect(
-      linkFileFor({
-        id: ScriptId.make(1002),
-        name: "beta-middleware",
-        kind: "middleware",
-      }),
-    ).toBe(
-      '{\n  "id": 1002,\n  "name": "beta-middleware",\n  "scriptType": 2\n}\n',
-    );
-  });
-
-  test("what is written reads back as the same script", () => {
-    const id = ScriptId.make(1001);
-    expect(
-      Option.getOrNull(
-        linkedScriptId(linkFileFor({ id, name: "alpha", kind: "standalone" })),
-      ),
-    ).toBe(id);
   });
 });
 

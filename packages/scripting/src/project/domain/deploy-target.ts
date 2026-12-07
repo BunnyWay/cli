@@ -56,8 +56,9 @@ export const mainFileFrom = (
  * The name a project's configuration gives the script to create when it
  * names none by id. A value of the configuration, like `MainFile`: it is
  * not the name of the script an `id` names. `create` writes it with the
- * script it makes, and says so when a section keeps a name that is not the
- * new script's; nothing else compares the two.
+ * script it makes, and `link` with the script it records (its name on
+ * bunny.net, when this rule takes it); each says so when a section keeps a
+ * name that is not the script's. Nothing else compares the two.
  */
 export type ConfiguredName = string & Brand.Brand<"ConfiguredName">;
 const ConfiguredName = Brand.nominal<ConfiguredName>();

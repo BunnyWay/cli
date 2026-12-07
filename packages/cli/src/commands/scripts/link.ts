@@ -1,7 +1,8 @@
 import { Progress } from "@bunny.net/effect-kit";
 import {
-  linkDirectory,
+  recordExistingHere,
   ScriptRepository,
+  type ScriptSummary,
   scriptIdFrom,
 } from "@bunny.net/scripting";
 import { Data, Effect, Option } from "effect";
@@ -10,12 +11,17 @@ import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
 import type { GlobalArgs } from "@/core/types.ts";
 import { InvalidScriptId, scripts } from "./family.ts";
-import { readScriptsProject } from "./project-config.ts";
-import { ScriptsProjectConfigured } from "./project-script.ts";
+import {
+  DnsScriptNotLinked,
+  judgedHere,
+  LinkNotRecorded,
+  linkErrors,
+  linkedSays,
+} from "./link-record.ts";
 
 const COMMAND = "link";
 const DESCRIPTION =
-  "Link the current directory to an Edge Script. Refused in a project whose bunny.jsonc has a scripts section: set scripts.id there.";
+  "Link the current directory to an Edge Script, as scripts.id in its bunny.jsonc.";
 
 const ARG_ID = "id";
 const ARG_ID_DESCRIPTION = "Edge Script ID (skips interactive prompt)";
@@ -30,89 +36,108 @@ class LinkNeedsId extends Data.TaggedError("LinkNeedsId") {}
 /** The account holds no script to pick from. */
 class NoScriptsToLink extends Data.TaggedError("NoScriptsToLink") {}
 
-/** `scripts link`, as a program over the family's services: what the command runs, and what its test runs on in-memory ones. */
+/**
+ * `scripts link`, as a program over the family's services: what the
+ * command runs, and what its test runs on in-memory ones.
+ *
+ * In order:
+ *
+ * 1. The working directory's `bunny.jsonc` and `.bunny/script.json` are
+ *    judged (`judgedHere`), with the file above found by name only when
+ *    none is here: a refusal fails the command with `LinkRefused`, before
+ *    the login is looked at and before anything is sent.
+ * 2. The login.
+ * 3. The script: with `--id`, an id no script can have is refused, then it
+ *    is fetched; without, the id is required under JSON, else the listing
+ *    and the pick. The listing holds no DNS script.
+ * 4. The write (`recordExistingHere`), in one region an interrupt does not
+ *    cut, with every line said inside it: `Linked to` (text only), the
+ *    `Wrote` line and the warnings. A DNS script fails the command with
+ *    `DnsScriptNotLinked`, nothing written; a write that did not happen
+ *    fails it with `LinkNotRecorded`, after its warning.
+ */
 export const runLink = (args: LinkArgs & Pick<GlobalArgs, "output">) =>
   Effect.gen(function* () {
-    // Before the login, and before anything is fetched: in a project with a scripts section the script is the section's, and a link would be read by nothing.
-    // With `--id`, a `bunny.jsonc` that cannot be read as one is passed over and the directory is linked, as it was before the family read the file (owner, 2026-12-03). With nothing typed it is the command's failure, as for every command.
-    const configuration =
-      args[ARG_ID] === undefined
-        ? yield* readScriptsProject
-        : yield* readScriptsProject.pipe(
-            Effect.catchTags({
-              ScriptsConfigInvalid: () => Effect.succeed(Option.none()),
-              ProjectFileUnavailable: () => Effect.succeed(Option.none()),
-            }),
-          );
-    if (Option.isSome(configuration)) {
-      return yield* Effect.fail(
-        new ScriptsProjectConfigured({
-          path: configuration.value.path,
-          id: configuration.value.id,
-        }),
-      );
-    }
+    const given = args[ARG_ID];
+    // The id the directory is judged with, when it is one a script can have: `--id 0` is none here, and is refused after the login, as before.
+    const typed = given === undefined ? Option.none() : scriptIdFrom(given);
+    const prepared = yield* judgedHere(typed);
     yield* requireLogin;
     const repository = yield* ScriptRepository;
     const output = yield* Output;
-    const given = args[ARG_ID];
-    const linked = (script: { id: number; name: string }) =>
-      Effect.as(
-        args.output === "json"
-          ? Effect.void
-          : output.success(`Linked to ${script.name} (${script.id}).`),
-        { id: script.id, name: script.name },
-      );
 
+    let script: ScriptSummary;
     if (given !== undefined) {
       const id = yield* Option.match(scriptIdFrom(given), {
         onSome: Effect.succeed,
         onNone: () => Effect.fail(new InvalidScriptId({ given })),
       });
-      const script = yield* Progress.step("Fetching Edge Script...")(
+      script = yield* Progress.step("Fetching Edge Script...")(
         repository.get(id),
       );
-      yield* linkDirectory(script);
-      return yield* linked(script);
+    } else {
+      if (args.output === "json") return yield* Effect.fail(new LinkNeedsId());
+      // This command's own picker, not the one the other commands share: its question is its own, and the script listed is recorded as listed, with no second read.
+      const listed = yield* Progress.step("Fetching Edge Scripts...")(
+        repository.list,
+      );
+      if (listed.length === 0) {
+        return yield* Effect.fail(new NoScriptsToLink());
+      }
+      yield* output.info(`Found ${listed.length} Edge Scripts.`);
+      yield* output.log();
+      const prompt = yield* Prompt;
+      script = yield* prompt.select({
+        message: "Select script to link:",
+        choices: listed.map((listedScript) => ({
+          title: `${listedScript.name} (${listedScript.id})`,
+          value: listedScript,
+        })),
+      });
     }
 
-    if (args.output === "json") return yield* Effect.fail(new LinkNeedsId());
-
-    // This command's own picker, not the one the other commands share: its question is its own, and the script listed is linked as listed, with no second read.
-    const listed = yield* Progress.step("Fetching Edge Scripts...")(
-      repository.list,
+    const recorded = yield* recordExistingHere(
+      prepared.recordable,
+      script,
+      linkedSays(output, {
+        text: args.output !== "json",
+        from: prepared.directory,
+        above: prepared.above,
+        asked: typed,
+        caller: "link",
+      }),
     );
-    if (listed.length === 0) {
-      return yield* Effect.fail(new NoScriptsToLink());
+    switch (recorded.kind) {
+      case "dns-script":
+        return yield* Effect.fail(new DnsScriptNotLinked({ id: recorded.id }));
+      case "not-written":
+        // The script asked for: bunny.net may have answered another.
+        return yield* Effect.fail(
+          new LinkNotRecorded({
+            id: Option.getOrElse(typed, () => script.id),
+          }),
+        );
+      case "written":
+      case "already":
+        return { id: script.id, name: script.name };
     }
-    yield* output.info(`Found ${listed.length} Edge Scripts.`);
-    yield* output.log();
-    const prompt = yield* Prompt;
-    const selected = yield* prompt.select({
-      message: "Select script to link:",
-      choices: listed.map((script) => ({
-        title: `${script.name} (${script.id})`,
-        value: script,
-      })),
-    });
-    yield* linkDirectory(selected);
-    return yield* linked(selected);
   });
 
 /**
- * Link the current directory to an Edge Script.
+ * Link the current directory to an Edge Script: its id is written as
+ * `scripts.id` into the working directory's `bunny.jsonc`, with `name` and
+ * `type` where the section has none. The file is made when there is none,
+ * and gains a section when it has none; a file above is never written. No
+ * `.bunny/script.json` is written, and one here is removed.
  *
- * Saves the script ID and metadata into a local `.bunny/script.json`
- * manifest so subsequent commands (e.g. `scripts show`) can resolve
- * the script automatically.
+ * When `--id` is provided the script is fetched and recorded; otherwise an
+ * interactive prompt lists the account's scripts. Under `--output json`
+ * nobody is asked, so `--id` is required.
  *
- * When `--id` is provided the script is fetched and linked immediately;
- * otherwise an interactive prompt lists all available scripts. Under
- * `--output json` nobody is asked, so `--id` is required.
- *
- * In a project whose `bunny.jsonc` has a `scripts` section the command
- * refuses, before the login: the script is the section's `id`, and
- * nothing reads a link there once it is set.
+ * Beside a section that names a script (unless `--id` names that one, when
+ * it writes nothing), a file it cannot use, or one it cannot write, the
+ * command refuses before the login. A DNS script is refused once it is
+ * read.
  *
  * @example
  * ```bash
@@ -145,6 +170,7 @@ export const scriptsLinkCommand = scripts.flow<LinkArgs>()({
   json: (linked) => linked,
 
   errors: {
+    ...linkErrors,
     LinkNeedsId: {
       message: "A script ID is required under --output json.",
       hint: "Pass --id <id>; `bunny scripts list` shows them.",

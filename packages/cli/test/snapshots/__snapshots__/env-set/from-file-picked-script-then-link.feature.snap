@@ -8,7 +8,7 @@ prompts opened, in order:
   select: Select a script:
   multiselect: Variables to push (space to toggle):
   multiselect: Which are secrets? (stored encrypted, never readable again)
-  confirm: Link this directory to gamma-bare?
+  confirm: Create bunny.jsonc with scripts.id 1003 ("gamma-bare")?
 
 exit: 0
 
@@ -24,13 +24,17 @@ credentials seen by the API:
 network refused: (none)
 processes started: (none)
 files:
-  .bunny/script.json 600
-      | {
-      |   "id": 1003,
-      |   "name": "gamma-bare",
-      |   "scriptType": 1
-      | }
-      | 
   .env 644
       | FRESH=1
+      | 
+  bunny.jsonc 644
+      | {
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1003,
+      |     "name": "gamma-bare",
+      |     "type": "standalone"
+      |   }
+      | }
       | 

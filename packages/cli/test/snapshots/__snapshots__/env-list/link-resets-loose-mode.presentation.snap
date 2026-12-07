@@ -12,6 +12,7 @@ scenario: env-list/link-resets-loose-mode
 - Fetching Edge Scripts...
 - Fetching environment variables...
 ✓ Linked to alpha-standalone (1001).
+✓ Wrote bunny.jsonc (script 1001) and removed .bunny/script.json. Commit bunny.jsonc.
 
 --- prompts
 select: Select a script:

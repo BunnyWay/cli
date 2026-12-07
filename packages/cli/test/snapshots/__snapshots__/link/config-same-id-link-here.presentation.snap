@@ -1,0 +1,9 @@
+scenario: link/config-same-id-link-here
+
+--- stdout
+
+--- stderr
+✓ Linked to alpha-standalone (1001).
+✓ bunny.jsonc already names script 1001; removed .bunny/script.json.
+
+--- end

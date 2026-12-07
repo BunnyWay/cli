@@ -1,0 +1,31 @@
+scenario: show/picker-link-below-apps-file
+harness: in-process
+argv: scripts show
+declared changes: (none)
+terminal: yes
+answers: [{"Id":1001,"Name":"alpha-standalone"}]
+prompts opened, in order:
+  select: Select a script:
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script?includeLinkedPullzones=true&type=1&type=2
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  app/ (empty)
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "app": {
+      |     "name": "shop",
+      |     "containers": {}
+      |   }
+      | }
+      | 

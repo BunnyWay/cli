@@ -8,7 +8,7 @@ import type { Argv } from "yargs";
 const ARG_ID_DESCRIPTION =
   "Edge Script ID (default: scripts.id of bunny.jsonc, else the linked script)";
 const ARG_LINK_DESCRIPTION =
-  "Remember the picked script: as scripts.id when bunny.jsonc has a scripts section, else as a link (--no-link: do not ask)";
+  "Remember the picked script as scripts.id in bunny.jsonc (--no-link: do not ask)";
 
 /** Args contributed by {@link scriptSelectorBuilder}. Extend a command's args with this. */
 export interface ScriptSelectorArgs {

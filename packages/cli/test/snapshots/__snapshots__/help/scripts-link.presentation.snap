@@ -3,8 +3,7 @@ scenario: help/scripts-link
 --- stdout
 bunny scripts link
 
-Link the current directory to an Edge Script. Refused in a project whose
-bunny.jsonc has a scripts section: set scripts.id there.
+Link the current directory to an Edge Script, as scripts.id in its bunny.jsonc.
 
 Options:
       --id  Edge Script ID (skips interactive prompt)                   [number]

@@ -3,15 +3,14 @@ import {
   ProjectConfig,
   type ProjectConfigFile,
   ProjectDirectory,
-  type ProjectFileUnavailable,
 } from "@bunny.net/effect-kit";
 import type { RemoteFailure } from "@bunny.net/effect-kit/api";
 import { Data, Effect, Either, Option, type Scope } from "effect";
-import {
-  type CreatableKind,
-  type NewScript,
-  type Script,
-  type ScriptCreationUnread,
+import type {
+  CreatableKind,
+  NewScript,
+  Script,
+  ScriptCreationUnread,
   ScriptId,
 } from "../../script/domain/script.ts";
 import { ScriptRepository } from "../../script/ports/script-repository.ts";
@@ -25,7 +24,6 @@ import {
   type CreatedKeysIn,
   type CreationFacts,
   type CreationPlan,
-  type CreationRecordRefusal,
   type CreationRefusal,
   type CreationWritten,
   creationFileText,
@@ -33,9 +31,11 @@ import {
   creationRecordChange,
   type FileHere,
   type JudgeText,
+  type KeptKey,
+  keptFate,
   type LinkThatCounts,
   type RecordCreated,
-  RecordedZoneId,
+  type RecordedZoneId,
   recordableZoneName,
 } from "../domain/recording.ts";
 import { type FetchedProject, spent } from "../domain/scaffold.ts";
@@ -52,19 +52,17 @@ import {
   recordableLinkedZone,
   said,
 } from "./record-created-script.ts";
+import {
+  fileHere,
+  judgedFile,
+  type PlannedKeys,
+  writeRefusal,
+} from "./record-here.ts";
 
-/** How a new script is written into the configuration, and how the keys it is written with are read back: both handed in by whoever knows the file's format. */
+/** How a script is written into the configuration, and how the keys it is written with are read back: both handed in by whoever knows the file's format. A new script's (`recordCreatedHere`), and an existing one's that `link` and the picker's offer record (`recordExistingHere`). */
 export interface CreationRecordHow {
   readonly edit: RecordCreated;
   readonly keysIn: CreatedKeysIn;
-}
-
-/** Which of the keys beside the id a run would write: decided once, before the creation. An upper bound: what is known only once the script exists can take a key away, never add one. */
-export interface PlannedKeys {
-  readonly name: boolean;
-  readonly type: boolean;
-  /** The linked zone: only when one was asked for with the script and the file's list has no entry. */
-  readonly zone: boolean;
 }
 
 const made = Symbol("CreationRecordable");
@@ -128,7 +126,7 @@ export class CreationRecordable {
   }
 }
 
-/** Why a directory that the rule would record in cannot take the write, found out before anything is created. */
+/** Why a directory that the rule would record in cannot take the write, found out before anything is created (`prepareCreationRecord`) or sent (`prepareExistingRecord`). */
 export type CreationUnpreparable =
   /** The file here cannot take the record: the system refuses a write to it, or the keys this run would write cannot be placed in its text (a comment where they would go). */
   | {
@@ -156,19 +154,6 @@ export interface CreationRecordPrepared {
   /** A `bunny.jsonc` above the directory, absolute, looked for only when there is none in it: once one is made there, that one is no longer the nearest. */
   readonly above: Option.Option<string>;
 }
-
-/** The id the dry run puts into the text. Never sent anywhere and never written. */
-const STAND_IN = ScriptId.make(1);
-
-/** What the dry run writes: exactly the keys the run would write, with values that are nobody's. Whether an edit can be placed does not depend on the values, and where it can be placed for these keys it can for fewer: the edit's own tests hold both. */
-const standIn = (keys: PlannedKeys): CreationWritten => ({
-  id: STAND_IN,
-  name: keys.name ? Option.some("stand-in") : Option.none(),
-  type: keys.type ? Option.some<CreatableKind>("standalone") : Option.none(),
-  zone: keys.zone
-    ? Option.some({ id: RecordedZoneId.make(1), name: Option.none() })
-    : Option.none(),
-});
 
 /** Where a script about to be created is recorded: the working directory (`create`), or a project just fetched (`init`). No directory travels as text. */
 export type CreationWhere = { readonly kind: "here" } | FetchedProject;
@@ -250,23 +235,6 @@ const sectionReadIn = <Why>(
   }
 };
 
-/** A file that was read, as the rule takes it: the format's judgement of its text, with the handle on it. */
-const judgedFile = <Why>(
-  file: ProjectConfigFile,
-  how: CreationJudge<Why>,
-): FileHere<Why, ProjectConfigFile> => {
-  const judged = how.judge(file.text);
-  switch (judged.kind) {
-    case "unusable":
-    case "section-invalid":
-      return judged;
-    case "no-section":
-      return { kind: "no-section", file, version: judged.version };
-    case "section":
-      return { ...judged, file };
-  }
-};
-
 /**
  * The facts of the working directory, as `create` gathers them, once.
  *
@@ -286,22 +254,17 @@ const gatheredHere = <Why>(
 ): Effect.Effect<Gathered<Why>, never, ProjectConfig | ProjectDirectory> =>
   Effect.gen(function* () {
     const config = yield* ProjectConfig;
-    const directory = yield* config.directory();
-    const found = yield* Effect.either(config.readHere());
-    let file: FileHere<Why, ProjectConfigFile>;
+    const here = yield* fileHere(how);
+    const { directory, file } = here;
     let beside = Option.none<ProjectConfigFile>();
     let above = Option.none<string>();
-    if (Either.isLeft(found)) {
-      file = { kind: "unusable", why: how.unreadable(found.left.code) };
-    } else if (Option.isNone(found.right)) {
-      file = { kind: "absent" };
+    if (file.kind === "absent") {
       above = yield* config.read().pipe(
         Effect.map(Option.map((nearest) => nearest.path)),
         Effect.orElseSucceed(() => Option.none<string>()),
       );
-    } else {
-      file = judgedFile(found.right.value, how);
-      if (hasSection(file)) beside = found.right;
+    } else if (hasSection(file)) {
+      beside = here.read;
     }
     let counts: LinkThatCounts;
     let link: Option.Option<string>;
@@ -494,53 +457,8 @@ export const prepareCreationRecord = <Why>(
         break;
     }
     const keys: PlannedKeys = { ...plan.keys, zone };
-    const config = yield* ProjectConfig;
-    const { target } = plan;
-    const cannotTake = (
-      failure: Pick<ProjectFileUnavailable, "path" | "code">,
-    ): CreationUnpreparable => ({
-      kind: "cannot-take",
-      path: failure.path,
-      why: { kind: "unavailable", code: failure.code },
-    });
-
-    if (target.row === "new-file") {
-      const asked = yield* Effect.either(config.creatableIn(directory));
-      if (Either.isLeft(asked)) {
-        return refused({
-          kind: "cannot-create",
-          path: asked.left.path,
-          code: asked.left.code,
-        });
-      }
-      // The edit handed in gives no text for a new file: nothing of the system refused, so no code. Said as a file that cannot take the record, at the name it would have had.
-      if (Option.isNone(creationFileText(standIn(keys), how))) {
-        return refused({
-          kind: "cannot-take",
-          path: PROJECT_CONFIG_FILE,
-          why: { kind: "edit" },
-        });
-      }
-    } else {
-      const { file, row } = target;
-      const asked = yield* Effect.either(config.writable(file));
-      if (Either.isLeft(asked)) return refused(cannotTake(asked.left));
-      const tried = yield* Effect.try(() =>
-        creationRecordChange({ row, written: standIn(keys) }, how)(file.text),
-      ).pipe(
-        Effect.orElseSucceed(
-          (): Either.Either<string, CreationRecordRefusal> =>
-            Either.left({ kind: "changed", zones: Option.none() }),
-        ),
-      );
-      if (Either.isLeft(tried)) {
-        return refused({
-          kind: "cannot-take",
-          path: file.path,
-          why: { kind: "edit" },
-        });
-      }
-    }
+    const cannot = yield* writeRefusal(directory, plan.target, keys, how);
+    if (Option.isSome(cannot)) return refused(cannot.value);
     return Either.right({
       recordable: new CreationRecordable(made, plan, zone, how, directory),
       name: plan.name,
@@ -612,8 +530,8 @@ export interface CreatedHereSaid {
 /** What became of one of the two keys written beside the id. */
 export type CreatedKeyFate<Value, Kept> =
   | { readonly kind: "written"; readonly value: Value }
-  /** The section had the key: it keeps its value. `differs` is whether that value is another than the script's: for the name, the name the API answered; for the type, the kind that was asked for. */
-  | { readonly kind: "kept"; readonly value: Kept; readonly differs: boolean };
+  /** The section had the key: it keeps its value. `differs` is whether that value is another than the script's (`keptFate`): for `create`, the name the API answered and the kind that was asked for; for `link`, the script's name and kind on bunny.net. */
+  | KeptKey<Kept>;
 
 /** What `recordCreatedHere` did, for the command to word: it compares nothing. */
 export interface CreatedHere {
@@ -649,7 +567,8 @@ export interface CreatedHere {
    * What became of the link file beside the written file:
    * - `none-seen`: none was read there when the directory was judged, so
    *   no removal was attempted;
-   * - `removed`: the one that was read there, which named no script;
+   * - `removed`: the one that was read there: for `create`, one that named
+   *   no script; for `link` and the picker's offer, whatever it named;
    * - `not-removed`: it could not be removed, with why. It is no longer
    *   read.
    * Where one was seen, `path` is where it is (absolute, as `path` above).
@@ -732,20 +651,18 @@ export const recordCreatedHere = (
       yield* said(() => says.created(created));
 
       // The name: the one asked for, held to the section's rule. Never the answer's.
-      const name: CreatedHere["name"] = Option.match(kept.name, {
-        onSome: (value) =>
-          ({ kind: "kept", value, differs: value !== created.name }) as const,
-        onNone: () =>
+      const name: CreatedHere["name"] = Option.getOrElse(
+        keptFate(kept.name, created.name),
+        () =>
           Either.match(configuredNameFrom(request.name), {
             onRight: (value) => ({ kind: "written", value }) as const,
             onLeft: () => ({ kind: "left-out", asked: request.name }) as const,
           }),
-      });
-      const type: CreatedHere["type"] = Option.match(kept.type, {
-        onSome: (value) =>
-          ({ kind: "kept", value, differs: value !== request.kind }) as const,
-        onNone: () => ({ kind: "written", value: request.kind }) as const,
-      });
+      );
+      const type: CreatedHere["type"] = Option.getOrElse(
+        keptFate(kept.type, request.kind),
+        () => ({ kind: "written", value: request.kind }) as const,
+      );
       // The zone: the script's linked one, when a configuration can list it, and its name when it can be written.
       const linkedZone = recordableLinkedZone(created);
       let zone: CreatedHere["zone"];

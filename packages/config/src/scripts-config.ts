@@ -1052,8 +1052,8 @@ export function recordPullZoneId(
 
 /**
  * What `withCreatedScript` writes: the id of a script that was just
- * created, and of the name, the type and the linked pull zone those that
- * are to be written. `schema` is the `$schema` of a file made new, and is
+ * created, or that `link` or the picker's offer records, and of the name,
+ * the type and the linked pull zone those that are to be written. `schema` is the `$schema` of a file made new, and is
  * not read for a file that exists.
  *
  * The id is optional: a project recorded before any script exists (`bunny
@@ -1409,8 +1409,9 @@ function withSectionFilled(
 }
 
 /**
- * A `bunny.jsonc` with a script that was just created recorded in it: the
- * id, and of the name, the type and the linked pull zone those handed in.
+ * A `bunny.jsonc` with a script that was just created, or that `link` or
+ * the picker's offer records, recorded in it: the id, and of the name, the type and the
+ * linked pull zone those handed in.
  * With no id, the name and the type alone: a project recorded before its
  * script exists. One of three edits, by what `text` is:
  *

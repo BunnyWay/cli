@@ -6,7 +6,7 @@ terminal: yes
 answers: [{"Id":1003,"Name":"gamma-bare"},true]
 prompts opened, in order:
   select: Select a script:
-  confirm: Link this directory to gamma-bare?
+  confirm: Create bunny.jsonc with scripts.id 1003 ("gamma-bare")?
 
 exit: 0
 
@@ -19,10 +19,14 @@ credentials seen by the API:
 network refused: (none)
 processes started: (none)
 files:
-  .bunny/script.json 600
+  bunny.jsonc 644
       | {
-      |   "id": 1003,
-      |   "name": "gamma-bare",
-      |   "scriptType": 1
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1003,
+      |     "name": "gamma-bare",
+      |     "type": "standalone"
+      |   }
       | }
       | 

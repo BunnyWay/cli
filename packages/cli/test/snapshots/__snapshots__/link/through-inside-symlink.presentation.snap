@@ -4,5 +4,6 @@ scenario: link/through-inside-symlink
 
 --- stderr
 ✓ Linked to alpha-standalone (1001).
+✓ Wrote bunny.jsonc (script 1001). Commit it.
 
 --- end

@@ -3,7 +3,7 @@ scenario: link/config-logged-out
 --- stdout
 
 --- stderr
-✖ bunny.jsonc has a scripts section: the script is its scripts.id, and no link is written.
-The project's script is 1003. Change scripts.id in bunny.jsonc to act on another.
+✖ bunny.jsonc names script 1003 already (scripts.id).
+To link script 1001 instead, change scripts.id in bunny.jsonc by hand.
 
 --- end

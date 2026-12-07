@@ -1,0 +1,9 @@
+scenario: link/config-id-no-id-typed
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc names script 1003 already (scripts.id).
+Change scripts.id in bunny.jsonc by hand to link another script.
+
+--- end
