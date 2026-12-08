@@ -21,7 +21,7 @@ The fake API itself is in the scripting package, `packages/scripting/src/testing
 - `<id>.feature.snap` is what must hold across the rewrite: the writes sent, in order, with their bodies; the set of reads; for a scenario that asked for storage, what the storage host was sent and holds; the processes started; the files left on disk and their modes; the exit code; the parsed JSON document. It changes only under a declared change, named by its D-number in the scenario and in the snapshot's header (the list is below).
 - `<id>.presentation.snap` is the text on stdout and stderr. It may change. Every changed line is read in the pull request.
 
-`scripts/check-scripting-scope.ts` fails a pull request that changes a feature snapshot whose scenario declares no change. It reads no further than that: a scenario that declares any number is open to it, so the diff of a declared scenario is read by a person.
+`scripts/check-scripting-scope.ts`, run by hand (it is no longer a CI step), fails a change to a feature snapshot whose scenario declares no change. It reads no further than that: a scenario that declares any number is open to it, so the diff of a declared scenario is read by a person.
 
 ### Declared changes
 

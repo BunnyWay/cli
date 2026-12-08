@@ -799,7 +799,7 @@ Publish jobs for independently versioned packages are gated on a version bump de
 3. Merge the Release PR to bump versions.
 4. The release workflow builds all platforms, publishes platform packages then the CLI, and creates the GitHub release.
 
-CI runs `bun run typecheck`, the scripting scope check (`scripts/check-scripting-scope.ts`) and `bun test` on every PR.
+CI runs `bun run typecheck` and `bun test` on every PR. The scripting scope check (`scripts/check-scripting-scope.ts`) is no longer a CI step; run it by hand for scripting work.
 
 ---
 
