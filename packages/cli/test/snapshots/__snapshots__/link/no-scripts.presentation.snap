@@ -1,0 +1,8 @@
+scenario: link/no-scripts
+
+--- stdout
+
+--- stderr
+✖ No Edge Scripts found in your account.
+
+--- end

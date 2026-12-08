@@ -1,0 +1,8 @@
+scenario: domains-list/pull-zone-zero
+
+--- stdout
+
+--- stderr
+✖ Pull zone 0 is not linked to script 1001.
+
+--- end

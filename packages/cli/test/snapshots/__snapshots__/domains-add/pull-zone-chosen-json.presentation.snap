@@ -1,0 +1,15 @@
+scenario: domains-add/pull-zone-chosen-json
+
+--- stdout
+{
+  "Hostname": "new.example.net",
+  "PullZoneId": 2002,
+  "CnameTarget": "beta-zone-a.b-cdn.test",
+  "Ssl": false,
+  "ForceSSL": false,
+  "SslError": null
+}
+
+--- stderr
+
+--- end

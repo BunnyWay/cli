@@ -1,0 +1,8 @@
+scenario: delete/fails-json
+
+--- stdout
+{"error":"The delete failed.","status":500}
+
+--- stderr
+
+--- end

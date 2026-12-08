@@ -1,0 +1,11 @@
+target: init/custom-repo-no-terminal-json
+document: init
+origin: written by hand from plan 4.2, before any code
+
+{
+  "Directory": "my-script",
+  "Type": "standalone",
+  "Template": "Custom",
+  "GithubActions": false,
+  "DependenciesInstalled": false
+}

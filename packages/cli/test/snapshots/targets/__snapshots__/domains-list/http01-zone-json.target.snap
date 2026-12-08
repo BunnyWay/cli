@@ -1,0 +1,26 @@
+target: domains-list/http01-zone-json
+document: domains list
+origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
+
+[
+  {
+    "CertificateKeyType": "ecdsa",
+    "CertificateProvisionType": "managed",
+    "ForceSSL": false,
+    "Hostname": "beta-zone-a.b-cdn.test",
+    "Id": 7002,
+    "Managed": false,
+    "Ssl": true,
+    "System": true
+  },
+  {
+    "CertificateKeyType": "ecdsa",
+    "CertificateProvisionType": "http01",
+    "ForceSSL": false,
+    "Hostname": "http01.example.net",
+    "Id": 6101,
+    "Managed": false,
+    "Ssl": true,
+    "System": false
+  }
+]

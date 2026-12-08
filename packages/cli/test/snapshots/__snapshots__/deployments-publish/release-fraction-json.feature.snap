@@ -1,0 +1,20 @@
+scenario: deployments-publish/release-fraction-json
+harness: spawned
+argv: scripts deployments publish 1.5 1001 --force --output json
+declared changes: D24
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "hint": "<wording>"
+  }

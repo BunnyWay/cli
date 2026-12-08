@@ -1,0 +1,9 @@
+scenario: domains-ssl/no-certificate
+
+--- stdout
+
+--- stderr
+✖ bunny.net accepted the request, but no certificate is active on "plain.example.org" yet.
+Retry in a minute; if it keeps happening, check for a wildcard hostname on another pull zone that overlaps this name.
+
+--- end

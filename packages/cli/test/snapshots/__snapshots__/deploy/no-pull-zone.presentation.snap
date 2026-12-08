@@ -1,0 +1,9 @@
+scenario: deploy/no-pull-zone
+
+--- stdout
+
+--- stderr
+✓ Code uploaded.
+✓ Deployment published.
+
+--- end

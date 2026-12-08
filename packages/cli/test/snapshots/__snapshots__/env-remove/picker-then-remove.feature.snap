@@ -1,0 +1,24 @@
+scenario: env-remove/picker-then-remove
+harness: in-process
+argv: scripts env remove GREETING
+declared changes: (none)
+terminal: yes
+answers: [{"Id":1001,"Name":"alpha-standalone"},true,false]
+prompts opened, in order:
+  select: Select a script:
+  confirm: Remove variable "GREETING"?
+  confirm: Link this directory to alpha-standalone?
+
+exit: 0
+
+writes, in order:
+  DELETE /compute/script/1001/variables/4001
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+  GET /compute/script?includeLinkedPullzones=true&type=1&type=2
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

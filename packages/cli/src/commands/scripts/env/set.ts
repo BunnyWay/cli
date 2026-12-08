@@ -1,21 +1,27 @@
-import { createComputeClient } from "@bunny.net/openapi-client";
-import { fetchEnvEntries } from "@/commands/scripts/api.ts";
+import {
+  type EntryToSet,
+  envName,
+  looksSecret,
+  type PushOutcome,
+} from "@bunny.net/scripting";
+import { Data, Effect, Redacted } from "effect";
+import { scripts } from "@/commands/scripts/family.ts";
+import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
   type ScriptSelectorArgs,
   scriptIdOptionBuilder,
-  selectScript,
-} from "@/commands/scripts/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { prompts, withSpinner } from "@/core/ui.ts";
+} from "@/commands/scripts/selector-flags.ts";
+import { requireLogin } from "@/core/effect/credential.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import {
-  failPushIfIncomplete,
-  looksSecret,
-  pushEnvFile,
+  choosePush,
+  pushDocument,
+  pushErrors,
+  pushExitCode,
   reportPush,
+  runPush,
+  runSet,
 } from "./env-push.ts";
 
 const COMMAND = "set [name] [value]";
@@ -38,10 +44,35 @@ interface SetArgs extends ScriptSelectorArgs {
   [ARG_FROM_FILE]?: string;
 }
 
+/** Under `--output json` nobody is asked: the name and the value must be given. */
+class SetNeedsName extends Data.TaggedError("SetNeedsName") {}
+class SetNeedsValue extends Data.TaggedError("SetNeedsValue") {}
+
+/** The prompt for the name, or for the value, ended without an answer. */
+class NameRequired extends Data.TaggedError("NameRequired") {}
+class ValueRequired extends Data.TaggedError("ValueRequired") {}
+
+/** `--from-file` was given with what applies to one variable only. */
+class FromFileTakesNoName extends Data.TaggedError("FromFileTakesNoName")<{
+  readonly file: string;
+}> {}
+class FromFileTakesNoSecret extends Data.TaggedError("FromFileTakesNoSecret")<{
+  readonly file: string;
+}> {}
+
+/** What the command did: set one name, or pushed a file. */
+type SetResult =
+  | { readonly _tag: "Set"; readonly name: string; readonly secret: boolean }
+  | {
+      readonly _tag: "Pushed";
+      readonly outcomes: ReadonlyArray<PushOutcome>;
+    };
+
 /**
  * Set an environment variable or secret for an Edge Script.
  *
- * Prompts interactively for missing name, value, and secret flag.
+ * Prompts for a missing name, value and kind, except under `--output json`,
+ * where the name and the value are required.
  * Secret values are masked during input. The name is automatically
  * uppercased. Errors if a variable/secret with the same name exists
  * as the opposite type.
@@ -61,7 +92,7 @@ interface SetArgs extends ScriptSelectorArgs {
  * bunny scripts env set MY_VAR "value" --id 12345
  * ```
  */
-export const scriptsEnvSetCommand = defineCommand<SetArgs>({
+export const scriptsEnvSetCommand = scripts.flow<SetArgs>()({
   command: COMMAND,
   describe: DESCRIPTION,
   examples: [
@@ -95,132 +126,143 @@ export const scriptsEnvSetCommand = defineCommand<SetArgs>({
         describe: ARG_FROM_FILE_DESCRIPTION,
       }),
 
-  handler: async ({
-    [ARG_NAME]: rawName,
-    [ARG_VALUE]: rawValue,
-    id: rawId,
-    [ARG_SECRET]: secret,
-    [ARG_FROM_FILE]: fromFile,
-    link,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createComputeClient(clientOptions(config, verbose));
+  run: (args) =>
+    Effect.gen(function* () {
+      const output = yield* Output;
+      const prompt = yield* Prompt;
+      const json = args.output === "json";
+      const fromFile = args[ARG_FROM_FILE];
+      const givenName = args[ARG_NAME];
+      const givenValue = args[ARG_VALUE];
+      const givenSecret = args[ARG_SECRET];
 
-    const { id, offerLink } = await selectScript(client, {
-      id: rawId,
-      link,
-      output,
-    });
-
-    if (fromFile !== undefined) {
-      if (rawName) {
-        throw new UserError(
-          "--from-file sets every variable in the file, so it takes no name.",
-          `Drop the name, or run \`bunny scripts env push ${fromFile}\`.`,
-        );
+      if (json && fromFile === undefined) {
+        // Nobody is asked under JSON: said after the login check and before any request.
+        yield* requireLogin;
+        if (!givenName) return yield* Effect.fail(new SetNeedsName());
+        if (givenValue === undefined) {
+          return yield* Effect.fail(new SetNeedsValue());
+        }
       }
-      if (secret !== undefined) {
-        throw new UserError(
-          "--secret applies to one variable, not a whole file.",
-          `Name the encrypted ones with \`bunny scripts env push ${fromFile || ".env"} --secrets DB_TOKEN,API_KEY\`.`,
-        );
-      }
-      const results = await pushEnvFile(client, id, {
-        file: fromFile || undefined,
-        output,
-      });
-      if (output === "json") {
-        logger.log(JSON.stringify(results, null, 2));
-        failPushIfIncomplete(results);
-        return;
-      }
-      reportPush(results);
-      failPushIfIncomplete(results);
-      await offerLink();
-      return;
-    }
 
-    let name = rawName;
-    if (!name) {
-      const { value } = await prompts({
-        type: "text",
-        name: "value",
-        message: "Variable name:",
-      });
-      name = value;
-    }
-    if (!name) throw new UserError("Variable name is required.");
+      const selected = yield* selectScript(args);
 
-    let isSecret = secret;
-    if (isSecret === undefined) {
-      if (rawValue === undefined) {
-        const { confirmed } = await prompts({
-          type: "confirm",
-          name: "confirmed",
-          message: "Is this a secret?",
-          initial: looksSecret(name),
+      if (fromFile !== undefined) {
+        if (givenName) {
+          return yield* Effect.fail(
+            new FromFileTakesNoName({ file: fromFile }),
+          );
+        }
+        if (givenSecret !== undefined) {
+          return yield* Effect.fail(
+            new FromFileTakesNoSecret({ file: fromFile }),
+          );
+        }
+        const choice = yield* choosePush({
+          // An empty path means the nearest file, as with no path at all.
+          ...(fromFile === "" ? {} : { file: fromFile }),
+          output: args.output,
         });
-        isSecret = confirmed ?? false;
-      } else {
-        isSecret = false;
+        const outcomes = yield* runPush(selected.script, choice);
+        if (!json) {
+          yield* reportPush(outcomes);
+          yield* offerLink(selected, args.link);
+        }
+        return { _tag: "Pushed", outcomes } satisfies SetResult;
       }
-    }
 
-    let value = rawValue;
-    if (value === undefined) {
-      const { value: prompted } = await prompts({
-        type: isSecret ? "password" : "text",
-        name: "value",
-        message: isSecret ? "Secret value:" : "Variable value:",
-      });
-      value = prompted;
-    }
-    if (value === undefined) throw new UserError("Variable value is required.");
+      const typedName =
+        givenName ||
+        (yield* prompt
+          .text({ message: "Variable name:" })
+          .pipe(Effect.mapError(() => new NameRequired())));
+      if (!typedName) return yield* Effect.fail(new NameRequired());
 
-    const varName = name.toUpperCase();
-    await withSpinner("Checking for conflicts...", async (spin) => {
-      // A name conflict is one held by the opposite type (variable vs secret).
-      const conflict = (await fetchEnvEntries(client, id)).find(
-        (e) => e.name.toUpperCase() === varName && e.secret !== isSecret,
-      );
-      if (conflict) {
-        throw new UserError(
-          isSecret
-            ? `A variable named "${varName}" already exists. Remove it first to set it as a secret.`
-            : `A secret named "${varName}" already exists. Remove it first to set it as a variable.`,
+      // A value given without --secret is a plain variable, whatever the name looks like. Asked only when
+      // the value is asked too, and a cancelled question means no.
+      const secret =
+        givenSecret ??
+        (givenValue === undefined
+          ? yield* prompt
+              .confirm({
+                message: "Is this a secret?",
+                initial: looksSecret(typedName),
+              })
+              .pipe(Effect.orElseSucceed(() => false))
+          : false);
+
+      const name = envName(typedName);
+      const missing = () => new ValueRequired();
+      const entry: EntryToSet = secret
+        ? {
+            secret,
+            name,
+            value:
+              givenValue === undefined
+                ? yield* prompt
+                    .password({ message: "Secret value:" })
+                    .pipe(Effect.mapError(missing))
+                : Redacted.make(givenValue),
+          }
+        : {
+            secret,
+            name,
+            value:
+              givenValue ??
+              (yield* prompt
+                .text({ message: "Variable value:" })
+                .pipe(Effect.mapError(missing))),
+          };
+
+      // The script was read once, when it was selected: only its secrets are fetched here.
+      yield* runSet(selected.script, entry);
+
+      if (!json) {
+        yield* output.success(
+          entry.secret
+            ? `Secret "${name}" set successfully.`
+            : `Variable "${name}" set to "${entry.value}".`,
         );
+        yield* offerLink(selected, args.link);
       }
+      return { _tag: "Set", name, secret } satisfies SetResult;
+    }),
 
-      spin.text = isSecret ? "Setting secret..." : "Setting variable...";
+  json: (result) =>
+    result._tag === "Pushed"
+      ? pushDocument(result.outcomes)
+      : { name: result.name, secret: result.secret },
 
-      if (isSecret) {
-        await client.PUT("/compute/script/{id}/secrets", {
-          params: { path: { id } },
-          body: { Name: varName, Secret: value },
-        });
-      } else {
-        await client.PUT("/compute/script/{id}/variables", {
-          params: { path: { id } },
-          body: { Name: varName, DefaultValue: value },
-        });
-      }
-    });
+  exitCode: (result) =>
+    result._tag === "Pushed" ? pushExitCode(result.outcomes) : 0,
 
-    if (output === "json") {
-      logger.log(JSON.stringify({ name: varName, secret: isSecret }, null, 2));
-      return;
-    }
-
-    logger.success(
-      isSecret
-        ? `Secret "${varName}" set successfully.`
-        : `Variable "${varName}" set to "${value}".`,
-    );
-
-    await offerLink();
+  errors: {
+    ...pushErrors,
+    SetNeedsName: {
+      message: "A variable name is required under --output json.",
+      hint: "Pass the name and the value: `bunny scripts env set <name> <value>`.",
+    },
+    SetNeedsValue: {
+      message: "A variable value is required under --output json.",
+      hint: "Pass the value: `bunny scripts env set <name> <value>`.",
+    },
+    NameRequired: { message: "Variable name is required." },
+    ValueRequired: { message: "Variable value is required." },
+    FromFileTakesNoName: (failure) => ({
+      message:
+        "--from-file sets every variable in the file, so it takes no name.",
+      hint: `Drop the name, or run \`bunny scripts env push ${failure.file}\`.`,
+    }),
+    FromFileTakesNoSecret: (failure) => ({
+      message: "--secret applies to one variable, not a whole file.",
+      hint: `Name the encrypted ones with \`bunny scripts env push ${failure.file || ".env"} --secrets DB_TOKEN,API_KEY\`.`,
+    }),
+    EnvNameConflict: (failure) => ({
+      message:
+        failure.heldAs === "Variable"
+          ? `A variable named "${failure.name}" already exists. Remove it first to set it as a secret.`
+          : `A secret named "${failure.name}" already exists. Remove it first to set it as a variable.`,
+    }),
+    PromptUnanswered: { message: "A script is required." },
   },
 });

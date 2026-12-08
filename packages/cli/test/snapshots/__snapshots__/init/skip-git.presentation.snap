@@ -1,0 +1,11 @@
+scenario: init/skip-git
+
+--- stdout
+
+
+--- stderr
+✓ Created project from "Empty" template.
+✓ Project created in my-script
+  cd my-script
+
+--- end

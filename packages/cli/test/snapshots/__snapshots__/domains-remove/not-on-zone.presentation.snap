@@ -1,0 +1,8 @@
+scenario: domains-remove/not-on-zone
+
+--- stdout
+
+--- stderr
+✖ Domain "elsewhere.example.net" is not on pull zone 2001.
+
+--- end

@@ -1,0 +1,8 @@
+scenario: outside/dns-zones-list-json
+
+--- stdout
+[]
+
+--- stderr
+
+--- end

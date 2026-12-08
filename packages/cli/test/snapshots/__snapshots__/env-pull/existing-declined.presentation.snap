@@ -1,0 +1,11 @@
+scenario: env-pull/existing-declined
+
+--- stdout
+Cancelled.
+
+--- stderr
+- Fetching Edge Script...
+
+--- prompts
+confirm: File <SANDBOX>/work/.bunny/.env already exists. Overwrite? (initial: false)
+--- end

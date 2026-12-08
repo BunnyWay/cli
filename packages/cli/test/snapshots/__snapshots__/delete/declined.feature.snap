@@ -1,0 +1,19 @@
+scenario: delete/declined
+harness: in-process
+argv: scripts delete 1003
+declared changes: (none)
+terminal: yes
+answers: [false]
+prompts opened, in order:
+  confirm: Delete Edge Script "gamma-bare" (1003)? This cannot be undone.
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1003
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

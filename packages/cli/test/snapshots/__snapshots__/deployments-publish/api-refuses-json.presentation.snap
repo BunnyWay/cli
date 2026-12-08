@@ -1,0 +1,8 @@
+scenario: deployments-publish/api-refuses-json
+
+--- stdout
+{"error":"Cannot publish this release.","status":400,"field":"Uuid"}
+
+--- stderr
+
+--- end

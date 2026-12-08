@@ -1,0 +1,20 @@
+scenario: init/middleware-template
+
+--- stdout
+
+{
+  "Directory": "mw",
+  "Type": "middleware",
+  "Template": "Simple Middleware",
+  "GithubActions": false,
+  "DependenciesInstalled": true
+}
+
+--- stderr
+✓ Created project from "Simple Middleware" template.
+✓ Dependencies installed.
+✓ Initialized git repository.
+✓ Project created in mw
+  cd mw
+
+--- end

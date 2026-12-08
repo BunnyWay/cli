@@ -1,0 +1,10 @@
+scenario: env-push/skips-conflicts
+
+--- stdout
+
+--- stderr
+⚠ Skipped API_TOKEN: already exists as a secret.
+✓ Variable "FRESH" created.
+  Remove a conflicting name first: bunny scripts env remove API_TOKEN
+
+--- end

@@ -1,0 +1,8 @@
+scenario: env-set/no-value-no-terminal-json
+
+--- stdout
+{"error":"A variable value is required under --output json.","hint":"Pass the value: `bunny scripts env set <name> <value>`."}
+
+--- stderr
+
+--- end

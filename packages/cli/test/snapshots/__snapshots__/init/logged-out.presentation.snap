@@ -1,0 +1,13 @@
+scenario: init/logged-out
+
+--- stdout
+
+
+--- stderr
+✓ Created project from "Empty" template.
+✓ Dependencies installed.
+✓ Initialized git repository.
+✓ Project created in my-script
+  cd my-script
+
+--- end

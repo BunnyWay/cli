@@ -1,0 +1,70 @@
+scenario: deployments-publish/past-the-page-cap
+harness: spawned
+argv: scripts deployments publish 3004 1001 --force --output json
+declared changes: D23
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/releases?page=1&perPage=1000
+  GET /compute/script/1001/releases?page=10&perPage=1000
+  GET /compute/script/1001/releases?page=11&perPage=1000
+  GET /compute/script/1001/releases?page=12&perPage=1000
+  GET /compute/script/1001/releases?page=13&perPage=1000
+  GET /compute/script/1001/releases?page=14&perPage=1000
+  GET /compute/script/1001/releases?page=15&perPage=1000
+  GET /compute/script/1001/releases?page=16&perPage=1000
+  GET /compute/script/1001/releases?page=17&perPage=1000
+  GET /compute/script/1001/releases?page=18&perPage=1000
+  GET /compute/script/1001/releases?page=19&perPage=1000
+  GET /compute/script/1001/releases?page=2&perPage=1000
+  GET /compute/script/1001/releases?page=20&perPage=1000
+  GET /compute/script/1001/releases?page=21&perPage=1000
+  GET /compute/script/1001/releases?page=22&perPage=1000
+  GET /compute/script/1001/releases?page=23&perPage=1000
+  GET /compute/script/1001/releases?page=24&perPage=1000
+  GET /compute/script/1001/releases?page=25&perPage=1000
+  GET /compute/script/1001/releases?page=26&perPage=1000
+  GET /compute/script/1001/releases?page=27&perPage=1000
+  GET /compute/script/1001/releases?page=28&perPage=1000
+  GET /compute/script/1001/releases?page=29&perPage=1000
+  GET /compute/script/1001/releases?page=3&perPage=1000
+  GET /compute/script/1001/releases?page=30&perPage=1000
+  GET /compute/script/1001/releases?page=31&perPage=1000
+  GET /compute/script/1001/releases?page=32&perPage=1000
+  GET /compute/script/1001/releases?page=33&perPage=1000
+  GET /compute/script/1001/releases?page=34&perPage=1000
+  GET /compute/script/1001/releases?page=35&perPage=1000
+  GET /compute/script/1001/releases?page=36&perPage=1000
+  GET /compute/script/1001/releases?page=37&perPage=1000
+  GET /compute/script/1001/releases?page=38&perPage=1000
+  GET /compute/script/1001/releases?page=39&perPage=1000
+  GET /compute/script/1001/releases?page=4&perPage=1000
+  GET /compute/script/1001/releases?page=40&perPage=1000
+  GET /compute/script/1001/releases?page=41&perPage=1000
+  GET /compute/script/1001/releases?page=42&perPage=1000
+  GET /compute/script/1001/releases?page=43&perPage=1000
+  GET /compute/script/1001/releases?page=44&perPage=1000
+  GET /compute/script/1001/releases?page=45&perPage=1000
+  GET /compute/script/1001/releases?page=46&perPage=1000
+  GET /compute/script/1001/releases?page=47&perPage=1000
+  GET /compute/script/1001/releases?page=48&perPage=1000
+  GET /compute/script/1001/releases?page=49&perPage=1000
+  GET /compute/script/1001/releases?page=5&perPage=1000
+  GET /compute/script/1001/releases?page=50&perPage=1000
+  GET /compute/script/1001/releases?page=6&perPage=1000
+  GET /compute/script/1001/releases?page=7&perPage=1000
+  GET /compute/script/1001/releases?page=8&perPage=1000
+  GET /compute/script/1001/releases?page=9&perPage=1000
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "hint": "<wording>"
+  }

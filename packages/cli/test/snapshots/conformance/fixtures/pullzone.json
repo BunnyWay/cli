@@ -1,0 +1,1278 @@
+{
+  "session": "pullzone",
+  "options": {
+    "issue": false
+  },
+  "exchanges": [
+    {
+      "label": "pullzone/get",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/pullzone/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "OriginUrl": "string",
+          "Enabled": true,
+          "Suspended": false,
+          "Hostnames": [
+            {
+              "Id": 1,
+              "Value": "string",
+              "ForceSSL": false,
+              "IsSystemHostname": true,
+              "IsManagedHostname": true,
+              "HasCertificate": true,
+              "Certificate": null,
+              "CertificateKey": null,
+              "CertificateKeyType": 0,
+              "CertificateProvisionType": 3
+            }
+          ],
+          "StorageZoneId": 1,
+          "EdgeScriptId": 1,
+          "EdgeScriptExecutionPhase": 1,
+          "MiddlewareScriptId": null,
+          "MagicContainersAppId": null,
+          "MagicContainersEndpointId": null,
+          "AllowedReferrers": [],
+          "BlockedReferrers": [],
+          "BlockedIps": [],
+          "EnableGeoZoneUS": true,
+          "EnableGeoZoneEU": true,
+          "EnableGeoZoneASIA": true,
+          "EnableGeoZoneSA": true,
+          "EnableGeoZoneAF": true,
+          "IpFamilyPolicy": 1,
+          "ZoneSecurityEnabled": false,
+          "ZoneSecurityKey": "string",
+          "ZoneSecurityIncludeHashRemoteIP": false,
+          "IgnoreQueryStrings": true,
+          "MonthlyBandwidthLimit": 1,
+          "MonthlyBandwidthUsed": 1,
+          "MonthlyCharges": 1,
+          "AddHostHeader": false,
+          "OriginHostHeader": "string",
+          "Type": 1,
+          "AccessControlOriginHeaderExtensions": ["string"],
+          "EnableAccessControlOriginHeader": true,
+          "DisableCookies": true,
+          "BudgetRedirectedCountries": [],
+          "BlockedCountries": [],
+          "EnableOriginShield": false,
+          "CacheControlMaxAgeOverride": 1,
+          "CacheControlPublicMaxAgeOverride": 1,
+          "BurstSize": 1,
+          "RequestLimit": 1,
+          "BlockRootPathAccess": false,
+          "BlockPostRequests": false,
+          "LimitRatePerSecond": 1,
+          "LimitRateAfter": 1,
+          "ConnectionLimitPerIPCount": 1,
+          "PriceOverride": 1,
+          "OptimizerPricing": 1.5,
+          "AddCanonicalHeader": false,
+          "EnableLogging": true,
+          "EnableCacheSlice": false,
+          "EnableSmartCache": false,
+          "EdgeRules": [],
+          "EnableWebPVary": false,
+          "EnableAvifVary": false,
+          "EnableCountryCodeVary": false,
+          "EnableCountryStateCodeVary": false,
+          "EnableMobileVary": false,
+          "EnableCookieVary": false,
+          "CookieVaryParameters": [],
+          "EnableHostnameVary": false,
+          "CnameDomain": "string",
+          "AWSSigningEnabled": false,
+          "AWSSigningKey": null,
+          "AWSSigningSecret": null,
+          "AWSSigningRegionName": null,
+          "LoggingIPAnonymizationEnabled": true,
+          "EnableTLS1": true,
+          "EnableTLS1_1": true,
+          "key-1": 1,
+          "VerifyOriginSSL": false,
+          "ErrorPageEnableCustomCode": false,
+          "ErrorPageCustomCode": null,
+          "ErrorPageEnableStatuspageWidget": false,
+          "ErrorPageStatuspageCode": null,
+          "ErrorPageWhitelabel": false,
+          "OriginShieldZoneCode": "string",
+          "LogForwardingEnabled": false,
+          "LogForwardingHostname": null,
+          "LogForwardingPort": 1,
+          "LogForwardingToken": null,
+          "LogForwardingProtocol": 1,
+          "LoggingSaveToStorage": false,
+          "LoggingStorageZoneId": 1,
+          "FollowRedirects": false,
+          "VideoLibraryId": 1,
+          "DnsRecordId": 1,
+          "DnsZoneId": 1,
+          "DnsRecordValue": null,
+          "OptimizerEnabled": false,
+          "OptimizerTunnelEnabled": false,
+          "key-2": false,
+          "OptimizerDesktopMaxWidth": 1,
+          "OptimizerMobileMaxWidth": 1,
+          "OptimizerImageQuality": 1,
+          "OptimizerMobileImageQuality": 1,
+          "OptimizerEnableWebP": true,
+          "OptimizerPrerenderHtml": false,
+          "key-3": 1,
+          "key-4": false,
+          "OptimizerEnableManipulationEngine": true,
+          "OptimizerMinifyCSS": true,
+          "OptimizerMinifyJavaScript": true,
+          "OptimizerWatermarkEnabled": false,
+          "OptimizerWatermarkUrl": "string",
+          "OptimizerWatermarkPosition": 1,
+          "OptimizerWatermarkOffset": 1,
+          "OptimizerWatermarkMinImageSize": 1,
+          "OptimizerAutomaticOptimizationEnabled": true,
+          "PermaCacheStorageZoneId": 1,
+          "PermaCacheType": 1,
+          "OriginRetries": 1,
+          "OriginConnectTimeout": 1,
+          "OriginResponseTimeout": 1,
+          "UseStaleWhileUpdating": false,
+          "UseStaleWhileOffline": false,
+          "OriginRetry5XXResponses": false,
+          "OriginRetryConnectionTimeout": true,
+          "OriginRetryResponseTimeout": true,
+          "OriginRetryDelay": 1,
+          "QueryStringVaryParameters": [],
+          "OriginShieldEnableConcurrencyLimit": false,
+          "OriginShieldMaxConcurrentRequests": 1,
+          "EnableSafeHop": false,
+          "CacheErrorResponses": false,
+          "OriginShieldQueueMaxWaitTime": 1,
+          "OriginShieldMaxQueuedRequests": 1,
+          "OptimizerClasses": [],
+          "OptimizerForceClasses": false,
+          "OptimizerStaticHtmlEnabled": false,
+          "OptimizerStaticHtmlWordPressPath": null,
+          "OptimizerStaticHtmlWordPressBypassCookie": null,
+          "UseBackgroundUpdate": false,
+          "EnableAutoSSL": false,
+          "EnableQueryStringOrdering": true,
+          "LogAnonymizationType": 1,
+          "LogFormat": 1,
+          "LogForwardingFormat": 1,
+          "ShieldDDosProtectionType": 1,
+          "ShieldDDosProtectionEnabled": false,
+          "OriginType": 1,
+          "EnableRequestCoalescing": false,
+          "RequestCoalescingTimeout": 1,
+          "OriginLinkValue": "string",
+          "DisableLetsEncrypt": false,
+          "EnableBunnyImageAi": false,
+          "BunnyAiImageBlueprints": [
+            {
+              "Name": "string",
+              "Properties": {
+                "key-1": "string",
+                "key-2": "string"
+              }
+            }
+          ],
+          "PreloadingScreenEnabled": false,
+          "PreloadingScreenShowOnFirstVisit": false,
+          "PreloadingScreenCode": "string",
+          "PreloadingScreenLogoUrl": null,
+          "PreloadingScreenCodeEnabled": false,
+          "PreloadingScreenTheme": 1,
+          "PreloadingScreenDelay": 1,
+          "EUUSDiscount": 1,
+          "SouthAmericaDiscount": 1,
+          "AfricaDiscount": 1,
+          "AsiaOceaniaDiscount": 1,
+          "RoutingFilters": ["string"],
+          "BlockNoneReferrer": true,
+          "StickySessionType": 1,
+          "StickySessionCookieName": null,
+          "StickySessionClientHeaders": null,
+          "key-5": null,
+          "UserId": "string",
+          "CacheVersion": 1,
+          "OptimizerEnableUpscaling": false,
+          "EnableWebSockets": true,
+          "MaxWebSocketConnections": 1,
+          "EnableExtendedLogging": false,
+          "CacheKeyHeaders": null
+        }
+      }
+    },
+    {
+      "label": "pullzone/get/rejected-key",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/pullzone/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 401,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Message": "Authorization has been denied for this request."
+        }
+      }
+    },
+    {
+      "label": "pullzone/get/missing",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/pullzone/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 404,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "ErrorKey": "string",
+          "Field": "string",
+          "Message": "The requested Pull Zone was not found"
+        }
+      }
+    },
+    {
+      "label": "dnszone/list",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/dnszone",
+        "query": [
+          {
+            "name": "page",
+            "value": "1"
+          },
+          {
+            "name": "perPage",
+            "value": "1000"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Items": [
+            {
+              "Id": 1,
+              "Domain": "string",
+              "Records": [
+                {
+                  "Id": 1,
+                  "Type": 1,
+                  "Ttl": 1,
+                  "Value": "string",
+                  "Name": "string",
+                  "Weight": 1,
+                  "Priority": 1,
+                  "Port": 1,
+                  "Flags": 1,
+                  "Tag": "string",
+                  "Accelerated": false,
+                  "AcceleratedPullZoneId": 1,
+                  "LinkName": "string",
+                  "IPGeoLocationInfo": null,
+                  "GeolocationInfo": null,
+                  "MonitorStatus": 1,
+                  "MonitorType": 1,
+                  "GeolocationLatitude": 1,
+                  "GeolocationLongitude": 1,
+                  "EnviromentalVariables": [],
+                  "LatencyZone": null,
+                  "SmartRoutingType": 1,
+                  "Disabled": false,
+                  "Comment": null,
+                  "AutoSslIssuance": true,
+                  "AccelerationStatus": 1
+                }
+              ],
+              "DateModified": "2001-02-03T04:05:06",
+              "DateCreated": "2001-02-03T04:05:06",
+              "NameserversDetected": true,
+              "CustomNameserversEnabled": false,
+              "Nameserver1": "string",
+              "Nameserver2": "string",
+              "SoaEmail": "string",
+              "NameserversNextCheck": "2001-02-03T04:05:06",
+              "LoggingEnabled": false,
+              "LoggingIPAnonymizationEnabled": true,
+              "LogAnonymizationType": 1,
+              "DnsSecEnabled": false,
+              "CertificateKeyType": 0
+            },
+            {
+              "Id": 1,
+              "Domain": "string",
+              "Records": [
+                {
+                  "Id": 1,
+                  "Type": 1,
+                  "Ttl": 1,
+                  "Value": "string",
+                  "Name": "string",
+                  "Weight": 1,
+                  "Priority": 1,
+                  "Port": 1,
+                  "Flags": 1,
+                  "Tag": "string",
+                  "Accelerated": false,
+                  "AcceleratedPullZoneId": 1,
+                  "LinkName": "string",
+                  "IPGeoLocationInfo": {
+                    "CountryCode": "string",
+                    "Country": "string",
+                    "ASN": 1,
+                    "OrganizationName": "string",
+                    "City": null
+                  },
+                  "GeolocationInfo": {
+                    "Country": "string",
+                    "City": "string",
+                    "Latitude": 1.5,
+                    "Longitude": 1.5
+                  },
+                  "MonitorStatus": 1,
+                  "MonitorType": 1,
+                  "GeolocationLatitude": 1.5,
+                  "GeolocationLongitude": 1.5,
+                  "EnviromentalVariables": [],
+                  "LatencyZone": null,
+                  "SmartRoutingType": 1,
+                  "Disabled": false,
+                  "Comment": null,
+                  "AutoSslIssuance": true,
+                  "AccelerationStatus": 1
+                },
+                {
+                  "Id": 1,
+                  "Type": 1,
+                  "Ttl": 1,
+                  "Value": "string",
+                  "Name": "string",
+                  "Weight": 1,
+                  "Priority": 1,
+                  "Port": 1,
+                  "Flags": 1,
+                  "Tag": "string",
+                  "Accelerated": false,
+                  "AcceleratedPullZoneId": 1,
+                  "LinkName": "string",
+                  "IPGeoLocationInfo": {
+                    "CountryCode": "string",
+                    "Country": "string",
+                    "ASN": 1,
+                    "OrganizationName": "string",
+                    "City": "string"
+                  },
+                  "GeolocationInfo": {
+                    "Country": "string",
+                    "City": "string",
+                    "Latitude": 1.5,
+                    "Longitude": 1.5
+                  },
+                  "MonitorStatus": 1,
+                  "MonitorType": 1,
+                  "GeolocationLatitude": 1.5,
+                  "GeolocationLongitude": 1.5,
+                  "EnviromentalVariables": [],
+                  "LatencyZone": null,
+                  "SmartRoutingType": 1,
+                  "Disabled": false,
+                  "Comment": null,
+                  "AutoSslIssuance": true,
+                  "AccelerationStatus": 1
+                }
+              ],
+              "DateModified": "2001-02-03T04:05:06",
+              "DateCreated": "2001-02-03T04:05:06",
+              "NameserversDetected": true,
+              "CustomNameserversEnabled": false,
+              "Nameserver1": "string",
+              "Nameserver2": "string",
+              "SoaEmail": "string",
+              "NameserversNextCheck": "2001-02-03T04:05:06",
+              "LoggingEnabled": true,
+              "LoggingIPAnonymizationEnabled": true,
+              "LogAnonymizationType": 1,
+              "DnsSecEnabled": false,
+              "CertificateKeyType": 0
+            },
+            {
+              "Id": 1,
+              "Domain": "string",
+              "Records": [],
+              "DateModified": "2001-02-03T04:05:06",
+              "DateCreated": "2001-02-03T04:05:06",
+              "NameserversDetected": true,
+              "CustomNameserversEnabled": false,
+              "Nameserver1": "string",
+              "Nameserver2": "string",
+              "SoaEmail": "string",
+              "NameserversNextCheck": "2001-02-03T04:05:06",
+              "LoggingEnabled": false,
+              "LoggingIPAnonymizationEnabled": true,
+              "LogAnonymizationType": 1,
+              "DnsSecEnabled": false,
+              "CertificateKeyType": 0
+            },
+            {
+              "Id": 1,
+              "Domain": "string",
+              "Records": [
+                {
+                  "Id": 1,
+                  "Type": 1,
+                  "Ttl": 1,
+                  "Value": "string",
+                  "Name": "string",
+                  "Weight": 1,
+                  "Priority": 1,
+                  "Port": 1,
+                  "Flags": 1,
+                  "Tag": "string",
+                  "Accelerated": false,
+                  "AcceleratedPullZoneId": 1,
+                  "LinkName": "string",
+                  "IPGeoLocationInfo": {
+                    "CountryCode": "string",
+                    "Country": "string",
+                    "ASN": 1,
+                    "OrganizationName": "string",
+                    "City": null
+                  },
+                  "GeolocationInfo": {
+                    "Country": "string",
+                    "City": "string",
+                    "Latitude": 1.5,
+                    "Longitude": 1.5
+                  },
+                  "MonitorStatus": 1,
+                  "MonitorType": 1,
+                  "GeolocationLatitude": 1.5,
+                  "GeolocationLongitude": 1.5,
+                  "EnviromentalVariables": [],
+                  "LatencyZone": null,
+                  "SmartRoutingType": 1,
+                  "Disabled": false,
+                  "Comment": null,
+                  "AutoSslIssuance": true,
+                  "AccelerationStatus": 1
+                },
+                {
+                  "Id": 1,
+                  "Type": 1,
+                  "Ttl": 1,
+                  "Value": "string",
+                  "Name": "string",
+                  "Weight": 1,
+                  "Priority": 1,
+                  "Port": 1,
+                  "Flags": 1,
+                  "Tag": "string",
+                  "Accelerated": false,
+                  "AcceleratedPullZoneId": 1,
+                  "LinkName": "string",
+                  "IPGeoLocationInfo": {
+                    "CountryCode": "string",
+                    "Country": "string",
+                    "ASN": 1,
+                    "OrganizationName": "string",
+                    "City": "string"
+                  },
+                  "GeolocationInfo": {
+                    "Country": "string",
+                    "City": "string",
+                    "Latitude": 1.5,
+                    "Longitude": 1.5
+                  },
+                  "MonitorStatus": 1,
+                  "MonitorType": 1,
+                  "GeolocationLatitude": 1.5,
+                  "GeolocationLongitude": 1.5,
+                  "EnviromentalVariables": [],
+                  "LatencyZone": null,
+                  "SmartRoutingType": 1,
+                  "Disabled": false,
+                  "Comment": null,
+                  "AutoSslIssuance": true,
+                  "AccelerationStatus": 1
+                },
+                {
+                  "Id": 1,
+                  "Type": 1,
+                  "Ttl": 1,
+                  "Value": "string",
+                  "Name": "string",
+                  "Weight": 1,
+                  "Priority": 1,
+                  "Port": 1,
+                  "Flags": 1,
+                  "Tag": "string",
+                  "Accelerated": true,
+                  "AcceleratedPullZoneId": 1,
+                  "LinkName": "string",
+                  "IPGeoLocationInfo": null,
+                  "GeolocationInfo": null,
+                  "MonitorStatus": 1,
+                  "MonitorType": 1,
+                  "GeolocationLatitude": 1,
+                  "GeolocationLongitude": 1,
+                  "EnviromentalVariables": [],
+                  "LatencyZone": null,
+                  "SmartRoutingType": 1,
+                  "Disabled": false,
+                  "Comment": null,
+                  "AutoSslIssuance": true,
+                  "AccelerationStatus": 1
+                }
+              ],
+              "DateModified": "2001-02-03T04:05:06",
+              "DateCreated": "2001-02-03T04:05:06",
+              "NameserversDetected": true,
+              "CustomNameserversEnabled": false,
+              "Nameserver1": "string",
+              "Nameserver2": "string",
+              "SoaEmail": "string",
+              "NameserversNextCheck": "2001-02-03T04:05:06",
+              "LoggingEnabled": true,
+              "LoggingIPAnonymizationEnabled": true,
+              "LogAnonymizationType": 1,
+              "DnsSecEnabled": false,
+              "CertificateKeyType": 0
+            }
+          ],
+          "CurrentPage": 1,
+          "TotalItems": 1,
+          "HasMoreItems": false
+        }
+      }
+    },
+    {
+      "label": "dnszone/search",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/dnszone",
+        "query": [
+          {
+            "name": "search",
+            "value": "string"
+          },
+          {
+            "name": "perPage",
+            "value": "1000"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Items": [],
+          "CurrentPage": 1,
+          "TotalItems": 1,
+          "HasMoreItems": false
+        }
+      }
+    },
+    {
+      "label": "dnszone/search/no-match",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/dnszone",
+        "query": [
+          {
+            "name": "search",
+            "value": "string"
+          },
+          {
+            "name": "perPage",
+            "value": "1000"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Items": [],
+          "CurrentPage": 1,
+          "TotalItems": 1,
+          "HasMoreItems": false
+        }
+      }
+    },
+    {
+      "label": "certificate/issue/not-on-a-zone",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/pullzone/loadFreeCertificate",
+        "query": [
+          {
+            "name": "hostname",
+            "value": "string"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 404,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "ErrorKey": "pullzone.hostname_not_found",
+          "Field": "string",
+          "Message": "The requested hostname was not found"
+        }
+      }
+    },
+    {
+      "label": "hostname/add/invalid",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/pullzone/{id}/addHostname",
+        "query": [],
+        "body": {
+          "Hostname": "string"
+        }
+      },
+      "response": {
+        "status": 500,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Message": "An error has occurred."
+        }
+      }
+    },
+    {
+      "label": "hostname/add",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/pullzone/{id}/addHostname",
+        "query": [],
+        "body": {
+          "Hostname": "string"
+        }
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "pullzone/get/with-custom-hostname",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/pullzone/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "OriginUrl": "string",
+          "Enabled": true,
+          "Suspended": false,
+          "Hostnames": [
+            {
+              "Id": 1,
+              "Value": "string",
+              "ForceSSL": false,
+              "IsSystemHostname": true,
+              "IsManagedHostname": true,
+              "HasCertificate": true,
+              "Certificate": null,
+              "CertificateKey": null,
+              "CertificateKeyType": 0,
+              "CertificateProvisionType": 3
+            },
+            {
+              "Id": 1,
+              "Value": "string",
+              "ForceSSL": false,
+              "IsSystemHostname": false,
+              "IsManagedHostname": false,
+              "HasCertificate": false,
+              "Certificate": null,
+              "CertificateKey": null,
+              "CertificateKeyType": 0,
+              "CertificateProvisionType": 0
+            }
+          ],
+          "StorageZoneId": 1,
+          "EdgeScriptId": 1,
+          "EdgeScriptExecutionPhase": 1,
+          "MiddlewareScriptId": null,
+          "MagicContainersAppId": null,
+          "MagicContainersEndpointId": null,
+          "AllowedReferrers": [],
+          "BlockedReferrers": [],
+          "BlockedIps": [],
+          "EnableGeoZoneUS": true,
+          "EnableGeoZoneEU": true,
+          "EnableGeoZoneASIA": true,
+          "EnableGeoZoneSA": true,
+          "EnableGeoZoneAF": true,
+          "IpFamilyPolicy": 1,
+          "ZoneSecurityEnabled": false,
+          "ZoneSecurityKey": "string",
+          "ZoneSecurityIncludeHashRemoteIP": false,
+          "IgnoreQueryStrings": true,
+          "MonthlyBandwidthLimit": 1,
+          "MonthlyBandwidthUsed": 1,
+          "MonthlyCharges": 1,
+          "AddHostHeader": false,
+          "OriginHostHeader": "string",
+          "Type": 1,
+          "AccessControlOriginHeaderExtensions": ["string"],
+          "EnableAccessControlOriginHeader": true,
+          "DisableCookies": true,
+          "BudgetRedirectedCountries": [],
+          "BlockedCountries": [],
+          "EnableOriginShield": false,
+          "CacheControlMaxAgeOverride": 1,
+          "CacheControlPublicMaxAgeOverride": 1,
+          "BurstSize": 1,
+          "RequestLimit": 1,
+          "BlockRootPathAccess": false,
+          "BlockPostRequests": false,
+          "LimitRatePerSecond": 1,
+          "LimitRateAfter": 1,
+          "ConnectionLimitPerIPCount": 1,
+          "PriceOverride": 1,
+          "OptimizerPricing": 1.5,
+          "AddCanonicalHeader": false,
+          "EnableLogging": true,
+          "EnableCacheSlice": false,
+          "EnableSmartCache": false,
+          "EdgeRules": [],
+          "EnableWebPVary": false,
+          "EnableAvifVary": false,
+          "EnableCountryCodeVary": false,
+          "EnableCountryStateCodeVary": false,
+          "EnableMobileVary": false,
+          "EnableCookieVary": false,
+          "CookieVaryParameters": [],
+          "EnableHostnameVary": false,
+          "CnameDomain": "string",
+          "AWSSigningEnabled": false,
+          "AWSSigningKey": null,
+          "AWSSigningSecret": null,
+          "AWSSigningRegionName": null,
+          "LoggingIPAnonymizationEnabled": true,
+          "EnableTLS1": true,
+          "EnableTLS1_1": true,
+          "key-1": 1,
+          "VerifyOriginSSL": false,
+          "ErrorPageEnableCustomCode": false,
+          "ErrorPageCustomCode": null,
+          "ErrorPageEnableStatuspageWidget": false,
+          "ErrorPageStatuspageCode": null,
+          "ErrorPageWhitelabel": false,
+          "OriginShieldZoneCode": "string",
+          "LogForwardingEnabled": false,
+          "LogForwardingHostname": null,
+          "LogForwardingPort": 1,
+          "LogForwardingToken": null,
+          "LogForwardingProtocol": 1,
+          "LoggingSaveToStorage": false,
+          "LoggingStorageZoneId": 1,
+          "FollowRedirects": false,
+          "VideoLibraryId": 1,
+          "DnsRecordId": 1,
+          "DnsZoneId": 1,
+          "DnsRecordValue": null,
+          "OptimizerEnabled": false,
+          "OptimizerTunnelEnabled": false,
+          "key-2": false,
+          "OptimizerDesktopMaxWidth": 1,
+          "OptimizerMobileMaxWidth": 1,
+          "OptimizerImageQuality": 1,
+          "OptimizerMobileImageQuality": 1,
+          "OptimizerEnableWebP": true,
+          "OptimizerPrerenderHtml": false,
+          "key-3": 1,
+          "key-4": false,
+          "OptimizerEnableManipulationEngine": true,
+          "OptimizerMinifyCSS": true,
+          "OptimizerMinifyJavaScript": true,
+          "OptimizerWatermarkEnabled": false,
+          "OptimizerWatermarkUrl": "string",
+          "OptimizerWatermarkPosition": 1,
+          "OptimizerWatermarkOffset": 1,
+          "OptimizerWatermarkMinImageSize": 1,
+          "OptimizerAutomaticOptimizationEnabled": true,
+          "PermaCacheStorageZoneId": 1,
+          "PermaCacheType": 1,
+          "OriginRetries": 1,
+          "OriginConnectTimeout": 1,
+          "OriginResponseTimeout": 1,
+          "UseStaleWhileUpdating": false,
+          "UseStaleWhileOffline": false,
+          "OriginRetry5XXResponses": false,
+          "OriginRetryConnectionTimeout": true,
+          "OriginRetryResponseTimeout": true,
+          "OriginRetryDelay": 1,
+          "QueryStringVaryParameters": [],
+          "OriginShieldEnableConcurrencyLimit": false,
+          "OriginShieldMaxConcurrentRequests": 1,
+          "EnableSafeHop": false,
+          "CacheErrorResponses": false,
+          "OriginShieldQueueMaxWaitTime": 1,
+          "OriginShieldMaxQueuedRequests": 1,
+          "OptimizerClasses": [],
+          "OptimizerForceClasses": false,
+          "OptimizerStaticHtmlEnabled": false,
+          "OptimizerStaticHtmlWordPressPath": null,
+          "OptimizerStaticHtmlWordPressBypassCookie": null,
+          "UseBackgroundUpdate": false,
+          "EnableAutoSSL": false,
+          "EnableQueryStringOrdering": true,
+          "LogAnonymizationType": 1,
+          "LogFormat": 1,
+          "LogForwardingFormat": 1,
+          "ShieldDDosProtectionType": 1,
+          "ShieldDDosProtectionEnabled": false,
+          "OriginType": 1,
+          "EnableRequestCoalescing": false,
+          "RequestCoalescingTimeout": 1,
+          "OriginLinkValue": "string",
+          "DisableLetsEncrypt": false,
+          "EnableBunnyImageAi": false,
+          "BunnyAiImageBlueprints": [
+            {
+              "Name": "string",
+              "Properties": {
+                "key-1": "string",
+                "key-2": "string"
+              }
+            }
+          ],
+          "PreloadingScreenEnabled": false,
+          "PreloadingScreenShowOnFirstVisit": false,
+          "PreloadingScreenCode": "string",
+          "PreloadingScreenLogoUrl": null,
+          "PreloadingScreenCodeEnabled": false,
+          "PreloadingScreenTheme": 1,
+          "PreloadingScreenDelay": 1,
+          "EUUSDiscount": 1,
+          "SouthAmericaDiscount": 1,
+          "AfricaDiscount": 1,
+          "AsiaOceaniaDiscount": 1,
+          "RoutingFilters": ["string"],
+          "BlockNoneReferrer": true,
+          "StickySessionType": 1,
+          "StickySessionCookieName": null,
+          "StickySessionClientHeaders": null,
+          "key-5": null,
+          "UserId": "string",
+          "CacheVersion": 1,
+          "OptimizerEnableUpscaling": false,
+          "EnableWebSockets": true,
+          "MaxWebSocketConnections": 1,
+          "EnableExtendedLogging": false,
+          "CacheKeyHeaders": null
+        }
+      }
+    },
+    {
+      "label": "hostname/add/duplicate",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/pullzone/{id}/addHostname",
+        "query": [],
+        "body": {
+          "Hostname": "string"
+        }
+      },
+      "response": {
+        "status": 400,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "ErrorKey": "pullzone.hostname_already_registered",
+          "Field": "string",
+          "Message": "The hostname is already registered."
+        }
+      }
+    },
+    {
+      "label": "force-ssl/on",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/pullzone/{id}/setForceSSL",
+        "query": [],
+        "body": {
+          "Hostname": "string",
+          "ForceSSL": true
+        }
+      },
+      "response": {
+        "status": 400,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "ErrorKey": "pullzone.hostname_ssl_not_enabled",
+          "Field": "string",
+          "Message": "The requested hostname does not support SSL"
+        }
+      }
+    },
+    {
+      "label": "force-ssl/off",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/pullzone/{id}/setForceSSL",
+        "query": [],
+        "body": {
+          "Hostname": "string",
+          "ForceSSL": false
+        }
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "force-ssl/hostname-not-on-the-zone",
+      "source": "recording",
+      "request": {
+        "method": "POST",
+        "path": "/pullzone/{id}/setForceSSL",
+        "query": [],
+        "body": {
+          "Hostname": "string",
+          "ForceSSL": true
+        }
+      },
+      "response": {
+        "status": 400,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "ErrorKey": "pullzone.hostname_not_found",
+          "Field": "string",
+          "Message": "The requested hostname was not found"
+        }
+      }
+    },
+    {
+      "label": "certificate/issue/failing",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/pullzone/loadFreeCertificate",
+        "query": [
+          {
+            "name": "hostname",
+            "value": "string"
+          }
+        ],
+        "body": null
+      },
+      "response": {
+        "status": 400,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "ErrorKey": "pullzone.certificate_request_failed",
+          "Field": "string",
+          "Message": "string"
+        }
+      }
+    },
+    {
+      "label": "hostname/remove",
+      "source": "recording",
+      "request": {
+        "method": "DELETE",
+        "path": "/pullzone/{id}/removeHostname",
+        "query": [],
+        "body": {
+          "Hostname": "string"
+        }
+      },
+      "response": {
+        "status": 204,
+        "contentType": null,
+        "bodyKind": "empty",
+        "body": null
+      }
+    },
+    {
+      "label": "hostname/remove/again",
+      "source": "recording",
+      "request": {
+        "method": "DELETE",
+        "path": "/pullzone/{id}/removeHostname",
+        "query": [],
+        "body": {
+          "Hostname": "string"
+        }
+      },
+      "response": {
+        "status": 400,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "ErrorKey": "pullzone.hostname_not_found",
+          "Field": "string",
+          "Message": "The requested hostname was not found"
+        }
+      }
+    },
+    {
+      "label": "pullzone/get/after-remove",
+      "source": "recording",
+      "request": {
+        "method": "GET",
+        "path": "/pullzone/{id}",
+        "query": [],
+        "body": null
+      },
+      "response": {
+        "status": 200,
+        "contentType": "application/json; charset=utf-8",
+        "bodyKind": "json",
+        "body": {
+          "Id": 1,
+          "Name": "string",
+          "OriginUrl": "string",
+          "Enabled": true,
+          "Suspended": false,
+          "Hostnames": [
+            {
+              "Id": 1,
+              "Value": "string",
+              "ForceSSL": false,
+              "IsSystemHostname": true,
+              "IsManagedHostname": true,
+              "HasCertificate": true,
+              "Certificate": null,
+              "CertificateKey": null,
+              "CertificateKeyType": 0,
+              "CertificateProvisionType": 3
+            }
+          ],
+          "StorageZoneId": 1,
+          "EdgeScriptId": 1,
+          "EdgeScriptExecutionPhase": 1,
+          "MiddlewareScriptId": null,
+          "MagicContainersAppId": null,
+          "MagicContainersEndpointId": null,
+          "AllowedReferrers": [],
+          "BlockedReferrers": [],
+          "BlockedIps": [],
+          "EnableGeoZoneUS": true,
+          "EnableGeoZoneEU": true,
+          "EnableGeoZoneASIA": true,
+          "EnableGeoZoneSA": true,
+          "EnableGeoZoneAF": true,
+          "IpFamilyPolicy": 1,
+          "ZoneSecurityEnabled": false,
+          "ZoneSecurityKey": "string",
+          "ZoneSecurityIncludeHashRemoteIP": false,
+          "IgnoreQueryStrings": true,
+          "MonthlyBandwidthLimit": 1,
+          "MonthlyBandwidthUsed": 1,
+          "MonthlyCharges": 1,
+          "AddHostHeader": false,
+          "OriginHostHeader": "string",
+          "Type": 1,
+          "AccessControlOriginHeaderExtensions": ["string"],
+          "EnableAccessControlOriginHeader": true,
+          "DisableCookies": true,
+          "BudgetRedirectedCountries": [],
+          "BlockedCountries": [],
+          "EnableOriginShield": false,
+          "CacheControlMaxAgeOverride": 1,
+          "CacheControlPublicMaxAgeOverride": 1,
+          "BurstSize": 1,
+          "RequestLimit": 1,
+          "BlockRootPathAccess": false,
+          "BlockPostRequests": false,
+          "LimitRatePerSecond": 1,
+          "LimitRateAfter": 1,
+          "ConnectionLimitPerIPCount": 1,
+          "PriceOverride": 1,
+          "OptimizerPricing": 1.5,
+          "AddCanonicalHeader": false,
+          "EnableLogging": true,
+          "EnableCacheSlice": false,
+          "EnableSmartCache": false,
+          "EdgeRules": [],
+          "EnableWebPVary": false,
+          "EnableAvifVary": false,
+          "EnableCountryCodeVary": false,
+          "EnableCountryStateCodeVary": false,
+          "EnableMobileVary": false,
+          "EnableCookieVary": false,
+          "CookieVaryParameters": [],
+          "EnableHostnameVary": false,
+          "CnameDomain": "string",
+          "AWSSigningEnabled": false,
+          "AWSSigningKey": null,
+          "AWSSigningSecret": null,
+          "AWSSigningRegionName": null,
+          "LoggingIPAnonymizationEnabled": true,
+          "EnableTLS1": true,
+          "EnableTLS1_1": true,
+          "key-1": 1,
+          "VerifyOriginSSL": false,
+          "ErrorPageEnableCustomCode": false,
+          "ErrorPageCustomCode": null,
+          "ErrorPageEnableStatuspageWidget": false,
+          "ErrorPageStatuspageCode": null,
+          "ErrorPageWhitelabel": false,
+          "OriginShieldZoneCode": "string",
+          "LogForwardingEnabled": false,
+          "LogForwardingHostname": null,
+          "LogForwardingPort": 1,
+          "LogForwardingToken": null,
+          "LogForwardingProtocol": 1,
+          "LoggingSaveToStorage": false,
+          "LoggingStorageZoneId": 1,
+          "FollowRedirects": false,
+          "VideoLibraryId": 1,
+          "DnsRecordId": 1,
+          "DnsZoneId": 1,
+          "DnsRecordValue": null,
+          "OptimizerEnabled": false,
+          "OptimizerTunnelEnabled": false,
+          "key-2": false,
+          "OptimizerDesktopMaxWidth": 1,
+          "OptimizerMobileMaxWidth": 1,
+          "OptimizerImageQuality": 1,
+          "OptimizerMobileImageQuality": 1,
+          "OptimizerEnableWebP": true,
+          "OptimizerPrerenderHtml": false,
+          "key-3": 1,
+          "key-4": false,
+          "OptimizerEnableManipulationEngine": true,
+          "OptimizerMinifyCSS": true,
+          "OptimizerMinifyJavaScript": true,
+          "OptimizerWatermarkEnabled": false,
+          "OptimizerWatermarkUrl": "string",
+          "OptimizerWatermarkPosition": 1,
+          "OptimizerWatermarkOffset": 1,
+          "OptimizerWatermarkMinImageSize": 1,
+          "OptimizerAutomaticOptimizationEnabled": true,
+          "PermaCacheStorageZoneId": 1,
+          "PermaCacheType": 1,
+          "OriginRetries": 1,
+          "OriginConnectTimeout": 1,
+          "OriginResponseTimeout": 1,
+          "UseStaleWhileUpdating": false,
+          "UseStaleWhileOffline": false,
+          "OriginRetry5XXResponses": false,
+          "OriginRetryConnectionTimeout": true,
+          "OriginRetryResponseTimeout": true,
+          "OriginRetryDelay": 1,
+          "QueryStringVaryParameters": [],
+          "OriginShieldEnableConcurrencyLimit": false,
+          "OriginShieldMaxConcurrentRequests": 1,
+          "EnableSafeHop": false,
+          "CacheErrorResponses": false,
+          "OriginShieldQueueMaxWaitTime": 1,
+          "OriginShieldMaxQueuedRequests": 1,
+          "OptimizerClasses": [],
+          "OptimizerForceClasses": false,
+          "OptimizerStaticHtmlEnabled": false,
+          "OptimizerStaticHtmlWordPressPath": null,
+          "OptimizerStaticHtmlWordPressBypassCookie": null,
+          "UseBackgroundUpdate": false,
+          "EnableAutoSSL": false,
+          "EnableQueryStringOrdering": true,
+          "LogAnonymizationType": 1,
+          "LogFormat": 1,
+          "LogForwardingFormat": 1,
+          "ShieldDDosProtectionType": 1,
+          "ShieldDDosProtectionEnabled": false,
+          "OriginType": 1,
+          "EnableRequestCoalescing": false,
+          "RequestCoalescingTimeout": 1,
+          "OriginLinkValue": "string",
+          "DisableLetsEncrypt": false,
+          "EnableBunnyImageAi": false,
+          "BunnyAiImageBlueprints": [
+            {
+              "Name": "string",
+              "Properties": {
+                "key-1": "string",
+                "key-2": "string"
+              }
+            }
+          ],
+          "PreloadingScreenEnabled": false,
+          "PreloadingScreenShowOnFirstVisit": false,
+          "PreloadingScreenCode": "string",
+          "PreloadingScreenLogoUrl": null,
+          "PreloadingScreenCodeEnabled": false,
+          "PreloadingScreenTheme": 1,
+          "PreloadingScreenDelay": 1,
+          "EUUSDiscount": 1,
+          "SouthAmericaDiscount": 1,
+          "AfricaDiscount": 1,
+          "AsiaOceaniaDiscount": 1,
+          "RoutingFilters": ["string"],
+          "BlockNoneReferrer": true,
+          "StickySessionType": 1,
+          "StickySessionCookieName": null,
+          "StickySessionClientHeaders": null,
+          "key-5": null,
+          "UserId": "string",
+          "CacheVersion": 1,
+          "OptimizerEnableUpscaling": false,
+          "EnableWebSockets": true,
+          "MaxWebSocketConnections": 1,
+          "EnableExtendedLogging": false,
+          "CacheKeyHeaders": null
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+scenario: outside/help-sandbox
+
+--- stdout
+bunny sandbox
+
+Manage sandboxes.
+
+Commands:
+  bunny sandbox create [name]            Create and start a new sandbox.
+  bunny sandbox list                     List all sandboxes.       [aliases: ls]
+  bunny sandbox delete <name>            Delete a sandbox and its MC app.
+                                                                   [aliases: rm]
+  bunny sandbox exec <name> [command..]  Run a shell command inside a sandbox
+                                         via SSH.
+  bunny sandbox files                    Manage files inside a sandbox: list,
+                                         copy.                   [aliases: file]
+  bunny sandbox ssh <name>               Open an interactive SSH session inside
+                                         a sandbox.
+  bunny sandbox url                      Manage public URL endpoints for a
+                                         sandbox.
+  bunny sandbox env                      Manage persistent environment variables
+                                         for a sandbox.
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

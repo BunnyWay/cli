@@ -1,0 +1,11 @@
+scenario: env-set/empty-name-answered
+
+--- stdout
+
+--- stderr
+- Fetching Edge Script...
+✖ Variable name is required.
+
+--- prompts
+text: Variable name:
+--- end

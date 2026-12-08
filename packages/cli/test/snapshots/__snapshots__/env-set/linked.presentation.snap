@@ -1,0 +1,11 @@
+scenario: env-set/linked
+
+--- stdout
+{
+  "Name": "A",
+  "Secret": false
+}
+
+--- stderr
+
+--- end

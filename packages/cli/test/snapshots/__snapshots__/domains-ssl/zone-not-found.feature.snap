@@ -1,0 +1,16 @@
+scenario: domains-ssl/zone-not-found
+harness: spawned
+argv: scripts domains ssl plain.example.org 1001
+declared changes: D2
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

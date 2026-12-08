@@ -1,0 +1,29 @@
+scenario: outside/help-sites-domains
+
+--- stdout
+bunny sites domains
+
+Manage custom domains for a site.
+
+Commands:
+  bunny sites domains add <domain> [site]   Add a custom domain to a pull zone.
+  bunny sites domains ssl <domain> [site]   Request a free SSL certificate for a
+                                            custom domain.
+  bunny sites domains list [site]           List the domains on a pull zone.
+                                                                   [aliases: ls]
+  bunny sites domains remove <domain>       Remove a custom domain from a pull
+  [site]                                    zone.                  [aliases: rm]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

@@ -1,0 +1,12 @@
+target: create/middleware-json
+document: create
+origin: written by hand from plan 4.2, before any code
+
+{
+  "Id": 9001,
+  "Name": "my-middleware",
+  "Type": "middleware",
+  "Hostname": "https://my-middleware-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": null
+}

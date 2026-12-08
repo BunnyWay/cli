@@ -1,0 +1,8 @@
+scenario: init/no-type-no-terminal-json
+
+--- stdout
+{"error":"Script type is required.","hint":"Pass --type standalone or --type middleware."}
+
+--- stderr
+
+--- end

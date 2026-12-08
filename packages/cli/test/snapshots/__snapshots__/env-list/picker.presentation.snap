@@ -1,0 +1,21 @@
+scenario: env-list/picker
+
+--- stdout
+ ID     Name         Value   Secret
+ 4101   API_TOKEN            Yes   
+ 4001   GREETING     hello   No    
+ 4002   Mixed_Case           No    
+ 4003   REGION               No    
+
+
+--- stderr
+- Fetching Edge Scripts...
+- Fetching environment variables...
+
+--- prompts
+select: Select a script:
+  - alpha-standalone (1001)
+  - beta-middleware (1002)
+  - gamma-bare (1003)
+confirm: Link this directory to alpha-standalone? (initial: false)
+--- end

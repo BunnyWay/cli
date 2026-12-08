@@ -1,0 +1,26 @@
+scenario: init/deploy-json
+
+--- stdout
+
+{
+  "Directory": "my-script",
+  "Type": "standalone",
+  "Template": "Empty",
+  "GithubActions": false,
+  "DependenciesInstalled": false,
+  "Script": {
+    "Id": 9001,
+    "Name": "my-script",
+    "Hostname": "https://my-script-zone.bunny-run.test"
+  }
+}
+
+--- stderr
+✓ Created project from "Empty" template.
+✓ Initialized git repository.
+✓ Created script "my-script" (ID: 9001).
+  URL: https://my-script-zone.bunny-run.test
+✓ Project created in my-script
+  cd my-script
+
+--- end

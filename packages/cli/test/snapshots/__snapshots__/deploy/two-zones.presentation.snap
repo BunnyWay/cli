@@ -1,0 +1,13 @@
+scenario: deploy/two-zones
+
+--- stdout
+  https://http01.example.net
+  https://beta-zone-b.b-cdn.test
+  https://custom.example.net
+
+--- stderr
+✓ Code uploaded.
+✓ Deployment published.
+ℹ Live at: https://beta-zone-a.b-cdn.test
+
+--- end

@@ -1,0 +1,11 @@
+scenario: docs/json
+
+--- stdout
+{
+  "Url": "https://bunny.net/docs/scripting"
+}
+
+--- stderr
+ℹ Opening https://bunny.net/docs/scripting
+
+--- end

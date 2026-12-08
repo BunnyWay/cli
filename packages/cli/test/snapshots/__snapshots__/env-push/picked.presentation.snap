@@ -1,0 +1,21 @@
+scenario: env-push/picked
+
+--- stdout
+
+--- stderr
+- Fetching Edge Script...
+ℹ Reading <SANDBOX>/work/.env (4 variables).
+- Pushing variables...
+✓ Variable "NEW_PLAIN" created.
+✓ Secret "DB_PASSWORD" created.
+
+--- prompts
+multiselect: Variables to push (space to toggle):
+  - [x] GREETING
+  - [x] new_plain
+  - [x] DB_PASSWORD
+  - [x] QUOTED
+multiselect: Which are secrets? (stored encrypted, never readable again)
+  - new_plain
+  - [x] DB_PASSWORD
+--- end

@@ -1,0 +1,19 @@
+scenario: init/custom-repo-no-terminal-json
+
+--- stdout
+
+{
+  "Directory": "my-script",
+  "Type": "standalone",
+  "Template": "Custom",
+  "GithubActions": false,
+  "DependenciesInstalled": false
+}
+
+--- stderr
+✓ Created project from "Custom" template.
+✓ Initialized git repository.
+✓ Project created in my-script
+  cd my-script
+
+--- end

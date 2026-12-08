@@ -1,0 +1,9 @@
+scenario: domains-remove/no-force-no-terminal
+
+--- stdout
+
+--- stderr
+✖ Removing plain.example.org needs a confirmation prompt.
+Re-run with --force to remove it non-interactively.
+
+--- end

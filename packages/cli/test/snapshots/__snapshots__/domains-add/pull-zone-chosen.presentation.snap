@@ -1,0 +1,14 @@
+scenario: domains-add/pull-zone-chosen
+
+--- stdout
+
+Point your DNS at bunny.net to activate it:
+
+Then enable HTTPS once DNS is live:
+
+--- stderr
+✓ Added new.example.net to pull zone 2002.
+  CNAME  new.example.net  →  beta-zone-a.b-cdn.test
+  bunny scripts domains ssl new.example.net 1002 --pull-zone 2002
+
+--- end

@@ -1,0 +1,12 @@
+scenario: domains-remove/declined
+
+--- stdout
+Cancelled.
+
+--- stderr
+- Fetching Edge Script...
+- Fetching hostnames...
+
+--- prompts
+confirm: Remove plain.example.org? (initial: false)
+--- end

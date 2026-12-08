@@ -1,0 +1,23 @@
+scenario: env-set/kind-cancelled
+harness: in-process
+argv: scripts env set some_name --id 1003
+declared changes: (none)
+terminal: yes
+answers: [{"cancelled":"<the prompt is cancelled>"},"asked value"]
+prompts opened, in order:
+  confirm: Is this a secret?
+  text: Variable value:
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"asked value","Name":"SOME_NAME"}
+reads, as a set:
+  GET /compute/script/1003
+  GET /compute/script/1003/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

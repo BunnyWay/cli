@@ -1,0 +1,15 @@
+scenario: create/name-taken-json
+
+--- stdout
+{
+  "Id": 9001,
+  "Name": "alpha-standalone",
+  "Type": "standalone",
+  "Hostname": null,
+  "Linked": true,
+  "CustomDomain": null
+}
+
+--- stderr
+
+--- end

@@ -1,0 +1,15 @@
+scenario: create/standalone-json
+
+--- stdout
+{
+  "Id": 9001,
+  "Name": "my-script",
+  "Type": "standalone",
+  "Hostname": "https://my-script-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": null
+}
+
+--- stderr
+
+--- end

@@ -1,0 +1,8 @@
+scenario: env-remove/broken-json
+
+--- stdout
+
+--- stderr
+✖ API returned a 200 response that is not valid JSON.
+
+--- end

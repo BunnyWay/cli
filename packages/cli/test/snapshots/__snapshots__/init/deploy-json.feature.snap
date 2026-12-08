@@ -1,0 +1,47 @@
+scenario: init/deploy-json
+harness: spawned
+argv: scripts init --name my-script --type standalone --deploy --skip-install --output json
+declared changes: D1, D4, D20, D29
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":1}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  my-script/.bunny/script.json 600
+      | {
+      |   "id": 9001,
+      |   "name": "my-script",
+      |   "scriptType": 1
+      | }
+      | 
+  my-script/.git/ (git repository, contents not recorded)
+  my-script/.gitignore 644
+      | node_modules
+      | .bunny/
+      | 
+  my-script/package.json 644
+      | { "name": "template", "scripts": {} }
+      | 
+  my-script/src/main.ts 644
+      | export default {};
+      | 
+json document, keys sorted:
+  {
+    "DependenciesInstalled": false,
+    "Directory": "my-script",
+    "GithubActions": false,
+    "Script": {
+      "Hostname": "https://my-script-zone.bunny-run.test",
+      "Id": 9001,
+      "Name": "my-script"
+    },
+    "Template": "Empty",
+    "Type": "standalone"
+  }

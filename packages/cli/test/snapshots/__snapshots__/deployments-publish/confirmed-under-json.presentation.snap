@@ -1,0 +1,11 @@
+scenario: deployments-publish/confirmed-under-json
+
+--- stdout
+{"error":"Publishing release 3004 needs a confirmation prompt.","hint":"Re-run with --force to publish non-interactively."}
+
+--- stderr
+- Fetching Edge Script...
+- Fetching deployments...
+
+--- prompts
+--- end

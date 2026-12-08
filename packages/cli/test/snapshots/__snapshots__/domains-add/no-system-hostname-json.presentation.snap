@@ -1,0 +1,15 @@
+scenario: domains-add/no-system-hostname-json
+
+--- stdout
+{
+  "Hostname": "new.example.net",
+  "PullZoneId": 2001,
+  "CnameTarget": null,
+  "Ssl": false,
+  "ForceSSL": false,
+  "SslError": null
+}
+
+--- stderr
+
+--- end

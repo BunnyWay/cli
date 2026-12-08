@@ -1,0 +1,12 @@
+scenario: env-pull/existing-confirmed
+
+--- stdout
+
+--- stderr
+- Fetching Edge Script...
+✓ Wrote 3 variable(s) to <SANDBOX>/work/.bunny/.env
+⚠ Secrets are not included — their values cannot be read from the API.
+
+--- prompts
+confirm: File <SANDBOX>/work/.bunny/.env already exists. Overwrite? (initial: false)
+--- end

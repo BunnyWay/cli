@@ -1,0 +1,30 @@
+scenario: env-set/linked
+harness: spawned
+argv: scripts env set A b --output json
+declared changes: D29
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1001/variables
+    body: {"DefaultValue":"b","Name":"A"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 1001,
+      |   "name": "alpha-standalone",
+      |   "scriptType": 1
+      | }
+      | 
+json document, keys sorted:
+  {
+    "Name": "A",
+    "Secret": false
+  }

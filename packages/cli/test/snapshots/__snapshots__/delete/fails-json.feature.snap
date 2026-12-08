@@ -1,0 +1,21 @@
+scenario: delete/fails-json
+harness: spawned
+argv: scripts delete 1003 --force --output json
+declared changes: (none)
+
+exit: 1
+
+writes, in order:
+  DELETE /compute/script/1003
+reads, as a set:
+  GET /compute/script/1003
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "status": 500
+  }

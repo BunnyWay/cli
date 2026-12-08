@@ -1,0 +1,29 @@
+scenario: env-push/explicit-file-linked
+
+--- stdout
+[
+  {
+    "Name": "GREETING",
+    "Secret": false,
+    "Action": "updated"
+  },
+  {
+    "Name": "NEW_PLAIN",
+    "Secret": false,
+    "Action": "created"
+  },
+  {
+    "Name": "DB_PASSWORD",
+    "Secret": true,
+    "Action": "created"
+  },
+  {
+    "Name": "QUOTED",
+    "Secret": false,
+    "Action": "created"
+  }
+]
+
+--- stderr
+
+--- end

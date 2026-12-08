@@ -1,0 +1,25 @@
+scenario: create/zone-name-without-zone-json
+harness: spawned
+argv: scripts create my-script --type standalone --pull-zone-name custom-zone --no-pull-zone --no-link --output json
+declared changes: D1, D29
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":false,"Name":"my-script","ScriptType":1}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "CustomDomain": null,
+    "Hostname": null,
+    "Id": 9001,
+    "Linked": false,
+    "Name": "my-script",
+    "Type": "standalone"
+  }

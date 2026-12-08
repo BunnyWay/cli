@@ -1,0 +1,21 @@
+scenario: deployments-publish/script-not-found-json
+harness: spawned
+argv: scripts deployments publish 3004 1999 --force --output json
+declared changes: D20
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1999
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "field": "EdgeScript",
+    "status": 404
+  }

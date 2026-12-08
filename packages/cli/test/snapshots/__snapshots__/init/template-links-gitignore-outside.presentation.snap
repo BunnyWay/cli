@@ -1,0 +1,9 @@
+scenario: init/template-links-gitignore-outside
+
+--- stdout
+
+--- stderr
+✓ Created project from "Empty" template.
+✖ Refusing to write <SANDBOX>/work/my-script/.gitignore: it leads outside the project.
+
+--- end

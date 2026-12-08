@@ -1,0 +1,26 @@
+scenario: env-list/linked-at-terminal
+harness: in-process
+argv: scripts env list
+declared changes: (none)
+terminal: yes
+answers: []
+prompts opened, in order: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 1001,
+      |   "name": "alpha-standalone",
+      |   "scriptType": 1
+      | }
+      | 

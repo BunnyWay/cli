@@ -1,0 +1,33 @@
+scenario: env-list/alias-ls-linked
+
+--- stdout
+[
+  {
+    "Id": 4101,
+    "Name": "API_TOKEN",
+    "Value": "",
+    "Secret": true
+  },
+  {
+    "Id": 4001,
+    "Name": "GREETING",
+    "Value": "hello",
+    "Secret": false
+  },
+  {
+    "Id": 4002,
+    "Name": "Mixed_Case",
+    "Value": "",
+    "Secret": false
+  },
+  {
+    "Id": 4003,
+    "Name": "REGION",
+    "Value": "",
+    "Secret": false
+  }
+]
+
+--- stderr
+
+--- end

@@ -1,0 +1,8 @@
+scenario: list/proxy-page
+
+--- stdout
+
+--- stderr
+✖ API returned a non-JSON 200 response (content-type: text/html). This usually means an intermediate proxy or CDN is intercepting the request. Body starts with: <html><title>Error code: 502</title></html>
+
+--- end

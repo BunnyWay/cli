@@ -1,14 +1,18 @@
-import { createComputeClient } from "@bunny.net/openapi-client";
+import { Effect } from "effect";
+import { scripts } from "@/commands/scripts/family.ts";
+import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
   type ScriptSelectorArgs,
   scriptIdOptionBuilder,
-  selectScript,
-} from "@/commands/scripts/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { failPushIfIncomplete, pushEnvFile, reportPush } from "./env-push.ts";
+} from "@/commands/scripts/selector-flags.ts";
+import {
+  choosePush,
+  pushDocument,
+  pushErrors,
+  pushExitCode,
+  reportPush,
+  runPush,
+} from "./env-push.ts";
 
 const COMMAND = "push [file]";
 const DESCRIPTION = "Push a local .env file to an Edge Script.";
@@ -44,7 +48,7 @@ interface PushArgs extends ScriptSelectorArgs {
  * bunny scripts env push --all --secrets BUNNY_STORAGE_PASSWORD --plain API_URL
  * ```
  */
-export const scriptsEnvPushCommand = defineCommand<PushArgs>({
+export const scriptsEnvPushCommand = scripts.staged<PushArgs>()({
   command: COMMAND,
   describe: DESCRIPTION,
   examples: [
@@ -78,43 +82,32 @@ export const scriptsEnvPushCommand = defineCommand<PushArgs>({
           "Names to store as plain variables (comma-separated or repeated)",
       }),
 
-  handler: async ({
-    [ARG_FILE]: file,
-    [ARG_ALL]: all,
-    [ARG_SECRETS]: secrets,
-    [ARG_PLAIN]: plain,
-    id: rawId,
-    link,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createComputeClient(clientOptions(config, verbose));
+  prepare: (args) =>
+    Effect.gen(function* () {
+      // The script first, then the file: a missing script is said before a missing file.
+      const selected = yield* selectScript(args);
+      const choice = yield* choosePush({
+        file: args[ARG_FILE],
+        all: args[ARG_ALL],
+        secrets: args[ARG_SECRETS],
+        plain: args[ARG_PLAIN],
+        output: args.output,
+      });
+      return { selected, choice };
+    }),
 
-    const { id, offerLink } = await selectScript(client, {
-      id: rawId,
-      link,
-      output,
-    });
+  program: ({ selected, choice }) => runPush(selected.script, choice),
 
-    const results = await pushEnvFile(client, id, {
-      file,
-      all,
-      secrets,
-      plain,
-      output,
-    });
+  render: reportPush,
 
-    if (output === "json") {
-      logger.log(JSON.stringify(results, null, 2));
-      failPushIfIncomplete(results);
-      return;
-    }
+  json: pushDocument,
 
-    reportPush(results);
-    failPushIfIncomplete(results);
-    await offerLink();
+  exitCode: pushExitCode,
+
+  after: (_, { selected }, args) => offerLink(selected, args.link),
+
+  errors: {
+    ...pushErrors,
+    PromptUnanswered: { message: "A script is required." },
   },
 });

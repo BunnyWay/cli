@@ -1,0 +1,20 @@
+scenario: outside/storage-domains-add-ssl-refused
+harness: spawned
+argv: storage zones domains add refused.example.net assets --ssl
+declared changes: (none)
+
+exit: 1
+
+writes, in order:
+  POST /pullzone/2004/addHostname
+    body: {"Hostname":"refused.example.net"}
+  GET /pullzone/loadFreeCertificate?hostname=refused.example.net
+reads, as a set:
+  GET /pullzone/2004
+  GET /storagezone/7001
+  GET /storagezone?search=assets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

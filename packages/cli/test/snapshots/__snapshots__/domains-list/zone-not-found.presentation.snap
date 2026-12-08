@@ -1,0 +1,8 @@
+scenario: domains-list/zone-not-found
+
+--- stdout
+
+--- stderr
+✖ Pull zone 2001 not found.
+
+--- end

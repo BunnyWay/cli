@@ -1,0 +1,11 @@
+scenario: domains-remove/script-broken-json
+
+--- stdout
+{"error":"API returned a 200 response that is not valid JSON.","status":200}
+
+--- stderr
+[debug] API key loaded from BUNNYNET_API_KEY
+[debug] → GET <API>/compute/script/1001
+[debug] ← 200 OK
+
+--- end

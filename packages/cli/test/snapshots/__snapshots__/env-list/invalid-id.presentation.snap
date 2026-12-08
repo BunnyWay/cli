@@ -1,0 +1,9 @@
+scenario: env-list/invalid-id
+
+--- stdout
+
+--- stderr
+✖ 1.5 is not an Edge Script ID.
+An ID is a positive whole number; `bunny scripts list` shows them.
+
+--- end

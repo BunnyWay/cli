@@ -1,0 +1,36 @@
+target: domains-list/hidden-hostnames-alias
+document: domains list
+origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
+
+[
+  {
+    "CertificateKeyType": "ecdsa",
+    "CertificateProvisionType": "managed",
+    "ForceSSL": false,
+    "Hostname": "alpha-zone.b-cdn.test",
+    "Id": 6001,
+    "Managed": false,
+    "Ssl": true,
+    "System": true
+  },
+  {
+    "CertificateKeyType": "ecdsa",
+    "CertificateProvisionType": "unknown",
+    "ForceSSL": false,
+    "Hostname": "plain.example.org",
+    "Id": 6002,
+    "Managed": true,
+    "Ssl": false,
+    "System": false
+  },
+  {
+    "CertificateKeyType": "rsa",
+    "CertificateProvisionType": "dns01",
+    "ForceSSL": true,
+    "Hostname": "shop.example.com",
+    "Id": 6003,
+    "Managed": false,
+    "Ssl": true,
+    "System": false
+  }
+]

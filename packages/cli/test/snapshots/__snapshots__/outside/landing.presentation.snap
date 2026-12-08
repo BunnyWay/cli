@@ -1,0 +1,70 @@
+scenario: outside/landing
+
+--- stdout
+  Commands:
+
+
+  Global Options:
+
+
+  Examples:
+
+    $ bunny db create
+
+    $ bunny scripts init
+
+    $ bunny dns zones create example.com
+
+    $ bunny sandbox create my-sandbox
+
+    $ bunny sites deploy
+
+    $ bunny stream videos upload ./video.mp4
+
+    $ bunny apps deploy
+
+
+
+--- stderr
+  bunny v0.24.0
+  The official bunny.net CLI.
+
+    login       Authenticate with bunny.net via the browser.
+    logout      Remove a stored authentication profile.
+    whoami      Show the currently authenticated account.
+    db          Manage databases.
+    dns         Manage DNS zones and records.
+    scripts     Manage Edge Scripts.
+    sandbox     Manage sandboxes.
+    storage     Manage Storage zones and files.
+    sites       Host static sites (preview).
+    stream      Manage Stream video libraries and videos (preview).
+    apps        Deploy container apps (preview).
+    config      Manage CLI configuration.
+    skills      Install agent skills for AI coding tools.
+    docs        Open bunny.net documentation in the browser.
+    open        Open the bunny.net dashboard in the browser.
+    api         Make a raw API request to bunny.net.
+    -p, --profile         Configuration profile to use (default: "default")
+    -o, --output          Output format: text, json, table, csv, markdown (default: "text")
+    --api-key             API key (takes priority over profile and environment)
+    -v, --verbose         Enable verbose output
+  – Create a database
+
+  – Create an edge script
+
+  – Add a domain to manage DNS
+
+  – Create a dev sandbox
+
+  – Deploy a static site
+
+  – Upload a video to Stream
+
+  – Deploy an app
+
+  Run `bunny <command> --help` for more information.
+  Run `bunny login` to get started.
+
+
+--- end

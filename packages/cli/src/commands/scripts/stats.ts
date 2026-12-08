@@ -1,22 +1,34 @@
-import { createComputeClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { formatKeyValue, formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { formatBucketLabel, renderBarChart } from "@/core/stats.ts";
-import { spinner } from "@/core/ui.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import {
+  type InvalidStatisticsDate,
+  reportStatistics,
+  type StatisticsQuery,
+  statisticsInstant,
+} from "@bunny.net/scripting";
+import { Effect, Option } from "effect";
+import { instant, orNull } from "@/commands/scripts/documents.ts";
+import { scripts } from "@/commands/scripts/family.ts";
+import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
   type ScriptSelectorArgs,
   scriptSelectorBuilder,
-  selectScript,
-} from "./interactive.ts";
+} from "@/commands/scripts/selector-flags.ts";
+import { requireLogin } from "@/core/effect/credential.ts";
+import { Output } from "@/core/effect/output.ts";
+import { formatKeyValue, formatTable } from "@/core/format.ts";
+import { formatBucketLabel, renderBarChart } from "@/core/stats.ts";
 
 interface StatsArgs extends ScriptSelectorArgs {
   from?: string;
   to?: string;
   hourly?: boolean;
 }
+
+/** A start or an end as typed, read as an instant; absent when the flag was not given. */
+const given = (value: string | undefined) =>
+  value === undefined
+    ? Effect.succeed(Option.none<Date>())
+    : Effect.map(statisticsInstant(value), Option.some);
 
 /**
  * Show usage statistics for an Edge Script.
@@ -25,6 +37,9 @@ interface StatsArgs extends ScriptSelectorArgs {
  * requests-served bar chart. When no ID is given it falls back to the linked
  * script from the local manifest, then to an interactive picker (offering to
  * link the directory for next time).
+ *
+ * `--from` and `--to` take a date (`2026-05-01`, midnight UTC) or an ISO
+ * 8601 date and time (`2026-05-01T10:00`, UTC unless it carries a zone).
  *
  * @example
  * ```bash
@@ -38,7 +53,7 @@ interface StatsArgs extends ScriptSelectorArgs {
  * bunny scripts stats 12345 --hourly --output json
  * ```
  */
-export const scriptsStatsCommand = defineCommand<StatsArgs>({
+export const scriptsStatsCommand = scripts.staged<StatsArgs>()({
   command: "stats [id]",
   describe: "Show usage statistics for an Edge Script.",
   examples: [
@@ -54,108 +69,125 @@ export const scriptsStatsCommand = defineCommand<StatsArgs>({
     scriptSelectorBuilder(yargs)
       .option("from", {
         type: "string",
-        describe: "Start date (YYYY-MM-DD); defaults to 30 days ago",
+        describe:
+          "Start: YYYY-MM-DD, or an ISO 8601 date and time (UTC unless it has a zone); defaults to 30 days ago",
       })
       .option("to", {
         type: "string",
-        describe: "End date (YYYY-MM-DD); defaults to today",
+        describe:
+          "End: YYYY-MM-DD, or an ISO 8601 date and time (UTC unless it has a zone); defaults to today",
       })
       .option("hourly", {
         type: "boolean",
         describe: "Group statistics by hour instead of by day",
       }),
 
-  handler: async ({
-    id: rawId,
-    from,
-    to,
-    hourly,
-    link,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createComputeClient(clientOptions(config, verbose));
+  prepare: (args) =>
+    Effect.gen(function* () {
+      yield* requireLogin;
+      // Before any request: a date that cannot be read is refused without asking the API anything.
+      const query: StatisticsQuery = {
+        from: yield* given(args.from),
+        to: yield* given(args.to),
+        grouping:
+          args.hourly === undefined
+            ? Option.none()
+            : Option.some(args.hourly ? "hour" : "day"),
+      };
+      return { selected: yield* selectScript(args), query };
+    }),
 
-    const { script, id, offerLink } = await selectScript(client, {
-      id: rawId,
-      link,
-      output,
-    });
-
-    const spin = spinner("Fetching statistics...");
-    spin.start();
-
-    const { data } = await client
-      .GET("/compute/script/{id}/statistics", {
-        params: {
-          path: { id },
-          query: { dateFrom: from, dateTo: to, hourly },
-        },
-      })
-      .finally(() => spin.stop());
-
-    if (output === "json") {
-      logger.log(JSON.stringify(data ?? {}, null, 2));
-      return;
-    }
-
-    const period =
-      from || to ? `${from ?? "…"} → ${to ?? "today"}` : "last 30 days";
-    logger.log(
-      formatKeyValue(
-        [
-          { key: "Script", value: script.Name ?? String(id) },
-          { key: "Period", value: period },
-          {
-            key: "Total Requests",
-            value: (data?.TotalRequestsServed ?? 0).toLocaleString(),
-          },
-          {
-            key: "Total CPU",
-            value: `${(data?.TotalCpuUsed ?? 0).toLocaleString()}ms`,
-          },
-          {
-            key: "Avg CPU / Execution",
-            value: `${(data?.AverageCpuTimePerExecution ?? 0).toFixed(2)}ms`,
-          },
-          {
-            key: "Total Cost",
-            value: `$${(data?.TotalMonthlyCost ?? 0).toFixed(2)}`,
-          },
-        ],
-        output,
+  program: ({ selected, query }) =>
+    Effect.map(
+      Progress.step("Fetching statistics...")(
+        reportStatistics(selected.script.id, query),
       ),
-    );
+      (report) => ({ report, query, script: selected.script }),
+    ),
 
-    const requests = Object.entries(data?.RequestsServedChart ?? {}).sort(
-      (a, b) => a[0].localeCompare(b[0]),
-    );
-    if (requests.length > 0) {
-      logger.log("");
-      logger.dim("  Requests served");
-      if (output === "text") {
-        logger.log(
-          renderBarChart(
-            requests.map(([bucket, count]) => [
-              formatBucketLabel(bucket, hourly),
-              count,
-            ]),
-          ),
-        );
-      } else {
-        logger.log(
-          formatTable(
-            ["Bucket", "Requests"],
-            requests.map(([bucket, count]) => [bucket, String(count)]),
-            output,
-          ),
-        );
-      }
-    }
+  render: ({ report, script }, args) =>
+    Effect.gen(function* () {
+      const output = yield* Output;
+      const hourly = args.hourly ?? false;
+      // The period is shown as it was typed.
+      const period =
+        args.from || args.to
+          ? `${args.from ?? "…"} → ${args.to ?? "today"}`
+          : "last 30 days";
+      yield* output.log(
+        formatKeyValue(
+          [
+            { key: "Script", value: script.name },
+            { key: "Period", value: period },
+            {
+              key: "Total Requests",
+              value: report.totalRequests.toLocaleString(),
+            },
+            {
+              key: "Total CPU",
+              value: `${report.totalCpuTimeMs.toLocaleString()}ms`,
+            },
+            {
+              key: "Avg CPU / Execution",
+              value: `${report.averageCpuTimeMs.toFixed(2)}ms`,
+            },
+            {
+              key: "Total Cost",
+              value: `$${report.totalMonthlyCost.toFixed(2)}`,
+            },
+          ],
+          args.output,
+        ),
+      );
 
-    await offerLink();
+      const requests = report.buckets.flatMap((bucket) =>
+        Option.match(bucket.requests, {
+          onNone: () => [],
+          onSome: (count): Array<[string, number]> => [[bucket.time, count]],
+        }),
+      );
+      if (requests.length === 0) return;
+      yield* output.log("");
+      yield* output.dim("  Requests served");
+      yield* output.log(
+        args.output === "text"
+          ? renderBarChart(
+              requests.map(([time, count]) => [
+                formatBucketLabel(time, hourly),
+                count,
+              ]),
+            )
+          : formatTable(
+              ["Bucket", "Requests"],
+              requests.map(([time, count]) => [time, String(count)]),
+              args.output,
+            ),
+      );
+    }),
+
+  json: ({ report, query }) => ({
+    from: instant(query.from),
+    to: instant(query.to),
+    hourly: Option.contains(query.grouping, "hour"),
+    totalRequests: report.totalRequests,
+    totalCpuTimeMs: report.totalCpuTimeMs,
+    averageCpuTimeMs: report.averageCpuTimeMs,
+    totalMonthlyCost: report.totalMonthlyCost,
+    buckets: report.buckets.map((bucket) => ({
+      time: bucket.time,
+      requests: orNull(bucket.requests),
+      averageCpuTimeMs: orNull(bucket.averageCpuTimeMs),
+      totalCpuTimeMs: orNull(bucket.totalCpuTimeMs),
+    })),
+  }),
+
+  after: (_, { selected }, args) => offerLink(selected, args.link),
+
+  errors: {
+    PromptUnanswered: { message: "A script is required." },
+    InvalidStatisticsDate: (failure: InvalidStatisticsDate) => ({
+      message: `--from and --to do not accept "${failure.given}".`,
+      hint: "Write YYYY-MM-DD, or YYYY-MM-DDTHH:MM with optional seconds and an optional zone (Z or +02:00). A time without a zone is UTC.",
+    }),
   },
 });

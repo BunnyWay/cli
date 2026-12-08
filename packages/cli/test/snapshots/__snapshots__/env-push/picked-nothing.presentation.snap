@@ -1,0 +1,16 @@
+scenario: env-push/picked-nothing
+
+--- stdout
+
+--- stderr
+- Fetching Edge Script...
+ℹ Reading <SANDBOX>/work/.env (4 variables).
+ℹ Nothing pushed.
+
+--- prompts
+multiselect: Variables to push (space to toggle):
+  - [x] GREETING
+  - [x] new_plain
+  - [x] DB_PASSWORD
+  - [x] QUOTED
+--- end

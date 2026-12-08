@@ -1,0 +1,8 @@
+scenario: deployments-publish/release-fraction-json
+
+--- stdout
+{"error":"Release 1.5 not found for script 1001.","hint":"Run `bunny scripts deployments list` to see available releases."}
+
+--- stderr
+
+--- end

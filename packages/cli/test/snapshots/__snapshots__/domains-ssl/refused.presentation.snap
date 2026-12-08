@@ -1,0 +1,8 @@
+scenario: domains-ssl/refused
+
+--- stdout
+
+--- stderr
+✖ The domain plain.example.org is not pointing to our servers.
+
+--- end

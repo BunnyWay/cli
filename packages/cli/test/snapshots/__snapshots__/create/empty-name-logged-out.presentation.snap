@@ -1,0 +1,8 @@
+scenario: create/empty-name-logged-out
+
+--- stdout
+
+--- stderr
+✖ Script name is required.
+
+--- end

@@ -1,0 +1,8 @@
+scenario: env-pull/linked-gamma-empty-json
+
+--- stdout
+[]
+
+--- stderr
+
+--- end

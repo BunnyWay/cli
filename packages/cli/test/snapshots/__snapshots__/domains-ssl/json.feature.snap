@@ -1,0 +1,26 @@
+scenario: domains-ssl/json
+harness: spawned
+argv: scripts domains ssl plain.example.org 1001 --output json
+declared changes: D29
+
+exit: 0
+
+writes, in order:
+  GET /pullzone/loadFreeCertificate?hostname=plain.example.org
+  POST /pullzone/2001/setForceSSL
+    body: {"ForceSSL":true,"Hostname":"plain.example.org"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "ForceSSL": true,
+    "Hostname": "plain.example.org",
+    "PullZoneId": 2001,
+    "Ssl": true
+  }

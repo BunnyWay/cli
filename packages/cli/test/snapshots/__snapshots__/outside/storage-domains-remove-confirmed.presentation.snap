@@ -1,0 +1,13 @@
+scenario: outside/storage-domains-remove-confirmed
+
+--- stdout
+
+--- stderr
+- Resolving storage zone...
+- Fetching hostnames...
+- Removing gone.example.net...
+✓ Removed gone.example.net.
+
+--- prompts
+confirm: Remove gone.example.net? (initial: false)
+--- end

@@ -1,0 +1,20 @@
+scenario: init/defaults-json
+
+--- stdout
+
+{
+  "Directory": "my-script",
+  "Type": "standalone",
+  "Template": "Empty",
+  "GithubActions": false,
+  "DependenciesInstalled": true
+}
+
+--- stderr
+✓ Created project from "Empty" template.
+✓ Dependencies installed.
+✓ Initialized git repository.
+✓ Project created in my-script
+  cd my-script
+
+--- end

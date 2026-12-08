@@ -1,0 +1,23 @@
+scenario: help/scripts-docs
+
+--- stdout
+bunny scripts docs
+
+Open Edge Scripts documentation in the browser.
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+Examples:
+  bunny scripts docs  Open Edge Scripts documentation
+
+--- stderr
+
+--- end

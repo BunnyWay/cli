@@ -1,0 +1,11 @@
+scenario: env-set/update-existing
+
+--- stdout
+{
+  "Name": "GREETING",
+  "Secret": false
+}
+
+--- stderr
+
+--- end

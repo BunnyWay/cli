@@ -1,0 +1,8 @@
+scenario: init/directory-exists
+
+--- stdout
+
+--- stderr
+✖ Directory "taken" already exists.
+
+--- end

@@ -1,0 +1,13 @@
+scenario: deployments-list/bad-limit-logged-out
+harness: spawned
+argv: scripts deployments list 1001 --limit 0
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files: (none)

@@ -1,0 +1,32 @@
+scenario: help/scripts-env
+
+--- stdout
+bunny scripts env
+
+Manage environment variables and secrets.
+
+Commands:
+  bunny scripts env list [id]           List environment variables and secrets
+                                        for an Edge Script.        [aliases: ls]
+  bunny scripts env pull [id]           Pull environment variables to a local
+                                        .env file.
+  bunny scripts env push [file]         Push a local .env file to an Edge
+                                        Script.
+  bunny scripts env remove [name]       Remove an environment variable or secret
+                                        from an Edge Script.       [aliases: rm]
+  bunny scripts env set [name] [value]  Set an environment variable or secret
+                                        for an Edge Script.
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

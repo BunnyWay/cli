@@ -1,0 +1,11 @@
+scenario: env-set/empty-value
+
+--- stdout
+{
+  "Name": "EMPTY",
+  "Secret": false
+}
+
+--- stderr
+
+--- end

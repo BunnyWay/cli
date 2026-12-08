@@ -1,0 +1,14 @@
+scenario: env-set/from-file-entries-cancelled
+
+--- stdout
+
+--- stderr
+- Fetching Edge Script...
+ℹ Reading .env (2 variables).
+✖ Cancelled.
+
+--- prompts
+multiselect: Variables to push (space to toggle):
+  - [x] ONE
+  - [x] TWO_TOKEN
+--- end

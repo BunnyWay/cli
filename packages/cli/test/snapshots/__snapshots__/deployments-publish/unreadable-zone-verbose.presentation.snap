@@ -1,0 +1,141 @@
+scenario: deployments-publish/unreadable-zone-verbose
+
+--- stdout
+
+--- stderr
+[debug] API key loaded from BUNNYNET_API_KEY
+[debug] → GET <API>/compute/script/1001
+[debug] ← 200 OK
+[debug] ← Body: {
+  "Id": 1001,
+  "Name": "alpha-standalone",
+  "LastModified": "2026-03-04T05:06:07.891",
+  "ScriptType": 1,
+  "CurrentReleaseId": 3003,
+  "EdgeScriptVariables": [
+    {
+      "Id": 4001,
+      "Name": "GREETING",
+      "Required": true,
+      "DefaultValue": "hello"
+    },
+    {
+      "Id": 4002,
+      "Name": "Mixed_Case",
+      "Required": false,
+      "DefaultValue": ""
+    },
+    {
+      "Id": 4003,
+      "Name": "REGION",
+      "Required": false,
+      "DefaultValue": null
+    }
+  ],
+  "Deleted": false,
+  "LinkedPullZones": [
+    {
+      "Id": 2001,
+      "PullZoneName": "alpha-zone",
+      "DefaultHostname": "https://alpha-zone.b-cdn.test"
+    }
+  ],
+  "Integration": {
+    "IntegrationId": 5001,
+    "RepositorySettings": {
+      "Id": 5101,
+      "Name": "example-org/alpha-repo",
+      "Private": true,
+      "TemplateUrl": "https://github.example/example-org/template"
+    },
+    "DeployConfiguration": {
+      "Branch": "release",
+      "InstallCommand": "pnpm install --frozen-lockfile",
+      "BuildCommand": "pnpm run build",
+      "EntryFile": "dist/worker.js",
+      "CreateWorkflow": true
+    }
+  },
+  "DefaultHostname": "https://alpha-default.b-cdn.test",
+  "SystemHostname": "https://alpha-system.bunny.test",
+  "DeploymentKey": "[redacted]",
+  "RepositoryId": 5201,
+  "IntegrationId": 5001,
+  "MonthlyCost": 12.345,
+  "MonthlyRequestCount": 67890,
+  "MonthlyCpuTime": 4321
+}
+[debug] → GET <API>/compute/script/1001/releases?[redacted]
+[debug] ← 200 OK
+[debug] ← Body: {
+  "Items": [
+    {
+      "Id": 3004,
+      "Deleted": false,
+      "Code": "[redacted]",
+      "Uuid": "release-uuid-3004",
+      "Note": "never published",
+      "Author": "Dana Draft",
+      "AuthorEmail": "dana@example.com",
+      "CommitSha": "sha-3004",
+      "Status": 0,
+      "DateReleased": "2026-03-04T04:00:00",
+      "DatePublished": "0001-01-01T00:00:00"
+    },
+    {
+      "Id": 3003,
+      "Deleted": false,
+      "Code": "[redacted]",
+      "Uuid": "release-uuid-3003",
+      "Note": "current",
+      "Author": "Lee Live",
+      "AuthorEmail": "lee@example.com",
+      "CommitSha": "sha-3003",
+      "Status": 1,
+      "DateReleased": "2026-03-03T23:30:00",
+      "DatePublished": "2026-03-03T23:45:10.5"
+    },
+    {
+      "Id": 3002,
+      "Deleted": true,
+      "Code": "[redacted]",
+      "Uuid": "release-uuid-3002",
+      "Note": "deleted",
+      "Author": "Del Eted",
+      "AuthorEmail": "del@example.com",
+      "CommitSha": "sha-3002",
+      "Status": 0,
+      "DateReleased": "2026-03-02T10:00:00",
+      "DatePublished": "2026-03-02T10:05:00"
+    },
+    {
+      "Id": 3001,
+      "Deleted": false,
+      "Code": "[redacted]",
+      "Uuid": null,
+      "Note": null,
+      "Author": null,
+      "AuthorEmail": null,
+      "CommitSha": null,
+      "Status": 0,
+      "DateReleased": "2026-03-01T08:00:00Z",
+      "DatePublished": "0001-01-01T00:00:00"
+    }
+  ],
+  "CurrentPage": 1,
+  "TotalItems": 4,
+  "HasMoreItems": false
+}
+[debug] → POST <API>/compute/script/1001/publish/release-uuid-3004
+[debug] → Body: {}
+[debug] ← 204 No Content
+[debug] ← Body (no content-type): 
+✓ Release 3004 published.
+[debug] → GET <API>/pullzone/2001
+[debug] ← 500 Internal Server Error
+[debug] ← Body (no content-type): 
+⚠ Could not read the hostnames of pull zone 2001; they are left out.
+[debug] Failed to fetch hostnames for pull zone 2001: ApiRejected: Internal server error.
+ℹ Live at: https://alpha-zone.b-cdn.test
+
+--- end

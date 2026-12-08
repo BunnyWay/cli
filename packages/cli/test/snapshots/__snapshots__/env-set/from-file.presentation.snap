@@ -1,0 +1,9 @@
+scenario: env-set/from-file
+
+--- stdout
+
+--- stderr
+✖ Nothing chose which variables to push: the picker needs a terminal, and --all was not given.
+Run `bunny scripts env push .env --all` to push every variable in the file.
+
+--- end

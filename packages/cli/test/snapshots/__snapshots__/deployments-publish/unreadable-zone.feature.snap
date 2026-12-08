@@ -1,0 +1,19 @@
+scenario: deployments-publish/unreadable-zone
+harness: spawned
+argv: scripts deployments publish 3004 1001 --force
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  POST /compute/script/1001/publish/release-uuid-3004
+    body: {}
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/releases?page=1&perPage=1000
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

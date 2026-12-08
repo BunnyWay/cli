@@ -1,0 +1,26 @@
+scenario: env-push/skips-conflicts-json
+
+--- stdout
+[
+  {
+    "Name": "API_TOKEN",
+    "Secret": false,
+    "Action": "skipped",
+    "Reason": "already exists as a secret"
+  },
+  {
+    "Name": "GREETING",
+    "Secret": true,
+    "Action": "skipped",
+    "Reason": "already exists as a variable"
+  },
+  {
+    "Name": "FRESH",
+    "Secret": false,
+    "Action": "created"
+  }
+]
+
+--- stderr
+
+--- end

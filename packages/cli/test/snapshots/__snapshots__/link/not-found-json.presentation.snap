@@ -1,0 +1,8 @@
+scenario: link/not-found-json
+
+--- stdout
+{"error":"Edge Script 1999 not found.","status":404,"field":"EdgeScript"}
+
+--- stderr
+
+--- end

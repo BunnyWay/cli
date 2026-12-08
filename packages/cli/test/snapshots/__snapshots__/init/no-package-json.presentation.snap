@@ -1,0 +1,12 @@
+scenario: init/no-package-json
+
+--- stdout
+
+
+--- stderr
+✓ Created project from "Empty" template.
+✓ Initialized git repository.
+✓ Project created in my-script
+  cd my-script
+
+--- end

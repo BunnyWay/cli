@@ -1,0 +1,11 @@
+scenario: env-list/picker-no-scripts
+
+--- stdout
+
+--- stderr
+- Fetching Edge Scripts...
+✖ No Edge Scripts found in your account.
+Create one with `bunny scripts init`.
+
+--- prompts
+--- end

@@ -1,0 +1,86 @@
+scenario: show/several-pull-zones
+harness: spawned
+argv: scripts show 1002 --output json
+declared changes: D1, D20, D29
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1002
+  GET /pullzone/2002
+  GET /pullzone/2003
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "CurrentReleaseId": null,
+    "DefaultHostname": "https://beta-default.b-cdn.test",
+    "Hostnames": [
+      {
+        "CertificateKeyType": "ecdsa",
+        "CertificateProvisionType": "managed",
+        "ForceSSL": false,
+        "Hostname": "beta-zone-a.b-cdn.test",
+        "Id": 7002,
+        "Managed": false,
+        "Ssl": true,
+        "System": true
+      },
+      {
+        "CertificateKeyType": "ecdsa",
+        "CertificateProvisionType": "http01",
+        "ForceSSL": false,
+        "Hostname": "http01.example.net",
+        "Id": 6101,
+        "Managed": false,
+        "Ssl": true,
+        "System": false
+      },
+      {
+        "CertificateKeyType": "ecdsa",
+        "CertificateProvisionType": "managed",
+        "ForceSSL": false,
+        "Hostname": "beta-zone-b.b-cdn.test",
+        "Id": 7003,
+        "Managed": false,
+        "Ssl": true,
+        "System": true
+      },
+      {
+        "CertificateKeyType": "rsa",
+        "CertificateProvisionType": "custom",
+        "ForceSSL": true,
+        "Hostname": "custom.example.net",
+        "Id": 6102,
+        "Managed": false,
+        "Ssl": true,
+        "System": false
+      }
+    ],
+    "Id": 1002,
+    "Integration": null,
+    "LastModified": "2026-01-02T03:04:05.123Z",
+    "MonthlyCost": 0.5,
+    "MonthlyCpuTimeMs": 3,
+    "MonthlyRequests": 12,
+    "Name": "beta-middleware",
+    "PullZones": [
+      {
+        "Hostname": "https://beta-zone-a.b-cdn.test",
+        "Id": 2002,
+        "Name": "beta-zone-a"
+      },
+      {
+        "Hostname": "https://beta-zone-b.b-cdn.test",
+        "Id": 2003,
+        "Name": "beta-zone-b"
+      }
+    ],
+    "SystemHostname": "https://beta-system.bunny.test",
+    "Type": "middleware",
+    "Variables": []
+  }

@@ -1,0 +1,8 @@
+scenario: create/through-symlink
+
+--- stdout
+{"error":"Created script \"my-script\" (9001), but did not link this directory: refusing to write <SANDBOX>/work/.bunny/script.json, which leads outside the project.","hint":"The script exists: do not create it again. Run `bunny scripts link --id 9001` once the directory can be linked."}
+
+--- stderr
+
+--- end

@@ -1,0 +1,8 @@
+scenario: init/install-and-skip-install
+
+--- stdout
+
+--- stderr
+✖ Cannot use both --install and --skip-install.
+
+--- end

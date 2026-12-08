@@ -1,0 +1,12 @@
+scenario: env-set/value-cancelled
+
+--- stdout
+
+--- stderr
+- Fetching Edge Script...
+✖ Variable value is required.
+
+--- prompts
+confirm: Is this a secret? (initial: false)
+text: Variable value:
+--- end

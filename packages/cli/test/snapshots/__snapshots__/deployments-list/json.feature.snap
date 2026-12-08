@@ -1,0 +1,52 @@
+scenario: deployments-list/json
+harness: spawned
+argv: scripts deployments list 1001 --output json
+declared changes: D1, D29
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/releases
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  [
+    {
+      "Author": "Dana Draft",
+      "AuthorEmail": "dana@example.com",
+      "CommitSha": "sha-3004",
+      "Id": 3004,
+      "Note": "never published",
+      "PublishedAt": null,
+      "ReleasedAt": "2026-03-04T04:00:00.000Z",
+      "Status": "archived",
+      "Uuid": "release-uuid-3004"
+    },
+    {
+      "Author": "Lee Live",
+      "AuthorEmail": "lee@example.com",
+      "CommitSha": "sha-3003",
+      "Id": 3003,
+      "Note": "current",
+      "PublishedAt": "2026-03-03T23:45:10.500Z",
+      "ReleasedAt": "2026-03-03T23:30:00.000Z",
+      "Status": "live",
+      "Uuid": "release-uuid-3003"
+    },
+    {
+      "Author": null,
+      "AuthorEmail": null,
+      "CommitSha": null,
+      "Id": 3001,
+      "Note": null,
+      "PublishedAt": null,
+      "ReleasedAt": "2026-03-01T08:00:00.000Z",
+      "Status": "archived",
+      "Uuid": null
+    }
+  ]

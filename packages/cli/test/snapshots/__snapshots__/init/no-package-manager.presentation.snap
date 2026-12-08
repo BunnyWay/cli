@@ -1,0 +1,13 @@
+scenario: init/no-package-manager
+
+--- stdout
+
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ No package manager found on PATH. Install bun, npm, pnpm, or yarn, then install dependencies in the new project.
+✓ Initialized git repository.
+✓ Project created in my-script
+  cd my-script
+
+--- end

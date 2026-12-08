@@ -1,0 +1,8 @@
+scenario: env-set/conflict-ignores-case
+
+--- stdout
+
+--- stderr
+✖ A variable named "MIXED_CASE" already exists. Remove it first to set it as a secret.
+
+--- end

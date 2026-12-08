@@ -1,0 +1,8 @@
+scenario: domains-add/invalid-name
+
+--- stdout
+
+--- stderr
+✖ An error has occurred.
+
+--- end

@@ -1,0 +1,16 @@
+scenario: deploy/no-id-logged-out
+harness: spawned
+argv: scripts deploy dist/index.js
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 

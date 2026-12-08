@@ -1,0 +1,19 @@
+scenario: env-remove/picker-then-remove
+
+--- stdout
+
+
+--- stderr
+- Fetching Edge Scripts...
+- Fetching environment variables...
+- Removing "GREETING"...
+✓ Removed variable "GREETING".
+
+--- prompts
+select: Select a script:
+  - alpha-standalone (1001)
+  - beta-middleware (1002)
+  - gamma-bare (1003)
+confirm: Remove variable "GREETING"? (initial: false)
+confirm: Link this directory to alpha-standalone? (initial: false)
+--- end

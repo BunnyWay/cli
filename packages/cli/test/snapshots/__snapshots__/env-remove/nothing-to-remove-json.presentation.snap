@@ -1,0 +1,10 @@
+scenario: env-remove/nothing-to-remove-json
+
+--- stdout
+{
+  "Removed": false
+}
+
+--- stderr
+
+--- end

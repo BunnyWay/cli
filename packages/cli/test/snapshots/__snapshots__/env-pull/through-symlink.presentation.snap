@@ -1,0 +1,8 @@
+scenario: env-pull/through-symlink
+
+--- stdout
+
+--- stderr
+✖ Refusing to write <SANDBOX>/work/.bunny/.env: it leads outside the project.
+
+--- end

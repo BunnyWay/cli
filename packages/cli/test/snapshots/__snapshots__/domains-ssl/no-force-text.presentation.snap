@@ -1,0 +1,9 @@
+scenario: domains-ssl/no-force-text
+
+--- stdout
+  Live at: https://plain.example.org
+
+--- stderr
+✓ SSL certificate issued for plain.example.org.
+
+--- end

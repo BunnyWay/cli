@@ -1,0 +1,9 @@
+scenario: outside/error-validation
+
+--- stdout
+
+--- stderr
+✖ The request is invalid.
+  page: must be positive
+
+--- end

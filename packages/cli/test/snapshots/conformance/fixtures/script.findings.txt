@@ -1,0 +1,149 @@
+Session: script, 52 exchanges.
+Derived facts only. No value from the account is in this file.
+
+What each request got:
+  script/create: 201, application/json; charset=utf-8, JSON object with 17 keys
+  scripts/list: 200, application/json; charset=utf-8, JSON object with 4 keys
+  scripts/list/rejected-key: 401, application/json; charset=utf-8, JSON object with 3 keys
+  script/get: 200, application/json; charset=utf-8, JSON object with 17 keys
+  script/get/missing: 404, application/json; charset=utf-8, JSON object with 3 keys
+  secrets/list/empty: 200, application/json; charset=utf-8, JSON object with 1 keys
+  releases/list/empty: 200, application/json; charset=utf-8, JSON object with 4 keys
+  publish/nothing-uploaded: 204, no content type, empty body
+  code/upload: 204, no content type, empty body
+  releases/list/before-publish: 200, application/json; charset=utf-8, JSON object with 4 keys
+  publish: 204, no content type, empty body
+  publish/nothing-changed: 204, no content type, empty body
+  code/upload/revision-2: 204, no content type, empty body
+  publish/revision-2: 204, no content type, empty body
+  code/upload/revision-3: 204, no content type, empty body
+  publish/revision-3: 204, no content type, empty body
+  releases/list: 200, application/json; charset=utf-8, JSON object with 4 keys
+  releases/list/paged: 200, application/json; charset=utf-8, JSON object with 4 keys
+  releases/list/page-of-one: 200, application/json; charset=utf-8, JSON object with 4 keys
+  releases/list/second-page: 200, application/json; charset=utf-8, JSON object with 4 keys
+  releases/list/past-the-end: 200, application/json; charset=utf-8, JSON object with 4 keys
+  publish/by-uuid: 204, no content type, empty body
+  releases/list/after-rollback: 200, application/json; charset=utf-8, JSON object with 4 keys
+  publish/by-uuid/unknown: 400, no content type, empty body
+  script/get/after-publish: 200, application/json; charset=utf-8, JSON object with 17 keys
+  stats/no-dates: 200, application/json; charset=utf-8, JSON object with 7 keys
+  stats/date-only: 200, application/json; charset=utf-8, JSON object with 7 keys
+  stats/date-only/hourly: 200, application/json; charset=utf-8, JSON object with 7 keys
+  stats/iso: 200, application/json; charset=utf-8, JSON object with 7 keys
+  stats/iso/hourly: 200, application/json; charset=utf-8, JSON object with 7 keys
+  stats/iso-from/date-only-to: 200, application/json; charset=utf-8, JSON object with 7 keys
+  stats/date-only-from: 200, application/json; charset=utf-8, JSON object with 7 keys
+  variable/upsert/create: 200, application/json; charset=utf-8, JSON object with 4 keys
+  variable/upsert/update: 204, no content type, empty body
+  variable/upsert/mixed-case: 200, application/json; charset=utf-8, JSON object with 4 keys
+  script/get/with-variables: 200, application/json; charset=utf-8, JSON object with 17 keys
+  variable/upsert/case-variant: 200, application/json; charset=utf-8, JSON object with 4 keys
+  script/get/after-case-variant: 200, application/json; charset=utf-8, JSON object with 17 keys
+  secret/upsert/create: 200, application/json; charset=utf-8, JSON object with 3 keys
+  secret/upsert/update: 204, no content type, empty body
+  secrets/list: 200, application/json; charset=utf-8, JSON object with 1 keys
+  secret/upsert/name-held-by-variable: 200, application/json; charset=utf-8, JSON object with 3 keys
+  variable/upsert/name-held-by-secret: 200, application/json; charset=utf-8, JSON object with 4 keys
+  script/get/after-conflicts: 200, application/json; charset=utf-8, JSON object with 17 keys
+  secrets/list/after-conflicts: 200, application/json; charset=utf-8, JSON object with 1 keys
+  variable/delete: 204, no content type, empty body
+  variable/delete/again: 404, application/json; charset=utf-8, JSON object with 3 keys
+  secret/delete: 204, no content type, empty body
+  secret/delete/again: 404, application/json; charset=utf-8, JSON object with 3 keys
+  script/delete: 204, no content type, empty body
+  script/get/after-delete: 404, application/json; charset=utf-8, JSON object with 3 keys
+  script/delete/again: 404, application/json; charset=utf-8, JSON object with 3 keys
+
+Date formats, by route and field:
+  GET /compute/script Items[].LastModified: zone-less, 0 fractional digits
+  GET /compute/script/{id} LastModified: zone-less, 0 fractional digits
+  GET /compute/script/{id}/releases Items[].DatePublished: zone-less, 0 fractional digits
+  GET /compute/script/{id}/releases Items[].DateReleased: zone-less, 0 fractional digits
+  GET /compute/script/{id}/secrets Secrets[].LastModified: zone-less, 0 fractional digits
+  GET /compute/script/{id}/statistics RequestsServedChart{key}: zoned with Z, 0 fractional digits
+  GET /compute/script/{id}/statistics TotalCpuTimeChart{key}: zoned with Z, 0 fractional digits
+  POST /compute/script LastModified: zoned with Z, 7 fractional digits
+  PUT /compute/script/{id}/secrets LastModified: zone-less, 7 fractional digits
+
+Enum values seen, by route and field:
+  GET /compute/script Items[].ScriptType: 1 | 2
+  GET /compute/script/{id} ScriptType: 1
+  GET /compute/script/{id}/releases Items[].Status: 0 | 1
+  POST /compute/script ScriptType: 1
+
+Fields seen null:
+  GET /compute/script Field
+  GET /compute/script Items[].DefaultHostname
+  GET /compute/script Items[].DeploymentKey
+  GET /compute/script Items[].Integration
+  GET /compute/script Items[].IntegrationId
+  GET /compute/script Items[].RepositoryId
+  GET /compute/script Items[].SystemHostname
+  GET /compute/script/{id} DefaultHostname
+  GET /compute/script/{id} Integration
+  GET /compute/script/{id} IntegrationId
+  GET /compute/script/{id} RepositoryId
+  GET /compute/script/{id} SystemHostname
+  GET /compute/script/{id}/releases Items[].CommitSha
+  GET /compute/script/{id}/releases Items[].Note
+  POST /compute/script DefaultHostname
+  POST /compute/script Integration
+  POST /compute/script IntegrationId
+  POST /compute/script RepositoryId
+  POST /compute/script SystemHostname
+
+Numbers seen with a fraction:
+  GET /compute/script Items[].MonthlyCost
+
+Error text:
+  script/delete/again ErrorKey: replaced (not a plain code, or something the session sent)
+  script/delete/again Field: replaced (not a plain code, or something the session sent)
+  script/delete/again Message: kept
+  script/get/after-delete ErrorKey: replaced (not a plain code, or something the session sent)
+  script/get/after-delete Field: replaced (not a plain code, or something the session sent)
+  script/get/after-delete Message: kept
+  script/get/missing ErrorKey: replaced (not a plain code, or something the session sent)
+  script/get/missing Field: replaced (not a plain code, or something the session sent)
+  script/get/missing Message: kept
+  scripts/list/rejected-key ErrorKey: replaced (not a plain code, or something the session sent)
+  scripts/list/rejected-key Message: kept
+  secret/delete/again ErrorKey: replaced (not a plain code, or something the session sent)
+  secret/delete/again Field: replaced (not a plain code, or something the session sent)
+  secret/delete/again Message: kept
+  variable/delete/again ErrorKey: replaced (not a plain code, or something the session sent)
+  variable/delete/again Field: replaced (not a plain code, or something the session sent)
+  variable/delete/again Message: kept
+
+Keys the spec does not name, replaced by key-N (read them in the raw capture):
+  (none)
+
+What the session set out to settle:
+  releases, no page asked: 5 items, TotalItems 5, HasMoreItems false
+  releases default page size: not reached by this session (the spec says 1000)
+  releases order by Id: neither ascending nor descending
+  releases order by DateReleased: neither ascending nor descending
+  a release is listed after the first upload and before the publish that follows it: yes
+  DatePublished forms seen on releases: zone-less, 0 fractional digits
+  releases/list/page-of-one: 5 items, CurrentPage 1, HasMoreItems false
+  releases/list/second-page: 4 items, CurrentPage 2, HasMoreItems false
+  releases/list/past-the-end: 0 items, CurrentPage 99, HasMoreItems false
+  stats/no-dates: RequestsServedChart 32 buckets, AverageCpuTimeChart 0 buckets, TotalCpuTimeChart 32 buckets
+  stats/date-only: RequestsServedChart 7 buckets, AverageCpuTimeChart 0 buckets, TotalCpuTimeChart 7 buckets
+  stats/date-only: last bucket is the dateTo day: yes
+  stats/date-only/hourly: RequestsServedChart 168 buckets, AverageCpuTimeChart 0 buckets, TotalCpuTimeChart 168 buckets
+  stats/date-only/hourly: last bucket is the dateTo day: yes
+  stats/iso: RequestsServedChart 7 buckets, AverageCpuTimeChart 0 buckets, TotalCpuTimeChart 7 buckets
+  stats/iso: last bucket is the dateTo day: yes
+  stats/iso/hourly: RequestsServedChart 168 buckets, AverageCpuTimeChart 0 buckets, TotalCpuTimeChart 168 buckets
+  stats/iso/hourly: last bucket is the dateTo day: yes
+  stats/iso-from/date-only-to: RequestsServedChart 7 buckets, AverageCpuTimeChart 0 buckets, TotalCpuTimeChart 7 buckets
+  stats/iso-from/date-only-to: last bucket is the dateTo day: yes
+  stats/date-only-from: RequestsServedChart 7 buckets, AverageCpuTimeChart 0 buckets, TotalCpuTimeChart 7 buckets
+  stats/iso returns the same buckets as stats/date-only: yes
+  stats/iso/hourly returns the same buckets as stats/date-only/hourly: yes
+  stats/iso-from/date-only-to returns the same buckets as stats/date-only: yes
+  mixed-case variable name, as stored: as sent
+  same variable name in another case: 2 variables hold the name afterwards
+  after setting a secret under the variable's name: a variable holds it yes, a secret holds it yes
+  after setting a variable under the secret's name: a variable holds it yes, a secret holds it yes

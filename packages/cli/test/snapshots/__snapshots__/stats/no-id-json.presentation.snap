@@ -1,0 +1,8 @@
+scenario: stats/no-id-json
+
+--- stdout
+{"error":"No script ID provided and no linked script found.","hint":"Run `bunny scripts link` or pass an ID explicitly."}
+
+--- stderr
+
+--- end

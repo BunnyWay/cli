@@ -1,0 +1,13 @@
+target: create/domain-fails-json
+document: create
+origin: written by hand from plan 4.2, before any code
+
+{
+  "Id": 9001,
+  "Name": "my-script",
+  "Type": "standalone",
+  "Hostname": "https://my-script-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": null,
+  "CustomDomainError": "The hostname is already registered."
+}

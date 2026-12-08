@@ -1,0 +1,9 @@
+scenario: domains-list/no-id
+
+--- stdout
+
+--- stderr
+✖ No script ID provided and no linked script found.
+Run `bunny scripts link` or pass an ID explicitly.
+
+--- end

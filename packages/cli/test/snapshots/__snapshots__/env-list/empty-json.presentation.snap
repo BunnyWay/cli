@@ -1,0 +1,8 @@
+scenario: env-list/empty-json
+
+--- stdout
+[]
+
+--- stderr
+
+--- end

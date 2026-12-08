@@ -1,0 +1,11 @@
+scenario: domains-add/ssl
+
+--- stdout
+
+  Live at: https://new.example.net
+
+--- stderr
+✓ Added new.example.net to pull zone 2001.
+✓ SSL certificate issued for new.example.net and HTTPS forced.
+
+--- end

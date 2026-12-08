@@ -1,0 +1,30 @@
+scenario: env-set/from-file-picked
+harness: in-process
+argv: scripts env set --from-file .env --id 1003
+declared changes: (none)
+terminal: yes
+answers: [[{"key":"new_plain","value":"one"},{"key":"DB_PASSWORD","value":"fake-db-password-value"}],["DB_PASSWORD"]]
+prompts opened, in order:
+  multiselect: Variables to push (space to toggle):
+  multiselect: Which are secrets? (stored encrypted, never readable again)
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"one","Name":"NEW_PLAIN"}
+  PUT /compute/script/1003/secrets
+    body: {"Name":"DB_PASSWORD","Secret":"fake-db-password-value"}
+reads, as a set:
+  GET /compute/script/1003
+  GET /compute/script/1003/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .env 644
+      | GREETING=bonjour
+      | new_plain=one
+      | DB_PASSWORD=fake-db-password-value
+      | 

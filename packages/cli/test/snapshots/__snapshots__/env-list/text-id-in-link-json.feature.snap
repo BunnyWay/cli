@@ -1,0 +1,46 @@
+scenario: env-list/text-id-in-link-json
+harness: spawned
+argv: scripts env list --output json
+declared changes: D29
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {"id":"1001"}
+      | 
+json document, keys sorted:
+  [
+    {
+      "Id": 4101,
+      "Name": "API_TOKEN",
+      "Secret": true,
+      "Value": ""
+    },
+    {
+      "Id": 4001,
+      "Name": "GREETING",
+      "Secret": false,
+      "Value": "hello"
+    },
+    {
+      "Id": 4002,
+      "Name": "Mixed_Case",
+      "Secret": false,
+      "Value": ""
+    },
+    {
+      "Id": 4003,
+      "Name": "REGION",
+      "Secret": false,
+      "Value": ""
+    }
+  ]

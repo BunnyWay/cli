@@ -1,0 +1,8 @@
+scenario: deployments-publish/past-the-page-cap
+
+--- stdout
+{"error":"Release 3004 was not found among the first 50000 deployments of script 1001, and the API says there are more.","hint":"Check the release ID with `bunny scripts deployments list --limit <n>`."}
+
+--- stderr
+
+--- end

@@ -1,0 +1,8 @@
+scenario: domains-list/zone-not-found-json
+
+--- stdout
+{"error":"Pull zone 2001 not found.","status":404,"field":"PullZone"}
+
+--- stderr
+
+--- end

@@ -1,0 +1,8 @@
+scenario: env-remove/variable-force
+
+--- stdout
+
+--- stderr
+✓ Removed variable "GREETING".
+
+--- end

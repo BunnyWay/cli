@@ -1,0 +1,20 @@
+target: show/dns-script-json
+document: show
+origin: written by hand from plan 4.2, before any code
+
+{
+  "Id": 1004,
+  "Name": "delta-dns",
+  "Type": "dns",
+  "LastModified": "2025-11-11T11:11:11.000Z",
+  "DefaultHostname": null,
+  "SystemHostname": null,
+  "CurrentReleaseId": null,
+  "PullZones": [],
+  "Integration": null,
+  "MonthlyRequests": 1,
+  "MonthlyCpuTimeMs": 2,
+  "MonthlyCost": 0.01,
+  "Variables": [],
+  "Hostnames": []
+}

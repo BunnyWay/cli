@@ -1,0 +1,9 @@
+scenario: create/domain-twice
+
+--- stdout
+
+--- stderr
+✖ --domain was given more than once.
+Pass it once.
+
+--- end

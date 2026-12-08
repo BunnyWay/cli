@@ -1,0 +1,25 @@
+scenario: outside/help-skills
+
+--- stdout
+bunny skills
+
+Install agent skills for AI coding tools.
+
+Commands:
+  bunny skills install  Install the bunny agent skill so AI coding tools know
+                        how to use the CLI.               [aliases: add, update]
+  bunny skills remove   Remove the bunny agent skill.   [aliases: rm, uninstall]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

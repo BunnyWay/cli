@@ -1,0 +1,29 @@
+scenario: env-pull/existing-declined
+harness: in-process
+argv: scripts env pull
+declared changes: (none)
+terminal: yes
+answers: [false]
+prompts opened, in order:
+  confirm: File <SANDBOX>/work/.bunny/.env already exists. Overwrite?
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/.env 600
+      | OLD=1
+      | 
+  .bunny/script.json 600
+      | {
+      |   "id": 1001,
+      |   "name": "alpha-standalone",
+      |   "scriptType": 1
+      | }
+      | 

@@ -1,0 +1,18 @@
+scenario: show/dns-script
+
+--- stdout
+ Key                Value             
+ ID                 1004              
+ Name               delta-dns         
+ Type               DNS               
+ Default Hostname                     
+ System Hostname                      
+ Current Release    —                 
+ Last Modified      Nov 11, 2025 03:11
+ Monthly Requests   1                 
+ Monthly CPU Time   2ms               
+ Monthly Cost       $0.01             
+
+--- stderr
+
+--- end

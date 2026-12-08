@@ -1,0 +1,11 @@
+scenario: link/by-id-json
+
+--- stdout
+{
+  "Id": 1001,
+  "Name": "alpha-standalone"
+}
+
+--- stderr
+
+--- end

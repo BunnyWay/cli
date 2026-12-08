@@ -1,0 +1,16 @@
+scenario: domains-add/terminal-ssl-issued
+
+--- stdout
+
+  Live at: https://new.example.net
+
+--- stderr
+- Fetching Edge Script...
+- Adding new.example.net...
+- Requesting free SSL certificate...
+✓ Added new.example.net to pull zone 2001.
+✓ SSL certificate issued for new.example.net and HTTPS forced.
+- Verifying HTTPS...
+
+--- prompts
+--- end

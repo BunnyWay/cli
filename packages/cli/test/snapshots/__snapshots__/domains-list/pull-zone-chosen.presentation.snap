@@ -1,0 +1,29 @@
+scenario: domains-list/pull-zone-chosen
+
+--- stdout
+[
+  {
+    "Id": 7003,
+    "Hostname": "beta-zone-b.b-cdn.test",
+    "System": true,
+    "Managed": false,
+    "Ssl": true,
+    "ForceSSL": false,
+    "CertificateProvisionType": "managed",
+    "CertificateKeyType": "ecdsa"
+  },
+  {
+    "Id": 6102,
+    "Hostname": "custom.example.net",
+    "System": false,
+    "Managed": false,
+    "Ssl": true,
+    "ForceSSL": true,
+    "CertificateProvisionType": "custom",
+    "CertificateKeyType": "rsa"
+  }
+]
+
+--- stderr
+
+--- end

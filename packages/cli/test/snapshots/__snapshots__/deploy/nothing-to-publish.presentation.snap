@@ -1,0 +1,9 @@
+scenario: deploy/nothing-to-publish
+
+--- stdout
+
+--- stderr
+✓ Code uploaded.
+✖ Nothing to publish
+
+--- end

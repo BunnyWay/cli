@@ -1,0 +1,14 @@
+scenario: domains-add/listing-lacks-name-ssl
+
+--- stdout
+
+Point your DNS at bunny.net to activate it:
+
+
+--- stderr
+✓ Added new.example.net to pull zone 2001.
+  CNAME  new.example.net  →  alpha-zone.b-cdn.test
+✖ Couldn't issue a certificate for new.example.net yet: "new.example.net" is not on pull zone 2001.
+This is normal until DNS propagates. Once it's live, run: bunny scripts domains ssl new.example.net 1001
+
+--- end

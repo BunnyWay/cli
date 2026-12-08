@@ -1,0 +1,18 @@
+scenario: env-pull/picker-empty-then-link
+
+--- stdout
+
+
+--- stderr
+- Fetching Edge Scripts...
+ℹ No environment variables found.
+⚠ Secrets are not included — their values cannot be read from the API.
+✓ Linked to gamma-bare (1003).
+
+--- prompts
+select: Select a script:
+  - alpha-standalone (1001)
+  - beta-middleware (1002)
+  - gamma-bare (1003)
+confirm: Link this directory to gamma-bare? (initial: false)
+--- end

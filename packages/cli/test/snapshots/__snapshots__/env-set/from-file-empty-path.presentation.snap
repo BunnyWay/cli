@@ -1,0 +1,16 @@
+scenario: env-set/from-file-empty-path
+
+--- stdout
+
+--- stderr
+- Fetching Edge Script...
+ℹ Reading <SANDBOX>/work/.env (1 variables).
+- Pushing variables...
+✓ Variable "FRESH" created.
+
+--- prompts
+multiselect: Variables to push (space to toggle):
+  - [x] FRESH
+multiselect: Which are secrets? (stored encrypted, never readable again)
+  - FRESH
+--- end

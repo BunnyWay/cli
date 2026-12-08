@@ -1,0 +1,21 @@
+scenario: env-push/zero-id
+harness: spawned
+argv: scripts env push --all --id 0 --output json
+declared changes: D17
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  .env 644
+      | FRESH=1
+      | 
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "hint": "<wording>"
+  }

@@ -1,0 +1,11 @@
+target: init/middleware-template
+document: init
+origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
+
+{
+  "DependenciesInstalled": true,
+  "Directory": "mw",
+  "GithubActions": false,
+  "Template": "Simple Middleware",
+  "Type": "middleware"
+}

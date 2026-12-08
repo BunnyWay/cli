@@ -1,0 +1,9 @@
+scenario: delete/no-force-no-terminal
+
+--- stdout
+
+--- stderr
+✖ Deleting "gamma-bare" needs a confirmation prompt.
+Re-run with --force to delete non-interactively.
+
+--- end

@@ -1,0 +1,8 @@
+scenario: link/dns-script
+
+--- stdout
+
+--- stderr
+✓ Linked to delta-dns (1004).
+
+--- end

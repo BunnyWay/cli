@@ -1,0 +1,9 @@
+scenario: env-push/no-file
+
+--- stdout
+
+--- stderr
+✖ No .env file found.
+Pass a path explicitly, e.g. `bunny scripts env push .env.production`.
+
+--- end

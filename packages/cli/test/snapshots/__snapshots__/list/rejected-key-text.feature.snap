@@ -1,0 +1,15 @@
+scenario: list/rejected-key-text
+harness: spawned
+argv: scripts list --api-key not-a-known-key
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script?includeLinkedPullzones=true&type=1&type=2
+credentials seen by the API:
+  an unknown key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

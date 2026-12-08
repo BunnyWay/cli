@@ -1,0 +1,11 @@
+scenario: domains-add/no-system-hostname
+
+--- stdout
+
+Then enable HTTPS once DNS is live:
+
+--- stderr
+✓ Added new.example.net to pull zone 2001.
+  bunny scripts domains ssl new.example.net 1001
+
+--- end

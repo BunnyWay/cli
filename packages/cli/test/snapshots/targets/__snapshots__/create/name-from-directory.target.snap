@@ -1,0 +1,12 @@
+target: create/name-from-directory
+document: create
+origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
+
+{
+  "CustomDomain": null,
+  "Hostname": "https://dir-named-script-zone.bunny-run.test",
+  "Id": 9001,
+  "Linked": true,
+  "Name": "dir-named-script",
+  "Type": "standalone"
+}

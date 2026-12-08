@@ -1,0 +1,22 @@
+scenario: deploy/no-pull-zone
+harness: spawned
+argv: scripts deploy dist/index.js 1003
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  POST /compute/script/1003/code
+    body: {"Code":"export default { fetch() {} };\n"}
+  POST /compute/script/1003/publish
+    body: {}
+reads, as a set:
+  GET /compute/script/1003
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 

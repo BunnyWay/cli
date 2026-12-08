@@ -1,0 +1,14 @@
+scenario: init/deploy-answer-unread
+
+--- stdout
+
+
+--- stderr
+✓ Created project from "Empty" template.
+✓ Initialized git repository.
+⚠ Could not confirm the script on bunny.net: bunny.net answered the creation of "my-script" with success, in a form this version of the CLI cannot read: the script may exist.
+  Run `bunny scripts list` before creating it again: a second script of that name may be made.
+✓ Project created in my-script
+  cd my-script
+
+--- end

@@ -1,0 +1,37 @@
+scenario: env-push/keys-differ-by-case
+harness: spawned
+argv: scripts env push --all --id 1003 --output json
+declared changes: D29
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"one","Name":"FRESH"}
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"two","Name":"FRESH"}
+reads, as a set:
+  GET /compute/script/1003
+  GET /compute/script/1003/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .env 644
+      | fresh=one
+      | FRESH=two
+      | 
+json document, keys sorted:
+  [
+    {
+      "Action": "created",
+      "Name": "FRESH",
+      "Secret": false
+    },
+    {
+      "Action": "created",
+      "Name": "FRESH",
+      "Secret": false
+    }
+  ]

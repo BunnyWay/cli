@@ -1,0 +1,43 @@
+scenario: help/scripts-init
+
+--- stdout
+bunny scripts init
+
+Create a new Edge Script project.
+
+Options:
+      --name                   Project directory name                   [string]
+      --type                   Script type
+                                  [string] [choices: "standalone", "middleware"]
+      --template               Template name                            [string]
+      --template-repo, --repo  Git repository URL or GitHub owner/repo shorthand
+                               to use as template                       [string]
+      --deploy                 Deploy after creation                   [boolean]
+      --github-actions         Keep the template's GitHub Actions workflow for
+                               CI deploys (use --no-github-actions to remove it)
+                                                                       [boolean]
+      --skip-git               Skip git initialization                 [boolean]
+      --skip-install           Skip dependency installation            [boolean]
+      --install                Install the template's dependencies without
+                               asking, which runs its install scripts (use
+                               --no-install to skip, as --skip-install)[boolean]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+Examples:
+  bunny scripts init                        Interactive wizard
+  bunny scripts init --name my-script       Non-interactive
+  --type standalone --template Empty
+  --no-github-actions
+
+--- stderr
+
+--- end

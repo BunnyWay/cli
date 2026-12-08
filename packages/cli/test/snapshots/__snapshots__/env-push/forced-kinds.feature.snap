@@ -1,0 +1,54 @@
+scenario: env-push/forced-kinds
+harness: spawned
+argv: scripts env push --all --secrets new_plain,QUOTED --plain DB_PASSWORD --id 1003 --output json
+declared changes: D29
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"bonjour","Name":"GREETING"}
+  PUT /compute/script/1003/secrets
+    body: {"Name":"NEW_PLAIN","Secret":"one"}
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"fake-db-password-value","Name":"DB_PASSWORD"}
+  PUT /compute/script/1003/secrets
+    body: {"Name":"QUOTED","Secret":"two words"}
+reads, as a set:
+  GET /compute/script/1003
+  GET /compute/script/1003/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .env 644
+      | # a comment
+      | GREETING=bonjour
+      | new_plain=one
+      | DB_PASSWORD=fake-db-password-value
+      | QUOTED="two words"
+      | 
+json document, keys sorted:
+  [
+    {
+      "Action": "created",
+      "Name": "GREETING",
+      "Secret": false
+    },
+    {
+      "Action": "created",
+      "Name": "NEW_PLAIN",
+      "Secret": true
+    },
+    {
+      "Action": "created",
+      "Name": "DB_PASSWORD",
+      "Secret": false
+    },
+    {
+      "Action": "created",
+      "Name": "QUOTED",
+      "Secret": true
+    }
+  ]

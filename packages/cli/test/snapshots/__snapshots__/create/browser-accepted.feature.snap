@@ -1,0 +1,29 @@
+scenario: create/browser-accepted
+harness: in-process
+argv: scripts create my-script --type standalone
+declared changes: D12, D20
+terminal: yes
+answers: ["",true]
+prompts opened, in order:
+  text: Custom domain (leave blank to skip):
+  confirm: Open script in browser?
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":1}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started:
+  <browser opener> https://my-script-zone.bunny-run.test | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=absent
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 9001,
+      |   "name": "my-script",
+      |   "scriptType": 1
+      | }
+      | 

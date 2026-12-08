@@ -1,27 +1,36 @@
+import { Effect } from "effect";
 import { DOCS_BASE_URL } from "@/commands/docs.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { openBrowser } from "@/core/ui.ts";
+import { Browser } from "@/core/effect/browser.ts";
+import { Output } from "@/core/effect/output.ts";
+import { scripts } from "./family.ts";
 
 const COMMAND = "docs";
 const DESCRIPTION = "Open Edge Scripts documentation in the browser.";
 const URL = `${DOCS_BASE_URL}/scripting`;
 
 /**
- * Open the Edge Scripts documentation in the default browser.
+ * Open the Edge Scripts documentation in the default browser. It needs no
+ * login. Under `--output json` the browser is opened all the same, and the
+ * document names the page.
  *
  * @example
  * ```bash
  * bunny scripts docs
  * ```
  */
-export const scriptsDocsCommand = defineCommand({
+export const scriptsDocsCommand = scripts.flow()({
   command: COMMAND,
   describe: DESCRIPTION,
   examples: [["$0 scripts docs", "Open Edge Scripts documentation"]],
 
-  handler: async () => {
-    logger.info(`Opening ${URL}`);
-    openBrowser(URL);
-  },
+  run: () =>
+    Effect.gen(function* () {
+      const output = yield* Output;
+      yield* output.info(`Opening ${URL}`);
+      yield* Effect.flatMap(Browser, (browser) => browser.open(URL));
+      return { url: URL };
+    }),
+
+  json: (opened) => opened,
+  errors: {},
 });

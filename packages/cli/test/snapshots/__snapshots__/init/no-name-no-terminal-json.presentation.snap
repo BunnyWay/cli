@@ -1,0 +1,8 @@
+scenario: init/no-name-no-terminal-json
+
+--- stdout
+{"error":"Directory name is required.","hint":"Pass --name <directory>."}
+
+--- stderr
+
+--- end

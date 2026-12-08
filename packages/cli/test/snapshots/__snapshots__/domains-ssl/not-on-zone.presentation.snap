@@ -1,0 +1,9 @@
+scenario: domains-ssl/not-on-zone
+
+--- stdout
+
+--- stderr
+✖ "elsewhere.example.net" is not on pull zone 2001.
+Add it first, then request a certificate.
+
+--- end

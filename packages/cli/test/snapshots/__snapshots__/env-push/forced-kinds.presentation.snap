@@ -1,0 +1,29 @@
+scenario: env-push/forced-kinds
+
+--- stdout
+[
+  {
+    "Name": "GREETING",
+    "Secret": false,
+    "Action": "created"
+  },
+  {
+    "Name": "NEW_PLAIN",
+    "Secret": true,
+    "Action": "created"
+  },
+  {
+    "Name": "DB_PASSWORD",
+    "Secret": false,
+    "Action": "created"
+  },
+  {
+    "Name": "QUOTED",
+    "Secret": true,
+    "Action": "created"
+  }
+]
+
+--- stderr
+
+--- end

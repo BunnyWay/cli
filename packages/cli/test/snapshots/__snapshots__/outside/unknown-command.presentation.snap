@@ -1,0 +1,10 @@
+scenario: outside/unknown-command
+
+--- stdout
+
+--- stderr
+✖ Unknown arguments: scirpts, list
+Did you mean scripts?
+Run `bunny --help` for usage.
+
+--- end

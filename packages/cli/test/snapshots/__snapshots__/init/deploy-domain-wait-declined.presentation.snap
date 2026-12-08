@@ -1,0 +1,30 @@
+scenario: init/deploy-domain-wait-declined
+
+--- stdout
+
+Point your DNS at bunny.net to activate it:
+
+Then enable HTTPS once DNS is live:
+
+
+
+--- stderr
+- Cloning template "Empty"...
+✓ Created project from "Empty" template.
+✓ Initialized git repository.
+- Creating script "my-script"...
+✓ Created script "my-script" (ID: 9001).
+- Adding shop.example.net...
+✓ Added shop.example.net to pull zone 9002.
+- Checking nameservers...
+  CNAME  shop.example.net  ->  my-script-zone.b-cdn.test
+  bunny scripts domains ssl shop.example.net --id 9001
+  Make changes locally, then run `bunny scripts deploy <file>` to publish.
+✓ Project created in my-script
+  cd my-script
+
+--- prompts
+text: Custom domain (leave blank to skip):
+confirm: Wait for DNS and enable HTTPS now? (initial: true)
+confirm: Open script in browser? (initial: false)
+--- end

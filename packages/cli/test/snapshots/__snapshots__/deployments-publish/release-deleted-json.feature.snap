@@ -1,0 +1,21 @@
+scenario: deployments-publish/release-deleted-json
+harness: spawned
+argv: scripts deployments publish 3002 1001 --force --output json
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/releases?page=1&perPage=1000
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "hint": "<wording>"
+  }

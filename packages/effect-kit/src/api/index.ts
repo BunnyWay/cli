@@ -1,0 +1,35 @@
+export type { ApiAccess } from "./access.ts";
+export { apiClient, type ClientFactory } from "./client.ts";
+export {
+  describeCause,
+  describeCauseWithStack,
+  describeKnownCause,
+  type FieldProblem,
+  fieldProblems,
+} from "./describe.ts";
+export { doneOnAnySuccess, undeclaredSuccessBody } from "./done.ts";
+export {
+  ApiDrift,
+  type ApiFailure,
+  ApiGarbled,
+  ApiInputRejected,
+  ApiRejected,
+  ApiUnreachable,
+  type ApiValidationError,
+  type CredentialFailure,
+  NotLoggedIn,
+  ProfileNotFound,
+  type RemoteFailure,
+} from "./failures.ts";
+export {
+  type ClientFailure,
+  readAnswer,
+  toApiFailure,
+  withApiFailures,
+} from "./mapper.ts";
+export { redactBody, redactText, withheldNames } from "./redact.ts";
+export {
+  type BunnyHttpClientOptions,
+  bunnyHttpClient,
+  type TraceEvent,
+} from "./transport.ts";

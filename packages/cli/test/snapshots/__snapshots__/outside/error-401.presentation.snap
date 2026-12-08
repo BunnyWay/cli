@@ -1,0 +1,9 @@
+scenario: outside/error-401
+
+--- stdout
+
+--- stderr
+✖ Unauthorized. Your API key was rejected.
+The key came from --api-key. Fix it, or drop the flag and run `bunny login`.
+
+--- end

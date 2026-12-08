@@ -1,0 +1,87 @@
+scenario: deploy/unreadable-zone-verbose
+
+--- stdout
+
+--- stderr
+[debug] API key loaded from BUNNYNET_API_KEY
+[debug] → POST <API>/compute/script/1001/code
+[debug] → Body: {
+  "Code": "[redacted]"
+}
+[debug] ← 204 No Content
+[debug] ← Body (no content-type): 
+✓ Code uploaded.
+[debug] → POST <API>/compute/script/1001/publish
+[debug] → Body: {}
+[debug] ← 204 No Content
+[debug] ← Body (no content-type): 
+✓ Deployment published.
+[debug] → GET <API>/compute/script/1001
+[debug] ← 200 OK
+[debug] ← Body: {
+  "Id": 1001,
+  "Name": "alpha-standalone",
+  "LastModified": "2026-03-04T05:06:07.891",
+  "ScriptType": 1,
+  "CurrentReleaseId": 3005,
+  "EdgeScriptVariables": [
+    {
+      "Id": 4001,
+      "Name": "GREETING",
+      "Required": true,
+      "DefaultValue": "hello"
+    },
+    {
+      "Id": 4002,
+      "Name": "Mixed_Case",
+      "Required": false,
+      "DefaultValue": ""
+    },
+    {
+      "Id": 4003,
+      "Name": "REGION",
+      "Required": false,
+      "DefaultValue": null
+    }
+  ],
+  "Deleted": false,
+  "LinkedPullZones": [
+    {
+      "Id": 2001,
+      "PullZoneName": "alpha-zone",
+      "DefaultHostname": "https://alpha-zone.b-cdn.test"
+    }
+  ],
+  "Integration": {
+    "IntegrationId": 5001,
+    "RepositorySettings": {
+      "Id": 5101,
+      "Name": "example-org/alpha-repo",
+      "Private": true,
+      "TemplateUrl": "https://github.example/example-org/template"
+    },
+    "DeployConfiguration": {
+      "Branch": "release",
+      "InstallCommand": "pnpm install --frozen-lockfile",
+      "BuildCommand": "pnpm run build",
+      "EntryFile": "dist/worker.js",
+      "CreateWorkflow": true
+    }
+  },
+  "DefaultHostname": "https://alpha-default.b-cdn.test",
+  "SystemHostname": "https://alpha-system.bunny.test",
+  "DeploymentKey": "[redacted]",
+  "RepositoryId": 5201,
+  "IntegrationId": 5001,
+  "MonthlyCost": 12.345,
+  "MonthlyRequestCount": 67890,
+  "MonthlyCpuTime": 4321
+}
+[debug] → GET <API>/pullzone/2001
+[debug] ← 500 Internal Server Error
+[debug] ← Body (no content-type): 
+⚠ Could not read the hostnames of pull zone 2001; they are left out.
+[debug] Failed to fetch hostnames for pull zone 2001: ApiRejected: Internal server error.
+ℹ Live at: https://alpha-zone.b-cdn.test
+
+--- end

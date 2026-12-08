@@ -1,0 +1,27 @@
+scenario: env-pull/existing-force
+harness: spawned
+argv: scripts env pull --force
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/.env 600
+      | GREETING=hello
+      | Mixed_Case=
+      | REGION=
+      | 
+  .bunny/script.json 600
+      | {
+      |   "id": 1001,
+      |   "name": "alpha-standalone",
+      |   "scriptType": 1
+      | }
+      | 

@@ -1,0 +1,13 @@
+scenario: domains-ssl/no-force-on-forcing-hostname
+
+--- stdout
+{
+  "Hostname": "shop.example.com",
+  "PullZoneId": 2001,
+  "Ssl": true,
+  "ForceSSL": false
+}
+
+--- stderr
+
+--- end

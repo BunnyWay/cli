@@ -1,0 +1,31 @@
+scenario: deployments-list/limit
+
+--- stdout
+[
+  {
+    "Id": 3004,
+    "Uuid": "release-uuid-3004",
+    "Status": "archived",
+    "Author": "Dana Draft",
+    "AuthorEmail": "dana@example.com",
+    "Note": "never published",
+    "CommitSha": "sha-3004",
+    "ReleasedAt": "2026-03-04T04:00:00.000Z",
+    "PublishedAt": null
+  },
+  {
+    "Id": 3003,
+    "Uuid": "release-uuid-3003",
+    "Status": "live",
+    "Author": "Lee Live",
+    "AuthorEmail": "lee@example.com",
+    "Note": "current",
+    "CommitSha": "sha-3003",
+    "ReleasedAt": "2026-03-03T23:30:00.000Z",
+    "PublishedAt": "2026-03-03T23:45:10.500Z"
+  }
+]
+
+--- stderr
+
+--- end

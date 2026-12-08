@@ -1,0 +1,11 @@
+scenario: env-push/all
+
+--- stdout
+
+--- stderr
+✓ Variable "GREETING" updated.
+✓ Variable "NEW_PLAIN" created.
+✓ Secret "DB_PASSWORD" created.
+✓ Variable "QUOTED" created.
+
+--- end

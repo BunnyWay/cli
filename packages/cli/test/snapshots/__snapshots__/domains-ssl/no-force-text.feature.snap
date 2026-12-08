@@ -1,0 +1,20 @@
+scenario: domains-ssl/no-force-text
+harness: spawned
+argv: scripts domains ssl plain.example.org 1001 --no-force-ssl
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  GET /pullzone/loadFreeCertificate?hostname=plain.example.org
+  POST /pullzone/2001/setForceSSL
+    body: {"ForceSSL":false,"Hostname":"plain.example.org"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused:
+  refuse fetch plain.example.org:443
+processes started: (none)
+files: (none)

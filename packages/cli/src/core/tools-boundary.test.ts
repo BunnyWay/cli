@@ -68,21 +68,7 @@ const PENDING_MIGRATION = new Set([
   "commands/dns/zone/stats.ts",
   "commands/sandbox/url/list.ts",
   "commands/sandbox/url/remove.ts",
-  "commands/scripts/create.ts",
-  "commands/scripts/delete.ts",
-  "commands/scripts/deploy.ts",
-  "commands/scripts/deployments/list.ts",
-  "commands/scripts/deployments/publish.ts",
-  "commands/scripts/env/list.ts",
-  "commands/scripts/env/pull.ts",
-  "commands/scripts/env/push.ts",
-  "commands/scripts/env/remove.ts",
-  "commands/scripts/env/set.ts",
   "commands/scripts/hostnames/index.ts",
-  "commands/scripts/link.ts",
-  "commands/scripts/list.ts",
-  "commands/scripts/show.ts",
-  "commands/scripts/stats.ts",
   "commands/sites/ci/init.ts",
   "commands/sites/create.ts",
   "commands/sites/delete.ts",
@@ -168,7 +154,7 @@ test("commands do not create API clients outside the tools layer", () => {
   const regressions = [...current].filter((f) => !PENDING_MIGRATION.has(f));
   expect(
     regressions,
-    "These command files create API clients directly. Move the API work into src/tools/ and call it via defineToolCommand or tool.invoke instead.",
+    "These command files create API clients directly. Move the API work into src/tools/ and call it via defineToolCommand or tool.invoke; or, in a family that has moved to Effect, into its package, behind effectCommands (see AGENTS.md).",
   ).toEqual([]);
 
   const migrated = [...PENDING_MIGRATION].filter((f) => !current.has(f));

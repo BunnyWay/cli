@@ -1,0 +1,8 @@
+scenario: deployments-publish/release-without-uuid
+
+--- stdout
+
+--- stderr
+✖ Release 3001 cannot be published.
+
+--- end

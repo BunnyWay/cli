@@ -1,0 +1,104 @@
+scenario: create/verbose-domain
+
+--- stdout
+{
+  "Id": 9001,
+  "Name": "my-script",
+  "Type": "standalone",
+  "Hostname": "https://my-script-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": {
+    "Hostname": "shop.example.net",
+    "CnameTarget": "my-script-zone.b-cdn.test"
+  }
+}
+
+--- stderr
+[debug] API key loaded from BUNNYNET_API_KEY
+[debug] → POST <API>/compute/script
+[debug] → Body: {
+  "Name": "my-script",
+  "ScriptType": 1,
+  "CreateLinkedPullZone": true
+}
+[debug] ← 201 Created
+[debug] ← Body: {
+  "Id": 9001,
+  "Name": "my-script",
+  "LastModified": "2026-03-05T12:00:00.1234567Z",
+  "ScriptType": 1,
+  "CurrentReleaseId": -1,
+  "EdgeScriptVariables": [],
+  "Deleted": false,
+  "LinkedPullZones": [
+    {
+      "Id": 9002,
+      "PullZoneName": "my-script-zone",
+      "DefaultHostname": "https://my-script-zone.bunny-run.test"
+    }
+  ],
+  "Integration": null,
+  "DefaultHostname": "https://my-script-zone.bunny-run.test",
+  "SystemHostname": "https://my-script-zone.b-cdn.test",
+  "DeploymentKey": "[redacted]",
+  "RepositoryId": null,
+  "IntegrationId": null,
+  "MonthlyCost": 0,
+  "MonthlyRequestCount": 0,
+  "MonthlyCpuTime": 0
+}
+[debug] → POST <API>/pullzone/9002/addHostname
+[debug] → Body: {
+  "Hostname": "shop.example.net"
+}
+[debug] ← 204 No Content
+[debug] ← Body (no content-type): 
+[debug] → GET <API>/pullzone/9002
+[debug] ← 200 OK
+[debug] ← Body: {
+  "Id": 9002,
+  "Name": "my-script-zone",
+  "OriginUrl": "https://my-script.origin.example.net",
+  "Enabled": true,
+  "EdgeScriptId": 9001,
+  "Hostnames": [
+    {
+      "ForceSSL": false,
+      "IsManagedHostname": true,
+      "HasCertificate": true,
+      "Certificate": null,
+      "CertificateKey": null,
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 3,
+      "Id": 9003,
+      "Value": "my-script-zone.b-cdn.test",
+      "IsSystemHostname": true
+    },
+    {
+      "ForceSSL": false,
+      "IsManagedHostname": true,
+      "HasCertificate": true,
+      "Certificate": null,
+      "CertificateKey": null,
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 3,
+      "Id": 9004,
+      "Value": "my-script-zone.bunny-run.test",
+      "IsSystemHostname": false
+    },
+    {
+      "Id": 9005,
+      "Value": "shop.example.net",
+      "ForceSSL": false,
+      "IsSystemHostname": false,
+      "IsManagedHostname": false,
+      "HasCertificate": false,
+      "Certificate": null,
+      "CertificateKey": null,
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 0
+    }
+  ]
+}
+
+--- end

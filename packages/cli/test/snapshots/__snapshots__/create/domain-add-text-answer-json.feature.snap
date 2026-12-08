@@ -1,0 +1,36 @@
+scenario: create/domain-add-text-answer-json
+harness: spawned
+argv: scripts create my-script --type standalone --domain shop.example.net --output json
+declared changes: D1, D16, D29
+
+exit: 1
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":1}
+  POST /pullzone/9002/addHostname
+    body: {"Hostname":"shop.example.net"}
+reads, as a set:
+  GET /pullzone/9002
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 9001,
+      |   "name": "my-script",
+      |   "scriptType": 1
+      | }
+      | 
+json document, keys sorted:
+  {
+    "CustomDomain": null,
+    "CustomDomainError": "The API answered pullZonePublicAddHostname with HTTP 200 in a form this version of the CLI does not expect.",
+    "Hostname": "https://my-script-zone.bunny-run.test",
+    "Id": 9001,
+    "Linked": true,
+    "Name": "my-script",
+    "Type": "standalone"
+  }

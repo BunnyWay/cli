@@ -1,0 +1,23 @@
+scenario: env-push/entries-cancelled
+harness: in-process
+argv: scripts env push --id 1003
+declared changes: D22
+terminal: yes
+answers: [{"cancelled":"<the prompt is cancelled>"}]
+prompts opened, in order:
+  multiselect: Variables to push (space to toggle):
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1003
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .env 644
+      | ONE=1
+      | TWO_TOKEN=fake-secret-value-for-tests
+      | 

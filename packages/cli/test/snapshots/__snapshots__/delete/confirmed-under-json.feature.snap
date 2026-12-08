@@ -1,0 +1,23 @@
+scenario: delete/confirmed-under-json
+harness: in-process
+argv: scripts delete 1003 --output json
+declared changes: D4
+terminal: yes
+answers: []
+prompts opened, in order: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1003
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "hint": "<wording>"
+  }

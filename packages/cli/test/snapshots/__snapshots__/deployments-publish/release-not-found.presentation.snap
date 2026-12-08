@@ -1,0 +1,9 @@
+scenario: deployments-publish/release-not-found
+
+--- stdout
+
+--- stderr
+✖ Release 4999 not found for script 1001.
+Run `bunny scripts deployments list` to see available releases.
+
+--- end

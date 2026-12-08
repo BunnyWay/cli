@@ -1,0 +1,8 @@
+scenario: deploy/missing-file-logged-out
+
+--- stdout
+
+--- stderr
+✖ File not found: dist/absent.js
+
+--- end

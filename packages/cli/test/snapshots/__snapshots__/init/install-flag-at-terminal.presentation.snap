@@ -1,0 +1,16 @@
+scenario: init/install-flag-at-terminal
+
+--- stdout
+
+
+--- stderr
+- Cloning template "Custom"...
+✓ Created project from "Custom" template.
+- Installing dependencies (bun)...
+✓ Dependencies installed.
+✓ Initialized git repository.
+✓ Project created in my-script
+  cd my-script
+
+--- prompts
+--- end

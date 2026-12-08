@@ -1,0 +1,8 @@
+scenario: domains-add/empty-domain-logged-out
+
+--- stdout
+
+--- stderr
+✖ A domain is required.
+
+--- end

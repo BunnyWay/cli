@@ -1,0 +1,24 @@
+scenario: help/scripts-list
+
+--- stdout
+bunny scripts list
+
+List all Edge Scripts.
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+Examples:
+  bunny scripts list                List all Edge Scripts
+  bunny scripts list --output json  JSON output
+
+--- stderr
+
+--- end

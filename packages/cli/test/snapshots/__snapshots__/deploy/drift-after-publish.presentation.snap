@@ -1,0 +1,11 @@
+scenario: deploy/drift-after-publish
+
+--- stdout
+
+--- stderr
+✓ Code uploaded.
+✓ Deployment published.
+✖ The API answered getEdgeScriptByIdEndpointGetEdgeScriptById with HTTP 200 in a form this version of the CLI does not expect.
+Check for a newer version of the CLI. --verbose names the fields that do not fit.
+
+--- end

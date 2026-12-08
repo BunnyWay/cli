@@ -1,0 +1,18 @@
+scenario: env-pull/empty-beside-existing
+harness: spawned
+argv: scripts env pull 1003
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1003
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/.env 644
+      | KEPT=by-hand
+      | 

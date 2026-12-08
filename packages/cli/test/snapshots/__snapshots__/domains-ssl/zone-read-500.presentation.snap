@@ -1,0 +1,8 @@
+scenario: domains-ssl/zone-read-500
+
+--- stdout
+
+--- stderr
+✖ Internal server error.
+
+--- end

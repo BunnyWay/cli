@@ -1,0 +1,29 @@
+scenario: domains-list/http01-zone-json
+
+--- stdout
+[
+  {
+    "Id": 7002,
+    "Hostname": "beta-zone-a.b-cdn.test",
+    "System": true,
+    "Managed": false,
+    "Ssl": true,
+    "ForceSSL": false,
+    "CertificateProvisionType": "managed",
+    "CertificateKeyType": "ecdsa"
+  },
+  {
+    "Id": 6101,
+    "Hostname": "http01.example.net",
+    "System": false,
+    "Managed": false,
+    "Ssl": true,
+    "ForceSSL": false,
+    "CertificateProvisionType": "http01",
+    "CertificateKeyType": "ecdsa"
+  }
+]
+
+--- stderr
+
+--- end

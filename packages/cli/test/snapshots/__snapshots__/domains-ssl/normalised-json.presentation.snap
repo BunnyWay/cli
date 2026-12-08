@@ -1,0 +1,13 @@
+scenario: domains-ssl/normalised-json
+
+--- stdout
+{
+  "Hostname": "PLAIN.example.org",
+  "PullZoneId": 2001,
+  "Ssl": true,
+  "ForceSSL": true
+}
+
+--- stderr
+
+--- end

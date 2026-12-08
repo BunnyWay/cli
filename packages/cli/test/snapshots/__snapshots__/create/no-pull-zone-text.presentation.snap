@@ -1,0 +1,17 @@
+scenario: create/no-pull-zone-text
+
+--- stdout
+
+ Key    Value     
+ ID     9001      
+ Name   my-script 
+ Type   Standalone
+
+
+
+--- stderr
+✓ Created script "my-script" (9001).
+✓ Linked .bunny/script.json → 9001.
+  Deploy:  bunny scripts deploy <file>
+
+--- end

@@ -1,0 +1,8 @@
+scenario: deployments-publish/no-force-no-terminal-json
+
+--- stdout
+{"error":"Publishing release 3004 needs a confirmation prompt.","hint":"Re-run with --force to publish non-interactively."}
+
+--- stderr
+
+--- end

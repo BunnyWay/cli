@@ -1,0 +1,15 @@
+scenario: create/no-pull-zone-no-link
+
+--- stdout
+{
+  "Id": 9001,
+  "Name": "my-script",
+  "Type": "standalone",
+  "Hostname": null,
+  "Linked": false,
+  "CustomDomain": null
+}
+
+--- stderr
+
+--- end

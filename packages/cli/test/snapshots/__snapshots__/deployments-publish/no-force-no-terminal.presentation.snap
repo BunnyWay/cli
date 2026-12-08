@@ -1,0 +1,9 @@
+scenario: deployments-publish/no-force-no-terminal
+
+--- stdout
+
+--- stderr
+✖ Publishing release 3004 needs a confirmation prompt.
+Re-run with --force to publish non-interactively.
+
+--- end

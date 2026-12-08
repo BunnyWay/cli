@@ -1,0 +1,13 @@
+scenario: create/domain-twice
+harness: spawned
+argv: scripts create my-script --type standalone --domain a.example.net --domain b.example.net
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files: (none)

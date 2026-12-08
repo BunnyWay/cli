@@ -1,0 +1,15 @@
+scenario: domains-add/normalised
+
+--- stdout
+{
+  "Hostname": "New.Example.net",
+  "PullZoneId": 2001,
+  "CnameTarget": "alpha-zone.b-cdn.test",
+  "Ssl": false,
+  "ForceSSL": false,
+  "SslError": null
+}
+
+--- stderr
+
+--- end

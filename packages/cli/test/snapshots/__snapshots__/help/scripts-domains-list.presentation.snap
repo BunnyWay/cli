@@ -1,0 +1,31 @@
+scenario: help/scripts-domains-list
+
+--- stdout
+bunny scripts domains list [id]
+
+List the domains on a pull zone.
+
+Positionals:
+  id  Edge Script ID (uses linked script if omitted)                    [number]
+
+Options:
+      --pull-zone  Pull zone ID (required if the script has multiple linked
+                   zones)                                               [number]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+Examples:
+  bunny scripts domains list                List domains
+  bunny scripts domains list --output json  JSON output
+
+--- stderr
+
+--- end

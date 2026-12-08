@@ -1,0 +1,9 @@
+scenario: show/link-file-is-a-directory-at-terminal
+
+--- stdout
+
+--- stderr
+✖ Could not read <SANDBOX>/work/.bunny/script.json (EISDIR).
+
+--- prompts
+--- end

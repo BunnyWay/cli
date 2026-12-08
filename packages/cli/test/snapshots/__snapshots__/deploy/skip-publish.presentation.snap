@@ -1,0 +1,8 @@
+scenario: deploy/skip-publish
+
+--- stdout
+
+--- stderr
+✓ Code uploaded.
+
+--- end

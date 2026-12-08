@@ -1,0 +1,36 @@
+scenario: env-set/from-file-picked-script-then-link
+harness: in-process
+argv: scripts env set --from-file .env
+declared changes: (none)
+terminal: yes
+answers: [{"Id":1003,"Name":"gamma-bare"},[{"key":"FRESH","value":"1"}],[],true]
+prompts opened, in order:
+  select: Select a script:
+  multiselect: Variables to push (space to toggle):
+  multiselect: Which are secrets? (stored encrypted, never readable again)
+  confirm: Link this directory to gamma-bare?
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"1","Name":"FRESH"}
+reads, as a set:
+  GET /compute/script/1003
+  GET /compute/script/1003/secrets
+  GET /compute/script?includeLinkedPullzones=true&type=1&type=2
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 1003,
+      |   "name": "gamma-bare",
+      |   "scriptType": 1
+      | }
+      | 
+  .env 644
+      | FRESH=1
+      | 

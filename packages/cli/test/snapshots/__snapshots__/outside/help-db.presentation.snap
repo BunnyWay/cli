@@ -1,0 +1,41 @@
+scenario: outside/help-db
+
+--- stdout
+bunny db
+
+Manage databases.
+
+Commands:
+  bunny db create                       Create a new database.
+  bunny db list                         List all databases.        [aliases: ls]
+  bunny db show [database-id]           Show database details.
+  bunny db usage [database-id]          Show usage statistics for a database.
+  bunny db shell [database-id] [query]  Open an interactive SQL shell for a
+                                        database.
+  bunny db studio [database-id]         Open a visual database explorer in your
+                                        browser.
+  bunny db quickstart [database-id]     Get started with a database in your
+                                        project.
+  bunny db link [database-id]           Link the current directory to a
+                                        database.
+  bunny db tokens                       Manage database auth tokens.
+  bunny db migrations                   Create and apply SQL migrations.
+                                        (experimental)
+  bunny db regions                      Manage database regions.
+  bunny db docs                         Open database documentation in the
+                                        browser.
+  bunny db delete [database-id]         Delete a database.         [aliases: rm]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+--- stderr
+
+--- end

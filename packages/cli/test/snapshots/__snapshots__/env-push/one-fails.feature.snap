@@ -1,0 +1,27 @@
+scenario: env-push/one-fails
+harness: spawned
+argv: scripts env push --all --id 1003
+declared changes: (none)
+
+exit: 1
+
+writes, in order:
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"1","Name":"ONE"}
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"2","Name":"TWO"}
+  PUT /compute/script/1003/secrets
+    body: {"Name":"THREE_TOKEN","Secret":"fake-secret-value-for-tests"}
+reads, as a set:
+  GET /compute/script/1003
+  GET /compute/script/1003/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .env 644
+      | ONE=1
+      | TWO=2
+      | THREE_TOKEN=fake-secret-value-for-tests
+      | 

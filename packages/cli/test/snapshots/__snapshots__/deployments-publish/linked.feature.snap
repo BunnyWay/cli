@@ -1,0 +1,32 @@
+scenario: deployments-publish/linked
+harness: spawned
+argv: scripts deployments publish 3004 -f --output json
+declared changes: D29
+
+exit: 0
+
+writes, in order:
+  POST /compute/script/1001/publish/release-uuid-3004
+    body: {}
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/releases?page=1&perPage=1000
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 1001,
+      |   "name": "alpha-standalone",
+      |   "scriptType": 1
+      | }
+      | 
+json document, keys sorted:
+  {
+    "Id": 1001,
+    "Published": true,
+    "Release": 3004,
+    "Uuid": "release-uuid-3004"
+  }

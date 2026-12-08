@@ -1,0 +1,15 @@
+scenario: env-list/broken-json
+harness: spawned
+argv: scripts env list 1001
+declared changes: D19
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

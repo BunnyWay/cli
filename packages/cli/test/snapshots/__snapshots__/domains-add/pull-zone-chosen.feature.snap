@@ -1,0 +1,18 @@
+scenario: domains-add/pull-zone-chosen
+harness: spawned
+argv: scripts domains add new.example.net 1002 --pull-zone 2002
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  POST /pullzone/2002/addHostname
+    body: {"Hostname":"new.example.net"}
+reads, as a set:
+  GET /compute/script/1002
+  GET /pullzone/2002
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

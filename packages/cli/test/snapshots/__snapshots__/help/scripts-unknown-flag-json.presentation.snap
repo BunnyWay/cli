@@ -1,0 +1,8 @@
+scenario: help/scripts-unknown-flag-json
+
+--- stdout
+{"error":"Unknown argument: outptu","hint":"Did you mean --output? Run `bunny scripts list --help` for usage."}
+
+--- stderr
+
+--- end

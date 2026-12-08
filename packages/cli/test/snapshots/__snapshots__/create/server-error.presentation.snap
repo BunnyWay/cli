@@ -1,0 +1,8 @@
+scenario: create/server-error
+
+--- stdout
+
+--- stderr
+✖ Internal server error.
+
+--- end

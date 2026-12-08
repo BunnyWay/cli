@@ -1,0 +1,39 @@
+scenario: domains-list/http01-zone-json
+harness: spawned
+argv: scripts domains list 1002 --pull-zone 2002 --output json
+declared changes: D1, D29
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1002
+  GET /pullzone/2002
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  [
+    {
+      "CertificateKeyType": "ecdsa",
+      "CertificateProvisionType": "managed",
+      "ForceSSL": false,
+      "Hostname": "beta-zone-a.b-cdn.test",
+      "Id": 7002,
+      "Managed": false,
+      "Ssl": true,
+      "System": true
+    },
+    {
+      "CertificateKeyType": "ecdsa",
+      "CertificateProvisionType": "http01",
+      "ForceSSL": false,
+      "Hostname": "http01.example.net",
+      "Id": 6101,
+      "Managed": false,
+      "Ssl": true,
+      "System": false
+    }
+  ]

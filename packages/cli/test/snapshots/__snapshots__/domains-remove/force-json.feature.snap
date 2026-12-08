@@ -1,0 +1,24 @@
+scenario: domains-remove/force-json
+harness: spawned
+argv: scripts domains rm PLAIN.example.org 1001 -f --output json
+declared changes: D29
+
+exit: 0
+
+writes, in order:
+  DELETE /pullzone/2001/removeHostname
+    body: {"Hostname":"PLAIN.example.org"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "Hostname": "PLAIN.example.org",
+    "PullZoneId": 2001,
+    "Removed": true
+  }

@@ -1,0 +1,10 @@
+scenario: init/no-type-no-terminal
+
+--- stdout
+
+
+--- stderr
+⚠ Can't prompt: stdin is not an interactive terminal. Pass values as flags, or --force to skip confirmations.
+✖ Script type is required.
+
+--- end

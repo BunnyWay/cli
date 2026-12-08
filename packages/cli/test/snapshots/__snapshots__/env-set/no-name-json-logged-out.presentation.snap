@@ -1,0 +1,8 @@
+scenario: env-set/no-name-json-logged-out
+
+--- stdout
+{"error":"Not logged in.","hint":"Run \"bunny login\" to authenticate."}
+
+--- stderr
+
+--- end

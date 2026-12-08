@@ -1,0 +1,27 @@
+scenario: stats/no-traffic-json
+harness: spawned
+argv: scripts stats 1003 --output json
+declared changes: D1, D29
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1003
+  GET /compute/script/1003/statistics
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "AverageCpuTimeMs": 0,
+    "Buckets": [],
+    "From": null,
+    "Hourly": false,
+    "To": null,
+    "TotalCpuTimeMs": 0,
+    "TotalMonthlyCost": 0,
+    "TotalRequests": 0
+  }

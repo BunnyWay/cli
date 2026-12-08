@@ -1,0 +1,13 @@
+scenario: deployments-publish/linked
+
+--- stdout
+{
+  "Id": 1001,
+  "Release": 3004,
+  "Uuid": "release-uuid-3004",
+  "Published": true
+}
+
+--- stderr
+
+--- end

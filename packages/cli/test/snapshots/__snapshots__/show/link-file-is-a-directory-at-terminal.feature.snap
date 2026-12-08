@@ -1,0 +1,18 @@
+scenario: show/link-file-is-a-directory-at-terminal
+harness: in-process
+argv: scripts show
+declared changes: (none)
+terminal: yes
+answers: []
+prompts opened, in order: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json/inside 644
+      | 

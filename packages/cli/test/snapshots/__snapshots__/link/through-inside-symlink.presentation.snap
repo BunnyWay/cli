@@ -1,0 +1,8 @@
+scenario: link/through-inside-symlink
+
+--- stdout
+
+--- stderr
+✓ Linked to alpha-standalone (1001).
+
+--- end

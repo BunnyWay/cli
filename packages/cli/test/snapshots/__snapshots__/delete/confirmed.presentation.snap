@@ -1,0 +1,13 @@
+scenario: delete/confirmed
+
+--- stdout
+
+--- stderr
+- Fetching Edge Script...
+- Deleting Edge Script...
+✓ Edge Script "gamma-bare" (1003) deleted.
+
+--- prompts
+confirm: Delete Edge Script "gamma-bare" (1003)? This cannot be undone. (initial: false)
+text: Type "gamma-bare" to confirm:
+--- end

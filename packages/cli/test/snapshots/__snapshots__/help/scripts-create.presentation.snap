@@ -1,0 +1,43 @@
+scenario: help/scripts-create
+
+--- stdout
+bunny scripts create [name]
+
+Create a new Edge Script on bunny.net.
+
+Positionals:
+  name  Script name (defaults to current directory name)                [string]
+
+Options:
+      --type            Script type: standalone or middleware
+                                  [string] [choices: "standalone", "middleware"]
+      --pull-zone       Create a linked pull zone (default: true). Use
+                        --no-pull-zone to skip.                        [boolean]
+      --pull-zone-name  Name for the linked pull zone                   [string]
+      --link            Link this directory to the new script (default: true).
+                        Use --no-link to skip.                         [boolean]
+      --domain          Add a custom domain to the new script's pull zone
+                        (prompted when interactive)                     [string]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+Examples:
+  bunny scripts create                      Create using current directory name
+  bunny scripts create my-script --type     Create a middleware script with an
+  middleware                                explicit name
+  bunny scripts create my-script            Skip pull zone creation and
+  --no-pull-zone --no-link                  directory linking
+  bunny scripts create my-script --domain   Create and attach a custom domain
+  shop.example.com
+
+--- stderr
+
+--- end

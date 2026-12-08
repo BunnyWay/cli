@@ -1,0 +1,8 @@
+scenario: outside/error-validation-json
+
+--- stdout
+{"error":"The request is invalid.","status":422,"validationErrors":[{"field":"page","message":"must be positive"}]}
+
+--- stderr
+
+--- end

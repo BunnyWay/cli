@@ -1,0 +1,9 @@
+scenario: init/no-git
+
+--- stdout
+
+--- stderr
+✖ Could not clone template.
+Make sure git is installed.
+
+--- end

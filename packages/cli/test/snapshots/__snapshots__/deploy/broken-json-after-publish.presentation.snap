@@ -1,0 +1,10 @@
+scenario: deploy/broken-json-after-publish
+
+--- stdout
+
+--- stderr
+✓ Code uploaded.
+✓ Deployment published.
+✖ API returned a 200 response that is not valid JSON.
+
+--- end

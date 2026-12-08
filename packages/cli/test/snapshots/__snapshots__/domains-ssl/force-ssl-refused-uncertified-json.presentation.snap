@@ -1,0 +1,8 @@
+scenario: domains-ssl/force-ssl-refused-uncertified-json
+
+--- stdout
+{"error":"The requested hostname does not support SSL","status":400,"field":"Hostname"}
+
+--- stderr
+
+--- end

@@ -1,0 +1,9 @@
+scenario: init/template-not-found
+
+--- stdout
+
+--- stderr
+✖ Template "Nope" not found.
+Available templates: Empty, Return JSON
+
+--- end

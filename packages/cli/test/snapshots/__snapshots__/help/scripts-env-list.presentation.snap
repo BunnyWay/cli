@@ -1,0 +1,32 @@
+scenario: help/scripts-env-list
+
+--- stdout
+bunny scripts env list [id]
+
+List environment variables and secrets for an Edge Script.
+
+Positionals:
+  id  Edge Script ID (uses linked script if omitted)                    [number]
+
+Options:
+      --link  Link the directory to the picked script (use --no-link to skip the
+              prompt)                                                  [boolean]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+Examples:
+  bunny scripts env list                List for linked script
+  bunny scripts env list 12345          List by script ID
+  bunny scripts env list --output json  JSON output
+
+--- stderr
+
+--- end

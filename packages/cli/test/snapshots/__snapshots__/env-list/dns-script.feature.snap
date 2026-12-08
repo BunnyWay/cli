@@ -1,0 +1,16 @@
+scenario: env-list/dns-script
+harness: spawned
+argv: scripts env list 1004
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1004
+  GET /compute/script/1004/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

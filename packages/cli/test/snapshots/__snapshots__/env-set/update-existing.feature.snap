@@ -1,0 +1,23 @@
+scenario: env-set/update-existing
+harness: spawned
+argv: scripts env set greeting bonjour --id 1001 --output json
+declared changes: D29
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1001/variables
+    body: {"DefaultValue":"bonjour","Name":"GREETING"}
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  {
+    "Name": "GREETING",
+    "Secret": false
+  }

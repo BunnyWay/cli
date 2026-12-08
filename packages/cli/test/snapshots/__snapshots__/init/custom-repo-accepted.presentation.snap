@@ -1,0 +1,17 @@
+scenario: init/custom-repo-accepted
+
+--- stdout
+
+
+--- stderr
+- Cloning template "Custom"...
+✓ Created project from "Custom" template.
+- Installing dependencies (bun)...
+✓ Dependencies installed.
+✓ Initialized git repository.
+✓ Project created in my-script
+  cd my-script
+
+--- prompts
+confirm: Install dependencies? (initial: false)
+--- end

@@ -1,0 +1,16 @@
+scenario: deployments-publish/confirmed
+
+--- stdout
+  http://plain.example.org
+  https://shop.example.com
+
+--- stderr
+- Fetching Edge Script...
+- Fetching deployments...
+- Publishing...
+✓ Release 3004 published.
+ℹ Live at: https://alpha-zone.b-cdn.test
+
+--- prompts
+confirm: Publish release 3004 as the live deployment? (initial: false)
+--- end

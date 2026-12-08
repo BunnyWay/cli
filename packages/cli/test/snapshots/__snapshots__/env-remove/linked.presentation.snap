@@ -1,0 +1,11 @@
+scenario: env-remove/linked
+
+--- stdout
+{
+  "Name": "GREETING",
+  "Secret": false
+}
+
+--- stderr
+
+--- end

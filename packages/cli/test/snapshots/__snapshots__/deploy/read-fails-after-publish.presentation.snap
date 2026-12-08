@@ -1,0 +1,10 @@
+scenario: deploy/read-fails-after-publish
+
+--- stdout
+
+--- stderr
+✓ Code uploaded.
+✓ Deployment published.
+✖ The script is down.
+
+--- end

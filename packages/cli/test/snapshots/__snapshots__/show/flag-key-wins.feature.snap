@@ -1,0 +1,15 @@
+scenario: show/flag-key-wins
+harness: spawned
+argv: scripts show 1003 --api-key {KEY:flag}
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1003
+credentials seen by the API:
+  flag key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

@@ -1,0 +1,12 @@
+target: create/no-pull-zone-no-link
+document: create
+origin: derived once by the reference mapping from the record of today's output; the mapping is checked against the targets written by hand
+
+{
+  "CustomDomain": null,
+  "Hostname": null,
+  "Id": 9001,
+  "Linked": false,
+  "Name": "my-script",
+  "Type": "standalone"
+}

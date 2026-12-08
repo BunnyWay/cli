@@ -1,0 +1,23 @@
+scenario: outside/storage-domains-remove-confirmed
+harness: in-process
+argv: storage zones domains remove gone.example.net assets
+declared changes: (none)
+terminal: yes
+answers: [true]
+prompts opened, in order:
+  confirm: Remove gone.example.net?
+
+exit: 0
+
+writes, in order:
+  DELETE /pullzone/2004/removeHostname
+    body: {"Hostname":"gone.example.net"}
+reads, as a set:
+  GET /pullzone/2004
+  GET /storagezone/7001
+  GET /storagezone?search=assets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

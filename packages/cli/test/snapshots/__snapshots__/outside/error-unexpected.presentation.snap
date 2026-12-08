@@ -1,0 +1,8 @@
+scenario: outside/error-unexpected
+
+--- stdout
+
+--- stderr
+✖ An unexpected error occurred.
+
+--- end

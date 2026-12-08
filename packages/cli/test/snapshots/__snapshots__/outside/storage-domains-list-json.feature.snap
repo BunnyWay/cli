@@ -1,0 +1,29 @@
+scenario: outside/storage-domains-list-json
+harness: spawned
+argv: storage zones domains list 7001 --output json
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /pullzone/2004
+  GET /storagezone/7001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)
+json document, keys sorted:
+  [
+    {
+      "CertificateKeyType": 0,
+      "CertificateProvisionType": 4,
+      "ForceSSL": false,
+      "HasCertificate": true,
+      "Id": 7004,
+      "IsManagedHostname": false,
+      "IsSystemHostname": true,
+      "Value": "stray-zone.b-cdn.test"
+    }
+  ]

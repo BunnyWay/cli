@@ -1,0 +1,16 @@
+scenario: create/server-error
+harness: spawned
+argv: scripts create my-script --type standalone
+declared changes: (none)
+
+exit: 1
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":1}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files: (none)

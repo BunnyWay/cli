@@ -1,0 +1,8 @@
+scenario: domains-list/pull-zone-not-linked
+
+--- stdout
+
+--- stderr
+✖ Pull zone 2004 is not linked to script 1001.
+
+--- end

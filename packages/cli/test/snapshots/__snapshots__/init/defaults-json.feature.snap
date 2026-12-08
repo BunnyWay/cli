@@ -1,0 +1,39 @@
+scenario: init/defaults-json
+harness: spawned
+argv: scripts init --name my-script --type standalone --output json
+declared changes: D1, D4, D12, D29
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started:
+  bun --version | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=absent
+  bun install | cwd=<SANDBOX>/work/my-script | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=absent
+files:
+  my-script/.bunny/script.json 600
+      | {
+      |   "scriptType": 1
+      | }
+      | 
+  my-script/.git/ (git repository, contents not recorded)
+  my-script/.gitignore 644
+      | node_modules
+      | .bunny/
+      | 
+  my-script/package.json 644
+      | { "name": "template", "scripts": {} }
+      | 
+  my-script/src/main.ts 644
+      | export default {};
+      | 
+json document, keys sorted:
+  {
+    "DependenciesInstalled": true,
+    "Directory": "my-script",
+    "GithubActions": false,
+    "Template": "Empty",
+    "Type": "standalone"
+  }

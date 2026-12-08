@@ -1,0 +1,37 @@
+scenario: help/scripts-domains-ssl
+
+--- stdout
+bunny scripts domains ssl <domain> [id]
+
+Request a free SSL certificate for a custom domain.
+
+Positionals:
+  domain  Custom domain to secure (e.g. shop.example.com)    [string] [required]
+  id      Edge Script ID (uses linked script if omitted)                [number]
+
+Options:
+      --force-ssl  Force HTTP→HTTPS after issuing the certificate (default:
+                   true). Use --no-force-ssl to keep HTTP.
+                                                       [boolean] [default: true]
+      --pull-zone  Pull zone ID (required if the script has multiple linked
+                   zones)                                               [number]
+
+Global Options:
+  -p, --profile  Configuration profile to use      [string] [default: "default"]
+  -o, --output   Output format
+        [string] [choices: "text", "json", "table", "csv", "markdown"] [default:
+                                                                         "text"]
+      --api-key  API key (takes priority over profile and environment)  [string]
+  -v, --verbose  Enable verbose output                [boolean] [default: false]
+      --help     Show help                                             [boolean]
+      --version  Show version number                                   [boolean]
+
+Examples:
+  bunny scripts domains ssl                 Issue a free certificate and force
+  shop.example.com                          HTTPS
+  bunny scripts domains ssl                 Issue without forcing HTTPS
+  shop.example.com --no-force-ssl
+
+--- stderr
+
+--- end

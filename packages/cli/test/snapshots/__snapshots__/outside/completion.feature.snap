@@ -1,0 +1,13 @@
+scenario: outside/completion
+harness: spawned
+argv: completion
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files: (none)

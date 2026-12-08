@@ -1,0 +1,32 @@
+scenario: env-set/from-file-picked-one-fails
+harness: in-process
+argv: scripts env set --from-file .env --id 1003
+declared changes: (none)
+terminal: yes
+answers: [[{"key":"ONE","value":"1"},{"key":"TWO","value":"2"},{"key":"THREE_TOKEN","value":"fake-secret-value-for-tests"}],["THREE_TOKEN"]]
+prompts opened, in order:
+  multiselect: Variables to push (space to toggle):
+  multiselect: Which are secrets? (stored encrypted, never readable again)
+
+exit: 1
+
+writes, in order:
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"1","Name":"ONE"}
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"2","Name":"TWO"}
+  PUT /compute/script/1003/secrets
+    body: {"Name":"THREE_TOKEN","Secret":"fake-secret-value-for-tests"}
+reads, as a set:
+  GET /compute/script/1003
+  GET /compute/script/1003/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .env 644
+      | ONE=1
+      | TWO=2
+      | THREE_TOKEN=fake-secret-value-for-tests
+      | 
