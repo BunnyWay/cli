@@ -208,7 +208,7 @@ export const streamLiveGet = defineTool({
   name: "stream.live.get",
   title: "Get a live stream",
   description:
-    "Get one live stream: status, schedule, VOD, DVR, playback URL, RTMP outputs and any issues it ran into. Never includes the stream key.",
+    "Get one live stream: status, schedule, VOD, DVR, playback URL, RTMP and SRT outputs and any issues it ran into. Never includes the stream key.",
   schema: z.strictObject({ library: libraryId, stream: streamId }),
   kind: "read",
   resultSchema: LiveStreamSchema,
@@ -235,7 +235,7 @@ export const streamLiveCreate = defineTool({
       .max(4)
       .optional()
       .describe(
-        "RTMP outputs, 1 to 4, each with the environment variable holding its stream key. Left out, the stream inherits the library's outputs, if any.",
+        "Outputs to forward the stream to, 1 to 4 (1 on a free trial without a payment card), RTMP and SRT together: each names the environment variable holding its RTMP stream key or its full SRT URL. Left out, the stream inherits the library's outputs, if any.",
       ),
   }).strict(),
   kind: "write",
@@ -269,13 +269,13 @@ export const streamLiveCreate = defineTool({
       if (err instanceof ApiError && err.status === 429) {
         throw new UserError(
           "The account has reached its limit of concurrent live streams.",
-          "Stop or delete a live stream that is not in use, then try again.",
+          "Stop or delete a live stream that is not in use, then try again. The limit is 1 on a free trial without a payment card, 3 with one, and 10 on a paid account (contact support to raise it).",
         );
       }
       if (err instanceof ApiError && err.status === 402) {
         throw new UserError(
-          "Live streaming needs a payment card on the account.",
-          "Add a payment method in the bunny.net dashboard to leave the free trial.",
+          "The account is on the free trial without a payment card, which doesn't allow this live stream.",
+          "Without a card the trial allows 1 live stream at a time, 1 output per stream and events of up to 1 hour. Add a payment card in the bunny.net dashboard to raise the limits.",
         );
       }
       throw err;
@@ -287,7 +287,7 @@ export const streamLiveUpdate = defineTool({
   name: "stream.live.update",
   title: "Update a live stream",
   description:
-    "Change a live stream's settings; only the fields given are sent, and null removes an optional one. While the stream is running only the title, description and scheduled end can change.",
+    "Change a live stream's settings; only the fields given are sent, and null removes an optional one. While the stream is running only the title, description and scheduled end can change. Before it starts, while an encoder is connected, the DVR, VOD recording, output and type settings can't change.",
   schema: LiveSettingsSchema.extend({
     library: libraryId,
     stream: streamId,

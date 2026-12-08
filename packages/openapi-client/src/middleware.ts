@@ -136,11 +136,16 @@ const extractors: Array<
   // Stream Live puts the actual reason in `data` (a list of strings) under a generic
   // `message` ("Invalid request"), so the reasons win when present.
   (b) => {
+    // One reason per failing item can repeat (two outputs whose hosts don't resolve), so each is said once.
     const reasons = Array.isArray(b?.data)
-      ? b.data.filter(
-          (entry: unknown): entry is string =>
-            typeof entry === "string" && entry.trim().length > 0,
-        )
+      ? [
+          ...new Set(
+            (b.data as unknown[])
+              .filter((entry): entry is string => typeof entry === "string")
+              .map((entry) => entry.trim())
+              .filter(Boolean),
+          ),
+        ]
       : [];
     if (reasons.length > 0) return { message: reasons.join(" ") };
     return typeof b?.message === "string" && b.message

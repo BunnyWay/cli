@@ -8,7 +8,7 @@
       "url": "https://docs.bunny.net",
       "email": "support@bunny.net"
     },
-    "version": "1.6.25",
+    "version": "1.6.31",
     "description": "The Stream Live endpoints from the preview Stream API spec. Kept separate from stream.json, which tracks the public spec, until Live reaches it."
   },
   "servers": [
@@ -21,7 +21,7 @@
       "get": {
         "tags": ["Live Statistics"],
         "summary": "Get Live Encoding Statistics",
-        "description": "Returns live encoding seconds totals, a time-series chart (hourly or daily UTC), and breakdowns by live stream, codec, and resolution. Use hourly=true for hour buckets when the range falls within the last 30 days; older ranges automatically use daily buckets.",
+        "description": "Returns live encoding seconds totals, a time-series chart (hourly or daily UTC), and breakdowns by live stream, codec, and resolution. Use hourly=true for hour buckets when the range falls within the last 30 days; older ranges automatically use daily buckets.\n\nScoped API key permission:\n\n- `VideoLibrary.Statistics`",
         "operationId": "LiveStatistics_GetEncodingStatistics",
         "parameters": [
           {
@@ -163,6 +163,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -172,7 +175,7 @@
       "get": {
         "tags": ["Manage Live Streams"],
         "summary": "Get live stream by ID",
-        "description": "Gets details of a live stream contained in library by its ID.",
+        "description": "Gets details of a live stream contained in library by its ID.\n\nScoped API key permissions (any one of):\n\n- `VideoLibrary.Read`\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_GetByStreamId",
         "parameters": [
           {
@@ -227,6 +230,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -234,7 +240,7 @@
       "put": {
         "tags": ["Manage Live Streams"],
         "summary": "Update live stream",
-        "description": "Updates the live stream object with the specified parameters and returns it. While the live stream is running only the title, description and scheduled end time can be updated",
+        "description": "Updates the live stream object with the specified parameters and returns it. While the live stream is running only the title, description and scheduled end time can be updated. While a publisher is connected to a live stream that has not started, the DVR, recording and output settings cannot be changed\n\nScoped API key permission:\n\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_UpdateLiveStream",
         "parameters": [
           {
@@ -322,6 +328,9 @@
         "deprecated": true,
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -329,7 +338,7 @@
       "patch": {
         "tags": ["Manage Live Streams"],
         "summary": "Patch live stream",
-        "description": "Applies a JSON merge patch (RFC 7396) to the live stream and returns it. An omitted property keeps its value and null removes it where the live stream allows that, for example the scheduled start or end time. While the live stream is running only the title, description and scheduled end time can be changed",
+        "description": "Applies a JSON merge patch (RFC 7396) to the live stream and returns it. An omitted property keeps its value and null removes it where the live stream allows that, for example the scheduled start or end time. While the live stream is running only the title, description and scheduled end time can be changed. While a publisher is connected to a live stream that has not started, the DVR, recording and output settings cannot be changed\n\nScoped API key permission:\n\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_PatchLiveStream",
         "parameters": [
           {
@@ -421,6 +430,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -428,7 +440,7 @@
       "delete": {
         "tags": ["Manage Live Streams"],
         "summary": "Delete live stream",
-        "description": "Deletes the live stream object and all resources associated with it. This operation cannot be undone.",
+        "description": "Deletes the live stream object and all resources associated with it. This operation cannot be undone. A stream that is running, or that a publisher is connected to (in preview too), cannot be deleted: stop it, or stop publishing to it, first.\n\nScoped API key permission:\n\n- `VideoLibrary.Delete`",
         "operationId": "LiveStream_DeleteStream",
         "parameters": [
           {
@@ -499,9 +511,22 @@
           },
           "500": {
             "description": "Internal Server Error"
+          },
+          "503": {
+            "description": "Whether a publisher is connected could not be checked right now. The stream is unchanged and the request can be retried.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusModelOfListOfString"
+                }
+              }
+            }
           }
         },
         "security": [
+          {
+            "ScopedApiKey": []
+          },
           {
             "AccessKey": []
           }
@@ -625,7 +650,7 @@
       "get": {
         "tags": ["Manage Live Streams"],
         "summary": "Get live stream preview access",
-        "description": "Returns the signed playlist URL and player parameters that let the stream owner watch the stream before it goes public. The access lasts 10 hours or until the stream goes public, whichever comes first.",
+        "description": "Returns the signed playlist URL and player parameters that let the stream owner watch the stream before it goes public. The access lasts 10 hours or until the stream goes public, whichever comes first.\n\nScoped API key permissions (any one of):\n\n- `VideoLibrary.Read`\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_GetPreviewAccess",
         "parameters": [
           {
@@ -701,6 +726,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -710,7 +738,7 @@
       "post": {
         "tags": ["Manage Live Streams"],
         "summary": "Create new live stream",
-        "description": "Creates a new live stream object with the specified parameters and returns it",
+        "description": "Creates a new live stream object with the specified parameters and returns it\n\nScoped API key permissions (any one of):\n\n- `VideoLibrary.Create`\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_Create",
         "parameters": [
           {
@@ -814,6 +842,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -821,7 +852,7 @@
       "get": {
         "tags": ["Manage Live Streams"],
         "summary": "List streams",
-        "description": "Returns a list of streams associated with this library and collection, if passed. search matches the stream GUID or title, case-insensitive.",
+        "description": "Returns a list of streams associated with this library and collection, if passed. search matches the stream GUID or title, case-insensitive.\n\nScoped API key permissions (any one of):\n\n- `VideoLibrary.Read`\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_List",
         "parameters": [
           {
@@ -930,6 +961,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -939,7 +973,7 @@
       "get": {
         "tags": ["Manage Live Streams"],
         "summary": "Get ingest endpoints",
-        "description": "Returns the RTMP, RTMPS and SRT ingest endpoints for publishing to the live stream given by liveStreamId, or, without liveStreamId, with the library's auto-create stream key. Append the stream key to the RTMP and RTMPS URLs; the SRT URLs already carry it. SRT is null when SRT ingest is not configured, when the library has no auto-create stream key, or for an auto-created live stream, which is published with the library's key. The auto-create endpoints are returned whether or not auto-create is turned on, and need the full API key.",
+        "description": "Returns the RTMP, RTMPS and SRT ingest endpoints for publishing to the live stream given by liveStreamId, or, without liveStreamId, with the library's auto-create stream key. Append the stream key to the RTMP and RTMPS URLs; the SRT URLs already carry it. SRT is null when SRT ingest is not configured, when the library has no auto-create stream key, or for an auto-created live stream, which is published with the library's key. The auto-create endpoints are returned whether or not auto-create is turned on, and need the full API key.\n\nScoped API key permissions (any one of):\n\n- `VideoLibrary.Read`\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_GetIngestEndpoints",
         "parameters": [
           {
@@ -1008,6 +1042,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -1017,7 +1054,7 @@
       "put": {
         "tags": ["Manage Live Streams"],
         "summary": "Start live stream",
-        "description": "Marks the stream as started, allowing viewers to view the stream.",
+        "description": "Marks the stream as started, allowing viewers to view the stream.\n\nScoped API key permission:\n\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_StartStream",
         "parameters": [
           {
@@ -1102,6 +1139,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -1111,7 +1151,7 @@
       "put": {
         "tags": ["Manage Live Streams"],
         "summary": "Stop live stream",
-        "description": "Stops the stream, if publishing is still ongoing, it will be stopped by the ingest server. If 'RecordVod' was set to true, the stream will be converted to a regular video as a VOD.This operation cannot be undone.",
+        "description": "Stops the stream, if publishing is still ongoing, it will be stopped by the ingest server. If 'RecordVod' was set to true, the stream will be converted to a regular video as a VOD. This operation cannot be undone. Stopping a stream that has already ended returns it unchanged.\n\nScoped API key permission:\n\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_StopStream",
         "parameters": [
           {
@@ -1186,6 +1226,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -1195,7 +1238,7 @@
       "put": {
         "tags": ["Manage Live Streams"],
         "summary": "Regenerate stream key",
-        "description": "Regenerates the stream key for the live stream. This operation is not allowed for streams that ended. If the stream is currently live, the active publishers (primary and backup) are disconnected within a few seconds and the previous key stops working. The stream is not ended: publish with the new key within the reconnect window to resume the same live stream, recording and DVR window. Other settings cannot be changed while the stream is live.",
+        "description": "Regenerates the stream key for the live stream. This operation is not allowed for streams that ended. If the stream is currently live, the active publishers (primary and backup) are disconnected within a few seconds and the previous key stops working. The stream is not ended: publish with the new key within the reconnect window to resume the same live stream, recording and DVR window. Other settings cannot be changed while the stream is live.\n\nScoped API key permission:\n\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_RegenerateStreamKey",
         "parameters": [
           {
@@ -1270,6 +1313,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -1279,7 +1325,7 @@
       "get": {
         "tags": ["Manage Live Streams"],
         "summary": "Get live stream bitrate history",
-        "description": "Returns recorded bitrate samples for the live stream, optionally constrained to a time range using startTime and endTime.",
+        "description": "Returns recorded bitrate samples for the live stream, optionally constrained to a time range using startTime and endTime.\n\nScoped API key permissions (any one of):\n\n- `VideoLibrary.Read`\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_GetBitrateHistory",
         "parameters": [
           {
@@ -1357,6 +1403,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -1366,7 +1415,7 @@
       "get": {
         "tags": ["Manage Live Streams"],
         "summary": "Get live stream current bitrate",
-        "description": "Returns the most recent bitrate sample for the live stream's primary ingest.",
+        "description": "Returns the most recent bitrate sample for the live stream's primary ingest.\n\nScoped API key permissions (any one of):\n\n- `VideoLibrary.Read`\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_GetLatestBitrate",
         "parameters": [
           {
@@ -1422,6 +1471,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -1431,7 +1483,7 @@
       "post": {
         "tags": ["Manage Live Streams"],
         "summary": "Set Thumbnail",
-        "description": "Sets the live stream's thumbnail. If thumbnailUrl is omitted, the thumbnail is read from the request body as a raw image upload. Otherwise, thumbnailUrl is fetched by the server as a URL, so it must point to a reachable, publicly accessible image.",
+        "description": "Sets the live stream's thumbnail. If thumbnailUrl is omitted, the thumbnail is read from the request body as a raw image upload. Otherwise, thumbnailUrl is fetched by the server as a URL, so it must point to a reachable, publicly accessible image.\n\nScoped API key permission:\n\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_SetThumbnail",
         "parameters": [
           {
@@ -1539,6 +1591,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -1546,7 +1601,7 @@
       "delete": {
         "tags": ["Manage Live Streams"],
         "summary": "Delete Thumbnail",
-        "description": "Removes the custom thumbnail from the live stream. When restoreLibraryDefault is true and the library has a default live thumbnail set, the stream will use that instead of having no thumbnail.",
+        "description": "Removes the custom thumbnail from the live stream. When restoreLibraryDefault is true and the library has a default live thumbnail set, the stream will use that instead of having no thumbnail.\n\nScoped API key permission:\n\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_DeleteThumbnail",
         "parameters": [
           {
@@ -1622,6 +1677,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -1631,7 +1689,7 @@
       "get": {
         "tags": ["Manage Live Streams"],
         "summary": "Get live stream thumbnails",
-        "description": "Returns recent generated thumbnail object paths for the specified live stream. You can limit the number of results and optionally constrain by a time range using 'from' and 'to' in UTC.",
+        "description": "Returns recent generated thumbnail object paths for the specified live stream. You can limit the number of results and optionally constrain by a time range using 'from' and 'to' in UTC.\n\nScoped API key permissions (any one of):\n\n- `VideoLibrary.Read`\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_GetThumbnails",
         "parameters": [
           {
@@ -1733,6 +1791,9 @@
         },
         "security": [
           {
+            "ScopedApiKey": []
+          },
+          {
             "AccessKey": []
           }
         ]
@@ -1742,7 +1803,7 @@
       "get": {
         "tags": ["Manage Live Streams"],
         "summary": "Get live stream status",
-        "description": "Returns the current status of the specified live stream.",
+        "description": "Returns the current status of the specified live stream.\n\nScoped API key permissions (any one of):\n\n- `VideoLibrary.Read`\n- `VideoLibrary.Update`",
         "operationId": "LiveStream_GetStreamStatus",
         "parameters": [
           {
@@ -1817,6 +1878,9 @@
           }
         },
         "security": [
+          {
+            "ScopedApiKey": []
+          },
           {
             "AccessKey": []
           }
@@ -1925,7 +1989,7 @@
             "description": "A list of outputs that the incoming stream will be forwarded to. If omitted or empty, inherits the outputs configured at the video library level, if any. How many outputs are allowed depends on the account billing standing: fewer during the free trial without a linked payment card. Takes precedence over the deprecated RtmpOutputs when both are sent.",
             "nullable": true,
             "items": {
-              "$ref": "#/components/schemas/RtmpOutput"
+              "$ref": "#/components/schemas/LiveStreamOutput"
             }
           },
           "rtmpOutputs": {
@@ -1935,7 +1999,7 @@
             "x-deprecatedMessage": "Replaced by Outputs, kept for backwards compatibility.",
             "nullable": true,
             "items": {
-              "$ref": "#/components/schemas/RtmpOutput"
+              "$ref": "#/components/schemas/LiveStreamOutput"
             }
           },
           "preStreamTrailerVideoId": {
@@ -2137,6 +2201,12 @@
             "type": "integer",
             "description": "Marks that the live stream was stopped because the publisher did not reconnect in time",
             "enum": [25]
+          },
+          {
+            "title": "LiveConcurrentStreamLimitReached",
+            "type": "integer",
+            "description": "Publishing was refused because the user reached the concurrent publishing limit",
+            "enum": [26]
           }
         ]
       },
@@ -2417,17 +2487,17 @@
             "description": "A list of outputs that the incoming stream will be forwarded to",
             "nullable": true,
             "items": {
-              "$ref": "#/components/schemas/RtmpOutput"
+              "$ref": "#/components/schemas/LiveStreamOutput"
             }
           },
           "rtmpOutputs": {
             "type": "array",
-            "description": "Deprecated, replaced by Outputs. Carries the same list.",
+            "description": "Deprecated, replaced by Outputs. Returns only RTMP and RTMPS destinations. No removal date is set.",
             "deprecated": true,
             "x-deprecatedMessage": "Replaced by Outputs, kept for backwards compatibility.",
             "nullable": true,
             "items": {
-              "$ref": "#/components/schemas/RtmpOutput"
+              "$ref": "#/components/schemas/LiveStreamOutput"
             }
           },
           "preStreamTrailerVideoId": {
@@ -2500,6 +2570,16 @@
           "fallbackUrl": {
             "type": "string",
             "description": "CDN URL prefix for the live stream's MP4 fallback renditions.",
+            "nullable": true
+          },
+          "directPlayUrl": {
+            "type": "string",
+            "description": "Direct play URL for the live stream on the v2 player. Preserves validated view and preview credentials with their original expiry times.",
+            "nullable": true
+          },
+          "embedUrl": {
+            "type": "string",
+            "description": "Embeddable URL for the live stream on the v2 player. Preserves validated view and preview credentials with their original expiry times.",
             "nullable": true
           },
           "videoPlaylistUrl": {
@@ -2886,7 +2966,7 @@
             "description": "A list of outputs that the incoming stream will be forwarded to, left unchanged when omitted. This replaces the entire existing list: null or an empty array removes all outputs. How many outputs are allowed depends on the account billing standing: fewer during the free trial without a linked payment card. An unchanged list is always accepted.",
             "nullable": true,
             "items": {
-              "$ref": "#/components/schemas/RtmpOutput"
+              "$ref": "#/components/schemas/LiveStreamOutput"
             }
           }
         }
@@ -3113,22 +3193,49 @@
           }
         }
       },
-      "RtmpOutput": {
+      "LiveStreamOutput": {
         "type": "object",
         "additionalProperties": false,
         "properties": {
+          "protocol": {
+            "description": "The protocol the stream is forwarded with. Derived from the Endpoint scheme when omitted: rtmp:// and rtmps:// are Rtmp (0), srt:// is Srt (1). Any other scheme is rejected.",
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LiveStreamOutputProtocol"
+              }
+            ]
+          },
           "endpoint": {
             "type": "string",
-            "description": "Output endpoint URL",
+            "description": "Output endpoint URL. For RTMP, rtmp:// or rtmps:// without the stream key. For SRT, the complete srt://host:port URL, which may only carry the streamid, passphrase (10 to 79 printable ASCII characters), pbkeylen, latency (in microseconds, 20000 to 2147483646) and mode=caller options. The scheme must be lowercase, and the URL must not contain whitespace, quotes, backslashes or control characters: encode spaces as %20 and plus signs as %2B. An SRT URL is a credential like a stream key.",
             "format": "uri",
             "nullable": true
           },
           "streamKey": {
             "type": "string",
-            "description": "The stream key to append to the RTMP output endpoint URL when forwarding the stream.",
+            "description": "The stream key to append to the RTMP output endpoint URL when forwarding the stream. Must be empty for SRT.",
             "nullable": true
           }
         }
+      },
+      "LiveStreamOutputProtocol": {
+        "type": "integer",
+        "description": "",
+        "oneOf": [
+          {
+            "title": "Rtmp",
+            "type": "integer",
+            "description": "RTMP or RTMPS, the stream is published to Endpoint with StreamKey appended",
+            "enum": [0]
+          },
+          {
+            "title": "Srt",
+            "type": "integer",
+            "description": "SRT, the Endpoint is the complete SRT URL, passphrase included, and there is no StreamKey",
+            "enum": [1]
+          }
+        ]
       },
       "Severity": {
         "type": "integer",
@@ -3353,7 +3460,7 @@
             "description": "A list of outputs that the incoming stream will be forwarded to. This replaces the entire existing list: omit/null to leave outputs unchanged, or send an empty array to remove all outputs. How many outputs are allowed depends on the account billing standing: fewer during the free trial without a linked payment card. An unchanged list is always accepted. Takes precedence over the deprecated RtmpOutputs when both are sent.",
             "nullable": true,
             "items": {
-              "$ref": "#/components/schemas/RtmpOutput"
+              "$ref": "#/components/schemas/LiveStreamOutput"
             }
           },
           "rtmpOutputs": {
@@ -3363,13 +3470,19 @@
             "x-deprecatedMessage": "Replaced by Outputs, kept for backwards compatibility.",
             "nullable": true,
             "items": {
-              "$ref": "#/components/schemas/RtmpOutput"
+              "$ref": "#/components/schemas/LiveStreamOutput"
             }
           }
         }
       }
     },
     "securitySchemes": {
+      "ScopedApiKey": {
+        "type": "apiKey",
+        "description": "A scoped API key with one of the permissions listed in the endpoint description.",
+        "name": "AccessKey",
+        "in": "header"
+      },
       "AccessKey": {
         "type": "apiKey",
         "description": "AccessKey based authentication",

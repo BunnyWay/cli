@@ -16,12 +16,12 @@ import {
 import {
   ENCODER_TIPS,
   formatIngest,
-  LIVE_DOCS_EPILOGUE,
+  LIVE_LIMITS_EPILOGUE,
   type LiveSettingsArgs,
+  liveOutputEnv,
   liveSettingsFromFlags,
   maskIngest,
   resolveLiveLibrary,
-  rtmpOutputEnv,
   streamRef,
   withLibOption,
   withLiveSettingsOptions,
@@ -104,11 +104,15 @@ export const streamLiveCreateCommand = defineCommand<LiveCreateArgs>({
       "Also send it to YouTube",
     ],
     [
+      "$0 stream live create \"Contribution feed\" --srt-output 'srt://ingest.example.com:9000?streamid=<id>&passphrase=<passphrase>'",
+      "Also forward it over SRT (quote the URL)",
+    ],
+    [
       '$0 stream live create "Launch keynote" --lib 12345 --output json --show-secret',
       "For scripts: JSON including the stream key",
     ],
   ],
-  epilogue: `Settings you leave out use the library's live defaults. Events end after 12 hours, or 30 minutes after the encoder disconnects; channels run until stopped.\n\n${LIVE_DOCS_EPILOGUE}`,
+  epilogue: `Settings you leave out use the library's live defaults. Events end at their time limit, or 30 minutes after the encoder disconnects; channels run until stopped.\n\n${LIVE_LIMITS_EPILOGUE}`,
 
   builder: (yargs) =>
     withLiveSettingsOptions(
@@ -175,9 +179,9 @@ export const streamLiveCreateCommand = defineCommand<LiveCreateArgs>({
       output,
       offerLink: true,
     });
-    // RTMP output keys reach the tool through the environment, never as input.
+    // Output stream keys and SRT URLs reach the tool through the environment, never as input.
     const createCtx = extendToolContext(ctx, {
-      env: rtmpOutputEnv(args, "create"),
+      env: liveOutputEnv(args, "create"),
     });
     const stream = await withSpinner("Creating live stream...", () =>
       streamLiveCreate.invoke(createCtx, {

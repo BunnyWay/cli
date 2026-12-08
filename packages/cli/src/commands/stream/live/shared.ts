@@ -19,6 +19,7 @@ import { isInteractive, prompts, withSpinner } from "@/core/ui.ts";
 import type { ToolContext } from "@/tools/index.ts";
 import {
   endpointHasCredentials,
+  LIVE_ACCOUNT_LIMITS,
   LIVE_STATUS_LABELS,
   type LibrarySummary,
   type LiveIngest,
@@ -28,14 +29,19 @@ import {
   MAX_DVR_WINDOW_SECONDS,
   maskUrlSecrets,
   RTMP_OUTPUT_KEY_ENV_PREFIX,
+  SRT_OUTPUT_URL_ENV_PREFIX,
   STREAM_TYPES,
   type StreamType,
+  srtOutputProblem,
   streamLiveList,
   utcTimestamp,
 } from "@/tools/stream/index.ts";
 
 /** The Stream Live docs link: said once in every live command's help. */
 export const LIVE_DOCS_EPILOGUE = "Docs: https://bunny.net/docs/stream/live";
+
+/** The account limits, then the docs link, for commands that create or change streams. */
+export const LIVE_LIMITS_EPILOGUE = `${LIVE_ACCOUNT_LIMITS} See https://bunny.net/docs/stream/live/pricing-and-limits\n\n${LIVE_DOCS_EPILOGUE}`;
 
 /**
  * A stream reference for a follow-up command we print: the stream ID, plus
@@ -291,15 +297,36 @@ export function parseRtmpOutput(value: string): {
   return { endpoint: match[1], streamKey: match[2] };
 }
 
-/** `--rtmp-output` values as outputs: [] for "none" on update, undefined when the flag isn't passed. */
-function rtmpOutputDestinations(
-  args: Pick<LiveSettingsArgs, "rtmp-output">,
+/**
+ * An SRT output from one `--srt-output` value: the destination's complete
+ * `srt://host:port` URL, with its streamid and passphrase in the query. The URL
+ * is a credential, so an error echoes it with the query masked.
+ */
+export function parseSrtOutput(value: string): string {
+  const url = value.trim();
+  const problem = srtOutputProblem(url);
+  if (problem) {
+    throw new UserError(
+      `Invalid --srt-output "${maskUrlSecrets(url)}": ${problem}.`,
+      "Pass the destination's full SRT URL in quotes, e.g. 'srt://ingest.example.com:9000?streamid=<id>&passphrase=<passphrase>'.",
+    );
+  }
+  return url;
+}
+
+type OutputDestination =
+  | { protocol: "rtmp"; endpoint: string; streamKey: string }
+  | { protocol: "srt"; url: string };
+
+/** The values of one output flag: [] for a lone "none" on update, undefined when the flag isn't passed. */
+function outputFlagValues(
+  args: LiveSettingsArgs,
+  flag: "rtmp-output" | "srt-output",
   mode: "create" | "update",
-): Array<{ endpoint: string; streamKey: string }> | undefined {
-  if (args["rtmp-output"] === undefined) return undefined;
-  const values = args["rtmp-output"]
-    .flatMap((v) => String(v).split(/\s+/))
-    .filter(Boolean);
+): string[] | undefined {
+  const raw = args[flag];
+  if (raw === undefined) return undefined;
+  const values = raw.flatMap((v) => String(v).split(/\s+/)).filter(Boolean);
   if (
     mode === "update" &&
     values.length === 1 &&
@@ -308,14 +335,44 @@ function rtmpOutputDestinations(
     return [];
   if (values.length === 0)
     throw new UserError(
-      "--rtmp-output needs at least one <url>/<key>.",
+      `--${flag} needs at least one ${flag === "rtmp-output" ? "<url>/<key>" : "srt:// URL"}.`,
       mode === "update"
         ? 'Pass "none" to remove every output.'
         : "Leave it out to use the video library's outputs, if any.",
     );
-  if (values.length > 4)
-    throw new UserError("--rtmp-output takes at most 4 outputs.");
-  return values.map(parseRtmpOutput);
+  return values;
+}
+
+/**
+ * `--rtmp-output` and `--srt-output` values as one output list, RTMP first:
+ * [] when update clears it with "none", undefined when neither flag is passed.
+ * The API takes the whole list at once, so the two flags together replace it.
+ */
+function outputDestinations(
+  args: LiveSettingsArgs,
+  mode: "create" | "update",
+): OutputDestination[] | undefined {
+  const rtmp = outputFlagValues(args, "rtmp-output", mode);
+  const srt = outputFlagValues(args, "srt-output", mode);
+  if (rtmp === undefined && srt === undefined) return undefined;
+  const total = (rtmp?.length ?? 0) + (srt?.length ?? 0);
+  if (total > 4) {
+    throw new UserError(
+      rtmp && srt
+        ? "--rtmp-output and --srt-output take at most 4 outputs in all."
+        : `--${rtmp ? "rtmp" : "srt"}-output takes at most 4 outputs.`,
+    );
+  }
+  return [
+    ...(rtmp ?? []).map((value) => ({
+      protocol: "rtmp" as const,
+      ...parseRtmpOutput(value),
+    })),
+    ...(srt ?? []).map((value) => ({
+      protocol: "srt" as const,
+      url: parseSrtOutput(value),
+    })),
+  ];
 }
 
 /** The environment variable that carries the stream key of the nth `--rtmp-output` output to the tool. */
@@ -323,19 +380,36 @@ export function rtmpOutputKeyEnv(index: number): string {
   return `${RTMP_OUTPUT_KEY_ENV_PREFIX}${index + 1}`;
 }
 
+/** The environment variable that carries the URL of the nth `--srt-output` output to the tool. */
+export function srtOutputUrlEnv(index: number): string {
+  return `${SRT_OUTPUT_URL_ENV_PREFIX}${index + 1}`;
+}
+
+/** Each output's environment variable, numbered per protocol in list order. */
+function outputEnvNames(destinations: OutputDestination[]): string[] {
+  let rtmp = 0;
+  let srt = 0;
+  return destinations.map((d) =>
+    d.protocol === "rtmp" ? rtmpOutputKeyEnv(rtmp++) : srtOutputUrlEnv(srt++),
+  );
+}
+
 /**
- * The `--rtmp-output` stream keys, keyed by the variables `liveSettingsFromFlags`
- * names in the tool input. Third-party keys never go in tool input; the command
- * layers this over the environment for the one invocation.
+ * The `--rtmp-output` stream keys and `--srt-output` URLs, keyed by the
+ * variables `liveSettingsFromFlags` names in the tool input. Third-party
+ * credentials never go in tool input; the command layers this over the
+ * environment for the one invocation.
  */
-export function rtmpOutputEnv(
-  args: Pick<LiveSettingsArgs, "rtmp-output">,
+export function liveOutputEnv(
+  args: LiveSettingsArgs,
   mode: "create" | "update",
 ): Record<string, string> {
+  const destinations = outputDestinations(args, mode) ?? [];
+  const names = outputEnvNames(destinations);
   return Object.fromEntries(
-    (rtmpOutputDestinations(args, mode) ?? []).map((d, i) => [
-      rtmpOutputKeyEnv(i),
-      d.streamKey,
+    destinations.map((d, i) => [
+      names[i],
+      d.protocol === "rtmp" ? d.streamKey : d.url,
     ]),
   );
 }
@@ -353,6 +427,7 @@ export interface LiveSettingsArgs {
   countdown?: boolean;
   "pre-stream-trailer"?: string;
   "rtmp-output"?: string[];
+  "srt-output"?: string[];
 }
 
 export function withLiveSettingsOptions<T>(
@@ -411,7 +486,12 @@ export function withLiveSettingsOptions<T>(
     .option("rtmp-output", {
       type: "string",
       array: true,
-      describe: `Forward the stream to another platform's ingest: its full RTMP(S) URL ending in the stream key (repeatable, up to 4${mode === "update" ? '; replaces the current list, "none" removes all' : ""})`,
+      describe: `Forward the stream to another platform's ingest: its full RTMP(S) URL ending in the stream key; the host must resolve in DNS (repeatable; up to 4 outputs with --srt-output, 1 on a free trial without a payment card${mode === "update" ? '; with --srt-output, replaces the current list, "none" removes all' : ""})`,
+    })
+    .option("srt-output", {
+      type: "string",
+      array: true,
+      describe: `Forward the stream over SRT: the destination's full srt://host:port URL, with streamid, passphrase, latency, pbkeylen or mode=caller in the query; the host must resolve in DNS; quote it (repeatable; up to 4 outputs with --rtmp-output, 1 on a free trial without a payment card${mode === "update" ? '; with --rtmp-output, replaces the current list, "none" removes all' : ""})`,
     });
 }
 
@@ -464,12 +544,14 @@ export function liveSettingsFromFlags(
     }
   }
 
-  const destinations = rtmpOutputDestinations(args, mode);
+  const destinations = outputDestinations(args, mode);
   if (destinations !== undefined) {
-    settings.outputs = destinations.map((d, i) => ({
-      endpoint: d.endpoint,
-      streamKeyEnv: rtmpOutputKeyEnv(i),
-    }));
+    const names = outputEnvNames(destinations);
+    settings.outputs = destinations.map((d, i) =>
+      d.protocol === "rtmp"
+        ? { endpoint: d.endpoint, streamKeyEnv: names[i] ?? "" }
+        : { protocol: "srt", urlEnv: names[i] ?? "" },
+    );
   }
 
   if (settings.type === "channel" && settings.recordVod === true) {
@@ -557,7 +639,7 @@ export function formatLiveStreamDetails(
           : "-",
     },
     {
-      key: "RTMP outputs",
+      key: "Outputs",
       value: stream.outputs.map((o) => o.endpoint).join("\n") || "-",
     },
   ];

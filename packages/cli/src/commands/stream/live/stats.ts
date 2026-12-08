@@ -64,7 +64,7 @@ export const streamLiveStatsCommand = defineToolCommand({
     ],
   ],
   // Amounts are written "USD 0.020": yargs replaces "$0" in help text with the program name.
-  epilogue: `Live encoding is billed per minute while an encoder is publishing, in Preview as well as Live, by the highest output resolution: SD USD 0.020, HD USD 0.030, UHD USD 0.090 per minute. Primary and backup encoders are billed separately.\n\n${LIVE_DOCS_EPILOGUE}`,
+  epilogue: `Live encoding is billed per minute while an encoder is publishing, in Preview as well as Live, at the rate for the highest output resolution enabled in the library's encoding settings, whatever the encoder sends: SD (480p and below) USD 0.020, HD (720p-1080p) USD 0.030, UHD (1440p-2160p) USD 0.090 per minute. Primary and backup encoders are billed separately, so an hour with a backup counts as two. CDN bandwidth and storage are billed on top.\n\n${LIVE_DOCS_EPILOGUE}`,
   progress: "Fetching live statistics...",
 
   builder: (yargs) =>

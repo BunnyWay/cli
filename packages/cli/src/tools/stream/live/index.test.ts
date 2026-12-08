@@ -9,6 +9,7 @@ import {
   assertLiveSettings,
   type LiveStreamModel,
   liveSettingsBody,
+  srtOutputProblem,
   streamLiveCreate,
   streamLiveGet,
   streamLiveIngest,
@@ -683,4 +684,165 @@ test("stream.live.thumbnail.set refuses URLs that carry credentials", () => {
   expect(parse("https://example.com/poster.jpg?token=abc")).toBe(false);
   expect(parse("https://example.com/poster.jpg")).toBe(true);
   expect(parse("https://example.com/poster.jpg?w=1200&format=webp")).toBe(true);
+});
+
+const SRT_URL =
+  "srt://ingest.example.com:9000?streamid=feed-1&passphrase=correct-horse-battery&latency=200000&mode=caller";
+
+test("srtOutputProblem takes a complete srt://host:port URL with the supported options", () => {
+  for (const url of [
+    "srt://ingest.example.com:9000",
+    "srt://ingest.example.com:9000/",
+    "srt://203.0.113.7:9000?streamid=a%20b",
+    "srt://[2001:db8::1]:9000?passphrase=0123456789&pbkeylen=16",
+    SRT_URL,
+  ]) {
+    expect(srtOutputProblem(url)).toBeUndefined();
+  }
+  for (const [url, problem] of [
+    ["SRT://ingest.example.com:9000", "must start with srt://"],
+    ["rtmp://ingest.example.com/app", "must start with srt://"],
+    ["srt://ingest.example.com", "srt://host:port"],
+    ["srt://ingest.example.com:9000/live", "srt://host:port"],
+    ["srt://u:p@ingest.example.com:9000", "srt://host:port"],
+    ["srt://ingest.example.com:9000#x", "srt://host:port"],
+    ["srt://ingest.example.com:70000", "port must be 1 to 65535"],
+    ["srt://ingest.example.com:9000?streamid=a b", "whitespace"],
+    ['srt://ingest.example.com:9000?streamid="a"', "quotes"],
+    [
+      "srt://ingest.example.com:9000?token=x",
+      '"token" isn\'t a supported option',
+    ],
+    ["srt://h:9000?streamid=a&streamid=b", "streamid is set more than once"],
+    ["srt://h:9000?passphrase=short", "passphrase must be 10 to 79"],
+    ["srt://h:9000?latency=1000", "latency must be 20000 to 2147483646"],
+    ["srt://h:9000?mode=listener", "mode can only be caller"],
+    ["srt://h:9000?pbkeylen=x", "pbkeylen must be a number"],
+    ["srt://h:9000?streamid=%zz", "isn't validly percent-encoded"],
+  ] as const) {
+    expect(srtOutputProblem(url)).toContain(problem);
+  }
+});
+
+test("liveSettingsBody reads SRT output URLs from the environment, after RTMP outputs", () => {
+  const outputs = [
+    {
+      endpoint: "rtmps://a.rtmp.youtube.com/live2",
+      streamKeyEnv: "BUNNY_STREAM_RTMP_OUTPUT_KEY_1",
+    },
+    { protocol: "srt" as const, urlEnv: "BUNNY_STREAM_SRT_OUTPUT_URL_1" },
+  ];
+  expect(
+    liveSettingsBody(
+      { outputs },
+      {
+        BUNNY_STREAM_RTMP_OUTPUT_KEY_1: "yt-key",
+        BUNNY_STREAM_SRT_OUTPUT_URL_1: ` ${SRT_URL} `,
+      },
+    ),
+  ).toEqual({
+    outputs: [
+      { endpoint: "rtmps://a.rtmp.youtube.com/live2", streamKey: "yt-key" },
+      { protocol: 1, endpoint: SRT_URL },
+    ],
+  });
+  expect(() =>
+    liveSettingsBody({ outputs }, { BUNNY_STREAM_RTMP_OUTPUT_KEY_1: "yt-key" }),
+  ).toThrow("Missing SRT output URL: BUNNY_STREAM_SRT_OUTPUT_URL_1.");
+});
+
+test("liveSettingsBody refuses an invalid SRT URL without echoing it", () => {
+  const outputs = [
+    { protocol: "srt" as const, urlEnv: "BUNNY_STREAM_SRT_OUTPUT_URL_1" },
+  ];
+  let message = "";
+  try {
+    liveSettingsBody(
+      { outputs },
+      {
+        BUNNY_STREAM_SRT_OUTPUT_URL_1:
+          "srt://h:9000?passphrase=hunter2&streamid=secret-id",
+      },
+    );
+  } catch (err) {
+    message = (err as Error).message;
+  }
+  expect(message).toContain(
+    "Invalid SRT output URL in BUNNY_STREAM_SRT_OUTPUT_URL_1: passphrase must be 10 to 79",
+  );
+  expect(message).not.toContain("hunter2");
+  expect(message).not.toContain("secret-id");
+});
+
+// The URL is the credential, so neither it nor an open variable name can be input.
+test("SRT outputs only name dedicated URL variables, never the URL", () => {
+  for (const output of [
+    { protocol: "srt", urlEnv: "AWS_SECRET_ACCESS_KEY" },
+    { protocol: "srt", urlEnv: "BUNNY_STREAM_RTMP_OUTPUT_KEY_1" },
+    { protocol: "srt", endpoint: SRT_URL },
+    {
+      protocol: "srt",
+      urlEnv: "BUNNY_STREAM_SRT_OUTPUT_URL_1",
+      endpoint: SRT_URL,
+    },
+    { endpoint: SRT_URL, streamKeyEnv: "BUNNY_STREAM_RTMP_OUTPUT_KEY_1" },
+  ]) {
+    expect(() =>
+      streamLiveUpdate.schema.parse({
+        library: 12345,
+        stream: "abc",
+        outputs: [output],
+      }),
+    ).toThrow();
+  }
+  expect(
+    streamLiveCreate.schema.parse({
+      library: 12345,
+      title: "Contribution feed",
+      outputs: [
+        { protocol: "srt", urlEnv: "BUNNY_STREAM_SRT_OUTPUT_URL_STUDIO" },
+      ],
+    }).outputs,
+  ).toHaveLength(1);
+});
+
+test("toLiveStream labels each output's protocol and masks an SRT URL's options", () => {
+  const stream = toLiveStream({
+    ...MODEL,
+    outputs: [
+      { endpoint: "rtmps://a.rtmp.youtube.com/live2", streamKey: "yt-key" },
+      { protocol: 1, endpoint: SRT_URL, streamKey: null },
+      // An output from an older response, without the protocol field.
+      { endpoint: "srt://backup.example.com:9001?passphrase=0123456789" },
+    ],
+  });
+  expect(stream.outputs).toEqual([
+    {
+      protocol: "rtmp",
+      endpoint: "rtmps://a.rtmp.youtube.com/live2",
+      hasStreamKey: true,
+    },
+    {
+      protocol: "srt",
+      endpoint: "srt://ingest.example.com:9000?•••",
+      hasStreamKey: false,
+    },
+    {
+      protocol: "srt",
+      endpoint: "srt://backup.example.com:9001?•••",
+      hasStreamKey: false,
+    },
+  ]);
+  expect(JSON.stringify(stream)).not.toContain("correct-horse");
+  expect(JSON.stringify(stream)).not.toContain("0123456789");
+});
+
+test("toLiveStream names the concurrent publishing limit issue", () => {
+  const stream = toLiveStream({
+    ...MODEL,
+    transcodingMessages: [
+      { timeStamp: "2026-12-08T10:00:00Z", level: 3, issueCode: 26 },
+    ],
+  });
+  expect(stream.issues[0]?.code).toBe("LiveConcurrentStreamLimitReached");
 });

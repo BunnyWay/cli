@@ -4,10 +4,10 @@ import { logger } from "@/core/logger.ts";
 import { streamLiveUpdate } from "@/tools/stream/index.ts";
 import {
   formatLiveStreamDetails,
-  LIVE_DOCS_EPILOGUE,
+  LIVE_LIMITS_EPILOGUE,
+  liveOutputEnv,
   liveSettingsFromFlags,
   resolveLiveTarget,
-  rtmpOutputEnv,
   withLiveSettingsOptions,
   withStreamPositional,
 } from "./shared.ts";
@@ -33,10 +33,10 @@ export const streamLiveUpdateCommand = defineToolCommand({
     ],
     [
       "$0 stream live update 0f4e5d6c-... --rtmp-output none",
-      "Remove all RTMP outputs",
+      "Remove all outputs, RTMP and SRT",
     ],
   ],
-  epilogue: `While a stream is live only --title, --description and --end can change. --type changes only before the stream starts, with no encoder connected.\n\n${LIVE_DOCS_EPILOGUE}`,
+  epilogue: `While a stream is live only --title, --description and --end can change. Before it starts, while an encoder is connected, --dvr, --record-vod, --rtmp-output, --srt-output and --type can't change: disconnect the encoder first.\n\n${LIVE_LIMITS_EPILOGUE}`,
   progress: "Updating live stream...",
 
   builder: (yargs) =>
@@ -62,8 +62,8 @@ export const streamLiveUpdateCommand = defineToolCommand({
     const { library, streamId } = await resolveLiveTarget(ctx, args);
     return {
       input: { library: library.id, stream: streamId, title, ...settings },
-      // RTMP output keys reach the tool through the environment, never as input.
-      env: rtmpOutputEnv(args, "update"),
+      // Output stream keys and SRT URLs reach the tool through the environment, never as input.
+      env: liveOutputEnv(args, "update"),
     };
   },
 

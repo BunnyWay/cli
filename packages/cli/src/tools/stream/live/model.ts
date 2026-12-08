@@ -59,6 +59,13 @@ export function streamTypeCode(type: StreamType): 0 | 1 {
   return type === "channel" ? 1 : 0;
 }
 
+/**
+ * What each kind of account may run, from https://bunny.net/docs/stream/live/pricing-and-limits.
+ * The API enforces them; this is for help text and error hints.
+ */
+export const LIVE_ACCOUNT_LIMITS =
+  "Account limits: on a free trial without a payment card, 1 live stream at a time, 1 output per stream, and events of up to 1 hour live (2 hours including Preview). On a free trial with a payment card, 3 at a time; on a paid account, 10 at a time (contact support to raise it); both allow 4 outputs per stream and 12-hour events. Channels have no time limit.";
+
 /** The maximum DVR window, and the maximum length of an Event: 12 hours. */
 export const MAX_DVR_WINDOW_SECONDS = 43_200;
 
@@ -93,6 +100,7 @@ const ISSUE_CODES = [
   "LiveMaxDurationReached",
   "LiveLibraryDisabled",
   "LiveDisconnectTimeout",
+  "LiveConcurrentStreamLimitReached",
 ] as const;
 
 export const LiveIssueSchema = z.object({
@@ -103,7 +111,11 @@ export const LiveIssueSchema = z.object({
 });
 export type LiveIssue = z.infer<typeof LiveIssueSchema>;
 
+export const OUTPUT_PROTOCOLS = ["rtmp", "srt"] as const;
+
 export const LiveOutputSchema = z.object({
+  protocol: z.enum(OUTPUT_PROTOCOLS),
+  /** For SRT, everything after the host and port (streamid, passphrase) is masked: the URL is a credential. */
   endpoint: z.string(),
   /** Whether a destination stream key is set. The key itself is a third-party credential and never returned. */
   hasStreamKey: z.boolean(),
@@ -215,6 +227,7 @@ export function toLiveStream(model: LiveStreamModel): LiveStream {
     peakViewers: model.peakConcurrentViewers ?? null,
     totalViewerSeconds: model.totalViewerSeconds ?? null,
     outputs: outputs.map((output) => ({
+      protocol: outputProtocol(output),
       endpoint: redactEndpoint(output.endpoint ?? ""),
       hasStreamKey: Boolean(output.streamKey),
     })),
@@ -225,6 +238,14 @@ export function toLiveStream(model: LiveStreamModel): LiveStream {
       message: message.message ?? "",
     })),
   };
+}
+
+/** The API sets `protocol`; an older response leaves it out, and the scheme says the same. */
+function outputProtocol(
+  output: components["schemas"]["LiveStreamOutput"],
+): (typeof OUTPUT_PROTOCOLS)[number] {
+  if (output.protocol != null) return output.protocol === 1 ? "srt" : "rtmp";
+  return /^srt:/i.test(output.endpoint?.trim() ?? "") ? "srt" : "rtmp";
 }
 
 const IngestPairSchema = z.object({
@@ -524,11 +545,62 @@ export function urlHasCredentials(url: string): boolean {
   );
 }
 
+/** SRT output URL options the API accepts; anything else is refused. */
+const SRT_OUTPUT_OPTIONS = new Set([
+  "streamid",
+  "passphrase",
+  "pbkeylen",
+  "latency",
+  "mode",
+]);
+
 /**
- * An RTMP output. Its stream key is a credential for another
- * platform, so it is never input: the input names the environment variable
- * that holds it, and the tool reads it from `ctx.env`.
+ * Why an SRT output URL would be refused, or undefined when it is fine: the
+ * complete `srt://host:port` URL, carrying only the streamid, passphrase (10 to
+ * 79 printable ASCII characters), pbkeylen, latency (microseconds, 20000 to
+ * 2147483646) and mode=caller options. The reason never quotes the URL, which
+ * is a credential.
  */
+export function srtOutputProblem(url: string): string | undefined {
+  if (!url.startsWith("srt://")) return "it must start with srt:// (lowercase)";
+  // Whitespace, quotes, backslashes and control characters are refused; spaces and plus signs go percent-encoded.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what this rejects
+  if (/[\s"'`\\\x00-\x1f\x7f]/.test(url))
+    return "it must not contain whitespace, quotes, backslashes or control characters (encode spaces as %20 and plus signs as %2B)";
+  const match = /^srt:\/\/([^/?#@]+?):(\d+)\/?(?:\?([^#]*))?$/.exec(url);
+  if (!match?.[1] || !match[2])
+    return "it must be srt://host:port, optionally followed by ?options, with no user:password@, path or #fragment";
+  const port = Number(match[2]);
+  if (port < 1 || port > 65535) return "its port must be 1 to 65535";
+  const seen = new Set<string>();
+  for (const pair of (match[3] ?? "").split("&").filter(Boolean)) {
+    const eq = pair.indexOf("=");
+    const name = (eq === -1 ? pair : pair.slice(0, eq)).toLowerCase();
+    const raw = eq === -1 ? "" : pair.slice(eq + 1);
+    if (!SRT_OUTPUT_OPTIONS.has(name))
+      return `"${name.slice(0, 40)}" isn't a supported option (use streamid, passphrase, pbkeylen, latency or mode)`;
+    if (seen.has(name)) return `${name} is set more than once`;
+    seen.add(name);
+    let value: string;
+    try {
+      value = decodeURIComponent(raw);
+    } catch {
+      return `${name} isn't validly percent-encoded`;
+    }
+    if (name === "passphrase" && !/^[\x20-\x7e]{10,79}$/.test(value))
+      return "passphrase must be 10 to 79 printable ASCII characters";
+    if (name === "latency") {
+      const latency = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+      if (!(latency >= 20000 && latency <= 2147483646))
+        return "latency must be 20000 to 2147483646 microseconds";
+    }
+    if (name === "pbkeylen" && !/^\d+$/.test(value))
+      return "pbkeylen must be a number";
+    if (name === "mode" && value !== "caller") return "mode can only be caller";
+  }
+  return undefined;
+}
+
 /**
  * The prefix every `streamKeyEnv` must carry. The name is caller input, so an
  * open selector would let it read any variable (an AWS secret, the bunny.net
@@ -536,7 +608,19 @@ export function urlHasCredentials(url: string): boolean {
  */
 export const RTMP_OUTPUT_KEY_ENV_PREFIX = "BUNNY_STREAM_RTMP_OUTPUT_KEY_";
 
-export const OutputInputSchema = z.strictObject({
+/** The prefix every `urlEnv` must carry, for the same reason as `streamKeyEnv`. */
+export const SRT_OUTPUT_URL_ENV_PREFIX = "BUNNY_STREAM_SRT_OUTPUT_URL_";
+
+/**
+ * An RTMP output. Its stream key is a credential for another
+ * platform, so it is never input: the input names the environment variable
+ * that holds it, and the tool reads it from `ctx.env`.
+ */
+const RtmpOutputInputSchema = z.strictObject({
+  protocol: z
+    .literal("rtmp")
+    .optional()
+    .describe("`rtmp` (the default) for an RTMP or RTMPS destination."),
   endpoint: z
     .string()
     .trim()
@@ -559,30 +643,77 @@ export const OutputInputSchema = z.strictObject({
       `Name of the environment variable that holds the destination's stream key; it must start with \`${RTMP_OUTPUT_KEY_ENV_PREFIX}\`, e.g. \`${RTMP_OUTPUT_KEY_ENV_PREFIX}YOUTUBE\`. The key itself is never input.`,
     ),
 });
+
+/**
+ * An SRT output. Its whole URL is the credential (the streamid and passphrase
+ * ride in its query), so the input only names the environment variable that
+ * holds it, like an RTMP output's key.
+ */
+const SrtOutputInputSchema = z.strictObject({
+  protocol: z.literal("srt").describe("`srt` for an SRT destination."),
+  urlEnv: z
+    .string()
+    .trim()
+    .regex(
+      new RegExp(`^${SRT_OUTPUT_URL_ENV_PREFIX}[A-Za-z0-9_]+$`),
+      `must be an environment variable named ${SRT_OUTPUT_URL_ENV_PREFIX}<name>`,
+    )
+    .describe(
+      `Name of the environment variable that holds the destination's complete \`srt://host:port\` URL, with its streamid and passphrase; it must start with \`${SRT_OUTPUT_URL_ENV_PREFIX}\`, e.g. \`${SRT_OUTPUT_URL_ENV_PREFIX}STUDIO\`. The URL itself is never input.`,
+    ),
+});
+
+export const OutputInputSchema = z.union([
+  RtmpOutputInputSchema,
+  SrtOutputInputSchema,
+]);
 export type OutputInput = z.infer<typeof OutputInputSchema>;
 
-/** RTMP outputs as the API takes them, with each key read from the environment. */
+type ApiOutput = Pick<
+  components["schemas"]["LiveStreamOutput"],
+  "protocol" | "endpoint" | "streamKey"
+>;
+
+/** Outputs as the API takes them, with each RTMP key and SRT URL read from the environment. */
 export function resolveOutputs(
   outputs: readonly OutputInput[],
   env: ToolEnv,
-): Array<{ endpoint: string; streamKey: string }> {
-  const missing = [
-    ...new Set(
-      outputs
-        .filter((o) => !env[o.streamKeyEnv]?.trim())
-        .map((o) => o.streamKeyEnv),
-    ),
+): ApiOutput[] {
+  const missing = (names: string[]) => [
+    ...new Set(names.filter((name) => !env[name]?.trim())),
   ];
-  if (missing.length > 0) {
+  const missingKeys = missing(
+    outputs.flatMap((o) => ("streamKeyEnv" in o ? [o.streamKeyEnv] : [])),
+  );
+  if (missingKeys.length > 0) {
     throw new UserError(
-      `Missing RTMP output stream key${missing.length === 1 ? "" : "s"}: ${missing.join(", ")}.`,
-      `Set ${missing.join(", ")} in the environment to the destination's stream key.`,
+      `Missing RTMP output stream key${missingKeys.length === 1 ? "" : "s"}: ${missingKeys.join(", ")}.`,
+      `Set ${missingKeys.join(", ")} in the environment to the destination's stream key.`,
     );
   }
-  return outputs.map((o) => ({
-    endpoint: o.endpoint,
-    streamKey: (env[o.streamKeyEnv] ?? "").trim(),
-  }));
+  const missingUrls = missing(
+    outputs.flatMap((o) => ("urlEnv" in o ? [o.urlEnv] : [])),
+  );
+  if (missingUrls.length > 0) {
+    throw new UserError(
+      `Missing SRT output URL${missingUrls.length === 1 ? "" : "s"}: ${missingUrls.join(", ")}.`,
+      `Set ${missingUrls.join(", ")} in the environment to the destination's full srt://host:port URL.`,
+    );
+  }
+  return outputs.map((o) => {
+    if ("streamKeyEnv" in o) {
+      return {
+        endpoint: o.endpoint,
+        streamKey: (env[o.streamKeyEnv] ?? "").trim(),
+      };
+    }
+    const url = (env[o.urlEnv] ?? "").trim();
+    const problem = srtOutputProblem(url);
+    if (problem) {
+      throw new UserError(`Invalid SRT output URL in ${o.urlEnv}: ${problem}.`);
+    }
+    return { protocol: 1, endpoint: url };
+  });
 }
 
 /** The settings `stream.live.create` and `stream.live.update` share. */
@@ -652,7 +783,7 @@ export const LiveSettingsSchema = z.object({
     .max(4)
     .optional()
     .describe(
-      "RTMP outputs, up to 4, each with the environment variable holding its stream key. Replaces the whole list; an empty list removes them all (update only).",
+      "Outputs to forward the stream to, up to 4 (1 on a free trial without a payment card), RTMP and SRT together: each names the environment variable holding its RTMP stream key or its full SRT URL. Replaces the whole list; an empty list removes them all (update only).",
     ),
 });
 export type LiveSettings = z.infer<typeof LiveSettingsSchema>;

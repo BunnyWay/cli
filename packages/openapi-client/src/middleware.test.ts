@@ -210,6 +210,28 @@ describe("authMiddleware onResponse", () => {
     expect(error.message).toBe("Title is required. DVR window is too long.");
   });
 
+  test("says a repeated data reason once", async () => {
+    const error = (await captureError(
+      runResponse(
+        { apiKey: "k" },
+        jsonResponse(
+          {
+            data: [
+              "Output DNS resolution failed.",
+              "Output DNS resolution failed. ",
+              "Title is required.",
+            ],
+            message: "Invalid request",
+          },
+          400,
+        ),
+      ),
+    )) as ApiError;
+    expect(error.message).toBe(
+      "Output DNS resolution failed. Title is required.",
+    );
+  });
+
   test("keeps the message when data is not a list of reasons", async () => {
     const error = (await captureError(
       runResponse(

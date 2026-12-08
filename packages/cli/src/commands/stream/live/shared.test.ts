@@ -5,14 +5,15 @@ import { nextSteps, startFact } from "./create.ts";
 import { assertNoPublisher } from "./delete.ts";
 import {
   formatPingAgo,
+  liveOutputEnv,
   liveSettingsFromFlags,
   maskIngest,
   maskRtmpOutput,
   maskSrtUrl,
   parseDuration,
   parseRtmpOutput,
+  parseSrtOutput,
   parseTimeFlag,
-  rtmpOutputEnv,
   streamRef,
 } from "./shared.ts";
 import { formatEncodingChart } from "./stats.ts";
@@ -242,12 +243,12 @@ test("RTMP output keys go to the environment, never into the settings", () => {
   const settings = liveSettingsFromFlags(args, "create", NOW);
   expect(JSON.stringify(settings)).not.toContain("live_123");
   expect(JSON.stringify(settings)).not.toContain("yt-key");
-  expect(rtmpOutputEnv(args, "create")).toEqual({
+  expect(liveOutputEnv(args, "create")).toEqual({
     BUNNY_STREAM_RTMP_OUTPUT_KEY_1: "live_123",
     BUNNY_STREAM_RTMP_OUTPUT_KEY_2: "yt-key",
   });
-  expect(rtmpOutputEnv({ "rtmp-output": ["none"] }, "update")).toEqual({});
-  expect(rtmpOutputEnv({}, "update")).toEqual({});
+  expect(liveOutputEnv({ "rtmp-output": ["none"] }, "update")).toEqual({});
+  expect(liveOutputEnv({}, "update")).toEqual({});
 });
 
 test('liveSettingsFromFlags treats "none" as clearing on update only', () => {
@@ -428,4 +429,81 @@ test("a malformed --rtmp-output never echoes its userinfo", () => {
   expect(maskRtmpOutput("rtmp:/alice:hunter2@host/app/real-key")).toBe(
     "rtmp:/•••@host/app/•••",
   );
+});
+
+const SRT =
+  "srt://ingest.example.com:9000?streamid=feed-1&passphrase=correct-horse-battery";
+
+test("parseSrtOutput refuses a bad URL with its options masked", () => {
+  expect(parseSrtOutput(` ${SRT} `)).toBe(SRT);
+  let message = "";
+  try {
+    parseSrtOutput("srt://ingest.example.com:9000?passphrase=hunter2");
+  } catch (err) {
+    message = (err as Error).message;
+  }
+  expect(message).toBe(
+    'Invalid --srt-output "srt://ingest.example.com:9000?•••": passphrase must be 10 to 79 printable ASCII characters.',
+  );
+  expect(() => parseSrtOutput("rtmps://a.rtmp.youtube.com/live2/key")).toThrow(
+    "must start with srt://",
+  );
+});
+
+test("SRT output URLs go to the environment, never into the settings", () => {
+  const args = {
+    "rtmp-output": ["rtmps://a.rtmp.youtube.com/live2/yt-key"],
+    "srt-output": [SRT, "srt://backup.example.com:9001"],
+  };
+  const settings = liveSettingsFromFlags(args, "create", NOW);
+  expect(settings.outputs).toEqual([
+    {
+      endpoint: "rtmps://a.rtmp.youtube.com/live2",
+      streamKeyEnv: "BUNNY_STREAM_RTMP_OUTPUT_KEY_1",
+    },
+    { protocol: "srt", urlEnv: "BUNNY_STREAM_SRT_OUTPUT_URL_1" },
+    { protocol: "srt", urlEnv: "BUNNY_STREAM_SRT_OUTPUT_URL_2" },
+  ]);
+  expect(JSON.stringify(settings)).not.toContain("correct-horse");
+  expect(liveOutputEnv(args, "create")).toEqual({
+    BUNNY_STREAM_RTMP_OUTPUT_KEY_1: "yt-key",
+    BUNNY_STREAM_SRT_OUTPUT_URL_1: SRT,
+    BUNNY_STREAM_SRT_OUTPUT_URL_2: "srt://backup.example.com:9001",
+  });
+});
+
+test("--rtmp-output and --srt-output share the limit and replace the list together", () => {
+  expect(() =>
+    liveSettingsFromFlags(
+      {
+        "rtmp-output": [
+          "rtmp://a.example.com/app/k1",
+          "rtmp://b.example.com/app/k2",
+        ],
+        "srt-output": [
+          "srt://c.example.com:9000",
+          "srt://d.example.com:9000",
+          "srt://e.example.com:9000",
+        ],
+      },
+      "create",
+      NOW,
+    ),
+  ).toThrow("--rtmp-output and --srt-output take at most 4 outputs in all.");
+  expect(
+    liveSettingsFromFlags({ "srt-output": ["none"] }, "update", NOW).outputs,
+  ).toEqual([]);
+  expect(
+    liveSettingsFromFlags(
+      { "rtmp-output": ["none"], "srt-output": [SRT] },
+      "update",
+      NOW,
+    ).outputs,
+  ).toEqual([{ protocol: "srt", urlEnv: "BUNNY_STREAM_SRT_OUTPUT_URL_1" }]);
+  expect(() =>
+    liveSettingsFromFlags({ "srt-output": ["none"] }, "create", NOW),
+  ).toThrow("must start with srt://");
+  expect(() =>
+    liveSettingsFromFlags({ "srt-output": [] }, "create", NOW),
+  ).toThrow("--srt-output needs at least one srt:// URL.");
 });
