@@ -26,7 +26,7 @@ scenario: outside/landing
 
 
 --- stderr
-  bunny v0.22.0
+  bunny v0.24.0
   The official bunny.net CLI.
 
     login       Authenticate with bunny.net via the browser.

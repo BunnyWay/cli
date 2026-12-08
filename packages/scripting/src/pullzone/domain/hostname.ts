@@ -113,10 +113,11 @@ const asDomainName = Brand.nominal<DomainName>();
 
 /** The domain name in what was typed, or none when nothing is left of it. */
 export const domainNameFrom = (typed: string): Option.Option<DomainName> => {
-  const name = typed
-    .trim()
-    .replace(/^https?:\/\//i, "")
-    .replace(/\/+$/, "");
+  const unschemed = typed.trim().replace(/^https?:\/\//i, "");
+  // A loop, not /\/+$/: that pattern backtracks quadratically on a run of slashes followed by anything else.
+  let end = unschemed.length;
+  while (end > 0 && unschemed[end - 1] === "/") end--;
+  const name = unschemed.slice(0, end);
   return name === "" ? Option.none() : Option.some(asDomainName(name));
 };
 
