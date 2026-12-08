@@ -818,11 +818,11 @@ test("fetchSites keeps only storage pull zones whose state names them", async ()
   });
 
   const sites = await fetchSites(coreClient);
-  expect(
-    calls
-      .filter((c) => c.path === "/storagezone/{id}")
-      .map((c) => (c.params as { path: { id: number } }).path.id),
-  ).toEqual([10, 10]);
+  // Zones come from one list call, never a GET per candidate.
+  expect(calls.map((c) => c.path).sort()).toEqual([
+    "/pullzone",
+    "/storagezone",
+  ]);
   expect(sites).toHaveLength(1);
   expect(sites[0]?.state.name).toBe("my-site");
   expect(sites[0]?.systemHostname).toBe("my-site.b-cdn.net");
