@@ -99,7 +99,12 @@ export function suggestRegion(
 export function coreApiUrlFor(
   mcApiUrl: string | undefined,
 ): string | undefined {
-  return mcApiUrl?.replace(/\/+$/, "").replace(/\/mc$/, "");
+  if (mcApiUrl === undefined) return undefined;
+  // A loop, not /\/+$/: that regex is quadratic on long runs of slashes.
+  let end = mcApiUrl.length;
+  while (end > 0 && mcApiUrl[end - 1] === "/") end--;
+  const url = mcApiUrl.slice(0, end);
+  return url.endsWith("/mc") ? url.slice(0, -3) : url;
 }
 
 /**

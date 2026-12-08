@@ -85,6 +85,16 @@ describe("coreApiUrlFor", () => {
       "https://api.example.test",
     );
   });
+
+  test("strips repeated trailing slashes", () => {
+    expect(coreApiUrlFor("https://api.example.test/mc///")).toBe(
+      "https://api.example.test",
+    );
+    expect(coreApiUrlFor("/".repeat(100_000))).toBe("");
+    expect(coreApiUrlFor(`${"/".repeat(100_000)}x`)).toBe(
+      `${"/".repeat(100_000)}x`,
+    );
+  });
 });
 
 describe("findNearestRegion", () => {
