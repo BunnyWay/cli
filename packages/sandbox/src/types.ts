@@ -12,7 +12,11 @@ export interface SandboxAuth {
 export interface CreateOptions extends SandboxAuth {
   /** Unique app name. A random name is generated when omitted. */
   name?: string;
-  /** Region ID to deploy in (e.g. AMS, NY, LA). Defaults to AMS. */
+  /**
+   * Region ID to deploy in (e.g. AMS, NY, LA). Defaults to the region nearest
+   * the caller that has capacity; create throws RegionLookupError when that
+   * cannot be determined.
+   */
   region?: string;
   /** Container ports to expose as public CDN endpoints at creation time. */
   ports?: number[];

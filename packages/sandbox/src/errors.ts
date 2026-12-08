@@ -5,6 +5,14 @@ export class SandboxError extends Error {
   }
 }
 
+/**
+ * Thrown when no region was given and the nearest one with capacity could not
+ * be determined. Pass `region` explicitly to proceed.
+ */
+export class RegionLookupError extends SandboxError {
+  override name = "RegionLookupError";
+}
+
 export class HostKeyVerificationError extends SandboxError {
   override name = "HostKeyVerificationError";
 }

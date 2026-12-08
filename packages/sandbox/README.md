@@ -17,7 +17,6 @@ import { Sandbox } from "@bunny.net/sandbox";
 const sandbox = await Sandbox.create({
   apiKey: process.env.BUNNYNET_API_KEY,
   name: "my-sandbox",
-  region: "AMS",
 });
 
 // Buffer a file into the sandbox.
@@ -35,6 +34,10 @@ await sandbox.delete();
 ```
 
 Authentication comes from the `apiKey` option or the `BUNNYNET_API_KEY` environment variable.
+
+## Region
+
+Without a `region`, `Sandbox.create` deploys to the Magic Containers region nearest to where your code runs that has capacity, preferring one in your own country. "Nearest" is measured from the bunny.net edge location that serves your request, with your country taken from your IP: the same way the dashboard preselects a region. The lookup makes three API requests and gives up after 5 seconds. If the nearest region cannot be determined, `create` throws `RegionLookupError`; catch it and pass `region` (e.g. `"NY"`, `"LA"`) explicitly. An invalid API key throws the API error instead. `Sandbox.nearestRegion()` runs the same lookup on its own.
 
 ## Streaming output
 
@@ -149,6 +152,7 @@ Disposal calls `disconnect()` — it releases the connection but does **not** de
 | --------------------------------------------- | --------------------------------------------------------- |
 | `Sandbox.create(options)`                     | Provision a sandbox and wait until SSH is reachable.      |
 | `Sandbox.get({ appId })`                      | Retrieve an existing sandbox by app ID.                   |
+| `Sandbox.nearestRegion({ apiKey?, signal? })` | The nearest region with capacity.                         |
 | `Sandbox.fromHandle(handle)`                  | Rebuild a sandbox from a serialized handle.               |
 | `sandbox.runCommand(cmd, args)`               | Run a command, blocking for the result.                   |
 | `sandbox.runCommand({ ..., detached: true })` | Start a command and stream `logs()`.                      |

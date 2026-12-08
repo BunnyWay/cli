@@ -1428,11 +1428,13 @@ bunny sandbox create my-sandbox --env-file .env
 bunny sandbox create my-sandbox --env-file .env
 ```
 
-| Flag         | Alias | Description                                        | Default |
-| ------------ | ----- | -------------------------------------------------- | ------- |
-| `--region`   |       | Region ID to deploy in (e.g. `AMS`, `NY`, `LA`, …) | `AMS`   |
-| `--env`      | `-e`  | Environment variable as `KEY=VALUE` (repeatable)   |         |
-| `--env-file` |       | Load environment variables from a dotenv file      |         |
+| Flag         | Alias | Description                                        | Default                      |
+| ------------ | ----- | -------------------------------------------------- | ---------------------------- |
+| `--region`   |       | Region ID to deploy in (e.g. `AMS`, `NY`, `LA`, …) | Nearest region with capacity |
+| `--env`      | `-e`  | Environment variable as `KEY=VALUE` (repeatable)   |                              |
+| `--env-file` |       | Load environment variables from a dotenv file      |                              |
+
+Without `--region`, the sandbox goes to the nearest region with capacity. If that cannot be determined, you are asked for a region; in a script or with `--output json`, the command fails and asks you to pass `--region`.
 
 Variables set at creation are baked into the container and persist across restarts. Values from `--env` override those loaded from `--env-file`. To change them later, use [`bunny sandbox env`](#bunny-sandbox-env).
 

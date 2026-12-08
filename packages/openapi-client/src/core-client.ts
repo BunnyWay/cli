@@ -11,6 +11,23 @@ import {
  * Intersected with `paths` so the typed client can call them.
  */
 type CustomPaths = {
+  /** Public. The coordinates of the edge POP that served the request, and the caller's country by IP. */
+  "/tools/latlng": {
+    get: {
+      responses: {
+        200: {
+          content: {
+            "application/json": {
+              lat: number;
+              lng: number;
+              pop?: string;
+              country?: string;
+            };
+          };
+        };
+      };
+    };
+  };
   "/user": {
     get: {
       responses: {
