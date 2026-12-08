@@ -14,10 +14,20 @@ credentials seen by the API:
 network refused: (none)
 processes started: (none)
 files:
-  dir-named-script/.bunny/script.json 600
+  dir-named-script/bunny.jsonc 644
       | {
-      |   "id": 9001,
-      |   "name": "dir-named-script",
-      |   "scriptType": 2
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 9001,
+      |     "name": "dir-named-script",
+      |     "type": "middleware",
+      |     "pullZones": [
+      |       {
+      |         "id": 9002,
+      |         "name": "dir-named-script-zone"
+      |       }
+      |     ]
+      |   }
       | }
       | 

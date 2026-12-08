@@ -15,5 +15,6 @@ files:
       | 
 json document, keys sorted:
   {
-    "error": "<wording>"
+    "error": "<wording>",
+    "hint": "<wording>"
   }

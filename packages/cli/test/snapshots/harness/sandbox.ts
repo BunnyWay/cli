@@ -83,7 +83,7 @@ export interface Sandbox {
   env: Record<string, string>;
   guardLog: string;
   processLog: string;
-  /** Text replaced in every snapshot: paths, the fake's URL, the CLI version. */
+  /** Text replaced in every snapshot: paths, the fakes' addresses, the CLI version. */
   normalise: (text: string) => string;
   cleanup: () => void;
 }
@@ -127,11 +127,54 @@ function git(cwd: string, env: Record<string, string>, ...args: string[]) {
   return result.stdout.toString();
 }
 
+/**
+ * The nearest `bunny.jsonc` in `directory` or above it, if any. Anything of
+ * that name counts, readable or not, as it does for the command.
+ */
+export function configAbove(directory: string): string | undefined {
+  let current = directory;
+  while (true) {
+    const candidate = join(current, "bunny.jsonc");
+    try {
+      lstatSync(candidate);
+      return candidate;
+    } catch {
+      // Not there: go on.
+    }
+    const parent = dirname(current);
+    if (parent === current) return undefined;
+    current = parent;
+  }
+}
+
+/**
+ * A sandbox under `base`, the system's temporary directory unless a test
+ * of the harness says otherwise.
+ *
+ * `storageUrl` is the fake storage host's address, for a scenario that
+ * asked for one: `BUNNYNET_STORAGE_URL` is then set to it, and the address
+ * is replaced by `<STORAGE>` in every snapshot. Without it the variable is
+ * not set by the harness.
+ *
+ * It refuses to exist below a `bunny.jsonc`: `bunny scripts deploy` reads
+ * the nearest one upward, so a file above the sandbox would decide every
+ * scenario that plants none, and each would record this machine and not the
+ * command. The search has no stop marker to plant: that would be behaviour
+ * of the command, which `bunny apps` does not have.
+ */
 export function createSandbox(
   options: SandboxOptions,
   apiUrl: string,
+  base: string = tmpdir(),
+  storageUrl?: string,
 ): Sandbox {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "bunny-snapshot-")));
+  const stray = configAbove(realpathSync(base));
+  if (stray !== undefined) {
+    throw new Error(
+      `snapshot harness: ${stray} is above the sandboxes and would decide every scenario; move it, or point TMPDIR elsewhere`,
+    );
+  }
+  const root = realpathSync(mkdtempSync(join(base, "bunny-snapshot-")));
   const home = join(root, "home");
   const cache = join(root, "cache");
   const bin = join(root, "bin");
@@ -198,6 +241,7 @@ export function createSandbox(
     GIT_ALLOW_PROTOCOL: "file",
     GIT_TERMINAL_PROMPT: "0",
     SNAPSHOT_GUARD_LOG: guardLog,
+    ...(storageUrl === undefined ? {} : { BUNNYNET_STORAGE_URL: storageUrl }),
     ...options.env,
   };
   if (!options.noApiUrlEnv) env.BUNNYNET_API_URL = apiUrl;
@@ -266,10 +310,16 @@ export function createSandbox(
   const cwd = options.cwd ? join(work, options.cwd) : work;
   mkdirSync(cwd, { recursive: true });
 
+  // The longer address first: one listener's port can be the start of the other's (`:5432`, `:54321`).
+  const addresses: Array<[string, string]> = [[apiUrl, "<API>"]];
+  if (storageUrl !== undefined) addresses.push([storageUrl, "<STORAGE>"]);
+  addresses.sort(([a], [b]) => b.length - a.length);
   const normalise = (text: string): string =>
-    text
-      .replaceAll(root, "<SANDBOX>")
-      .replaceAll(apiUrl, "<API>")
+    addresses
+      .reduce(
+        (replaced, [address, word]) => replaced.replaceAll(address, word),
+        text.replaceAll(root, "<SANDBOX>"),
+      )
       .replaceAll(`bunny-cli/${VERSION}`, "bunny-cli/<VERSION>");
 
   return {

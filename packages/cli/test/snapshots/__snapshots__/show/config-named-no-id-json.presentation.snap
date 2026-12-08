@@ -1,0 +1,8 @@
+scenario: show/config-named-no-id-json
+
+--- stdout
+{"error":"bunny.jsonc names no script: it has scripts.name \"my-script\" and no scripts.id.","hint":"Run `bunny scripts create` in this directory to create it and write its id, or set scripts.id in bunny.jsonc, or pass an id; `bunny scripts list` shows the ids."}
+
+--- stderr
+
+--- end

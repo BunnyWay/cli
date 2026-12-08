@@ -9,7 +9,6 @@ scenario: create/domain-text
  Hostname   https://my-script-zone.bunny-run.test
 
 
-
 Point your DNS at bunny.net to activate it:
 
 Then enable HTTPS once DNS is live:
@@ -17,7 +16,7 @@ Then enable HTTPS once DNS is live:
 
 --- stderr
 ✓ Created script "my-script" (9001).
-✓ Linked .bunny/script.json → 9001.
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
 ✓ Added shop.example.net to pull zone 9002.
   CNAME  shop.example.net  ->  my-script-zone.b-cdn.test
   bunny scripts domains ssl shop.example.net

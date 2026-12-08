@@ -6,18 +6,24 @@ bunny scripts create [name]
 Create a new Edge Script on bunny.net.
 
 Positionals:
-  name  Script name (defaults to current directory name)                [string]
+  name  Script name (default: scripts.name of bunny.jsonc, else the directory's
+        name)                                                           [string]
 
 Options:
-      --type            Script type: standalone or middleware
+      --type            Script type: standalone or middleware (default:
+                        scripts.type of bunny.jsonc, else the type
+                        .bunny/script.json remembers; asked in a terminal)
                                   [string] [choices: "standalone", "middleware"]
       --pull-zone       Create a linked pull zone (default: true). Use
                         --no-pull-zone to skip.                        [boolean]
       --pull-zone-name  Name for the linked pull zone                   [string]
-      --link            Link this directory to the new script (default: true).
-                        Use --no-link to skip.                         [boolean]
+      --link            Record the new script in this directory's bunny.jsonc
+                        (default: true). Use --no-link to skip.        [boolean]
       --domain          Add a custom domain to the new script's pull zone
                         (prompted when interactive)                     [string]
+  -c, --config          Record the script in this configuration file instead of
+                        the working directory's bunny.jsonc (a path from the
+                        working directory)                              [string]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]
@@ -30,11 +36,12 @@ Global Options:
       --version  Show version number                                   [boolean]
 
 Examples:
-  bunny scripts create                      Create using current directory name
+  bunny scripts create                      Create, named by scripts.name of
+                                            bunny.jsonc, else by the directory
   bunny scripts create my-script --type     Create a middleware script with an
   middleware                                explicit name
-  bunny scripts create my-script            Skip pull zone creation and
-  --no-pull-zone --no-link                  directory linking
+  bunny scripts create my-script            Skip the pull zone and leave
+  --no-pull-zone --no-link                  bunny.jsonc untouched
   bunny scripts create my-script --domain   Create and attach a custom domain
   shop.example.com
 

@@ -7,6 +7,7 @@ import {
   removeEntry,
 } from "@bunny.net/scripting";
 import { Data, Effect, Option } from "effect";
+import { boundConfig, rerun } from "@/commands/scripts/config-flag.ts";
 import { scripts } from "@/commands/scripts/family.ts";
 import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
@@ -36,7 +37,10 @@ interface RemoveArgs extends ScriptSelectorArgs {
 }
 
 /** Under `--output json` nobody picks: the name must be given. */
-class RemoveNeedsName extends Data.TaggedError("RemoveNeedsName") {}
+class RemoveNeedsName extends Data.TaggedError("RemoveNeedsName")<{
+  /** The file given to `--config`, from the working directory: the remedy passes it on. */
+  readonly config: Option.Option<string>;
+}> {}
 
 /** The pick of an entry went unanswered. */
 class PickCancelled extends Data.TaggedError("PickCancelled") {}
@@ -97,9 +101,11 @@ export const scriptsEnvRemoveCommand = scripts.staged<RemoveArgs>()({
       if (args.output === "json" && !name) {
         // Nobody picks under JSON: said after the login check and before any request.
         yield* requireLogin;
-        return yield* Effect.fail(new RemoveNeedsName());
+        return yield* Effect.fail(
+          new RemoveNeedsName({ config: yield* boundConfig }),
+        );
       }
-      const selected = yield* selectScript(args);
+      const selected = yield* selectScript(args, "flag");
       const entries = yield* Progress.step("Fetching environment variables...")(
         listEnvironment(selected.script),
       );
@@ -167,10 +173,10 @@ export const scriptsEnvRemoveCommand = scripts.staged<RemoveArgs>()({
   after: (_, { selected }, args) => offerLink(selected, args.link),
 
   errors: {
-    RemoveNeedsName: {
+    RemoveNeedsName: (failure: RemoveNeedsName) => ({
       message: "A variable or secret name is required under --output json.",
-      hint: "Pass the name: `bunny scripts env remove <name> --force`.",
-    },
+      hint: `Pass the name: \`${rerun("env remove <name> --force", failure.config)}\`.`,
+    }),
     EnvEntryNotFound: (failure) => ({
       message: `No variable or secret named "${failure.name}" found.`,
     }),

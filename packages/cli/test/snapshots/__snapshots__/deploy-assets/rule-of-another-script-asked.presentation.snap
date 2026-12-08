@@ -1,0 +1,21 @@
+scenario: deploy-assets/rule-of-another-script-asked
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+- Reading assets...
+ℹ This deploy, from bunny.jsonc:
+  makes the 404 rule of pull zone 2004 ("stray-zone") run script 1001 where it runs script 1002
+✓ Assets: 0 uploaded, 0 removed, 1 unchanged.
+- Setting up pull zone 2004...
+✓ Pull zone 2004: rule 404 updated (script 1001, was script 1002).
+- Uploading code...
+✓ Code uploaded.
+- Publishing...
+✓ Deployment published.
+ℹ Live at: https://stray-zone.b-cdn.test
+
+--- prompts
+confirm: Go ahead? (initial: false)
+--- end

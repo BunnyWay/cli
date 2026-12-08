@@ -45,6 +45,33 @@ test("saveConfig preserves comments and a sibling sites block on an existing fil
   expect(parsed.sites).toEqual({ dir: "dist" });
 });
 
+test("saveConfig keeps a scripts section it does not understand, as it is", () => {
+  const path = join(tempDir(), "with-scripts.jsonc");
+  // Not a section `bunny scripts` would accept: the apps commands carry it and never judge it.
+  const scripts = `"scripts": {
+    // the built file
+    "main": "dist/index.js",
+    "id": 1001,
+    "notAKey": [1, 2]
+  }`;
+  writeFileSync(
+    path,
+    `{
+  "version": "2026-05-11",
+  "app": {
+    "name": "demo",
+    "containers": { "api": { "image": "nginx:1.27" } }
+  },
+  ${scripts}
+}
+`,
+  );
+
+  saveConfig(loadConfig(path), path);
+
+  expect(readFileSync(path, "utf-8")).toContain(scripts);
+});
+
 describe("assertVolumesNotSplit", () => {
   const app = (
     regions: BunnyAppConfig["app"]["regions"],

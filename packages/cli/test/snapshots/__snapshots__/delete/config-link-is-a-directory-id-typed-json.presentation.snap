@@ -1,0 +1,15 @@
+scenario: delete/config-link-is-a-directory-id-typed-json
+
+--- stdout
+{
+  "Id": 1003,
+  "Deleted": true,
+  "LinkFile": ".bunny/script.json",
+  "LinkRemoved": false,
+  "LinkNotRemoved": "not-read",
+  "LinkNotRemovedReason": "not-file"
+}
+
+--- stderr
+
+--- end

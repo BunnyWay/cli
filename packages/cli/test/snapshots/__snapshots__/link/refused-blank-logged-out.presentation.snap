@@ -1,0 +1,9 @@
+scenario: link/refused-blank-logged-out
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc holds no configuration.
+Remove it.
+
+--- end

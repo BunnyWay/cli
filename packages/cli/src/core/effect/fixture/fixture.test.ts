@@ -5,6 +5,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,8 +14,10 @@ import {
   type ExampleFake,
   exampleFake,
   fakeApi,
+  fixedAccount,
 } from "@bunny.net/effect-kit/testing";
 import { Data, Effect, Layer, Redacted } from "effect";
+import { Account } from "@/core/effect/account.ts";
 import { sharedErrors } from "@/core/effect/api-failures.ts";
 import { Browser } from "@/core/effect/browser.ts";
 import { apiCredentialLayer } from "@/core/effect/credential.ts";
@@ -78,6 +81,8 @@ const inProcess = async (
       }),
       hostLayer,
       apiCredentialLayer(args),
+      // No command of the fixture asks for the account: a fixed one, so that nothing here can send `GET /user`.
+      Layer.succeed(Account, fixedAccount("fixture-account")),
       Layer.unwrapEffect(
         Effect.map(
           fakeApi(fake.handler, {
@@ -331,6 +336,19 @@ describe("a flow", () => {
       name: "nine",
       createdAt: "2026-02-03T04:05:06.000Z",
     });
+  });
+
+  test("a run that answers Declined, in text and under JSON: the flow's own line and nothing else, no document, exit 0 with `exitCode` never asked (the flow's throws on anything but a widget), and nothing sent", async () => {
+    for (const format of [[], ["--output", "json"]]) {
+      const run = await inProcess(["wizard", "--decline", ...format]);
+      expect(run).toMatchObject({
+        exitCode: 0,
+        stdout: "Cancelled.\n",
+        stderr: "",
+      });
+      expect(run.asked).toEqual([]);
+      expect(sent(run)).toEqual([]);
+    }
   });
 
   test("a UserError from the old stack is presented as the old stack presents it", async () => {
@@ -867,6 +885,45 @@ describe("as a process", () => {
     }
     expect(seen).toBe("ℹ ready\n");
   });
+
+  // What a command prints inside a region that an interrupt does not cut reaches the terminal before the signal ends the run. `scripts deploy --force` rests on it for the id of a script it has just created; the region here is a stand-in, since the edge names no family.
+  for (const fails of [false, true]) {
+    test(`Ctrl-C during a region that is not cut${fails ? ", which then fails" : ""}: the region ends, what it said is printed, nothing after it, exit 130`, async () => {
+      const gate = join(home, `gate-${fails}`);
+      const child = spawnFixture([
+        "wizard",
+        "--hold",
+        gate,
+        ...(fails ? ["--hold-fails"] : []),
+      ]);
+      const reader = child.stderr.getReader();
+      let seen = "";
+      while (!seen.includes("ready")) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        seen += new TextDecoder().decode(value);
+      }
+      child.kill("SIGINT");
+      // The signal is in, and the region is still held: the run goes on until the file is there. Held on that file and not on a wait, so a slow machine cannot pass this by being cut before the region.
+      const early = await Promise.race([
+        child.exited,
+        new Promise<"running">((resolve) =>
+          setTimeout(() => resolve("running"), 150),
+        ),
+      ]);
+      expect(early).toBe("running");
+      writeFileSync(gate, "");
+      expect(await child.exited).toBe(130);
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        seen += new TextDecoder().decode(value);
+      }
+      // The typed failure of the region is not printed: the signal is looked at first.
+      expect(seen).toBe("ℹ ready\n✓ said inside the region\n");
+      expect(await new Response(child.stdout).text()).toBe("");
+    });
+  }
 
   test("a program that is interrupted from within exits 130 as well", async () => {
     expect(await spawned(["wizard", "--die", "interrupt"])).toEqual({

@@ -1,0 +1,10 @@
+scenario: domains-list/config-merged
+
+--- stdout
+
+--- stderr
+✓ Wrote scripts.id 1003 to bunny.jsonc and removed .bunny/script.json. Commit bunny.jsonc.
+✖ Script 1003 has no linked pull zone.
+Custom hostnames require a linked pull zone.
+
+--- end

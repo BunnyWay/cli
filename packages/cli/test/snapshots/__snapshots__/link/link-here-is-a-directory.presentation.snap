@@ -1,0 +1,10 @@
+scenario: link/link-here-is-a-directory
+
+--- stdout
+
+--- stderr
+✓ Linked to alpha-standalone (1001).
+✓ Wrote bunny.jsonc (script 1001). Commit it.
+⚠ Could not remove .bunny/script.json (it is not a file). It is no longer read: remove it.
+
+--- end

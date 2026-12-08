@@ -18,8 +18,8 @@ import { PackageManagers } from "../ports/package-managers.ts";
 import { ProjectFiles } from "../ports/project-files.ts";
 import { TemplateSource } from "../ports/template-source.ts";
 
-/** What a template carries that a new project never keeps: the template's own history and release notes. */
-const ALWAYS_STRIPPED = [".git", ".changeset"] as const;
+/** What a template carries that a new project never keeps: the template's own history and release notes, and the CLI's state directory, which holds the template's own link file, if any (as a directory or as a link, it is removed as it is). */
+const ALWAYS_STRIPPED = [".git", ".changeset", ".bunny"] as const;
 /** The template's CI workflows, kept only when asked for. */
 const CI_DIRECTORY = ".github";
 
@@ -91,7 +91,7 @@ export const install = (
     ),
   );
 
-/** What a project's `.gitignore` gains: the CLI's state directory, which holds the link and a pulled `.env`. */
+/** What a project's `.gitignore` gains: the CLI's state directory, which other commands write into (a pulled `.env`; a link file an older CLI wrote). `init` writes nothing there. */
 const IGNORED_STATE = ".bunny/";
 
 /**

@@ -1,0 +1,8 @@
+scenario: show/config-flag-no-id-link-beside-json
+
+--- stdout
+{"error":"apps/api/scripts.jsonc names no script.","hint":"Set scripts.id in it, or pass an id; `bunny scripts list` shows the ids."}
+
+--- stderr
+
+--- end

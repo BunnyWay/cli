@@ -1,0 +1,26 @@
+scenario: delete/config-merged-from-below
+harness: spawned
+argv: scripts delete --force
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  DELETE /compute/script/1004
+reads, as a set:
+  GET /compute/script/1004
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/ (empty)
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+  packages/b/ (empty)

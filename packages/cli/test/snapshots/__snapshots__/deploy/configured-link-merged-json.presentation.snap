@@ -1,0 +1,15 @@
+scenario: deploy/configured-link-merged-json
+
+--- stdout
+{
+  "Id": 1001,
+  "File": "dist/index.js",
+  "Published": true
+}
+
+--- stderr
+✓ Wrote scripts.id 1001 to bunny.jsonc and removed .bunny/script.json. Commit bunny.jsonc.
+✓ Code uploaded.
+✓ Deployment published.
+
+--- end

@@ -4,6 +4,7 @@ import {
   type BunnyCoreService,
 } from "@bunny.net/api-client-effect-core";
 import { BunnyCredentials } from "@bunny.net/api-client-effect-runtime";
+import type { Same } from "@bunny.net/effect-kit";
 import { bunnyHttpClient } from "@bunny.net/effect-kit/api";
 import { effectTest } from "@bunny.net/effect-kit/testing";
 import { Context, Effect, Redacted } from "effect";
@@ -19,11 +20,6 @@ import { CoreApi, type CoreApiService } from "./core-api.ts";
  * the copy behind unnoticed, and show what the narrowing is for.
  */
 
-// Equality, not assignability both ways: an optional property added on one side is a difference.
-type Same<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-    ? true
-    : false;
 type Input<F> = F extends (input: infer I) => unknown ? I : never;
 type Failure<F> = F extends (
   input: never,

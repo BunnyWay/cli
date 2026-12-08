@@ -1,0 +1,83 @@
+scenario: deploy-assets/removals-fail-more-than-twenty-json
+
+--- stdout
+{
+  "Id": 1001,
+  "File": "dist/index.js",
+  "Published": true,
+  "PullZones": [
+    {
+      "Id": 2004,
+      "Name": "stray-zone",
+      "Hostname": "https://stray-zone.b-cdn.test",
+      "Created": false,
+      "OriginChanged": false
+    }
+  ],
+  "StorageZone": {
+    "Id": 7101,
+    "Name": "site-assets",
+    "Created": false
+  },
+  "Assets": {
+    "Synced": true,
+    "Uploaded": 0,
+    "Removed": 0,
+    "Unchanged": 1,
+    "NotRemoved": [
+      "old/01.css",
+      "old/02.css",
+      "old/03.css",
+      "old/04.css",
+      "old/05.css",
+      "old/06.css",
+      "old/07.css",
+      "old/08.css",
+      "old/09.css",
+      "old/10.css",
+      "old/11.css",
+      "old/12.css",
+      "old/13.css",
+      "old/14.css",
+      "old/15.css",
+      "old/16.css",
+      "old/17.css",
+      "old/18.css",
+      "old/19.css",
+      "old/20.css",
+      "old/21.css",
+      "old/22.css"
+    ]
+  }
+}
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+✓ Assets: 0 uploaded, 0 removed, 1 unchanged.
+✓ Code uploaded.
+✓ Deployment published.
+✖ 22 files could not be removed from storage zone "site-assets":
+"old/01.css"
+"old/02.css"
+"old/03.css"
+"old/04.css"
+"old/05.css"
+"old/06.css"
+"old/07.css"
+"old/08.css"
+"old/09.css"
+"old/10.css"
+"old/11.css"
+"old/12.css"
+"old/13.css"
+"old/14.css"
+"old/15.css"
+"old/16.css"
+"old/17.css"
+"old/18.css"
+"old/19.css"
+"old/20.css"
+… and 2 more
+ℹ Deploy again to remove them.
+
+--- end

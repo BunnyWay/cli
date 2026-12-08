@@ -1,0 +1,9 @@
+scenario: deploy-assets/typed-absolute-file-in-directory
+
+--- stdout
+
+--- stderr
+✖ scripts.assets.directory in bunny.jsonc holds the script's own file (<SANDBOX>/work/public/worker.js).
+Point it at a directory that holds only what is to be public.
+
+--- end

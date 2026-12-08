@@ -1,0 +1,13 @@
+scenario: deploy/configured-assets
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+ℹ This deploy, from bunny.jsonc:
+  creates storage zone "sz-222e0734-alpha-standalone"
+  creates pull zone "alpha-standalone" and writes its id to bunny.jsonc
+✖ This deploy needs a confirmation.
+Pass --force to go ahead.
+
+--- end

@@ -1,0 +1,63 @@
+scenario: deploy-assets/pull-zone-created-unread
+harness: spawned
+argv: scripts deploy --force
+declared changes: (none)
+
+exit: 1
+
+writes, in order:
+  POST /storagezone
+    body: {"Name":"site-assets","Region":"DE"}
+  POST /pullzone
+    body: {"Name":"alpha-standalone","OriginType":2,"StorageZoneId":9001}
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone?search=alpha-standalone
+  GET /storagezone/9001
+  GET /storagezone?search=site-assets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+storage:
+  marker, its reads and writes in order:
+    GET /site-assets/.bunny/assets.json -> 404
+    PUT /site-assets/.bunny/assets.json -> 201
+  reads, as a set:
+    GET /site-assets/ -> 200 (2 times)
+  uploads, as a sorted set:
+    PUT /site-assets/index.html (14 bytes) -> 201
+  removals, as a sorted set: (none)
+  credentials seen by the storage host:
+    requests with the password of the zone they name: 5
+    requests with anything else: 0
+  requests to the API with a storage zone's password: 0
+  stored after the run:
+    zone "assets":
+      ".bunny/assets.json" (3 bytes)
+        bytes: "{}\n"
+      "empty/" (empty directory)
+      "img/logo.png" (6 bytes)
+      "index.html" (16 bytes)
+      "legacy.txt" (12 bytes)
+    zone "site-assets":
+      ".bunny/assets.json" (28 bytes)
+        bytes: "{\"version\":1,\"script\":1001}\n"
+      "index.html" (14 bytes)
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1001,
+      |     "main": "dist/index.js",
+      |     "assets": { "directory": "./public", "binding": "site-assets" }
+      |   }
+      | }
+      | 
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 
+  public/index.html 644
+      | <h1>site</h1>
+      | 

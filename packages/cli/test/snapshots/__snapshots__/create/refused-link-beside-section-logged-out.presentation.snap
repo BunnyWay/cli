@@ -1,0 +1,9 @@
+scenario: create/refused-link-beside-section-logged-out
+
+--- stdout
+
+--- stderr
+✖ .bunny/script.json cannot be used: it is a symbolic link.
+Remove .bunny/script.json.
+
+--- end

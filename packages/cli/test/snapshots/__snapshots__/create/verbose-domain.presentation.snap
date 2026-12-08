@@ -47,6 +47,7 @@ scenario: create/verbose-domain
   "MonthlyRequestCount": 0,
   "MonthlyCpuTime": 0
 }
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
 [debug] → POST <API>/pullzone/9002/addHostname
 [debug] → Body: {
   "Hostname": "shop.example.net"

@@ -12,6 +12,7 @@ scenario: create/json-at-terminal
 
 --- stderr
 - Creating script "my-script"...
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
 
 --- prompts
 --- end

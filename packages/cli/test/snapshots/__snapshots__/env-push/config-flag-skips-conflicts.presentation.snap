@@ -1,0 +1,11 @@
+scenario: env-push/config-flag-skips-conflicts
+
+--- stdout
+
+--- stderr
+ℹ Using apps/my api/x.jsonc (script 1001)
+⚠ Skipped API_TOKEN: already exists as a secret.
+✓ Variable "FRESH" created.
+  Remove a conflicting name first: bunny scripts env remove API_TOKEN --config 'apps/my api/x.jsonc'
+
+--- end

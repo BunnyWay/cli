@@ -1,0 +1,15 @@
+scenario: create/config-unreadable-here
+harness: spawned
+argv: scripts create my-script --type standalone
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc/inside 644
+      | 

@@ -1,0 +1,9 @@
+scenario: link/config-logged-out
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc names script 1003 already (scripts.id).
+To link script 1001 instead, change scripts.id in bunny.jsonc by hand.
+
+--- end

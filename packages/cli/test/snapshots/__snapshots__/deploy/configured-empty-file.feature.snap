@@ -1,0 +1,33 @@
+scenario: deploy/configured-empty-file
+harness: spawned
+argv: scripts deploy  --output json
+declared changes: D29
+
+exit: 0
+
+writes, in order:
+  POST /compute/script/1001/code
+    body: {"Code":"export default { fetch() {} };\n"}
+  POST /compute/script/1001/publish
+    body: {}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": { "id": 1001, "main": "dist/index.js" }
+      | }
+      | 
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 
+json document, keys sorted:
+  {
+    "File": "dist/index.js",
+    "Id": 1001,
+    "Published": true
+  }

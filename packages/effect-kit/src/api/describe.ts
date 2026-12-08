@@ -1,4 +1,5 @@
 import { ParseResult } from "effect";
+import { AnswerWithheld } from "./failures.ts";
 import { excerptOf, redactBody, redactText } from "./redact.ts";
 
 const NOTHING_WITHHELD: ReadonlySet<string> = new Set();
@@ -117,6 +118,8 @@ const describeTagged = (
   const operation = text(property(value, "operation"), "the request");
   const status = property(value, "status");
   const cause = property(value, "cause");
+  // By class, not by tag: a body that names this tag is described as any other object, redacted and cut.
+  if (value instanceof AnswerWithheld) return value.description;
   const within = (inner: unknown): string =>
     strict
       ? (describeTagged(inner, depth + 1, true, withheld) ??

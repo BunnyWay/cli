@@ -1,0 +1,44 @@
+scenario: env-list/config-flag-picker-link
+harness: in-process
+argv: scripts env list -c apps/api/scripts.jsonc
+declared changes: (none)
+terminal: yes
+answers: [{"Id":1001,"Name":"alpha-standalone"},true]
+prompts opened, in order:
+  select: Select a script:
+  confirm: Write scripts.id 1001 ("alpha-standalone") to apps/api/scripts.jsonc?
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /compute/script/1001/secrets
+  GET /compute/script?includeLinkedPullzones=true&type=1&type=2
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  apps/api/scripts.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "app": {
+      |     "name": "shop"
+      |   },
+      |   "scripts": {
+      |     "id": 1001,
+      |     "name": "alpha-standalone",
+      |     "type": "standalone"
+      |   }
+      | }
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1003,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 

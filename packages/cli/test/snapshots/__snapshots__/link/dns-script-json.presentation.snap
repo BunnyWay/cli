@@ -1,0 +1,8 @@
+scenario: link/dns-script-json
+
+--- stdout
+{"error":"Script 1004 is a DNS script, which bunny.jsonc does not record.","hint":"Give its id to each `bunny scripts` command you run; `bunny dns scripts link 1004` links it for `bunny dns scripts` only."}
+
+--- stderr
+
+--- end

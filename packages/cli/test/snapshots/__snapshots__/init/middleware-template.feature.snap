@@ -13,15 +13,20 @@ processes started:
   bun --version | cwd=<SANDBOX>/work | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=absent
   bun install | cwd=<SANDBOX>/work/mw | BUNNYNET_API_KEY=absent BUNNYNET_API_URL=absent SNAPSHOT_CALLER_VAR=absent
 files:
-  mw/.bunny/script.json 600
-      | {
-      |   "scriptType": 2
-      | }
-      | 
   mw/.git/ (git repository, contents not recorded)
   mw/.gitignore 644
       | node_modules
       | .bunny/
+      | 
+  mw/bunny.jsonc 644
+      | {
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "name": "mw",
+      |     "type": "middleware"
+      |   }
+      | }
       | 
   mw/package.json 644
       | { "name": "template", "scripts": {} }

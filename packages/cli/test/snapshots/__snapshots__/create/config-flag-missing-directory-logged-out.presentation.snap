@@ -1,0 +1,9 @@
+scenario: create/config-flag-missing-directory-logged-out
+
+--- stdout
+
+--- stderr
+✖ apps/api/scripts.jsonc cannot be created (ENOENT).
+Make the directory apps/api first: no directory is made for --config.
+
+--- end

@@ -1,10 +1,12 @@
 import { expect } from "bun:test";
 import { Effect, Option } from "effect";
 import { defineContract } from "../testing/contract.ts";
-import type {
-  ProjectDirectoryService,
-  ProjectFileUnavailable,
-  UnsafeProjectPath,
+import {
+  PLAIN_FILE_LIMIT,
+  type ProjectDirectoryService,
+  ProjectFileNotPlain,
+  type ProjectFileUnavailable,
+  type UnsafeProjectPath,
 } from "./project-directory.ts";
 
 /**
@@ -38,6 +40,12 @@ export interface ProjectDirectorySubject {
     path: string,
   ) => Effect.Effect<Option.Option<{ content: string; mode: number }>>;
 }
+
+/** An attempt of one of the two operations that act on a file they must know. */
+type Acting = Effect.Effect<
+  unknown,
+  UnsafeProjectPath | ProjectFileNotPlain | ProjectFileUnavailable
+>;
 
 const MANIFEST = "thing.json";
 const STATE = ".bunny";
@@ -88,7 +96,7 @@ export const projectDirectoryContract = defineContract<ProjectDirectorySubject>(
         expect(yield* s.projects.read(s.root, MANIFEST)).toEqual(Option.none());
       }),
 
-    "a directory where the file should be: read, write and remove fail with the system's code, and nothing is changed":
+    "a directory where the file should be: read and write fail with the system's code, and nothing is changed":
       (s) =>
         Effect.gen(function* () {
           const inside = s.join(s.root, STATE, MANIFEST, "inside");
@@ -105,7 +113,6 @@ export const projectDirectoryContract = defineContract<ProjectDirectorySubject>(
           > = [
             ["read", s.projects.read(s.root, MANIFEST)],
             ["write", s.projects.write(s.root, MANIFEST, "new")],
-            ["remove", s.projects.remove(s.root, MANIFEST)],
           ];
           for (const [operation, attempt] of attempts) {
             const failure = yield* Effect.flip(attempt);
@@ -119,6 +126,16 @@ export const projectDirectoryContract = defineContract<ProjectDirectorySubject>(
             // The code is the system's, and differs by system for a removal; a word in capitals either way.
             expect(failure.code).toMatch(/^E[A-Z]+$/);
           }
+          // The two that act on a file they must know refuse it as what it is: not a file.
+          const acting: ReadonlyArray<Acting> = [
+            s.projects.readPlain(s.root, MANIFEST),
+            s.projects.remove(s.root, MANIFEST),
+          ];
+          for (const attempt of acting) {
+            expect(yield* Effect.flip(attempt)).toEqual(
+              new ProjectFileNotPlain({ path, why: "not-file" }),
+            );
+          }
           expect(yield* s.inspect(inside)).toEqual(
             Option.some({ content: "untouched", mode: 0o644 }),
           );
@@ -129,6 +146,9 @@ export const projectDirectoryContract = defineContract<ProjectDirectorySubject>(
         Effect.gen(function* () {
           yield* s.plantFile(s.join(s.root, STATE), "a file", 0o644);
           expect(yield* s.projects.read(s.root, MANIFEST)).toEqual(
+            Option.none(),
+          );
+          expect(yield* s.projects.readPlain(s.root, MANIFEST)).toEqual(
             Option.none(),
           );
           expect(yield* s.projects.remove(s.root, MANIFEST)).toBe(false);
@@ -308,16 +328,144 @@ export const projectDirectoryContract = defineContract<ProjectDirectorySubject>(
         expect(yield* s.projects.remove(s.root, MANIFEST)).toBe(false);
       }),
 
-    "remove refuses a state directory that is a link out of the project": (s) =>
+    "readPlain returns a plain file's text, and none where there is no file or no state directory":
+      (s) =>
+        Effect.gen(function* () {
+          expect(yield* s.projects.readPlain(s.root, MANIFEST)).toEqual(
+            Option.none(),
+          );
+          yield* s.projects.write(s.root, MANIFEST, "{}");
+          expect(yield* s.projects.readPlain(s.root, "other.json")).toEqual(
+            Option.none(),
+          );
+          expect(yield* s.projects.readPlain(s.root, MANIFEST)).toEqual(
+            Option.some("{}"),
+          );
+        }),
+
+    "readPlain and remove refuse a name that is not one file name": (s) =>
       Effect.gen(function* () {
-        const target = s.join(s.outside, MANIFEST);
-        yield* s.plantFile(target, "untouched", 0o644);
-        yield* s.plantLink(s.join(s.root, STATE), s.outside);
-        const failure = yield* Effect.flip(s.projects.remove(s.root, MANIFEST));
-        expect(failure._tag).toBe("UnsafeProjectPath");
-        expect(yield* s.inspect(target)).toEqual(
+        yield* s.plantFile(s.join(s.root, "up.json"), "untouched", 0o644);
+        const acting: ReadonlyArray<Acting> = [
+          s.projects.readPlain(s.root, "../up.json"),
+          s.projects.remove(s.root, "../up.json"),
+        ];
+        for (const attempt of acting) {
+          expect((yield* Effect.flip(attempt))._tag).toBe("UnsafeProjectPath");
+        }
+        expect(yield* s.inspect(s.join(s.root, "up.json"))).toEqual(
           Option.some({ content: "untouched", mode: 0o644 }),
         );
       }),
+
+    "a state directory that is a link, out of the project or inside it: readPlain and remove refuse, and what it leads to stays":
+      (s) =>
+        Effect.gen(function* () {
+          for (const [root, directory] of [
+            [s.root, s.outside],
+            [s.nested, s.join(s.root, "elsewhere")],
+          ] as const) {
+            const target = s.join(directory, MANIFEST);
+            yield* s.plantFile(target, '{"id":1}', 0o644);
+            yield* s.plantLink(s.join(root, STATE), directory);
+            const refusal = new ProjectFileNotPlain({
+              path: s.join(root, STATE, MANIFEST),
+              why: "directory-link",
+            });
+            expect(
+              yield* Effect.flip(s.projects.readPlain(root, MANIFEST)),
+            ).toEqual(refusal);
+            expect(
+              yield* Effect.flip(s.projects.remove(root, MANIFEST)),
+            ).toEqual(refusal);
+            expect(yield* s.inspect(target)).toEqual(
+              Option.some({ content: '{"id":1}', mode: 0o644 }),
+            );
+          }
+        }),
+
+    "a file that is a link to a file inside the project: readPlain and remove refuse, and both the link and its target stay":
+      (s) =>
+        Effect.gen(function* () {
+          const target = s.join(s.root, "kept.json");
+          yield* s.plantFile(target, '{"id":1}', 0o644);
+          yield* s.projects.write(s.root, "other.json", "{}");
+          const path = s.join(s.root, STATE, MANIFEST);
+          yield* s.plantLink(path, target);
+          const refusal = new ProjectFileNotPlain({ path, why: "link" });
+          expect(
+            yield* Effect.flip(s.projects.readPlain(s.root, MANIFEST)),
+          ).toEqual(refusal);
+          expect(
+            yield* Effect.flip(s.projects.remove(s.root, MANIFEST)),
+          ).toEqual(refusal);
+          expect(yield* s.inspect(target)).toEqual(
+            Option.some({ content: '{"id":1}', mode: 0o644 }),
+          );
+          // The link is still there: `read`, which follows it, finds the target's text.
+          expect(yield* s.projects.read(s.root, MANIFEST)).toEqual(
+            Option.some('{"id":1}'),
+          );
+        }),
+
+    "a file read as plain and then replaced by a link: remove refuses, and the link's target stays":
+      (s) =>
+        Effect.gen(function* () {
+          const target = s.join(s.root, "kept.json");
+          yield* s.plantFile(target, "untouched", 0o644);
+          yield* s.projects.write(s.root, MANIFEST, "{}");
+          expect(yield* s.projects.readPlain(s.root, MANIFEST)).toEqual(
+            Option.some("{}"),
+          );
+          expect(yield* s.projects.remove(s.root, MANIFEST)).toBe(true);
+          yield* s.plantLink(s.join(s.root, STATE, MANIFEST), target);
+          expect(
+            (yield* Effect.flip(s.projects.remove(s.root, MANIFEST)))._tag,
+          ).toBe("ProjectFileNotPlain");
+          expect(yield* s.inspect(target)).toEqual(
+            Option.some({ content: "untouched", mode: 0o644 }),
+          );
+        }),
+
+    "readPlain reads a file of the limit and refuses one a byte longer, counted in bytes":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.root, STATE, MANIFEST);
+          const tooLong = new ProjectFileNotPlain({ path, why: "too-long" });
+          yield* s.projects.write(
+            s.root,
+            MANIFEST,
+            "a".repeat(PLAIN_FILE_LIMIT),
+          );
+          expect(
+            Option.map(
+              yield* s.projects.readPlain(s.root, MANIFEST),
+              (text) => text.length,
+            ),
+          ).toEqual(Option.some(PLAIN_FILE_LIMIT));
+          yield* s.projects.write(
+            s.root,
+            MANIFEST,
+            "a".repeat(PLAIN_FILE_LIMIT + 1),
+          );
+          expect(
+            yield* Effect.flip(s.projects.readPlain(s.root, MANIFEST)),
+          ).toEqual(tooLong);
+          // Two bytes each: half as many characters fill the limit.
+          const half = PLAIN_FILE_LIMIT / 2;
+          yield* s.projects.write(s.root, MANIFEST, "é".repeat(half));
+          expect(
+            Option.map(
+              yield* s.projects.readPlain(s.root, MANIFEST),
+              (text) => text.length,
+            ),
+          ).toEqual(Option.some(half));
+          yield* s.projects.write(s.root, MANIFEST, "é".repeat(half + 1));
+          expect(
+            yield* Effect.flip(s.projects.readPlain(s.root, MANIFEST)),
+          ).toEqual(tooLong);
+          // A removal does not ask how long the file is.
+          expect(yield* s.projects.remove(s.root, MANIFEST)).toBe(true);
+        }),
   },
 );

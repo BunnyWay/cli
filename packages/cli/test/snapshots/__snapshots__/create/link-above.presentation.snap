@@ -1,0 +1,9 @@
+scenario: create/link-above
+
+--- stdout
+
+--- stderr
+✖ This directory is linked to script 1003 (../.bunny/script.json).
+Pass --no-link to create a script without recording it here, or run create in another directory.
+
+--- end

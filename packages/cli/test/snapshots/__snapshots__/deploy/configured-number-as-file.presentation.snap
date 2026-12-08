@@ -1,0 +1,9 @@
+scenario: deploy/configured-number-as-file
+
+--- stdout
+
+--- stderr
+✖ File not found: 1003
+To deploy to script 1003, pass it as --id 1003.
+
+--- end

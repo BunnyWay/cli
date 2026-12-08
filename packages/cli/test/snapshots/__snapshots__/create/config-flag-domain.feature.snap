@@ -1,0 +1,47 @@
+scenario: create/config-flag-domain
+harness: spawned
+argv: scripts create my-script -c apps/api/scripts.jsonc --type standalone --domain shop.example.net
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":1}
+  POST /pullzone/9002/addHostname
+    body: {"Hostname":"shop.example.net"}
+reads, as a set:
+  GET /pullzone/9002
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  apps/api/.keep 644
+      | 
+  apps/api/scripts.jsonc 644
+      | {
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 9001,
+      |     "name": "my-script",
+      |     "type": "standalone",
+      |     "pullZones": [
+      |       {
+      |         "id": 9002,
+      |         "name": "my-script-zone"
+      |       }
+      |     ]
+      |   }
+      | }
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1003,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 

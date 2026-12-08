@@ -1,0 +1,22 @@
+scenario: deploy/configured-many-issues
+harness: spawned
+argv: scripts deploy
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": { "k0": 0, "k1": 0, "k2": 0, "k3": 0, "k4": 0, "k5": 0, "k6": 0, "k7": 0, "k8": 0, "k9": 0, "k10": 0, "k11": 0, "k12": 0, "k13": 0, "k14": 0, "k15": 0, "k16": 0, "k17": 0, "k18": 0, "k19": 0, "k20": 0, "k21": 0, "k22": 0, "k23": 0, "k24": 0 }
+      | }
+      | 
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 

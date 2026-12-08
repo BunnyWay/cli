@@ -1,0 +1,14 @@
+scenario: delete/config-above-json
+
+--- stdout
+{
+  "Id": 1003,
+  "Deleted": true,
+  "ConfigFile": "../../bunny.jsonc",
+  "IdRemoved": true
+}
+
+--- stderr
+ℹ Using ../../bunny.jsonc (script 1003)
+
+--- end

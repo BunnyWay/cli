@@ -1,0 +1,9 @@
+scenario: env-set/config-above
+
+--- stdout
+
+--- stderr
+ℹ Using ../../bunny.jsonc (script 1001)
+✓ Variable "NEW_NAME" set to "hello".
+
+--- end

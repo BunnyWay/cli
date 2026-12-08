@@ -2,6 +2,9 @@ import { z } from "zod";
 
 export const CURRENT_VERSION = "2026-05-11";
 
+/** The versions of `bunny.jsonc` this CLI can read a `scripts` section under. */
+export const KNOWN_VERSIONS: ReadonlyArray<string> = [CURRENT_VERSION];
+
 const VersionSchema = z
   .string()
   .regex(
@@ -91,12 +94,82 @@ export const AppConfigSchema = z.object({
   containers: z.record(z.string(), ContainerConfigSchema),
 });
 
-// The whole `bunny.jsonc` file; every resource block is optional so app-only, sites-only, and combined files all validate.
+const DateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+// The runtime a script is written for. One kind today; nothing is sent to the API for it yet.
+export const ScriptsEngineSchema = z.strictObject({
+  kind: z.literal("bunny-deno"),
+  compatibilityDate: DateSchema.optional(),
+});
+
+// One pull zone of the `scripts` block: its id, a name, or both. With an id, the zone is the one the id names and the name is a label; with a name alone, the zone is one to create under that name. An entry with neither names nothing and is refused.
+export const ScriptsPullZoneSchema = z
+  .strictObject({
+    id: z.number().int().positive().optional(),
+    name: z.string().min(1).optional(),
+  })
+  .refine((entry) => entry.id !== undefined || entry.name !== undefined);
+
+// The rule a list of pull zones broke, carried in a custom issue's `params` so that whoever words the issue never reads a sentence of Zod's.
+export type ScriptsPullZonesRule = "id-twice" | "name-twice";
+
+// The pull zones of the `scripts` block, in the file's order. No id is listed twice; among the entries with no id, which are zones to create, no name is listed twice. The issue is placed at the later of the two.
+export const ScriptsPullZonesSchema = z
+  .array(ScriptsPullZoneSchema)
+  .superRefine((entries, context) => {
+    const ids = new Set<number>();
+    const names = new Set<string>();
+    const refuse = (
+      index: number,
+      key: "id" | "name",
+      rule: ScriptsPullZonesRule,
+    ) =>
+      context.addIssue({
+        code: "custom",
+        path: [index, key],
+        params: { rule },
+      });
+    entries.forEach((entry, index) => {
+      if (entry.id !== undefined) {
+        if (ids.has(entry.id)) refuse(index, "id", "id-twice");
+        ids.add(entry.id);
+      } else if (entry.name !== undefined) {
+        if (names.has(entry.name)) refuse(index, "name", "name-twice");
+        names.add(entry.name);
+      }
+    });
+  });
+
+// The static assets of the `scripts` block, strict: `directory` is what is uploaded, `binding` the storage zone's name, `uploadMode` how the zone is brought to the directory (one way today).
+export const ScriptsAssetsSchema = z.strictObject({
+  directory: z.string().min(1),
+  binding: z.string().min(1).optional(),
+  uploadMode: z.literal("in-sync").optional(),
+});
+
+// The `scripts` block (`bunny scripts`), strict: `id` is the Edge Script `deploy` deploys to, `main` the built file it uploads. `name` and `type` are what a script is created with when the block has no `id` (`deploy --force`, and `create` where no flag gives them); `create` writes both with the script it makes, and leaves the ones the block has. Beside an `id` they are checked and not used. `pullZones` lists the pull zones of the script and `assets` the directory served beside it. A key lands with the command that acts on it, so an unknown key is refused.
+export const ScriptsConfigSchema = z.strictObject({
+  id: z.number().int().positive().optional(),
+  name: z.string().min(1).optional(),
+  type: z.enum(["standalone", "middleware"]).optional(),
+  main: z.string().min(1).optional(),
+  engine: ScriptsEngineSchema.optional(),
+  pullZones: ScriptsPullZonesSchema.optional(),
+  assets: ScriptsAssetsSchema.optional(),
+});
+
+// The whole `bunny.jsonc` file; every resource block is optional so app-only, sites-only, and combined files all validate. `scripts` is carried and never judged here: the apps and sites commands keep the section when they save and cannot fail on it. `decodeScriptsConfig` applies the strict schema.
 export const BunnyConfigSchema = z.object({
   $schema: z.string().optional(),
   version: VersionSchema,
   app: AppConfigSchema.optional(),
   sites: SiteConfigSchema.optional(),
+  scripts: z.unknown().optional(),
+});
+
+// The file as an editor should see it: the root, with the strict `scripts` block. The JSON Schema is generated from this one.
+export const BunnyConfigDocumentSchema = BunnyConfigSchema.extend({
+  scripts: ScriptsConfigSchema.optional(),
 });
 
 // `BunnyConfigSchema` narrowed to require the `app` block; used by the apps commands and API conversion.
@@ -108,6 +181,7 @@ export type BunnyConfig = z.infer<typeof BunnyConfigSchema>;
 export type AppConfig = z.infer<typeof AppConfigSchema>;
 export type BunnyAppConfig = z.infer<typeof BunnyAppConfigSchema>;
 export type SiteConfig = z.infer<typeof SiteConfigSchema>;
+export type ScriptsConfig = z.infer<typeof ScriptsConfigSchema>;
 export type ContainerConfig = z.infer<typeof ContainerConfigSchema>;
 export type EndpointConfig = z.infer<typeof EndpointConfigSchema>;
 export type VolumeConfig = z.infer<typeof VolumeConfigSchema>;

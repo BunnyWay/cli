@@ -1,0 +1,9 @@
+scenario: deploy/configured-file-flag-twice-first
+
+--- stdout
+
+--- stderr
+✖ --file was given more than once.
+Pass it once.
+
+--- end

@@ -1,0 +1,12 @@
+scenario: link/config-same-id-json
+
+--- stdout
+{
+  "Id": 1001,
+  "Name": "alpha-standalone"
+}
+
+--- stderr
+✓ bunny.jsonc already names script 1001; nothing was written.
+
+--- end

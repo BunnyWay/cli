@@ -1,0 +1,20 @@
+scenario: deployments-list/config-broken-id-typed
+harness: spawned
+argv: scripts deployments list 1002
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1002
+  GET /compute/script/1002/releases
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "scripts": 
+      | 

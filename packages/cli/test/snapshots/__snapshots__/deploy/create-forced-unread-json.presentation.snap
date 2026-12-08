@@ -1,0 +1,9 @@
+scenario: deploy/create-forced-unread-json
+
+--- stdout
+{"error":"bunny.net answered the creation of \"my-script\" with success, in a form this version of the CLI cannot read: the script may exist.","hint":"Run `bunny scripts list`: if a new script of that name is there, set scripts.id in bunny.jsonc to its id."}
+
+--- stderr
+⚠ Script "my-script" may have been created: the API's answer could not be read. Run `bunny scripts list`: if a new script of that name is there, set scripts.id in bunny.jsonc to its id before deploying again.
+
+--- end

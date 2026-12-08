@@ -2,7 +2,9 @@
  * What a scenario leaves behind, as two text snapshots.
  *
  * - The **feature snapshot** is what must hold across the rewrite: the writes
- *   sent (in order), the reads sent (as a set), the processes started, the
+ *   sent (in order), the reads sent (as a set), what the storage host was
+ *   sent and holds (`storage-section.ts`, for a scenario that asked for it),
+ *   the processes started, the
  *   files left on disk with their modes, the exit code, and the parsed JSON
  *   document. It changes only under a declared change (a D-number; the
  *   README beside the scenarios lists them).
@@ -17,6 +19,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { LoggedRequest } from "@bunny.net/scripting/testing";
 import { type KeyLabel, TEST_KEYS } from "./sandbox.ts";
+import { type StorageRun, storageSection } from "./storage-section.ts";
 
 export const SNAPSHOTS_DIR = join(import.meta.dir, "..", "__snapshots__");
 
@@ -43,6 +46,8 @@ export interface RunResult {
   files: string[];
   /** Files written outside the project, when a scenario plants a way out. */
   outside: string[];
+  /** What the fake storage host received and holds, when the scenario asked for it. */
+  storage?: StorageRun;
 }
 
 export interface SnapshotHeader {
@@ -52,6 +57,8 @@ export interface SnapshotHeader {
   declared: ReadonlyArray<string>;
   answers?: ReadonlyArray<unknown>;
   terminal?: boolean;
+  /** The scenario declared that it sends a credential where it does not belong: see `Scenario.strayCredentials`. */
+  strayCredentials?: boolean;
 }
 
 function requestLine(request: LoggedRequest): string {
@@ -159,6 +166,16 @@ export function featureSnapshot(
     section("writes, in order", writes),
     section("reads, as a set", [...reads].sort()),
     section("credentials seen by the API", [...credentials].sort()),
+  );
+  // Only for a scenario that asked for storage: every other snapshot is as it was.
+  if (result.storage !== undefined) {
+    parts.push(
+      storageSection(header.id, result.storage, result.requests, {
+        strayCredentials: header.strayCredentials === true,
+      }),
+    );
+  }
+  parts.push(
     section("network refused", refused),
     section(
       "processes started",

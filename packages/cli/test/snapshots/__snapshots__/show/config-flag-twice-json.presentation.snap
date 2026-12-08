@@ -1,0 +1,8 @@
+scenario: show/config-flag-twice-json
+
+--- stdout
+{"error":"--config was given more than once.","hint":"Pass it once."}
+
+--- stderr
+
+--- end

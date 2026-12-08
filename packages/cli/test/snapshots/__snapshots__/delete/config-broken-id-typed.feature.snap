@@ -1,0 +1,20 @@
+scenario: delete/config-broken-id-typed
+harness: spawned
+argv: scripts delete 1001 --force
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  DELETE /compute/script/1001
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "scripts": 
+      | 

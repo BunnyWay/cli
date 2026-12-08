@@ -1,0 +1,9 @@
+scenario: domains-list/config-no-section-linked
+
+--- stdout
+
+--- stderr
+✖ Script 1003 has no linked pull zone.
+Custom hostnames require a linked pull zone.
+
+--- end

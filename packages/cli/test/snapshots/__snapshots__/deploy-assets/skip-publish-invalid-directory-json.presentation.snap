@@ -1,0 +1,17 @@
+scenario: deploy-assets/skip-publish-invalid-directory-json
+
+--- stdout
+{
+  "Id": 1001,
+  "File": "dist/index.js",
+  "Published": false,
+  "Assets": {
+    "Synced": false
+  }
+}
+
+--- stderr
+✓ Code uploaded.
+⚠ Assets not synced: --skip-publish.
+
+--- end

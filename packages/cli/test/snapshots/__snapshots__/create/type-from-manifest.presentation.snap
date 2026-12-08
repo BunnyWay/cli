@@ -11,5 +11,6 @@ scenario: create/type-from-manifest
 }
 
 --- stderr
+✓ Wrote bunny.jsonc (script 9001) and removed .bunny/script.json. Commit bunny.jsonc: it is what names the script for deploy.
 
 --- end

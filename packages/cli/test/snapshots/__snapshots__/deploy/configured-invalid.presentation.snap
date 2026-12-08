@@ -1,0 +1,11 @@
+scenario: deploy/configured-invalid
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc is not a valid scripts configuration (3 issues).
+- scripts.id: expected a positive whole number
+- scripts.main: expected a path, as text
+- scripts.engine.kind: expected "bunny-deno"
+
+--- end

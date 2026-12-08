@@ -1,0 +1,41 @@
+scenario: deploy/config-flag-file-typed
+harness: spawned
+argv: scripts deploy dist/other.js -c apps/api/scripts.jsonc
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  POST /compute/script/1001/code
+    body: {"Code":"export default { fetch() {} };\n"}
+  POST /compute/script/1001/publish
+    body: {}
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  apps/api/scripts.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1001,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1003,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+  dist/other.js 644
+      | export default { fetch() {} };
+      | 

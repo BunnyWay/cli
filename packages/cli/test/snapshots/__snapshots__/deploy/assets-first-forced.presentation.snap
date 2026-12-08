@@ -1,0 +1,45 @@
+scenario: deploy/assets-first-forced
+
+--- stdout
+{
+  "Id": 1001,
+  "File": "dist/index.js",
+  "Published": true,
+  "PullZones": [
+    {
+      "Id": 9002,
+      "Name": "alpha-standalone",
+      "Hostname": "https://alpha-standalone.b-cdn.test",
+      "Created": true,
+      "OriginChanged": false
+    }
+  ],
+  "StorageZone": {
+    "Id": 9001,
+    "Name": "site-assets",
+    "Created": true
+  },
+  "Assets": {
+    "Synced": true,
+    "Uploaded": 10,
+    "Removed": 0,
+    "Unchanged": 0,
+    "NotRemoved": []
+  }
+}
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+ℹ This deploy, from bunny.jsonc:
+  creates storage zone "site-assets"
+  creates pull zone "alpha-standalone" and writes its id to bunny.jsonc
+✓ Created storage zone "site-assets".
+✓ Assets: 10 uploaded, 0 removed, 0 unchanged.
+✓ Created pull zone "alpha-standalone" (9002).
+✓ Wrote pull zone 9002 to scripts.pullZones in bunny.jsonc.
+✓ Pull zone 9002: rule 404 added (script 1001).
+✓ Pull zone 9002: rule POST added (script 1001).
+✓ Code uploaded.
+✓ Deployment published.
+
+--- end

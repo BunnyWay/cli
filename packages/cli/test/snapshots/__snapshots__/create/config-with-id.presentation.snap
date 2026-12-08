@@ -1,0 +1,9 @@
+scenario: create/config-with-id
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc names script 1003 already (scripts.id).
+Pass --no-link to create a script without recording it here, or run create in another directory.
+
+--- end

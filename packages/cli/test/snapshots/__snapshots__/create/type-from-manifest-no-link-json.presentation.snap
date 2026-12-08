@@ -1,0 +1,15 @@
+scenario: create/type-from-manifest-no-link-json
+
+--- stdout
+{
+  "Id": 9001,
+  "Name": "my-script",
+  "Type": "middleware",
+  "Hostname": "https://my-script-zone.bunny-run.test",
+  "Linked": false,
+  "CustomDomain": null
+}
+
+--- stderr
+
+--- end

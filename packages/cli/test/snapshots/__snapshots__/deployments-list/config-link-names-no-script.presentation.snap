@@ -1,0 +1,8 @@
+scenario: deployments-list/config-link-names-no-script
+
+--- stdout
+{"error":"bunny.jsonc names no script.","hint":"Set scripts.id in it, or pass an id; `bunny scripts list` shows the ids."}
+
+--- stderr
+
+--- end

@@ -12,6 +12,7 @@ export interface Template {
   readonly description: string;
   /** What `git clone` is given. */
   readonly repository: string;
+  /** The catalogue's kind for a catalogue template. For a custom repository, the guess made before the fetch: `--type`, else `standalone`; the project's kind is settled once its `bunny.jsonc` is read (`projectKind`). */
   readonly kind: CreatableKind;
   readonly origin: "catalogue" | "custom";
 }

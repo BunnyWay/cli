@@ -1,0 +1,9 @@
+scenario: create/config-comment-after-last-key
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc cannot take the new script (a comment is where it would go).
+Move the comment, or pass --no-link.
+
+--- end

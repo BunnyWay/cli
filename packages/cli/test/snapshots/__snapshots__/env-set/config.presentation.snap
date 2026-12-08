@@ -1,0 +1,8 @@
+scenario: env-set/config
+
+--- stdout
+
+--- stderr
+✓ Variable "NEW_NAME" set to "hello".
+
+--- end

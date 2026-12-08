@@ -1,0 +1,9 @@
+scenario: deploy/named-link-is-a-directory-forced
+
+--- stdout
+
+--- stderr
+✖ .bunny/script.json cannot be used: it is not a file.
+Remove it, or set scripts.id in bunny.jsonc.
+
+--- end

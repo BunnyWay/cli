@@ -1,0 +1,9 @@
+scenario: link/refused-dangling-config-logged-out
+
+--- stdout
+
+--- stderr
+✖ Could not read bunny.jsonc (ENOENT).
+Fix it.
+
+--- end

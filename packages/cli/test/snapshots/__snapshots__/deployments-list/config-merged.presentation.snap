@@ -1,0 +1,9 @@
+scenario: deployments-list/config-merged
+
+--- stdout
+
+--- stderr
+✓ Wrote scripts.id 1003 to bunny.jsonc and removed .bunny/script.json. Commit bunny.jsonc.
+ℹ No deployments found for this script.
+
+--- end

@@ -1,0 +1,9 @@
+scenario: deploy/create-forced-main-missing
+
+--- stdout
+
+--- stderr
+✖ File not found: dist/index.js
+Named by scripts.main in bunny.jsonc.
+
+--- end

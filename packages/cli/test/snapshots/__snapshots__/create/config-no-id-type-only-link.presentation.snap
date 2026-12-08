@@ -1,0 +1,17 @@
+scenario: create/config-no-id-type-only-link
+
+--- stdout
+
+ Key        Value                                
+ ID         9001                                 
+ Name       my-script                            
+ Type       Middleware                           
+ Hostname   https://my-script-zone.bunny-run.test
+
+
+--- stderr
+✓ Created script "my-script" (9001).
+✓ Wrote the scripts section of bunny.jsonc (script 9001) and removed .bunny/script.json. Commit bunny.jsonc: without it, deploy --force creates another script.
+  Deploy:  bunny scripts deploy <file>
+
+--- end

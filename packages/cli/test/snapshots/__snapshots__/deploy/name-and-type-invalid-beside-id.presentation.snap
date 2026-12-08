@@ -1,0 +1,10 @@
+scenario: deploy/name-and-type-invalid-beside-id
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc is not a valid scripts configuration (2 issues).
+- scripts.name: expected a non-empty string
+- scripts.type: expected "standalone" or "middleware"
+
+--- end

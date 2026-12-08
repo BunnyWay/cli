@@ -16,5 +16,6 @@ scenario: create/answer-200-unread-verbose
   "Id": "not a number",
   "DeploymentKey": "[redacted]"
 }
+⚠ Script "my-script" may have been created: the API's answer could not be read. Run `bunny scripts list` before creating it again.
 
 --- end

@@ -1,0 +1,13 @@
+scenario: init/template-section-middleware-type-standalone
+
+--- stdout
+
+
+--- stderr
+✓ Created project from "Custom" template.
+✓ Initialized git repository.
+⚠ my-script/bunny.jsonc keeps "type": "middleware" from the template: `bunny scripts create` and `bunny scripts deploy --force` create a middleware script from it. Set "type": "standalone" there to create a standalone one.
+✓ Project created in my-script
+  cd my-script
+
+--- end

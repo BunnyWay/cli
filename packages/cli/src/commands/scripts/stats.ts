@@ -34,16 +34,18 @@ const given = (value: string | undefined) =>
  * Show usage statistics for an Edge Script.
  *
  * Displays request, CPU, and cost totals over the period, plus a per-bucket
- * requests-served bar chart. When no ID is given it falls back to the linked
- * script from the local manifest, then to an interactive picker (offering to
- * link the directory for next time).
+ * requests-served bar chart.
+ *
+ * When no ID is given it falls back to the project's script (`scripts.id`
+ * of `bunny.jsonc`, else the linked one), then to an interactive picker
+ * (offering to remember the script for next time).
  *
  * `--from` and `--to` take a date (`2026-05-01`, midnight UTC) or an ISO
  * 8601 date and time (`2026-05-01T10:00`, UTC unless it carries a zone).
  *
  * @example
  * ```bash
- * # Stats for the linked script, or pick one interactively (last 30 days)
+ * # Stats for the project's script, or pick one interactively (last 30 days)
  * bunny scripts stats
  *
  * # Stats for a specific script over a date range
@@ -57,7 +59,7 @@ export const scriptsStatsCommand = scripts.staged<StatsArgs>()({
   command: "stats [id]",
   describe: "Show usage statistics for an Edge Script.",
   examples: [
-    ["$0 scripts stats", "Stats for the linked script (last 30 days)"],
+    ["$0 scripts stats", "Stats for the project's script (last 30 days)"],
     [
       "$0 scripts stats 12345 --from 2026-05-01 --to 2026-05-31",
       "Stats over a date range",

@@ -1,0 +1,10 @@
+scenario: deploy-assets/entry-id-unknown
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+✖ Pull zone 2999 (scripts.pullZones[0] in bunny.jsonc) was not found.
+Remove the entry, or correct its id.
+
+--- end

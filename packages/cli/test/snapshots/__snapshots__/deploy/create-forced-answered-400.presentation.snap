@@ -1,0 +1,8 @@
+scenario: deploy/create-forced-answered-400
+
+--- stdout
+
+--- stderr
+✖ No
+
+--- end

@@ -1,0 +1,8 @@
+scenario: deploy/configured-typed-directory
+
+--- stdout
+{"error":"Directories cannot be read like files"}
+
+--- stderr
+
+--- end

@@ -1,22 +1,23 @@
 import { expect } from "bun:test";
-import { ProjectDirectory } from "@bunny.net/effect-kit";
+import {
+  ProjectConfig,
+  ProjectDirectory,
+  type ProjectDirectoryService,
+} from "@bunny.net/effect-kit";
 import {
   effectTest,
   MemoryFiles,
+  memoryProjectConfig,
   memoryProjectDirectory,
 } from "@bunny.net/effect-kit/testing";
 import { Effect, Option } from "effect";
 import { ScriptId, type ScriptSummary } from "../../script/domain/script.ts";
-import { rememberedKind } from "../domain/link.ts";
-import { fetchedProject } from "../domain/scaffold.ts";
-import { defaultTemplate } from "../domain/template.ts";
 import {
-  linkDirectory,
-  linkDirectoryAt,
   linkedScript,
   linkFileText,
-  rememberKindAt,
-  resolveScript,
+  linksCounted,
+  nearestLinkFile,
+  pulledEnvRoot,
 } from "./project-link.ts";
 
 const ALPHA: ScriptSummary = {
@@ -27,33 +28,55 @@ const ALPHA: ScriptSummary = {
 const LINK =
   '{\n  "id": 1001,\n  "name": "alpha-standalone",\n  "scriptType": 1\n}\n';
 
+/** The link readers over `files`, the run not given a configuration file. */
 const within =
   (files: MemoryFiles) =>
-  <A, E>(effect: Effect.Effect<A, E, ProjectDirectory>) =>
-    Effect.provideService(
-      effect,
-      ProjectDirectory,
-      memoryProjectDirectory(files),
+  <A, E>(effect: Effect.Effect<A, E, ProjectConfig | ProjectDirectory>) =>
+    effect.pipe(
+      Effect.provideService(ProjectDirectory, memoryProjectDirectory(files)),
+      Effect.provideService(
+        ProjectConfig,
+        memoryProjectConfig(new Map(), files.cwd),
+      ),
     );
 
-effectTest(
-  "an id that was given is the script meant, whatever the directory is linked to",
-  () =>
-    Effect.gen(function* () {
-      const files = new MemoryFiles("/work/project");
-      files.write("/work/project/.bunny/script.json", LINK);
-      const given = ScriptId.make(7);
-      expect(yield* within(files)(resolveScript(Option.some(given)))).toBe(
-        given,
-      );
-    }),
-);
+const dies =
+  (name: string) =>
+  (..._given: ReadonlyArray<unknown>): Effect.Effect<never> =>
+    Effect.dieMessage(`ProjectDirectory.${name} was called`);
+
+/** A `ProjectDirectory` on which any call is a defect: what is read through it would fail the test. */
+const dyingDirectory: ProjectDirectoryService = {
+  locate: dies("locate"),
+  pathOf: () => {
+    throw new Error("ProjectDirectory.pathOf was called");
+  },
+  read: dies("read"),
+  write: dies("write"),
+  readPlain: dies("readPlain"),
+  remove: dies("remove"),
+};
+
+/** The run given `/work/project/apps/api/scripts.jsonc`, over a `ProjectDirectory` that dies on any call. */
+const bound = <A, E>(
+  effect: Effect.Effect<A, E, ProjectConfig | ProjectDirectory>,
+) =>
+  effect.pipe(
+    Effect.provideService(ProjectDirectory, dyingDirectory),
+    Effect.provideService(
+      ProjectConfig,
+      memoryProjectConfig(new Map(), {
+        cwd: "/work/project",
+        config: "/work/project/apps/api/scripts.jsonc",
+      }),
+    ),
+  );
 
 effectTest("without an id, the script the directory is linked to", () =>
   Effect.gen(function* () {
     const files = new MemoryFiles("/work/project");
     files.write("/work/project/.bunny/script.json", LINK);
-    expect(yield* within(files)(resolveScript(Option.none()))).toBe(ALPHA.id);
+    expect(yield* within(files)(linkedScript)).toEqual(Option.some(ALPHA.id));
   }),
 );
 
@@ -65,12 +88,11 @@ effectTest("the link of a directory above counts", () =>
   }),
 );
 
-effectTest("without an id or a link, NoLinkedScript", () =>
+effectTest("without a link, none: which failure that is, is the caller's", () =>
   Effect.gen(function* () {
-    const failure = yield* Effect.flip(
-      within(new MemoryFiles("/work/project"))(resolveScript(Option.none())),
-    );
-    expect(failure._tag).toBe("NoLinkedScript");
+    expect(
+      yield* within(new MemoryFiles("/work/project"))(linkedScript),
+    ).toEqual(Option.none());
   }),
 );
 
@@ -83,108 +105,80 @@ effectTest("a link file that cannot be read as one is no link", () =>
 );
 
 effectTest(
-  "linking writes the link file in the working directory, readable by its owner only",
+  "the nearest link file with its path: here, above, and where it would be when there is none",
   () =>
     Effect.gen(function* () {
-      const files = new MemoryFiles("/work/project");
-      yield* within(files)(linkDirectory(ALPHA));
-      expect(files.read("/work/project/.bunny/script.json")).toEqual({
-        content: LINK,
-        mode: 0o600,
-      });
-      expect(Option.getOrNull(yield* within(files)(linkedScript))).toBe(
-        ALPHA.id,
+      const here = new MemoryFiles("/work/project");
+      here.write("/work/project/.bunny/script.json", LINK);
+      here.write("/work/.bunny/script.json", '{"id":5}');
+      expect(yield* within(here)(nearestLinkFile)).toEqual(
+        Option.some({
+          root: "/work/project",
+          path: "/work/project/.bunny/script.json",
+          text: Option.some(LINK),
+        }),
+      );
+      const above = new MemoryFiles("/work/project/src");
+      above.write("/work/.bunny/script.json", '{"id":5}');
+      expect(yield* within(above)(nearestLinkFile)).toEqual(
+        Option.some({
+          root: "/work",
+          path: "/work/.bunny/script.json",
+          text: Option.some('{"id":5}'),
+        }),
+      );
+      expect(yield* within(above)(linkFileText)).toEqual(
+        Option.some('{"id":5}'),
+      );
+      expect(
+        yield* within(new MemoryFiles("/work/project"))(nearestLinkFile),
+      ).toEqual(
+        Option.some({
+          root: "/work/project",
+          path: "/work/project/.bunny/script.json",
+          text: Option.none(),
+        }),
       );
     }),
 );
 
 effectTest(
-  "linking from below a linked project replaces that project's link",
+  "a nearest link file that cannot be read is a failure with its path",
+  () =>
+    Effect.gen(function* () {
+      const files = new MemoryFiles("/work/project");
+      files.write("/work/project/.bunny/script.json/inside", "");
+      const exit = yield* Effect.either(within(files)(nearestLinkFile));
+      expect(exit).toMatchObject({
+        _tag: "Left",
+        left: {
+          _tag: "ProjectFileUnavailable",
+          path: "/work/project/.bunny/script.json",
+          code: "EISDIR",
+        },
+      });
+    }),
+);
+
+effectTest(
+  "bound: linkedScript and nearestLinkFile answer no link and read nothing",
+  () =>
+    Effect.gen(function* () {
+      expect(yield* bound(linksCounted)).toBe(false);
+      expect(yield* bound(linkedScript)).toEqual(Option.none());
+      expect(yield* bound(nearestLinkFile)).toEqual(Option.none());
+      expect(yield* bound(linkFileText)).toEqual(Option.none());
+    }),
+);
+
+effectTest(
+  "unbound, links count; the root a pull writes in is the nearest link's, and bound it is the named file's directory, with nothing searched",
   () =>
     Effect.gen(function* () {
       const files = new MemoryFiles("/work/project/src");
-      files.write("/work/project/.bunny/script.json", '{"id":5}');
-      yield* within(files)(linkDirectory(ALPHA));
-      expect(files.read("/work/project/.bunny/script.json")?.content).toBe(
-        LINK,
-      );
-      expect(
-        files.read("/work/project/src/.bunny/script.json"),
-      ).toBeUndefined();
-    }),
-);
-
-effectTest(
-  "linking through a state directory that leaves the project is refused, and nothing is written",
-  () =>
-    Effect.gen(function* () {
-      const files = new MemoryFiles("/work/project");
-      files.link("/work/project/.bunny", "/elsewhere");
-      const failure = yield* Effect.flip(within(files)(linkDirectory(ALPHA)));
-      expect(failure._tag).toBe("UnsafeProjectPath");
-      expect(files.read("/elsewhere/script.json")).toBeUndefined();
-    }),
-);
-
-effectTest(
-  "a new project's link is written in the project, wherever the command runs: first the kind alone, then the script, each replacing the file whole",
-  () =>
-    Effect.gen(function* () {
-      // The command runs beside the project, in a directory that has a link of its own.
-      const files = new MemoryFiles("/work");
-      files.write("/work/.bunny/script.json", '{"id":5}');
-      files.write(
-        "/work/project/.bunny/script.json",
-        '{"id":4242,"name":"a-template\'s-own"}',
-      );
-      const project = fetchedProject(
-        "/work/project",
-        defaultTemplate("standalone"),
-      );
-      yield* within(files)(rememberKindAt(project, "middleware"));
-      expect(files.read("/work/project/.bunny/script.json")).toEqual({
-        content: '{\n  "scriptType": 2\n}\n',
-        mode: 0o600,
-      });
-      yield* within(files)(linkDirectoryAt(project, ALPHA));
-      expect(files.read("/work/project/.bunny/script.json")).toEqual({
-        content: LINK,
-        mode: 0o600,
-      });
-      // The caller's own link is not touched.
-      expect(files.read("/work/.bunny/script.json")?.content).toBe('{"id":5}');
-      // And what was written is what a command run in the project reads.
-      const inside = new MemoryFiles("/work/project");
-      yield* within(inside)(
-        rememberKindAt(
-          fetchedProject("/work/project", defaultTemplate("standalone")),
-          "middleware",
-        ),
-      );
-      expect(
-        Option.flatMap(yield* within(inside)(linkFileText), rememberedKind),
-      ).toEqual(Option.some("middleware"));
-    }),
-);
-
-effectTest(
-  "a project this package did not make is a defect for both writers of a new project's link: nothing is written",
-  () =>
-    Effect.gen(function* () {
-      const files = new MemoryFiles("/work");
-      const project = fetchedProject(
-        "/work/project",
-        defaultTemplate("standalone"),
-      );
-      // Type-checks without a cast: the compiler refuses a spread and not `Object.assign`.
-      const moved = Object.assign({}, project, { directory: "/elsewhere" });
-      for (const write of [
-        rememberKindAt(moved, "standalone"),
-        linkDirectoryAt(moved, ALPHA),
-      ]) {
-        const exit = yield* Effect.exit(within(files)(write));
-        expect(exit._tag === "Failure" && exit.cause._tag).toBe("Die");
-      }
-      expect(files.exists("/elsewhere")).toBe(false);
+      files.write("/work/project/.bunny/script.json", LINK);
+      expect(yield* within(files)(linksCounted)).toBe(true);
+      expect(yield* within(files)(pulledEnvRoot)).toBe("/work/project");
+      expect(yield* bound(pulledEnvRoot)).toBe("/work/project/apps/api");
     }),
 );

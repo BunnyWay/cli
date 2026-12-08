@@ -1,0 +1,65 @@
+scenario: domains-list/config-json
+harness: spawned
+argv: scripts domains list --output json
+declared changes: D29
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /pullzone/2001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 1003,
+      |   "name": "gamma-bare",
+      |   "scriptType": 1
+      | }
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1001,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+json document, keys sorted:
+  [
+    {
+      "CertificateKeyType": "ecdsa",
+      "CertificateProvisionType": "managed",
+      "ForceSSL": false,
+      "Hostname": "alpha-zone.b-cdn.test",
+      "Id": 6001,
+      "Managed": false,
+      "Ssl": true,
+      "System": true
+    },
+    {
+      "CertificateKeyType": "ecdsa",
+      "CertificateProvisionType": "unknown",
+      "ForceSSL": false,
+      "Hostname": "plain.example.org",
+      "Id": 6002,
+      "Managed": true,
+      "Ssl": false,
+      "System": false
+    },
+    {
+      "CertificateKeyType": "rsa",
+      "CertificateProvisionType": "dns01",
+      "ForceSSL": true,
+      "Hostname": "shop.example.com",
+      "Id": 6003,
+      "Managed": false,
+      "Ssl": true,
+      "System": false
+    }
+  ]

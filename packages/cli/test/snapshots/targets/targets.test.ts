@@ -29,6 +29,9 @@ const DOCUMENT_ADDED_LATER =
 const ADDED_WITH_THE_RECORDING =
   "Added when the fake API was aligned with a recording, after the targets were written: the answer it prints did not exist in the fake before. Its document is held to its schema by the test of every migrated document below.";
 
+const ERROR_UNTIL_THE_FILE =
+  "Its run ended in an error while `create` wrote the link file, and prints the document since 2026-12-04, when `create` began to record in `bunny.jsonc` instead. No target was written for it: a target pins the old command's document, and the old command never reached this one. Its document is held to its schema by the test of every migrated document below.";
+
 /**
  * D1 scenarios with no target document, and why. Everything else that
  * declares D1 and prints JSON has one.
@@ -44,6 +47,11 @@ const NO_TARGET: Record<string, string> = {
   "create/link-not-json": ADDED_LATER,
   "create/zone-name-without-zone-json": ADDED_LATER,
   "create/domain-zone-drift-json": ADDED_LATER,
+  "create/through-symlink": ERROR_UNTIL_THE_FILE,
+  "create/state-directory-is-a-file": ERROR_UNTIL_THE_FILE,
+  "create/config-no-id-state-directory-is-a-file": ERROR_UNTIL_THE_FILE,
+  "create/config-defaults-json": ADDED_LATER,
+  "create/type-from-manifest-no-link-json": ADDED_LATER,
   "init/install-fails-json": ADDED_LATER,
   "docs/json": DOCUMENT_ADDED_LATER,
   "stats/not-hourly": ADDED_LATER,
@@ -56,6 +64,12 @@ const NO_TARGET: Record<string, string> = {
 /**
  * Scenarios whose command has migrated: the snapshot's document equals the
  * target. Empty until the first command moves; an entry never leaves.
+ *
+ * One exception, 2026-12-04: `create/relinks-without-terminal` left, with
+ * its target. `create` no longer replaces a link to another script: it
+ * refuses before creating, so the scenario prints an error, and a target
+ * is parsed as the command's document and cannot hold one. The owner,
+ * asked whether to delete the target: "Yes, delete it".
  */
 const REACHED: ReadonlyArray<string> = [
   "list/json",
@@ -86,7 +100,6 @@ const REACHED: ReadonlyArray<string> = [
   "create/type-from-manifest",
   "create/no-pull-zone-no-link",
   "create/pull-zone-name",
-  "create/relinks-without-terminal",
   "create/name-taken-json",
   "create/domain-json",
   "create/domain-fails-json",
@@ -238,6 +251,8 @@ describe("target documents (D1)", () => {
       "deployments list",
       "domains list",
       "create",
+      "deploy",
+      "delete",
       "init",
       "docs",
     ];
@@ -263,6 +278,21 @@ describe("target documents (D1)", () => {
     expect(checked).toContain("domains-list/http01-zone-json");
     expect(checked).toContain("init/install-flag-json");
     expect(checked).toContain("docs/json");
+    // A deploy that created its script, and one that did not: the key is there for the first alone.
+    expect(checked).toContain("deploy/create-forced-json");
+    expect(checked).toContain("deploy/configured-json");
+    // A deploy with assets: the three keys of a sync.
+    expect(checked).toContain("deploy/assets-first-forced");
+    // A deletion in a project whose file named the script, with the id taken out and with it held, and one in a project with no file.
+    expect(checked).toContain("delete/config-json");
+    expect(checked).toContain("delete/config-id-held-json");
+    expect(checked).toContain("delete/force-json");
+    // The link beside the file: gone, gone with the id, and there and not removed.
+    expect(checked).toContain("delete/config-merged-json");
+    expect(checked).toContain("delete/config-both-name-it-json");
+    expect(checked).toContain(
+      "delete/config-link-is-a-directory-id-typed-json",
+    );
     expect(checked.length).toBeGreaterThan(20);
   });
 
@@ -532,6 +562,200 @@ describe("the reference mapping", () => {
       "archived",
     ]) {
       expect(all).toContain(`"${word}"`);
+    }
+  });
+
+  test("delete's schema: every shape the command can print fits, and a reason is there beside a false and nowhere else", () => {
+    const base = { Id: 1, Deleted: true };
+    const file = { ConfigFile: "bunny.jsonc" };
+    const link = { LinkFile: ".bunny/script.json" };
+    const fits = [
+      base,
+      { ...base, ...file, IdRemoved: true },
+      { ...base, ...file, IdRemoved: false, IdNotRemoved: "held" },
+      {
+        ...base,
+        ...file,
+        IdRemoved: false,
+        IdNotRemoved: "write-failed",
+        IdNotRemovedCode: "EROFS",
+      },
+      {
+        ...base,
+        ...file,
+        IdRemoved: false,
+        IdNotRemoved: "write-failed",
+        IdNotRemovedCode: "UNKNOWN",
+      },
+      { ...base, ...link, LinkRemoved: true },
+      {
+        ...base,
+        ...link,
+        LinkRemoved: false,
+        LinkNotRemoved: "not-removed",
+        LinkNotRemovedReason: "EPERM",
+      },
+      {
+        ...base,
+        ...link,
+        LinkRemoved: false,
+        LinkNotRemoved: "not-read",
+        LinkNotRemovedReason: "directory-link",
+      },
+      {
+        ...base,
+        ...file,
+        IdRemoved: true,
+        ...link,
+        LinkRemoved: true,
+      },
+    ];
+    for (const document of fits) {
+      expect([document, DOCUMENTS.delete.safeParse(document).success]).toEqual([
+        document,
+        true,
+      ]);
+    }
+    const refused = [
+      { Id: 1 },
+      { ...base, Deleted: false },
+      { ...base, Extra: 1 },
+      // Half a pair.
+      { ...base, ...file },
+      { ...base, IdRemoved: true },
+      { ...base, ...link },
+      { ...base, LinkRemoved: true },
+      // A true with a reason.
+      { ...base, ...file, IdRemoved: true, IdNotRemoved: "held" },
+      {
+        ...base,
+        ...link,
+        LinkRemoved: true,
+        LinkNotRemoved: "not-read",
+        LinkNotRemovedReason: "EACCES",
+      },
+      // A false with none, or with half of one.
+      { ...base, ...file, IdRemoved: false },
+      { ...base, ...file, IdRemoved: false, IdNotRemoved: "write-failed" },
+      { ...base, ...link, LinkRemoved: false },
+      { ...base, ...link, LinkRemoved: false, LinkNotRemoved: "not-read" },
+      // A code where none belongs, a word that is no reason, a code that is not one.
+      {
+        ...base,
+        ...file,
+        IdRemoved: false,
+        IdNotRemoved: "held",
+        IdNotRemovedCode: "EROFS",
+      },
+      { ...base, ...file, IdRemoved: false, IdNotRemoved: "other" },
+      {
+        ...base,
+        ...file,
+        IdRemoved: false,
+        IdNotRemoved: "write-failed",
+        IdNotRemovedCode: "permission denied",
+      },
+      {
+        ...base,
+        ...link,
+        LinkRemoved: false,
+        LinkNotRemoved: "removed",
+        LinkNotRemovedReason: "EACCES",
+      },
+      {
+        ...base,
+        ...link,
+        LinkRemoved: false,
+        LinkNotRemoved: "not-read",
+        LinkNotRemovedReason: "a thrown message",
+      },
+      // Nothing is ever null.
+      { ...base, ...file, IdRemoved: null },
+    ];
+    for (const document of refused) {
+      expect([document, DOCUMENTS.delete.safeParse(document).success]).toEqual([
+        document,
+        false,
+      ]);
+    }
+  });
+
+  test("deploy's document has three shapes by `Assets`: none of it, not synced with no zone key, or the sync with its zones; nothing between them fits", () => {
+    const base = { Id: 1001, File: "dist/index.js", Published: true };
+    const zone = {
+      Id: 4242,
+      Name: "my-script",
+      Hostname: "https://my-script.b-cdn.test",
+      Created: false,
+      OriginChanged: true,
+    };
+    const storageZone = {
+      Id: 77,
+      Name: "sz-1a2b3c4d-my-script",
+      Created: true,
+    };
+    const synced = {
+      Synced: true,
+      Uploaded: 12,
+      Removed: 3,
+      Unchanged: 240,
+      NotRemoved: [],
+    };
+    const whole = {
+      ...base,
+      PullZones: [zone],
+      StorageZone: storageZone,
+      Assets: synced,
+    };
+    const fits = [
+      base,
+      { ...base, Published: false, Assets: { Synced: false } },
+      whole,
+      // Removals that failed: the raw paths, and the document is still the result.
+      { ...whole, Assets: { ...synced, NotRemoved: ["old/a.css", "b c.txt"] } },
+      { ...whole, PullZones: [zone, { ...zone, Id: 4243, Created: true }] },
+    ];
+    for (const document of fits) {
+      expect([document, DOCUMENTS.deploy.safeParse(document).success]).toEqual([
+        document,
+        true,
+      ]);
+    }
+    const refused = [
+      // Not synced beside a zone key.
+      { ...base, Assets: { Synced: false }, PullZones: [zone] },
+      { ...base, Assets: { Synced: false }, StorageZone: storageZone },
+      // Zone keys without `Assets`, and half of them.
+      { ...base, PullZones: [zone], StorageZone: storageZone },
+      { ...base, PullZones: [zone], Assets: synced },
+      { ...base, StorageZone: storageZone, Assets: synced },
+      // Synced with a count missing, or with a count beside "not synced".
+      { ...whole, Assets: { Synced: true, Uploaded: 1, Removed: 0 } },
+      {
+        ...whole,
+        Assets: { Synced: true, Uploaded: 1, Removed: 0, Unchanged: 0 },
+      },
+      { ...base, Assets: { Synced: false, Uploaded: 0 } },
+      { ...base, Assets: {} },
+      // "Synced" alone, with no count and no zone; and "not synced" beside the counts and the zones of a sync.
+      { ...base, Assets: { Synced: true } },
+      { ...whole, Assets: { ...synced, Synced: false } },
+      // A key the document does not have, at the top of each shape.
+      { ...whole, Extra: 1 },
+      { ...base, Extra: 1 },
+      { ...base, Assets: { Synced: false }, Extra: 1 },
+      // A sync that set up no zone, a hostname that is no address, a key more.
+      { ...whole, PullZones: [] },
+      { ...whole, PullZones: [{ ...zone, Hostname: "my-script.b-cdn.test" }] },
+      { ...whole, PullZones: [{ ...zone, Rules: 2 }] },
+      { ...whole, StorageZone: { ...storageZone, Password: "x" } },
+      { ...whole, Assets: { ...synced, NotRemoved: [1] } },
+    ];
+    for (const document of refused) {
+      expect([document, DOCUMENTS.deploy.safeParse(document).success]).toEqual([
+        document,
+        false,
+      ]);
     }
   });
 

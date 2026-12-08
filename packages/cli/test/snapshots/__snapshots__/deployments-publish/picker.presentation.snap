@@ -18,5 +18,5 @@ select: Select a script:
   - beta-middleware (1002)
   - gamma-bare (1003)
 confirm: Publish release 3004 as the live deployment? (initial: false)
-confirm: Link this directory to alpha-standalone? (initial: false)
+confirm: Create bunny.jsonc with scripts.id 1001 ("alpha-standalone")? (initial: false)
 --- end

@@ -1,0 +1,34 @@
+scenario: env-set/config-not-placed
+harness: spawned
+argv: scripts env set new_name hello
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  PUT /compute/script/1003/variables
+    body: {"DefaultValue":"hello","Name":"NEW_NAME"}
+reads, as a set:
+  GET /compute/script/1003
+  GET /compute/script/1003/secrets
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 1003,
+      |   "name": "gamma-bare",
+      |   "scriptType": 1
+      | }
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": { /* opens
+      |   closes */
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 

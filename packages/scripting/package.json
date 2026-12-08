@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./pullzone": "./src/pullzone/index.ts",
+    "./storage": "./src/storage/index.ts",
     "./testing": "./src/testing/index.ts"
   },
   "dependencies": {
@@ -14,6 +15,7 @@
     "@bunny.net/api-client-effect-core": "^1.4.202611231408",
     "@bunny.net/api-client-effect-runtime": "^1.2.2",
     "@bunny.net/effect-kit": "workspace:*",
+    "@bunny.net/storage-client-effect": "workspace:*",
     "@effect/platform": "^0.97.1",
     "effect": "^3"
   }

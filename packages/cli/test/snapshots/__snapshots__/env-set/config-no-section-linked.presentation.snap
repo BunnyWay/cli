@@ -1,0 +1,8 @@
+scenario: env-set/config-no-section-linked
+
+--- stdout
+
+--- stderr
+✓ Variable "NEW_NAME" set to "hello".
+
+--- end

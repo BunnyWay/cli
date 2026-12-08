@@ -1,0 +1,8 @@
+scenario: show/config-flag-directory-json
+
+--- stdout
+{"error":"apps/api is a directory, not a configuration file.","hint":"Pass the path of a file to --config."}
+
+--- stderr
+
+--- end

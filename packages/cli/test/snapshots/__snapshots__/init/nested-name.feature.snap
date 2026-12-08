@@ -1,0 +1,38 @@
+scenario: init/nested-name
+harness: spawned
+argv: scripts init --name a/b --type standalone
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  a/b/.git/ (git repository, contents not recorded)
+  a/b/.gitignore 644
+      | .bunny/
+      | 
+  a/b/bunny.jsonc 644
+      | {
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "name": "b",
+      |     "type": "standalone"
+      |   }
+      | }
+      | 
+  a/b/src/main.ts 644
+      | export default {};
+      | 
+  a/bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "name": "outer"
+      |   }
+      | }
+      | 

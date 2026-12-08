@@ -1,0 +1,10 @@
+scenario: deploy-assets/marker-unreadable-forced
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+✖ Storage zone "assets" has a marker (.bunny/assets.json) that could not be read.
+If the zone is meant for this script, delete that file from it.
+
+--- end

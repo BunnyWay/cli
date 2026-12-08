@@ -1,0 +1,8 @@
+scenario: show/config-flag-odd-name-json
+
+--- stdout
+{"error":"apps/my api/x.jsonc names no script.","hint":"Run `bunny scripts link --config 'apps/my api/x.jsonc'`, or pass an id; `bunny scripts list` shows the ids."}
+
+--- stderr
+
+--- end

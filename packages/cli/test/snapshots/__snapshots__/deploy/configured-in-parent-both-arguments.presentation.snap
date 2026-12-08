@@ -1,0 +1,10 @@
+scenario: deploy/configured-in-parent-both-arguments
+
+--- stdout
+
+--- stderr
+ℹ Using ../../bunny.jsonc
+✓ Code uploaded.
+✓ Deployment published.
+
+--- end

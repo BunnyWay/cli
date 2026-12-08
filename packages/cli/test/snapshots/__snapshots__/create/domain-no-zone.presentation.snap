@@ -8,10 +8,9 @@ scenario: create/domain-no-zone
  Type   Standalone
 
 
-
 --- stderr
 ✓ Created script "my-script" (9001).
-✓ Linked .bunny/script.json → 9001.
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
 ⚠ No linked pull zone — can't attach a custom domain.
   Deploy:  bunny scripts deploy <file>
 

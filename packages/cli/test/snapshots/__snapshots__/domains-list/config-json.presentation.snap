@@ -1,0 +1,39 @@
+scenario: domains-list/config-json
+
+--- stdout
+[
+  {
+    "Id": 6001,
+    "Hostname": "alpha-zone.b-cdn.test",
+    "System": true,
+    "Managed": false,
+    "Ssl": true,
+    "ForceSSL": false,
+    "CertificateProvisionType": "managed",
+    "CertificateKeyType": "ecdsa"
+  },
+  {
+    "Id": 6002,
+    "Hostname": "plain.example.org",
+    "System": false,
+    "Managed": true,
+    "Ssl": false,
+    "ForceSSL": false,
+    "CertificateProvisionType": "unknown",
+    "CertificateKeyType": "ecdsa"
+  },
+  {
+    "Id": 6003,
+    "Hostname": "shop.example.com",
+    "System": false,
+    "Managed": false,
+    "Ssl": true,
+    "ForceSSL": true,
+    "CertificateProvisionType": "dns01",
+    "CertificateKeyType": "rsa"
+  }
+]
+
+--- stderr
+
+--- end

@@ -1,0 +1,8 @@
+scenario: deploy-assets/directory-is-a-file
+
+--- stdout
+
+--- stderr
+✖ ./public (scripts.assets.directory in bunny.jsonc) is not a directory.
+
+--- end

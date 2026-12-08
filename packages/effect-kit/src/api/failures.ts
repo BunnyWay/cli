@@ -45,6 +45,17 @@ export class ApiDrift extends Data.TaggedError("ApiDrift")<{
 }> {}
 
 /**
+ * What stands as a drift's `cause` once `withoutAnswerBodies` has been
+ * applied: the description of the cause it replaces, built from the
+ * operation, the status and field paths, and nothing else of it. The
+ * answer itself is gone: no description and no inspection of the failure
+ * can quote it afterwards.
+ */
+export class AnswerWithheld extends Data.TaggedClass("AnswerWithheld")<{
+  readonly description: string;
+}> {}
+
+/**
  * The answer was not JSON where JSON was due, on any status: usually a
  * proxy's page. `excerpt` is the start of the body, capped and redacted.
  */

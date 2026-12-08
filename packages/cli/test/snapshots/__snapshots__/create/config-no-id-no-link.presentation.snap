@@ -1,0 +1,16 @@
+scenario: create/config-no-id-no-link
+
+--- stdout
+
+ Key        Value                                
+ ID         9001                                 
+ Name       my-script                            
+ Type       Standalone                           
+ Hostname   https://my-script-zone.bunny-run.test
+
+
+--- stderr
+✓ Created script "my-script" (9001).
+  Deploy:  bunny scripts deploy <file>
+
+--- end

@@ -1,0 +1,9 @@
+scenario: create/refused-state-directory-link-logged-out
+
+--- stdout
+
+--- stderr
+✖ .bunny/script.json cannot be used: .bunny is a symbolic link.
+Make .bunny a directory, or pass --no-link.
+
+--- end

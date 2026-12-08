@@ -6,7 +6,7 @@ terminal: yes
 answers: [{"Id":1003,"Name":"gamma-bare"},false]
 prompts opened, in order:
   select: Select a script:
-  confirm: Link this directory to gamma-bare?
+  confirm: Create bunny.jsonc with scripts.id 1003 ("gamma-bare")?
 
 exit: 0
 

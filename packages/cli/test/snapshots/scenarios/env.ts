@@ -72,13 +72,13 @@ export const envScenarios = [
     "env-list/picker-link-accepted",
     "scripts env list",
     [PICK_ALPHA, true],
-    "The link offer accepted: the link file is written with mode 600.",
+    "The offer accepted: `bunny.jsonc` is made with the script's id, name and type.",
   ),
   atTerminal(
     "env-list/picker-link-flag",
     "scripts env list --link",
     [PICK_ALPHA],
-    "--link answers the offer in advance: linked without a question.",
+    "--link answers the offer in advance: `bunny.jsonc` is made without a question.",
   ),
   atTerminal(
     "env-list/picker-no-link-flag",
@@ -327,10 +327,16 @@ export const envScenarios = [
     "env-list/link-through-symlink",
     "scripts env list --link",
     [PICK_ALPHA],
-    "`.bunny` as a link out of the project: the table prints, then the link is refused, exit 1 (D13). Before the move it was written through.",
+    "`.bunny` as a link out of the project, a link file behind it that names no script, so the picker still opens: the table prints, then bunny.jsonc is written here and nothing under `.bunny` is touched (D13). Recorded on the old command first, which refused the link, exit 1.",
     {
       links: { ".bunny": "{SANDBOX}/outside" },
       outside: true,
+      files: {
+        "../outside/script.json": {
+          content: '{"scriptType":1}\n',
+          mode: 0o600,
+        },
+      },
       declared: ["D13"],
     },
   ),
@@ -338,10 +344,9 @@ export const envScenarios = [
     "env-list/link-resets-loose-mode",
     "scripts env list --link",
     [PICK_ALPHA],
-    "A link file that names no script, mode 644: the picker opens, and the file is rewritten with mode 600 (D13). Before the move it kept 644.",
+    "A link file that names no script, mode 644: the picker opens, and the file is removed once bunny.jsonc is written.",
     {
       files: { ".bunny/script.json": { content: "{}\n", mode: 0o644 } },
-      declared: ["D13"],
     },
   ),
 

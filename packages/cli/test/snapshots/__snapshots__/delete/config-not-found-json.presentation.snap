@@ -1,0 +1,8 @@
+scenario: delete/config-not-found-json
+
+--- stdout
+{"error":"Edge Script 1999 not found.","hint":"bunny.jsonc names it as scripts.id. Correct or remove it there.","status":404,"field":"EdgeScript"}
+
+--- stderr
+
+--- end

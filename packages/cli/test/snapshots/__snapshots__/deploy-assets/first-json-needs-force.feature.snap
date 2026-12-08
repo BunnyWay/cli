@@ -1,0 +1,58 @@
+scenario: deploy-assets/first-json-needs-force
+harness: in-process
+argv: scripts deploy --output json
+declared changes: (none)
+terminal: yes
+answers: []
+prompts opened, in order: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /storagezone?search=sz-222e0734-alpha-standalone
+  GET /user
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+storage:
+  marker, its reads and writes in order: (none)
+  reads, as a set: (none)
+  uploads, as a sorted set: (none)
+  removals, as a sorted set: (none)
+  credentials seen by the storage host:
+    requests with the password of the zone they name: 0
+    requests with anything else: 0
+  requests to the API with a storage zone's password: 0
+  stored after the run:
+    zone "assets":
+      ".bunny/assets.json" (3 bytes)
+        bytes: "{}\n"
+      "empty/" (empty directory)
+      "img/logo.png" (6 bytes)
+      "index.html" (16 bytes)
+      "legacy.txt" (12 bytes)
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1001,
+      |     "main": "dist/index.js",
+      |     "assets": { "directory": "./public" }
+      |   }
+      | }
+      | 
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 
+  public/index.html 644
+      | <h1>site</h1>
+      | 
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "hint": "<wording>"
+  }

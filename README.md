@@ -11,7 +11,7 @@ Monorepo for the [bunny.net](https://bunny.net) CLI and supporting packages.
 | [`packages/sandbox/`](packages/sandbox/)                           | `@bunny.net/sandbox`              | Standalone sandbox SDK over Magic Containers and SSH                                    |
 | [`packages/stream-import/`](packages/stream-import/)               | `@bunny.net/stream-import`        | Headless engine for importing video libraries into Stream                               |
 | `packages/stream-import-<source>/`                                 | `@bunny.net/stream-import-<src>`  | Stream import source adapters: vimeo, s3, wistia, mux, cloudflare, jwplayer, brightcove |
-| [`packages/config/`](packages/config/)                             | `@bunny.net/config`               | Shared Zod schemas, types, and JSON Schema for `bunny.jsonc` (app + sites)              |
+| [`packages/config/`](packages/config/)                             | `@bunny.net/config`               | Shared Zod schemas, types, and JSON Schema for `bunny.jsonc` (app, sites, scripts)      |
 | [`packages/database-client/`](packages/database-client/)           | `@bunny.net/database-client`      | Standalone `fetch`-only SQL client for server-side code (Edge Scripting, Bun, Node)     |
 | [`packages/database-shell/`](packages/database-shell/)             | `@bunny.net/database-shell`       | Standalone interactive SQL shell for Bunny Database                                     |
 | [`packages/database-openapi/`](packages/database-openapi/)         | `@bunny.net/database-openapi`     | Generate OpenAPI 3.0 specs from a database schema                                       |

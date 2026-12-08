@@ -1,0 +1,43 @@
+scenario: show/config-picker-not-placed
+
+--- stdout
+ Key                Value                           
+ ID                 1001                            
+ Name               alpha-standalone                
+ Type               Standalone                      
+ Default Hostname   https://alpha-default.b-cdn.test
+ System Hostname    https://alpha-system.bunny.test 
+ Current Release    3003                            
+ Last Modified      Mar 03, 2026 21:06              
+ Monthly Requests   67890                           
+ Monthly CPU Time   4321ms                          
+ Monthly Cost       $12.35                          
+
+Linked Pull Zones:
+ ID     Name         Hostname                     
+ 2001   alpha-zone   https://alpha-zone.b-cdn.test
+
+Hostnames:
+ Hostname                        Type     SSL   Force SSL
+ https://alpha-zone.b-cdn.test   System   Yes   No       
+ http://plain.example.org        Custom   No    No       
+ https://shop.example.com        Custom   Yes   Yes      
+
+Environment Variables:
+ ID     Name         Default Value   Required
+ 4001   GREETING     hello           Yes     
+ 4002   Mixed_Case                   No      
+ 4003   REGION                       No      
+
+
+--- stderr
+- Fetching Edge Scripts...
+- Fetching hostnames...
+⚠ Could not add scripts.id to bunny.jsonc: a comment is where it would go. Add "id": 1001 to the scripts section by hand.
+
+--- prompts
+select: Select a script:
+  - alpha-standalone (1001)
+  - beta-middleware (1002)
+  - gamma-bare (1003)
+--- end

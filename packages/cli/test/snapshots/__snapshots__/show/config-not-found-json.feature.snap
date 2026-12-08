@@ -1,0 +1,31 @@
+scenario: show/config-not-found-json
+harness: spawned
+argv: scripts show --output json
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1999
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1999,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "field": "EdgeScript",
+    "hint": "<wording>",
+    "status": 404
+  }

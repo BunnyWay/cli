@@ -1,16 +1,20 @@
 scenario: help/scripts-deploy
 
 --- stdout
-bunny scripts deploy <file> [id]
+bunny scripts deploy [file] [id]
 
 Deploy code to an Edge Script.
 
 Positionals:
-  file  Path to the built file to deploy                     [string] [required]
-  id    Edge Script ID (uses linked script if omitted)                  [number]
+  file  Built file to deploy (default: scripts.main of bunny.jsonc)     [string]
+  id    Edge Script ID (default: scripts.id; no section: the link)      [number]
 
 Options:
-      --skip-publish  Upload code without publishing                   [boolean]
+      --skip-publish  Upload code without publishing or syncing assets [boolean]
+  -f, --force         Create the script bunny.jsonc names, and answer yes to
+                      what a deploy with assets asks                   [boolean]
+  -c, --config        Use this configuration file instead of the nearest
+                      bunny.jsonc (a path from the working directory)   [string]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]
@@ -24,6 +28,10 @@ Global Options:
 
 Examples:
   bunny scripts deploy dist/index.js        Deploy and publish
+  bunny scripts deploy                      Deploy what bunny.jsonc names
+  bunny scripts deploy --id 12345           The same file, to another script
+  bunny scripts deploy --force              Create the script bunny.jsonc names,
+                                            then deploy
   bunny scripts deploy dist/index.js        Deploy without publishing
   --skip-publish
   bunny scripts deploy dist/index.js 12345  Deploy to a specific script

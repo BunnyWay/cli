@@ -1,0 +1,13 @@
+scenario: deploy/named-link-merged
+
+--- stdout
+  http://plain.example.org
+  https://shop.example.com
+
+--- stderr
+✓ Wrote scripts.id 1001 to bunny.jsonc and removed .bunny/script.json. Commit bunny.jsonc.
+✓ Code uploaded.
+✓ Deployment published.
+ℹ Live at: https://alpha-zone.b-cdn.test
+
+--- end

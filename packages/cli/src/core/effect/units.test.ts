@@ -158,6 +158,8 @@ describe("traceLine", () => {
       { kind: "response-body-skipped", contentType: "image/png" },
       "← Body (image/png): not logged",
     ],
+    [{ kind: "body-not-shown", side: "request" }, "→ Body: not shown"],
+    [{ kind: "body-not-shown", side: "response" }, "← Body: not shown"],
   ] as const)("%j", (event, line) => {
     expect(traceLine(event)).toBe(line);
   });

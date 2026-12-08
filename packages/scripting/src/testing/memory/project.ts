@@ -1,9 +1,25 @@
 import { posix } from "node:path";
-import { isPlainFileName, UnsafeProjectPath } from "@bunny.net/effect-kit";
+import {
+  isPlainFileName,
+  PLAIN_FILE_LIMIT,
+  PROJECT_CONFIG_FILE,
+  PROJECT_CONFIG_READ_LIMIT,
+  PROJECT_STATE_DIRECTORY,
+  UnsafeProjectPath,
+} from "@bunny.net/effect-kit";
 import type { MemoryFiles } from "@bunny.net/effect-kit/testing";
 import { Effect, Option } from "effect";
+import { SCRIPT_LINK_FILE } from "../../project/domain/link.ts";
+import {
+  directoriesBelow,
+  NESTED_BUDGET,
+  type NestedFile,
+  type NestedWalk,
+  nestedRead,
+} from "../../project/domain/nested.ts";
 import {
   DirectoryExists,
+  type FetchedProject,
   fetchedProject,
   ignoring,
   lockfileManagerAmong,
@@ -58,6 +74,34 @@ export interface MemoryProjectFilesOptions {
 
 const GITIGNORE = ".gitignore";
 
+/**
+ * The text of the file at `path` and its size in bytes, when it is a plain
+ * file, not a link, of at most `limit` bytes and `left` remain of the
+ * walk's budget; a pass otherwise, and a stop for a file over what remains
+ * (`nestedRead`, as on disk).
+ */
+const plainRead = (
+  files: MemoryFiles,
+  path: string,
+  limit: number,
+  left: number,
+):
+  | { readonly kind: "text"; readonly text: string; readonly bytes: number }
+  | { readonly kind: "pass" }
+  | { readonly kind: "stop" } => {
+  const file = files.read(path);
+  if (files.isLink(path) || file === undefined) return { kind: "pass" };
+  const bytes = new TextEncoder().encode(file.content).length;
+  switch (nestedRead(bytes, limit, left)) {
+    case "pass":
+      return { kind: "pass" };
+    case "stop":
+      return { kind: "stop" };
+    case "read":
+      return { kind: "text", text: file.content, bytes };
+  }
+};
+
 /** `ProjectFiles` over a file tree held in memory. */
 export const memoryProjectFiles = (
   files: MemoryFiles,
@@ -101,6 +145,60 @@ export const memoryProjectFiles = (
         files.write(path, text.value, files.read(path)?.mode ?? 0o644);
       }
       return Effect.void;
+    }),
+  filesBelow: <A>(
+    given: FetchedProject,
+    judge: (file: NestedFile) => Option.Option<A>,
+  ): Effect.Effect<NestedWalk<A>> =>
+    Effect.sync(() => {
+      const project = spent(given);
+      const found: A[] = [];
+      let left = NESTED_BUDGET;
+      for (const directory of directoriesBelow(
+        project.directory,
+        posix.join,
+        (listed) => files.entries(listed),
+      )) {
+        const state = posix.join(directory, PROJECT_STATE_DIRECTORY);
+        const stateIsDirectory =
+          !files.isLink(state) && files.isDirectory(state);
+        const names: ReadonlyArray<
+          readonly [NestedFile["kind"], string, number]
+        > = [
+          [
+            "config",
+            posix.join(directory, PROJECT_CONFIG_FILE),
+            PROJECT_CONFIG_READ_LIMIT,
+          ],
+          ...(stateIsDirectory
+            ? [
+                [
+                  "link",
+                  posix.join(state, SCRIPT_LINK_FILE),
+                  PLAIN_FILE_LIMIT,
+                ] as const,
+              ]
+            : []),
+        ];
+        for (const [kind, path, limit] of names) {
+          const read = plainRead(files, path, limit, left);
+          switch (read.kind) {
+            case "stop":
+              return { found, cut: true };
+            case "pass":
+              continue;
+            case "text": {
+              left -= read.bytes;
+              const judged = judge({ kind, path, directory, text: read.text });
+              if (Option.isSome(judged)) found.push(judged.value);
+              continue;
+            }
+          }
+          // Every case above leaves the loop's turn, so a read with no case would arrive here, and it does not compile.
+          read satisfies never;
+        }
+      }
+      return { found, cut: false };
     }),
 });
 

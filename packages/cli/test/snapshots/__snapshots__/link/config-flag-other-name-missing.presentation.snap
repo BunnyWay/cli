@@ -1,0 +1,9 @@
+scenario: link/config-flag-other-name-missing
+
+--- stdout
+
+--- stderr
+✓ Linked to alpha-standalone (1001).
+✓ Wrote apps/api/staging.jsonc (script 1001). Commit it.
+
+--- end

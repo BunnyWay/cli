@@ -10,10 +10,9 @@ scenario: create/domain-fails-text
 
 
 
-
 --- stderr
 ✓ Created script "my-script" (9001).
-✓ Linked .bunny/script.json → 9001.
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
 ⚠ Couldn't add shop.example.com: The hostname is already registered.
   Retry: bunny scripts domains add shop.example.com
   Deploy:  bunny scripts deploy <file>

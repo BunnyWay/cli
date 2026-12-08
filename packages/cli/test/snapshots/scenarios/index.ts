@@ -1,7 +1,9 @@
 import type { Scenario } from "../harness/scenario.ts";
+import { configFlagScenarios } from "./config-flag.ts";
 import { createScenarios } from "./create.ts";
 import { deleteScenarios } from "./delete.ts";
 import { deployScenarios } from "./deploy.ts";
+import { deployAssetsScenarios } from "./deploy-assets.ts";
 import { deploymentsScenarios } from "./deployments.ts";
 import { domainsScenarios } from "./domains.ts";
 import { envScenarios } from "./env.ts";
@@ -11,6 +13,7 @@ import { linkScenarios } from "./link.ts";
 import { listScenarios } from "./list.ts";
 import { outsideScenarios } from "./outside.ts";
 import { PASCAL_DOCUMENTS } from "./pascal-documents.ts";
+import { projectConfigScenarios } from "./project-config.ts";
 import { showScenarios } from "./show.ts";
 import { statsScenarios } from "./stats.ts";
 import { writeCommandScenarios } from "./write-commands.ts";
@@ -21,6 +24,7 @@ const TABLE: Scenario[] = [
   ...linkScenarios,
   ...deleteScenarios,
   ...deployScenarios,
+  ...deployAssetsScenarios,
   ...deploymentsScenarios,
   ...statsScenarios,
   ...envScenarios,
@@ -28,6 +32,8 @@ const TABLE: Scenario[] = [
   ...createScenarios,
   ...initScenarios,
   ...domainsScenarios,
+  ...projectConfigScenarios,
+  ...configFlagScenarios,
   ...helpScenarios,
   ...outsideScenarios,
 ];

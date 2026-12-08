@@ -1,0 +1,8 @@
+scenario: deploy/config-root-not-an-object
+
+--- stdout
+{"error":"bunny.jsonc cannot be used (1 issue).","hint":"- the file must hold an object"}
+
+--- stderr
+
+--- end

@@ -1,0 +1,11 @@
+scenario: env-set/config-json
+
+--- stdout
+{
+  "Name": "NEW_NAME",
+  "Secret": false
+}
+
+--- stderr
+
+--- end

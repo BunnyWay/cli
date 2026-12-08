@@ -1,0 +1,14 @@
+scenario: deploy-assets/unmarked-zone-forced
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+ℹ This deploy, from bunny.jsonc:
+  syncs storage zone "site-assets", which is not marked for this script: 1 to upload, 1 to remove
+✓ Assets: 1 uploaded, 1 removed, 0 unchanged.
+✓ Code uploaded.
+✓ Deployment published.
+ℹ Live at: https://stray-zone.b-cdn.test
+
+--- end

@@ -1,0 +1,15 @@
+scenario: delete/config-both-name-it-json
+
+--- stdout
+{
+  "Id": 1003,
+  "Deleted": true,
+  "ConfigFile": "bunny.jsonc",
+  "IdRemoved": true,
+  "LinkFile": ".bunny/script.json",
+  "LinkRemoved": true
+}
+
+--- stderr
+
+--- end

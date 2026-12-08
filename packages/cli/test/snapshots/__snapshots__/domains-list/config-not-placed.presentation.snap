@@ -1,0 +1,10 @@
+scenario: domains-list/config-not-placed
+
+--- stdout
+
+--- stderr
+⚠ Could not add scripts.id to bunny.jsonc: a comment is where it would go. Add "id": 1003 to the scripts section by hand; .bunny/script.json is used until then.
+✖ Script 1003 has no linked pull zone.
+Custom hostnames require a linked pull zone.
+
+--- end

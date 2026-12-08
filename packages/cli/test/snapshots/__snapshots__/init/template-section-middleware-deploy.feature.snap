@@ -1,0 +1,34 @@
+scenario: init/template-section-middleware-deploy
+harness: spawned
+argv: scripts init --name my-script --template-repo example-org/custom-template --type standalone --deploy
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  POST /compute/script
+    body: {"CreateLinkedPullZone":true,"Name":"my-script","ScriptType":1}
+reads, as a set: (none)
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  my-script/.git/ (git repository, contents not recorded)
+  my-script/.gitignore 644
+      | .bunny/
+      | 
+  my-script/bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 9001,
+      |     "name": "my-script",
+      |     "type": "middleware",
+      |     "pullZones": [{ "id": 9002, "name": "my-script-zone" }]
+      |   }
+      | }
+      | 
+  my-script/src/main.ts 644
+      | export default {};
+      | 

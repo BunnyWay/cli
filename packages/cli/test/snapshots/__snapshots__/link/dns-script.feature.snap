@@ -3,7 +3,7 @@ harness: spawned
 argv: scripts link --id 1004
 declared changes: (none)
 
-exit: 0
+exit: 1
 
 writes, in order: (none)
 reads, as a set:
@@ -12,11 +12,4 @@ credentials seen by the API:
   env key, user agent bunny-cli/<VERSION>
 network refused: (none)
 processes started: (none)
-files:
-  .bunny/script.json 600
-      | {
-      |   "id": 1004,
-      |   "name": "delta-dns",
-      |   "scriptType": 0
-      | }
-      | 
+files: (none)

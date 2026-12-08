@@ -1,0 +1,19 @@
+scenario: create/config-no-id-state-directory-is-a-file-text
+
+--- stdout
+
+ Key        Value                                
+ ID         9001                                 
+ Name       my-script                            
+ Type       Standalone                           
+ Hostname   https://my-script-zone.bunny-run.test
+
+
+--- stderr
+✓ Created script "my-script" (9001).
+✓ Wrote the scripts section of bunny.jsonc (script 9001). Commit it: without it, deploy --force creates another script.
+⚠ bunny.jsonc keeps "name": "site"; the script was created as "my-script".
+⚠ bunny.jsonc keeps "type": "middleware"; the script was created as "standalone".
+  Deploy:  bunny scripts deploy <file>
+
+--- end

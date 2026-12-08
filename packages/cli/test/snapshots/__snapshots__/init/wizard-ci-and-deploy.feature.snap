@@ -25,13 +25,6 @@ credentials seen by the API:
 network refused: (none)
 processes started: (none)
 files:
-  wizard-script/.bunny/script.json 600
-      | {
-      |   "id": 9001,
-      |   "name": "wizard-script",
-      |   "scriptType": 1
-      | }
-      | 
   wizard-script/.git/ (git repository, contents not recorded)
   wizard-script/.github/workflows/deploy.yml 644
       | name: deploy
@@ -39,6 +32,18 @@ files:
   wizard-script/.gitignore 644
       | node_modules
       | .bunny/
+      | 
+  wizard-script/bunny.jsonc 644
+      | {
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 9001,
+      |     "name": "wizard-script",
+      |     "type": "standalone",
+      |     "pullZones": [{ "id": 9002, "name": "wizard-script-zone" }]
+      |   }
+      | }
       | 
   wizard-script/package.json 644
       | { "name": "template", "scripts": {} }

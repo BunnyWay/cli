@@ -1,0 +1,17 @@
+scenario: deploy-assets/pull-zone-may-have-been-created
+
+--- stdout
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+ℹ This deploy, from bunny.jsonc:
+  creates storage zone "site-assets"
+  creates pull zone "alpha-standalone" and writes its id to bunny.jsonc
+✓ Created storage zone "site-assets".
+✓ Assets: 1 uploaded, 0 removed, 0 unchanged.
+⚠ Pull zone "alpha-standalone" may have been created. Look for it on the dashboard; if it is there, add its id to scripts.pullZones in bunny.jsonc.
+⚠ The assets are synced; no code was uploaded.
+✖ Pull zone "alpha-standalone" may have been created: Internal error
+Look for it on the dashboard; if it is there, add its id to scripts.pullZones in bunny.jsonc.
+
+--- end

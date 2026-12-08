@@ -1,0 +1,18 @@
+scenario: create/config-above-only
+
+--- stdout
+
+ Key        Value                                
+ ID         9001                                 
+ Name       my-script                            
+ Type       Standalone                           
+ Hostname   https://my-script-zone.bunny-run.test
+
+
+--- stderr
+✓ Created script "my-script" (9001).
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
+⚠ ../bunny.jsonc is not used here: this directory now has its own bunny.jsonc.
+  Deploy:  bunny scripts deploy <file>
+
+--- end

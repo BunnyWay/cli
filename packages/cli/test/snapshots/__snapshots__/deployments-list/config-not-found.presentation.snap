@@ -1,0 +1,9 @@
+scenario: deployments-list/config-not-found
+
+--- stdout
+
+--- stderr
+✖ Edge Script 1999 not found.
+bunny.jsonc names it as scripts.id. Correct or remove it there.
+
+--- end

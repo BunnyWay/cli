@@ -1,0 +1,10 @@
+scenario: show/config-no-id-no-terminal
+
+--- stdout
+
+
+--- stderr
+⚠ Can't prompt: stdin is not an interactive terminal. Pass values as flags, or --force to skip confirmations.
+✖ A script is required.
+
+--- end

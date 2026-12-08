@@ -1,0 +1,25 @@
+scenario: init/refused-kind-absent
+harness: spawned
+argv: scripts init --name my-script --type middleware
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  my-script/bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 4101, // the template's script
+      |     "name": "my-script"
+      |   }
+      | }
+      | 
+  my-script/src/main.ts 644
+      | export default {};
+      | 

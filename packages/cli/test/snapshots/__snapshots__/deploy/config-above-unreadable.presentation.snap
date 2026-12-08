@@ -1,0 +1,8 @@
+scenario: deploy/config-above-unreadable
+
+--- stdout
+
+--- stderr
+✖ Could not read ../bunny.jsonc (EISDIR).
+
+--- end

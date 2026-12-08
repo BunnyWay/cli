@@ -1,0 +1,10 @@
+scenario: deploy/configured-logged-out
+
+--- stdout
+
+--- stderr
+ℹ Using ../bunny.jsonc (script 1001)
+✖ Not logged in.
+Run "bunny login" to authenticate.
+
+--- end

@@ -74,6 +74,8 @@ const LOCKFILE = "bun.lock";
 export const TRIGGER_PATHS: ReadonlyArray<string> = [
   "packages/scripting/",
   "packages/effect-kit/",
+  // The storage client the scripting model's storage context is built on (owner, 2026-12-03): a change to it is scripting work.
+  "packages/storage-client-effect/",
   "packages/cli/src/core/effect/",
   "packages/cli/src/commands/scripts/",
   SNAPSHOTS,
@@ -93,10 +95,29 @@ export const ALLOWED_PATHS: ReadonlyArray<string> = [
   "reviewer/",
   "packages/cli/README.md",
   "skills/bunny-cli/references/scripts.md",
+  // Temporary (owner, 2026-12-03): the skill's own file says what `deploy --force` does, changed with the creation by `deploy`, corrected when a link came to win over it, changed again when `--force` came to answer the question of a deploy with assets, and once more when `create` came to write `bunny.jsonc` and no link file (2026-12-04), so that a script it made deploys without `--force`, and again when `init` came to record its project in `bunny.jsonc` (2026-12-04): a script `init --deploy` made needs no `--force` either, and a project `init` made without it is created by `bunny scripts create`, and again when `--config <path>` came to name the file in place of the nearest one (2026-12-08): under it no link is read, so `deploy --force -c <path>` beside a link still creates a script. To be removed once those changes are in the base this check compares with.
+  "skills/bunny-cli/SKILL.md",
   ".changeset/",
   ".gitignore",
   // The owner excluded Bunny's own Effect clients from the release age on 2026-11-16; `reviewer/security.md` holds what a further change must answer.
   "bunfig.toml",
+  // The `scripts` section of `bunny.jsonc` (owner, 2026-12-01: by file, never the directory, so that what `bunny apps` sends cannot change unseen). These are the section's own files and stay.
+  "packages/config/src/scripts-config.ts",
+  "packages/config/src/scripts-config.test.ts",
+  "packages/config/src/record-script-id.test.ts",
+  "packages/config/src/json-schema.ts",
+  "packages/config/src/json-schema.test.ts",
+  "packages/config/scripts/generate-schema.ts",
+  "packages/config/generated/schema.json",
+  "packages/config/package.json",
+  "packages/config/README.md",
+  // For the changes that add the `scripts` section and its keys, while they are on a branch: the section itself, then `name` and `type` with the edit that records a created script's id, then the edit that takes an id out with its law (`removeScriptId` and `isRemovalOf`, which the package's entry exports), then `pullZones` and `assets` with the two edits that record a pull zone and their laws (`recordPullZone`, `recordPullZoneId`, `isPullZoneRecordingOf`, `isPullZoneIdRecordingOf`, which the entry exports too), then the reader of a file's root and the edit that records a created script with its law (`scriptsRootOf`, `withCreatedScript`, `isCreatedScriptInsertionOf`, which the entry exports with their types), then the reader of a template's records and the edit that takes them out with its law (`templateRecordsOf`, `withoutTemplateRecords`, `isTemplateRecordsRemovalOf`, which the entry exports with their types). To be removed once those changes are in the base this check compares with (`main` in CI): if they are removed sooner, each of these files fails rule 1 on the branch that changed it. They are the root schema and the package's entry, which hold the apps schemas too; the two apps files that keep the section on save and on pull; the root README's line on what the file holds.
+  "packages/config/src/schema.ts",
+  "packages/config/src/index.ts",
+  "packages/cli/src/commands/apps/config.test.ts",
+  "packages/cli/src/commands/apps/pull.ts",
+  "packages/cli/src/commands/apps/pull.test.ts",
+  "README.md",
 ];
 
 const RULE_NAMES: Record<Violation["rule"], string> = {

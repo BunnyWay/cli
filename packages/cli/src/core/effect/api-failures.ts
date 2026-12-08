@@ -2,6 +2,7 @@ import {
   type ApiFailure,
   type CredentialFailure,
   describeCause,
+  ProfileNotFound,
   withheldNames,
 } from "@bunny.net/effect-kit/api";
 import type { ErrorTable } from "./define-effect-command.ts";
@@ -84,6 +85,15 @@ export const sharedErrorsFor = (
     }),
   };
 };
+
+/**
+ * The kit's failure of a profile that does not exist, for a command that
+ * learned it some other way than by asking for the credential and words it
+ * as every command does. A command may not import the kit's `api` entry,
+ * so it is made here.
+ */
+export const profileNotFound = (profile: string): ProfileNotFound =>
+  new ProfileNotFound({ profile });
 
 /** The table of a family that withholds nothing. */
 export const sharedErrors: ErrorTable<SharedFailure> = sharedErrorsFor([]);

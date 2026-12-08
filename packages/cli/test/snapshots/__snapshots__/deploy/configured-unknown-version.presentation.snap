@@ -1,0 +1,9 @@
+scenario: deploy/configured-unknown-version
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc is not a valid scripts configuration (1 issue).
+- version: expected "2026-05-11"
+
+--- end

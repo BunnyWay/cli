@@ -50,8 +50,13 @@ const WireZone = Schema.Struct({
   Hostnames: absent(Schema.Array(WireHostname)),
 });
 
-/** A flag the API leaves out is off, and a certificate type it leaves out is the first of its list, which is what it sends for a hostname with no certificate. */
-const hostnameOf = (wire: typeof WireHostname.Type): ZoneHostname => ({
+/**
+ * **The one making of a `ZoneHostname` from a hostname as it arrives**,
+ * for this adapter and for `core-pull-zones.ts`. A flag the API leaves
+ * out is off, and a certificate type it leaves out is the first of its
+ * list, which is what it sends for a hostname with no certificate.
+ */
+export const hostnameOf = (wire: typeof WireHostname.Type): ZoneHostname => ({
   id: wire.Id,
   name: wire.Value,
   system: wire.IsSystemHostname ?? false,

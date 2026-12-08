@@ -1,0 +1,11 @@
+scenario: init/template-config-links-out
+
+--- stdout
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ Git was not initialized in my-script.
+✖ my-script/bunny.jsonc is a symbolic link: init records only in a plain file.
+Remove it, or replace it with a plain file that holds no scripts.id, scripts.pullZones or scripts.assets.binding of the template's and whose scripts.name, if it has one, is "my-script", then run `bunny scripts create --type standalone` in my-script.
+
+--- end

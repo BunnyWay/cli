@@ -6,7 +6,7 @@ terminal: yes
 answers: [{"Id":1001,"Name":"alpha-standalone"},true]
 prompts opened, in order:
   select: Select a script:
-  confirm: Link this directory to alpha-standalone?
+  confirm: Create bunny.jsonc with scripts.id 1001 ("alpha-standalone")?
 
 exit: 0
 
@@ -24,10 +24,14 @@ files:
       | Mixed_Case=
       | REGION=
       | 
-  .bunny/script.json 600
+  bunny.jsonc 644
       | {
-      |   "id": 1001,
-      |   "name": "alpha-standalone",
-      |   "scriptType": 1
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1001,
+      |     "name": "alpha-standalone",
+      |     "type": "standalone"
+      |   }
       | }
       | 

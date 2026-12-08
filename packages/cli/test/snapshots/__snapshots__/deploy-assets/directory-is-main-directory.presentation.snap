@@ -1,0 +1,9 @@
+scenario: deploy-assets/directory-is-main-directory
+
+--- stdout
+
+--- stderr
+✖ scripts.assets.directory in bunny.jsonc holds the script's own file (dist/index.js).
+Point it at a directory that holds only what is to be public.
+
+--- end

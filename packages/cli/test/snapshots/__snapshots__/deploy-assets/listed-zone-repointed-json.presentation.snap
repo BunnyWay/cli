@@ -1,0 +1,44 @@
+scenario: deploy-assets/listed-zone-repointed-json
+
+--- stdout
+{
+  "Id": 1001,
+  "File": "dist/index.js",
+  "Published": true,
+  "PullZones": [
+    {
+      "Id": 2004,
+      "Name": "stray-zone",
+      "Hostname": "https://stray-zone.b-cdn.test",
+      "Created": false,
+      "OriginChanged": true
+    }
+  ],
+  "StorageZone": {
+    "Id": 9001,
+    "Name": "site-assets",
+    "Created": true
+  },
+  "Assets": {
+    "Synced": true,
+    "Uploaded": 1,
+    "Removed": 0,
+    "Unchanged": 0,
+    "NotRemoved": []
+  }
+}
+
+--- stderr
+ℹ Storage requests go to <STORAGE> (BUNNYNET_STORAGE_URL).
+ℹ This deploy, from bunny.jsonc:
+  creates storage zone "site-assets"
+  makes pull zone 2004 ("stray-zone") serve from storage zone "site-assets", replacing its origin
+✓ Created storage zone "site-assets".
+✓ Assets: 1 uploaded, 0 removed, 0 unchanged.
+✓ Pull zone 2004: origin set to storage zone "site-assets".
+✓ Pull zone 2004: rule 404 added (script 1001).
+✓ Pull zone 2004: rule POST added (script 1001).
+✓ Code uploaded.
+✓ Deployment published.
+
+--- end

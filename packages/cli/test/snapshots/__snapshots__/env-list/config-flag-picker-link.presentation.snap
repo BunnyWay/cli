@@ -1,0 +1,23 @@
+scenario: env-list/config-flag-picker-link
+
+--- stdout
+ ID     Name         Value   Secret
+ 4101   API_TOKEN            Yes   
+ 4001   GREETING     hello   No    
+ 4002   Mixed_Case           No    
+ 4003   REGION               No    
+
+
+--- stderr
+- Fetching Edge Scripts...
+- Fetching environment variables...
+✓ Linked to alpha-standalone (1001).
+✓ Wrote the scripts section of apps/api/scripts.jsonc (script 1001). Commit it.
+
+--- prompts
+select: Select a script:
+  - alpha-standalone (1001)
+  - beta-middleware (1002)
+  - gamma-bare (1003)
+confirm: Write scripts.id 1001 ("alpha-standalone") to apps/api/scripts.jsonc? (initial: false)
+--- end

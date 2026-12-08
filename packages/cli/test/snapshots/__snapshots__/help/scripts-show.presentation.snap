@@ -6,11 +6,14 @@ bunny scripts show [id]
 Show details of an Edge Script.
 
 Positionals:
-  id  Edge Script ID (uses linked script if omitted)                    [number]
+  id  Edge Script ID (default: scripts.id of bunny.jsonc, else the linked
+      script)                                                           [number]
 
 Options:
-      --link  Link the directory to the picked script (use --no-link to skip the
-              prompt)                                                  [boolean]
+      --link    Remember the picked script as scripts.id in bunny.jsonc
+                (--no-link: do not ask)                                [boolean]
+  -c, --config  Use this configuration file instead of the nearest bunny.jsonc
+                (a path from the working directory)                     [string]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]
@@ -23,7 +26,7 @@ Global Options:
       --version  Show version number                                   [boolean]
 
 Examples:
-  bunny scripts show                Show linked script
+  bunny scripts show                Show the project's script
   bunny scripts show 12345          Show a specific script
   bunny scripts show --output json  JSON output
 

@@ -1,0 +1,19 @@
+scenario: domains-list/config-broken-id-typed
+harness: spawned
+argv: scripts domains list 1002
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1002
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "scripts": 
+      | 

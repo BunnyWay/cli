@@ -1,0 +1,21 @@
+scenario: deploy/id-flag-twice
+harness: spawned
+argv: scripts deploy dist/index.js --id 1001 --id 1003 --output json
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "hint": "<wording>"
+  }

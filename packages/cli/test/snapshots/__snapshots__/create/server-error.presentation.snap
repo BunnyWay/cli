@@ -3,6 +3,7 @@ scenario: create/server-error
 --- stdout
 
 --- stderr
+⚠ Script "my-script" may have been created: the API answered 500. Run `bunny scripts list` before creating it again.
 ✖ Internal server error.
 
 --- end

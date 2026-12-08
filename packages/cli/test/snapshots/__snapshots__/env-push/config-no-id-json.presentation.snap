@@ -1,0 +1,8 @@
+scenario: env-push/config-no-id-json
+
+--- stdout
+{"error":"bunny.jsonc names no script.","hint":"Set scripts.id in it, or pass --id; `bunny scripts list` shows the ids."}
+
+--- stderr
+
+--- end

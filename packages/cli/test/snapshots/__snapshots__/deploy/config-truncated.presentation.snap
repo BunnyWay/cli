@@ -1,0 +1,8 @@
+scenario: deploy/config-truncated
+
+--- stdout
+{"error":"bunny.jsonc cannot be used (1 issue).","hint":"- line 3, column 28: not valid JSONC"}
+
+--- stderr
+
+--- end

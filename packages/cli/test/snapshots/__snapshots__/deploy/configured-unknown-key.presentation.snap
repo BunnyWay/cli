@@ -1,0 +1,9 @@
+scenario: deploy/configured-unknown-key
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc is not a valid scripts configuration (1 issue).
+- scripts: unknown key "ma\u001b[2Kin\nError: forged"
+
+--- end

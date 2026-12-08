@@ -1,0 +1,31 @@
+scenario: domains-list/config-not-placed
+harness: spawned
+argv: scripts domains list
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1003
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 1003,
+      |   "name": "gamma-bare",
+      |   "scriptType": 1
+      | }
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": { /* opens
+      |   closes */
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 

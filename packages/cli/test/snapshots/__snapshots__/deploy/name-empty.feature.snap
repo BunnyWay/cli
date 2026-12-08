@@ -1,0 +1,22 @@
+scenario: deploy/name-empty
+harness: spawned
+argv: scripts deploy --force
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": { "name": "", "main": "dist/index.js" }
+      | }
+      | 
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 

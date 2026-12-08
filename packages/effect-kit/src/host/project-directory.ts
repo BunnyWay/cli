@@ -30,6 +30,25 @@ export class ProjectFileUnavailable extends Data.TaggedError(
   readonly code: string;
 }> {}
 
+/** How long a file read with `readPlain` may be, in bytes. */
+export const PLAIN_FILE_LIMIT = 65536;
+
+/**
+ * A file of the state directory is there and is not a plain file in a
+ * plain directory, so it was neither read nor removed. `why` says which
+ * check it failed: the name is a symbolic link (`link`), the state
+ * directory is one (`directory-link`), the name is a directory or
+ * something else that is not a file (`not-file`), or the file is longer
+ * than `PLAIN_FILE_LIMIT` (`too-long`, for a read only).
+ */
+export class ProjectFileNotPlain extends Data.TaggedError(
+  "ProjectFileNotPlain",
+)<{
+  /** The path as the caller would name it, inside the project. */
+  readonly path: string;
+  readonly why: "link" | "directory-link" | "not-file" | "too-long";
+}> {}
+
 /**
  * Whether `name` is one file name on every platform: no separator, no
  * drive or stream (`:`), not a step up or in place, and no trailing dot or
@@ -68,11 +87,47 @@ export interface ProjectDirectoryService {
     name: string,
     content: string,
   ) => Effect.Effect<string, UnsafeProjectPath | ProjectFileUnavailable>;
-  /** Remove a file from `root`'s state directory. Resolves with whether it existed. */
+  /**
+   * The text of a file in `root`'s state directory that the caller means
+   * to act on, and so must be the file it seems to be: none when it does
+   * not exist; a failure when the state directory or the name is a
+   * symbolic link, when the name is not a file, or when it is longer than
+   * `PLAIN_FILE_LIMIT` bytes. A link found at either is refused, not
+   * followed. A file where the state directory should be holds nothing:
+   * none.
+   *
+   * The check and the open are two calls on a path, as for `remove` below:
+   * someone who can write in the project and swaps the state directory
+   * for a link between the two has a file of that name read elsewhere.
+   * On a system with no way to open without following (Windows), the
+   * check is all that holds for the name itself too. Recorded, not closed.
+   * A second name of a file (a hard link) is a plain file here, and is read.
+   */
+  readonly readPlain: (
+    root: string,
+    name: string,
+  ) => Effect.Effect<
+    Option.Option<string>,
+    UnsafeProjectPath | ProjectFileNotPlain | ProjectFileUnavailable
+  >;
+  /**
+   * Remove a file from `root`'s state directory: **the name itself**,
+   * never what a link there leads to. Resolves with whether it existed.
+   * Refused, with nothing removed, when the state directory or the name is
+   * a symbolic link, or the name is not a file.
+   *
+   * The check and the removal are two calls on a path (the runtime has no
+   * removal relative to an open directory): someone who can write in the
+   * project and swaps the state directory for a link between the two has
+   * a file of that name removed elsewhere. Recorded, not closed.
+   */
   readonly remove: (
     root: string,
     name: string,
-  ) => Effect.Effect<boolean, UnsafeProjectPath | ProjectFileUnavailable>;
+  ) => Effect.Effect<
+    boolean,
+    UnsafeProjectPath | ProjectFileNotPlain | ProjectFileUnavailable
+  >;
 }
 
 /**
@@ -81,7 +136,8 @@ export interface ProjectDirectoryService {
  * so its rules hold in one place: owner-only mode, no write through a
  * symbolic link that leaves the project, and no name that is not one file
  * name. `write` and `remove` refuse; `read` and `pathOf` do not, since a
- * read changes nothing.
+ * read changes nothing. `readPlain` is the read of a caller that goes on to
+ * act on the file: it refuses what `remove` refuses.
  */
 export class ProjectDirectory extends Context.Tag(
   "@bunny.net/effect-kit/ProjectDirectory",

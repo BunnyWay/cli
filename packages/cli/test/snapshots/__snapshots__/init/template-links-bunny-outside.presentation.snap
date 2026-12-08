@@ -2,8 +2,10 @@ scenario: init/template-links-bunny-outside
 
 --- stdout
 
+
 --- stderr
 ✓ Created project from "Empty" template.
-✖ Refusing to write <SANDBOX>/work/my-script/.bunny/script.json: it leads outside the project.
+✓ Project created in my-script
+  cd my-script
 
 --- end

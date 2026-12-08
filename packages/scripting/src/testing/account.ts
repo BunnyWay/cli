@@ -24,7 +24,7 @@ import type {
 } from "../statistics/domain/statistics.ts";
 import type { FakeApi } from "./fake-api/handler.ts";
 import { IDS } from "./fake-api/seed.ts";
-import type { MemoryAccount } from "./memory/account.ts";
+import type { MemoryAccount, MemoryZonesSettings } from "./memory/account.ts";
 import type { MemoryPullZones } from "./memory/pull-zone-hostnames.ts";
 
 /** The ids of the seeded scripts, as the model holds them. */
@@ -309,6 +309,22 @@ export const seededPullZones = (): MemoryPullZones =>
     ],
     [SEEDED_ZONES.stray, [systemHostname(IDS.strayZone, "stray-zone")]],
   ]);
+
+/** What the fake API's seeded pull zones state beside their hostnames: a name each, no origin type, no storage zone and no rule. */
+export const seededZoneSettings = (): MemoryZonesSettings =>
+  new Map(
+    (
+      [
+        [SEEDED_ZONES.alpha, "alpha-zone"],
+        [SEEDED_ZONES.betaA, "beta-zone-a"],
+        [SEEDED_ZONES.betaB, "beta-zone-b"],
+        [SEEDED_ZONES.stray, "stray-zone"],
+      ] as const
+    ).map(([id, name]) => [
+      id,
+      { name, originType: undefined, storageZoneId: undefined, rules: [] },
+    ]),
+  );
 
 /** A domain name, for a test that has one in hand. Throws on a name that leaves nothing. */
 export const domainNamed = (text: string): DomainName =>

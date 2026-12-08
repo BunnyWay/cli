@@ -1,0 +1,9 @@
+scenario: domains-list/config-link-is-a-directory
+
+--- stdout
+
+--- stderr
+✖ .bunny/script.json cannot be used: it is not a file.
+Remove it, or set scripts.id in bunny.jsonc.
+
+--- end

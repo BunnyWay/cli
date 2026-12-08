@@ -75,6 +75,7 @@ describe("rule 1, scope", () => {
     const changes: Change[] = [
       "packages/scripting/src/domain/script.ts",
       "packages/effect-kit/src/index.ts",
+      "packages/storage-client-effect/src/client.ts",
       "packages/cli/src/core/effect/bridge.ts",
       SCRIPTS_COMMAND,
       `${SNAPSHOTS}/harness/run.ts`,
@@ -93,7 +94,7 @@ describe("rule 1, scope", () => {
     ].map((path) => ({ status: "A", path }));
     const report = checkScope(changes, readers());
     expect(report.violations).toEqual([]);
-    expect(report.triggers).toHaveLength(5);
+    expect(report.triggers).toHaveLength(6);
   });
 
   test("planted: files outside the allowlist fail once a trigger fired", () => {

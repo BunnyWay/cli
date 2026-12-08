@@ -1,0 +1,8 @@
+scenario: delete/config-no-section-linked
+
+--- stdout
+
+--- stderr
+✓ Edge Script "delta-dns" (1004) deleted.
+
+--- end

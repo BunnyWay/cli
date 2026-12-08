@@ -1,0 +1,18 @@
+scenario: init/refused-directory
+harness: spawned
+argv: scripts init --name my-script --type standalone
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  my-script/bunny.jsonc/keep 644
+      | 
+  my-script/src/main.ts 644
+      | export default {};
+      | 

@@ -1,0 +1,8 @@
+scenario: deploy/create-needs-force-json
+
+--- stdout
+{"error":"bunny.jsonc names script \"my-script\", which has no id: deploying would create a new standalone script and a pull zone.","hint":"Pass --force to create them, or set scripts.id to deploy to an existing script."}
+
+--- stderr
+
+--- end

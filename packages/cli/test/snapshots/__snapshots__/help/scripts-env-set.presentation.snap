@@ -10,9 +10,12 @@ Positionals:
   value  Variable value                                                 [string]
 
 Options:
-      --id         Edge Script ID (uses linked script if omitted)       [number]
-      --link       Link the directory to the picked script (use --no-link to
-                   skip the prompt)                                    [boolean]
+      --id         Edge Script ID (default: scripts.id of bunny.jsonc, else the
+                   linked script)                                       [number]
+      --link       Remember the picked script as scripts.id in bunny.jsonc
+                   (--no-link: do not ask)                             [boolean]
+  -c, --config     Use this configuration file instead of the nearest
+                   bunny.jsonc (a path from the working directory)      [string]
       --secret     Store as an encrypted secret                        [boolean]
       --from-file  Push a .env file to the script, as `scripts env push` does
                                                                         [string]

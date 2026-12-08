@@ -1,0 +1,9 @@
+scenario: deploy/configured-numeric-main
+
+--- stdout
+
+--- stderr
+✖ File not found: 1001
+Named by scripts.main in bunny.jsonc.
+
+--- end

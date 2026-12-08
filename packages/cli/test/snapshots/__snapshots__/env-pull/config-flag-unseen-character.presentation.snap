@@ -1,0 +1,10 @@
+scenario: env-pull/config-flag-unseen-character
+
+--- stdout
+
+--- stderr
+ℹ Using "apps/a\u{200b}b/staging.jsonc" (script 1001)
+✓ Wrote 3 variable(s) to "<SANDBOX>/work/apps/a\u{200b}b/.bunny/.env"
+⚠ Secrets are not included — their values cannot be read from the API.
+
+--- end

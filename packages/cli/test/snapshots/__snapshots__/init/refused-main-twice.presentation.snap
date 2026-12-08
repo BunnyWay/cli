@@ -1,0 +1,12 @@
+scenario: init/refused-main-twice
+
+--- stdout
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ Git was not initialized in my-script.
+✖ my-script/bunny.jsonc is not a valid scripts configuration (1 issue).
+- scripts.main: written more than once
+Fix it and set scripts.name to "my-script", then run `bunny scripts create --type standalone` in my-script.
+
+--- end

@@ -1,0 +1,10 @@
+scenario: deploy/configured-unknown-key-twice
+
+--- stdout
+
+--- stderr
+✖ bunny.jsonc is not a valid scripts configuration (2 issues).
+- scripts: key "x" is written more than once
+- scripts: unknown key "x"
+
+--- end

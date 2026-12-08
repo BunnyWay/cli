@@ -1,9 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { seedState } from "@bunny.net/scripting/testing";
 import {
+  ALLOWED_CONFIG_KEYS,
   ALLOWED_HOSTNAMES,
+  DERIVED_ZONE_NAMES,
   isReservedDomain,
   renderFinding,
   type ScanPattern,
+  SEEDED_RULE_GUIDS,
   scanFiles,
   scannedFiles,
   scanText,
@@ -151,6 +156,7 @@ describe("the scan lets through what records legitimately hold", () => {
     ],
     ["an e-mail on a reserved domain", "dana@example.com lee@mail.example.org"],
     ["the CLI's own hostnames", ALLOWED_HOSTNAMES.join(" ")],
+    ["the configuration's key paths", ALLOWED_CONFIG_KEYS.join(" ")],
     [
       "file names",
       ".bunny/script.json dist/worker.js bunny.jsonc index.ts README.md",
@@ -198,6 +204,84 @@ describe("the scan lets through what records legitimately hold", () => {
       expect(scanText(text)).toEqual([]);
     });
   }
+});
+
+describe("configuration key paths", () => {
+  test("are exact: a dotted token that only starts like one is still a hostname", () => {
+    for (const text of [
+      dotted("scripts", "other"),
+      dotted("scripts", "id", "io"),
+      dotted("scripts", "main", "example-cdn", "net"),
+      dotted("my", "scripts", "id"),
+    ]) {
+      expect([text, patternsIn(text)]).toEqual([text, ["hostname"]]);
+    }
+  });
+});
+
+describe("values of the fake account let through by value", () => {
+  /** A storage path as a snapshot's storage section prints one: long enough that its first name is judged as a word of a run. */
+  const storagePath = (zone: string) => `PUT /${zone}/css/site.css (22 bytes)`;
+  /** Eight characters, letters and digits mixed, as a digest gives them. */
+  const digest = (seed: string) =>
+    createHash("sha256").update(seed).digest("hex").slice(0, 8);
+
+  test("the derived zone names are the ones the fake's account id gives, for the scripts the scenarios deploy", () => {
+    const account = digest(seedState().accountId);
+    expect([...DERIVED_ZONE_NAMES].sort()).toEqual(
+      ["alpha-standalone", "gamma-bare", "my-script"].map(
+        (script) => `sz-${account}-${script}`,
+      ),
+    );
+  });
+
+  test("a storage path under one of them passes, as the name does alone", () => {
+    for (const name of DERIVED_ZONE_NAMES) {
+      expect([name, scanText(name)]).toEqual([name, []]);
+      expect([name, scanText(storagePath(name))]).toEqual([name, []]);
+      expect(scanText(`GET /${name}/img/icons/ -> 200`)).toEqual([]);
+    }
+  });
+
+  test("control: the same path under a name of the same shape that is not in the list is still flagged", () => {
+    const [listed = ""] = DERIVED_ZONE_NAMES;
+    const account = listed.slice("sz-".length, "sz-".length + 8);
+    for (const name of [
+      // Another account's digest, the same script.
+      `sz-${digest("another account")}-alpha-standalone`,
+      // The fake's account, a script no scenario deploys.
+      `sz-${account}-beta-middleware`,
+      // A listed name with more after it, or before it, in the same word.
+      `${listed}-2`,
+      `x-${listed}`,
+    ]) {
+      expect(DERIVED_ZONE_NAMES).not.toContain(name);
+      expect([name, patternsIn(storagePath(name))]).toEqual([
+        name,
+        ["long-token"],
+      ]);
+    }
+  });
+
+  test("control: a listed name does not excuse a key beside it in the same run", () => {
+    const [listed = ""] = DERIVED_ZONE_NAMES;
+    expect(patternsIn(`/${listed}/${base36(24)}`)).toEqual(["long-token"]);
+  });
+
+  test("the seeded rule Guids pass; any other UUID, a seeded one with one character changed among them, is still flagged", () => {
+    for (const guid of SEEDED_RULE_GUIDS) {
+      expect([guid, scanText(`{"Guid":"${guid}"}`)]).toEqual([guid, []]);
+      for (const other of [
+        guid.replace(/.$/, "f"),
+        guid.replace(/.$/, "F"),
+        guid.replace(/^0/, "1"),
+      ]) {
+        expect(SEEDED_RULE_GUIDS).not.toContain(other);
+        expect(patternsIn(`{"Guid":"${other}"}`)).toContain("uuid");
+      }
+    }
+    expect(patternsIn(uuid)).toContain("uuid");
+  });
 });
 
 describe("reserved domains", () => {

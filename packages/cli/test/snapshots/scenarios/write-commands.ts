@@ -64,7 +64,7 @@ export const writeCommandScenarios = [
   spawned(
     "link/dns-script",
     `scripts link --id ${DELTA}`,
-    "A DNS script given by id is linked like any other: the link holds its numeric type.",
+    "A DNS script given by id is refused after it is read: nothing is written. Recorded on the old command first, which linked it with its numeric type.",
   ),
   spawned(
     "link/drift-json",

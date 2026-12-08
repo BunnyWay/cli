@@ -1,0 +1,9 @@
+scenario: delete/config-typed-id-is-the-section-s
+
+--- stdout
+
+--- stderr
+✓ Edge Script "gamma-bare" (1003) deleted.
+✓ Removed scripts.id from bunny.jsonc.
+
+--- end

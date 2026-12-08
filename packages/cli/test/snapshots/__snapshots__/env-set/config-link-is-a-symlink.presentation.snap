@@ -1,0 +1,9 @@
+scenario: env-set/config-link-is-a-symlink
+
+--- stdout
+
+--- stderr
+✖ .bunny/script.json cannot be used: it is a symbolic link.
+Remove it, or set scripts.id in bunny.jsonc.
+
+--- end

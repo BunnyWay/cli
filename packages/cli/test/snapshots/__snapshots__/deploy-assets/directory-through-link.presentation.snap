@@ -1,0 +1,9 @@
+scenario: deploy-assets/directory-through-link
+
+--- stdout
+
+--- stderr
+✖ ./build/site (scripts.assets.directory in bunny.jsonc) is reached through a symbolic link: build.
+Name the directory itself.
+
+--- end

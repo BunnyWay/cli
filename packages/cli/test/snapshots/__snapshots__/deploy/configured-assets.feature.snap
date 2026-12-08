@@ -1,0 +1,77 @@
+scenario: deploy/configured-assets
+harness: spawned
+argv: scripts deploy
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+  GET /storagezone?search=sz-222e0734-alpha-standalone
+  GET /user
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+storage:
+  marker, its reads and writes in order: (none)
+  reads, as a set: (none)
+  uploads, as a sorted set: (none)
+  removals, as a sorted set: (none)
+  credentials seen by the storage host:
+    requests with the password of the zone they name: 0
+    requests with anything else: 0
+  requests to the API with a storage zone's password: 0
+  stored after the run:
+    zone "assets":
+      ".bunny/assets.json" (3 bytes)
+        bytes: "{}\n"
+      "empty/" (empty directory)
+      "img/logo.png" (6 bytes)
+      "index.html" (16 bytes)
+      "legacy.txt" (12 bytes)
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1001,
+      |     "main": "dist/index.js",
+      |     "assets": { "directory": "./public" }
+      |   }
+      | }
+      | 
+  dist/index.js 644
+      | export default { fetch() {} };
+      | 
+  public/404.html 644
+      | <!-- 404.html -->
+      | 
+  public/about.html 644
+      | <!-- about.html -->
+      | 
+  public/css/print.css 644
+      | <!-- css/print.css -->
+      | 
+  public/css/site.css 644
+      | <!-- css/site.css -->
+      | 
+  public/img/icons/a.svg 644
+      | <!-- img/icons/a.svg -->
+      | 
+  public/img/icons/b.svg 644
+      | <!-- img/icons/b.svg -->
+      | 
+  public/img/logo.svg 644
+      | <!-- img/logo.svg -->
+      | 
+  public/index.html 644
+      | <!-- index.html -->
+      | 
+  public/js/app.js 644
+      | <!-- js/app.js -->
+      | 
+  public/js/vendor.js 644
+      | <!-- js/vendor.js -->
+      | 

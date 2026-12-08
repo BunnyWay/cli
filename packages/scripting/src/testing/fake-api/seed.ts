@@ -53,10 +53,12 @@ export type FakePullZone = WirePullZone;
 
 export type FakeDnsZone = WireDnsZone;
 
-/** Served only for the snapshots of commands outside `bunny scripts` that share the hostnames code. */
+/** A storage zone as the fake API holds it: what its three storage-zone routes answer with. Its files are the fake storage host's. */
 export type FakeStorageZone = WireStorageZone;
 
 export interface FakeState {
+  /** The id of the account the accepted keys belong to: what `GET /user` answers. */
+  accountId: string;
   scripts: Map<number, FakeScript>;
   storageZones: FakeStorageZone[];
   pullZones: Map<number, FakePullZone>;
@@ -85,6 +87,19 @@ export const CANARY = {
 } as const;
 
 /**
+ * **The one form of a storage zone's password in the fake**: the seeded
+ * zone's is the canary above, and a zone the fake creates gets the same
+ * words around its id. So one pattern finds every zone password the fake
+ * can hold, in a snapshot or in a trace, and a count of it is a count of
+ * them all.
+ */
+export const ZONE_PASSWORD_FORM = /CANARY-zone-password-(?:\d+-)?do-not-print/;
+
+/** The password of a storage zone the fake creates, in the fake's one form. */
+export const zonePasswordOf = (id: number): string =>
+  `CANARY-zone-password-${id}-do-not-print`;
+
+/**
  * An answer with no bucket at all. The API was not seen to send one: for a
  * script with no traffic it sends zeroes (a script seeded without statistics
  * gets those). Gamma holds it so that the reading of an empty chart is tried.
@@ -98,6 +113,9 @@ const NO_BUCKETS: WireStatistics = {
   AverageCpuTimeChart: {},
   TotalCpuTimeChart: {},
 };
+
+/** The id of the seeded account. Invented: the form of a real one is not known. */
+export const ACCOUNT_ID = "fake-account-5d0c2e";
 
 /** The code a script holds before anything is uploaded to it. */
 export const DEFAULT_CODE =
@@ -477,6 +495,7 @@ export function seedState(): FakeState {
   }
 
   return {
+    accountId: ACCOUNT_ID,
     scripts,
     storageZones: [
       {
@@ -484,6 +503,7 @@ export function seedState(): FakeState {
         Name: "assets",
         Region: "DE",
         Password: CANARY.zonePassword,
+        Deleted: false,
         PullZones: [{ Id: IDS.strayZone, Name: "stray-zone" }],
       },
     ],

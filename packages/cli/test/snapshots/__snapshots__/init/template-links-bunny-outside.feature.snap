@@ -1,9 +1,9 @@
 scenario: init/template-links-bunny-outside
 harness: spawned
 argv: scripts init --name my-script --type standalone --skip-install --skip-git
-declared changes: D13
+declared changes: (none)
 
-exit: 1
+exit: 0
 
 writes, in order: (none)
 reads, as a set: (none)
@@ -11,7 +11,24 @@ credentials seen by the API: (none)
 network refused: (none)
 processes started: (none)
 files:
-  my-script/.bunny -> <SANDBOX>/outside
+  my-script/bunny.jsonc 644
+      | {
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "name": "my-script",
+      |     "type": "standalone"
+      |   }
+      | }
+      | 
   my-script/src/main.ts 644
       | export default {};
+      | 
+files outside the project:
+  script.json 644
+      | {
+      |   "id": 4107,
+      |   "name": "outside-script",
+      |   "scriptType": 1
+      | }
       | 

@@ -1,0 +1,17 @@
+scenario: create/config-defaults-json
+
+--- stdout
+{
+  "Id": 9001,
+  "Name": "site",
+  "Type": "middleware",
+  "Hostname": "https://site-zone.bunny-run.test",
+  "Linked": true,
+  "CustomDomain": null
+}
+
+--- stderr
+ℹ Using bunny.jsonc (scripts.name, scripts.type)
+✓ Wrote the scripts section of bunny.jsonc (script 9001). Commit it: without it, deploy --force creates another script.
+
+--- end

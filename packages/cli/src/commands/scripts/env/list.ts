@@ -30,7 +30,7 @@ const document = (entry: EnvEntry) => ({
  *
  * @example
  * ```bash
- * # List for linked script
+ * # List for the project's script
  * bunny scripts env list
  *
  * # List by script ID
@@ -48,7 +48,7 @@ export const scriptsEnvListCommand = scripts.staged<ScriptSelectorArgs>()({
   aliases: ALIASES,
   describe: DESCRIPTION,
   examples: [
-    ["$0 scripts env list", "List for linked script"],
+    ["$0 scripts env list", "List for the project's script"],
     ["$0 scripts env list 12345", "List by script ID"],
     ["$0 scripts env list --output json", "JSON output"],
   ],

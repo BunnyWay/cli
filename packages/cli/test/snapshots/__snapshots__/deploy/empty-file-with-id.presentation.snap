@@ -1,0 +1,8 @@
+scenario: deploy/empty-file-with-id
+
+--- stdout
+{"error":"No file to deploy.","hint":"Pass the built file, or name it as scripts.main in bunny.jsonc."}
+
+--- stderr
+
+--- end

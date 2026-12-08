@@ -1,0 +1,8 @@
+scenario: show/config-is-a-directory
+
+--- stdout
+
+--- stderr
+✖ Could not read bunny.jsonc (EISDIR).
+
+--- end

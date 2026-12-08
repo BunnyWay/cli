@@ -1,0 +1,9 @@
+scenario: link/config-section-without-id
+
+--- stdout
+
+--- stderr
+✓ Linked to alpha-standalone (1001).
+✓ Wrote the scripts section of bunny.jsonc (script 1001). Commit it.
+
+--- end

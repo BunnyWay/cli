@@ -1,0 +1,10 @@
+scenario: link/only-dns-scripts
+
+--- stdout
+
+--- stderr
+- Fetching Edge Scripts...
+✖ No Edge Scripts found in your account.
+
+--- prompts
+--- end

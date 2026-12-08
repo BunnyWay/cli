@@ -1,0 +1,8 @@
+scenario: deploy/configured-main-is-a-directory-json
+
+--- stdout
+{"error":"scripts.main in bunny.jsonc names a directory: dist","hint":"Name the built file."}
+
+--- stderr
+
+--- end

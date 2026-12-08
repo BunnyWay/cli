@@ -11,15 +11,20 @@ credentials seen by the API: (none)
 network refused: (none)
 processes started: (none)
 files:
-  my-script/.bunny/script.json 600
-      | {
-      |   "scriptType": 1
-      | }
-      | 
   my-script/.git/ (git repository, contents not recorded)
   my-script/.gitignore 644
       | node_modules
       | .bunny/
+      | 
+  my-script/bunny.jsonc 644
+      | {
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "name": "my-script",
+      |     "type": "standalone"
+      |   }
+      | }
       | 
   my-script/package.json 644
       | { "name": "template", "scripts": {} }

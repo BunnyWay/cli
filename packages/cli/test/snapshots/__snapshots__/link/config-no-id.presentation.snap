@@ -1,0 +1,8 @@
+scenario: link/config-no-id
+
+--- stdout
+{"error":"A script ID is required under --output json.","hint":"Pass --id <id>; `bunny scripts list` shows them."}
+
+--- stderr
+
+--- end

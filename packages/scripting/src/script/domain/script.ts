@@ -203,6 +203,18 @@ export class PullZoneNotLinked extends Data.TaggedError("PullZoneNotLinked")<{
 }> {}
 
 /**
+ * The pull zone linked to a script that was just created: the first of its
+ * zones, or none. A creation answers one zone at most; should the API
+ * answer more, the first is taken, where `pullZoneOf` would call that
+ * ambiguous and leave none. The one rule for every reader of a creation's
+ * answer: what is printed, what is recorded in the project's file and what
+ * a deploy then sets up are the same zone.
+ */
+export const linkedZoneOf = (
+  script: Pick<Script, "pullZones">,
+): Option.Option<LinkedPullZone> => Option.fromNullable(script.pullZones[0]);
+
+/**
  * The pull zone of a script a command acts on: the one chosen, which must
  * be one of the script's, else the script's only one. A choice is checked
  * before anything else, so a zone that is not the script's is said even of

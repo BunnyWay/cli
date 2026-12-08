@@ -1,0 +1,32 @@
+scenario: delete/config-above-id-typed
+harness: spawned
+argv: scripts delete 1001 --force
+declared changes: (none)
+
+exit: 0
+
+writes, in order:
+  DELETE /compute/script/1001
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1003,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+  packages/b/.bunny/script.json 600
+      | {
+      |   "id": 1004,
+      |   "name": "delta-dns",
+      |   "scriptType": 1
+      | }
+      | 

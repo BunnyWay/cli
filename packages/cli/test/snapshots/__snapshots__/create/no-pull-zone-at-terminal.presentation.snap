@@ -8,11 +8,10 @@ scenario: create/no-pull-zone-at-terminal
  Type   Standalone
 
 
-
 --- stderr
 - Creating script "my-script"...
 ✓ Created script "my-script" (9001).
-✓ Linked .bunny/script.json → 9001.
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
   Deploy:  bunny scripts deploy <file>
 
 --- prompts

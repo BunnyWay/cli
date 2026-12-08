@@ -74,6 +74,16 @@ export const memoryScriptRepository = (
               system: false,
             },
           ]);
+          // The zone under its name, with no origin stated and no rule, as the fake API makes one for a script.
+          store.zoneSettings = new Map(store.zoneSettings).set(
+            PullZoneId.make(zoneId),
+            {
+              name: zoneName,
+              originType: undefined,
+              storageZoneId: undefined,
+              rules: [],
+            },
+          );
           return {
             id: LinkedPullZoneId.make(zoneId),
             name: zoneName,

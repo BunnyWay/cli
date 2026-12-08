@@ -3,6 +3,7 @@ scenario: link/through-symlink
 --- stdout
 
 --- stderr
-✖ Refusing to write <SANDBOX>/work/.bunny/script.json: it leads outside the project.
+✓ Linked to alpha-standalone (1001).
+✓ Wrote bunny.jsonc (script 1001). Commit it.
 
 --- end

@@ -10,10 +10,9 @@ scenario: create/domain-zone-unread
 
 
 
-
 --- stderr
 ✓ Created script "my-script" (9001).
-✓ Linked .bunny/script.json → 9001.
+✓ Wrote bunny.jsonc (script 9001). Commit it: it is what names the script for deploy.
 ⚠ Added shop.example.net to pull zone 9002, but couldn't read the zone afterwards: Internal server error.
   Retry: bunny scripts domains add shop.example.net
   Deploy:  bunny scripts deploy <file>

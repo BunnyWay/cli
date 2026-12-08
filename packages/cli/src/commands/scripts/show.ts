@@ -30,13 +30,15 @@ type ShowArgs = ScriptSelectorArgs;
  * Show details of an Edge Script.
  *
  * Displays script metadata, linked pull zones, their hostnames, and
- * environment variables. When no ID is given it falls back to the linked
- * script from the local manifest, then to an interactive picker (offering
- * to link the directory for next time).
+ * environment variables.
+ *
+ * When no ID is given it falls back to the project's script (`scripts.id`
+ * of `bunny.jsonc`, else the linked one), then to an interactive picker
+ * (offering to remember the script for next time).
  *
  * @example
  * ```bash
- * # Show linked script
+ * # Show the project's script
  * bunny scripts show
  *
  * # Show by ID
@@ -50,7 +52,7 @@ export const scriptsShowCommand = scripts.staged<ShowArgs>()({
   command: COMMAND,
   describe: DESCRIPTION,
   examples: [
-    ["$0 scripts show", "Show linked script"],
+    ["$0 scripts show", "Show the project's script"],
     ["$0 scripts show 12345", "Show a specific script"],
     ["$0 scripts show --output json", "JSON output"],
   ],

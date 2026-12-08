@@ -2,22 +2,9 @@ scenario: create/replace-link-accepted
 
 --- stdout
 
- Key        Value                                
- ID         9001                                 
- Name       my-script                            
- Type       Standalone                           
- Hostname   https://my-script-zone.bunny-run.test
-
-
-
 --- stderr
-- Creating script "my-script"...
-✓ Created script "my-script" (9001).
-✓ Linked .bunny/script.json → 9001.
-  Make changes locally, then run `bunny scripts deploy <file>` to publish.
+✖ This directory is linked to script 1003 (.bunny/script.json).
+Pass --no-link to create a script without recording it here, or run create in another directory.
 
 --- prompts
-confirm: Replace existing link to gamma-bare? (initial: false)
-text: Custom domain (leave blank to skip):
-confirm: Open script in browser? (initial: false)
 --- end

@@ -1,0 +1,11 @@
+scenario: init/refused-no-version
+
+--- stdout
+
+--- stderr
+✓ Created project from "Empty" template.
+⚠ Git was not initialized in my-script.
+✖ my-script/bunny.jsonc has no version this CLI can add a scripts section under (none).
+Set "version": "2026-05-11" in it, then run `bunny scripts create --type standalone` in my-script.
+
+--- end

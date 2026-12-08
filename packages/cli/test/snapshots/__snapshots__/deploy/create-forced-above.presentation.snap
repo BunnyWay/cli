@@ -1,0 +1,15 @@
+scenario: deploy/create-forced-above
+
+--- stdout
+  https://my-script-zone.bunny-run.test
+
+--- stderr
+ℹ Using ../../bunny.jsonc
+✓ Created script "my-script" (9001).
+✓ Wrote scripts.id to ../../bunny.jsonc. Commit it: without it, deploy --force creates another script.
+✓ Wrote pull zone 9002 to scripts.pullZones in ../../bunny.jsonc.
+✓ Code uploaded.
+✓ Deployment published.
+ℹ Live at: https://my-script-zone.b-cdn.test
+
+--- end

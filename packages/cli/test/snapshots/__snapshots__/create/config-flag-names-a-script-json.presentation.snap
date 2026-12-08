@@ -1,0 +1,8 @@
+scenario: create/config-flag-names-a-script-json
+
+--- stdout
+{"error":"apps/api/scripts.jsonc names script 1003 already (scripts.id).","hint":"Pass --config with another file to record the script there."}
+
+--- stderr
+
+--- end
