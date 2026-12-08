@@ -16,11 +16,12 @@ import { streamVideoTranscribeCommand } from "./video/transcribe.ts";
 export const streamNamespace = withPreviewNotice(
   defineNamespace(
     "stream",
-    "Manage Stream video libraries, videos and live streams (preview).",
+    "Manage Stream video libraries and videos (preview).",
     [
       streamLibraryNamespace,
       streamVideoNamespace,
-      streamLiveNamespace,
+      // Hidden from help: registered and runnable, but not listed yet.
+      { ...streamLiveNamespace, describe: false as never },
       streamCollectionNamespace,
       streamImportNamespace,
       streamLibraryLinkCommand,
