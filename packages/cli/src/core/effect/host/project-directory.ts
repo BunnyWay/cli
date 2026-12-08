@@ -164,10 +164,15 @@ export const liveProjectDirectory = (
     ),
   remove: (root, name) =>
     Effect.flatMap(insideProject(root, name, "remove"), (landing) =>
+      // Unlinked, and not looked for first: `existsSync` answers false for a file it may not look at, which would read as no file.
       onFile(pathOf(root, name), "remove", () => {
-        if (!existsSync(landing)) return false;
-        unlinkSync(landing);
-        return true;
+        try {
+          unlinkSync(landing);
+          return true;
+        } catch (thrown) {
+          if (ABSENT.has(systemCode(thrown) ?? "")) return false;
+          throw thrown;
+        }
       }),
     ),
 });
