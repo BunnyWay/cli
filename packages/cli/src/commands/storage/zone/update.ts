@@ -138,7 +138,7 @@ export const storageZoneUpdateCommand = defineCommand<ZoneUpdateArgs>({
       "Serve index.html with a 200 for unknown routes",
     ],
     [
-      "$0 storage zones update my-zone --replication LA,SG",
+      "$0 storage zones update my-zone --replication LA",
       "Add replication regions (they can't be removed later)",
     ],
   ],

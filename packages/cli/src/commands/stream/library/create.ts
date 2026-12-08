@@ -36,6 +36,7 @@ interface LibraryCreateArgs extends LibrarySettingsArgs {
   link?: boolean;
   saveEnv?: boolean;
   addVideos?: boolean;
+  force?: boolean;
 }
 
 export const streamLibraryCreateCommand = defineCommand<LibraryCreateArgs>({
@@ -46,8 +47,8 @@ export const streamLibraryCreateCommand = defineCommand<LibraryCreateArgs>({
     ["$0 stream libraries create my-library", "Create a video library"],
     ["$0 stream libraries create", "Interactive: prompts for the name"],
     [
-      "$0 stream libraries create my-library --replication-regions NY,SG",
-      "Replicate to New York and Singapore (plus DE, the main region)",
+      "$0 stream libraries create my-library --replication-regions NY,LA",
+      "Replicate to New York and Los Angeles (plus DE, the main region)",
     ],
     [
       "$0 stream libraries create internal --replication-regions DE",
@@ -72,6 +73,10 @@ export const streamLibraryCreateCommand = defineCommand<LibraryCreateArgs>({
     [
       "$0 stream libraries create my-library --no-link --no-save-env --no-add-videos",
       "Create without any follow-up prompts",
+    ],
+    [
+      "$0 stream libraries create my-library --force",
+      "Create without any prompts: no replication, link, .env or add-videos step",
     ],
   ],
 
@@ -105,16 +110,26 @@ export const streamLibraryCreateCommand = defineCommand<LibraryCreateArgs>({
           type: "boolean",
           describe:
             "Ask how to add videos after creating (interactive only). Use --no-add-videos to skip the prompt.",
+        })
+        .option("force", {
+          alias: "f",
+          type: "boolean",
+          default: false,
+          describe:
+            "Skip prompts (use flag values only): no replication, link, .env or add-videos step unless their flags are given",
         }),
     ),
 
   handler: async (args) => {
-    const { replicationRegions, profile, output, verbose, apiKey } = args;
+    const { replicationRegions, profile, output, verbose, apiKey, force } =
+      args;
+    // JSON output, non-TTY, and --force all stay non-interactive; values must come from flags.
+    const interactive = isInteractive(output) && !force;
     const config = resolveConfig(profile, apiKey, verbose);
     const client = createCoreClient(clientOptions(config, verbose));
 
     let nameInput = args.name?.trim() || undefined;
-    if (!nameInput && isInteractive(output)) {
+    if (!nameInput && interactive) {
       const { value } = await prompts({
         type: "text",
         name: "value",
@@ -130,7 +145,11 @@ export const streamLibraryCreateCommand = defineCommand<LibraryCreateArgs>({
     }
     const name = nameInput;
 
-    const regions = await resolveReplicationRegions(replicationRegions, output);
+    // Under --force an omitted flag means "don't": no replicas, no link, no .env.
+    const regions = await resolveReplicationRegions(
+      replicationRegions ?? (force ? [] : undefined),
+      output,
+    );
     const warnings = librarySettingsWarnings(args);
 
     // The encoding/transcribing flags are shared with `library update`; Name is
@@ -199,14 +218,14 @@ export const streamLibraryCreateCommand = defineCommand<LibraryCreateArgs>({
     for (const warning of warnings) logger.warn(warning);
     if (!created?.Id) return;
 
-    await offerLink(created, args.link, output);
+    await offerLink(created, args.link ?? (force ? false : undefined), output);
     await offerSaveEnv(
       created,
-      args.saveEnv,
+      args.saveEnv ?? (force ? false : undefined),
       output,
       toolContext(config, { verbose }),
     );
-    if (args.addVideos !== false && isInteractive(output))
+    if (args.addVideos !== false && interactive)
       await offerAddVideos(created, { profile, output, verbose, apiKey });
     printNextSteps(created);
   },

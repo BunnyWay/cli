@@ -37,6 +37,7 @@ import {
 export * from "./import/index.ts";
 export * from "./live/index.ts";
 export * from "./model.ts";
+export * from "./videos.ts";
 
 const libraryId = z
   .number()
@@ -191,7 +192,7 @@ export const streamLibrariesCreate = defineTool({
     regions: z
       .array(z.string())
       .optional()
-      .describe('Replication region codes besides DE, e.g. `["NY", "SG"]`.'),
+      .describe('Replication region codes besides DE, e.g. `["NY", "LA"]`.'),
   }),
   kind: "write",
   resultSchema: LibrarySummarySchema,
