@@ -14,12 +14,17 @@ import {
 } from "@bunny.net/scripting/pullzone";
 import { Data, Effect, Either, Option } from "effect";
 import type { Argv } from "yargs";
+import { configSuffix } from "@/commands/scripts/config-flag.ts";
 import { InvalidScriptId } from "@/commands/scripts/family.ts";
 import {
   noScript,
   onNamedScript,
   resolveProjectScript,
 } from "@/commands/scripts/project-script.ts";
+import {
+  type ConfigArgs,
+  configOption,
+} from "@/commands/scripts/selector-flags.ts";
 import { requireLogin } from "@/core/effect/credential.ts";
 
 /**
@@ -34,24 +39,30 @@ const ARG_PULL_ZONE = "pull-zone";
 const ARG_PULL_ZONE_DESCRIPTION =
   "Pull zone ID (required if the script has multiple linked zones)";
 
-export interface DomainTargetArgs {
+export interface DomainTargetArgs extends ConfigArgs {
   id?: number;
   [ARG_PULL_ZONE]?: number;
 }
 
-/** The trailing `[id]` positional and `--pull-zone`. Pair it with `[id]` at the end of the command string. */
+/** The trailing `[id]` positional, `--pull-zone` and `--config`. Pair it with `[id]` at the end of the command string. */
 export const domainTargetBuilder = <T>(
   yargs: Argv<T>,
 ): Argv<T & DomainTargetArgs> =>
-  yargs
-    .positional("id", { type: "number", describe: ARG_ID_DESCRIPTION })
-    .option(ARG_PULL_ZONE, {
-      type: "number",
-      describe: ARG_PULL_ZONE_DESCRIPTION,
-    }) as Argv<T & DomainTargetArgs>;
+  configOption(
+    yargs
+      .positional("id", { type: "number", describe: ARG_ID_DESCRIPTION })
+      .option(ARG_PULL_ZONE, {
+        type: "number",
+        describe: ARG_PULL_ZONE_DESCRIPTION,
+      }),
+    "use",
+  ) as Argv<T & DomainTargetArgs>;
 
-/** The targeting a person gave, to repeat in a command they are told to run next: the script id when it was given, and `--pull-zone`. */
-export const targetSuffix = (args: DomainTargetArgs): string =>
+/** The targeting a person gave, to repeat in a command they are told to run next: the script id when it was given, `--pull-zone`, and `--config` with the file the run was given (`config`, from the working directory). */
+export const targetSuffix = (
+  args: DomainTargetArgs,
+  config: Option.Option<string>,
+): string =>
   [
     ...(args.id == null ? [] : [String(args.id)]),
     ...(args[ARG_PULL_ZONE] == null
@@ -59,7 +70,7 @@ export const targetSuffix = (args: DomainTargetArgs): string =>
       : [`--pull-zone ${args[ARG_PULL_ZONE]}`]),
   ]
     .map((part) => ` ${part}`)
-    .join("");
+    .join("") + configSuffix(config);
 
 /** Nothing is left of the domain given once the spaces, a scheme and trailing slashes are taken off. */
 export class DomainRequired extends Data.TaggedError("DomainRequired") {}
@@ -95,7 +106,7 @@ export const targetZone = (args: DomainTargetArgs) =>
           );
     const resolved = yield* resolveProjectScript(id);
     if (resolved.script._tag === "unnamed") {
-      return yield* Effect.fail(noScript(resolved.script, "positional"));
+      return yield* noScript(resolved.script, "positional");
     }
     const script = yield* onNamedScript(resolved)(
       Progress.step("Fetching Edge Script...")(scripts.get(resolved.script.id)),

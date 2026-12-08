@@ -100,19 +100,29 @@ export interface ScriptCreation {
 }
 
 /**
+ * Whether a link file (`.bunny/script.json`) counts for a run: `counted`
+ * when the run found its configuration, `ignored` when it was given a file,
+ * which is then the only file of the project read.
+ */
+export type Links = "counted" | "ignored";
+
+/**
  * Which script a command means, and in which of the family's two modes it
  * runs. The mode is said here and nowhere else: a caller switches on it,
  * and does not look again at whether a configuration was found.
  *
  * - `link`: the project has no configuration. The script is the argument
  *   or the link's. `link` is an answer, not a read: whether the directory
- *   is linked is known only once the link file is looked for.
+ *   is linked is known only once the link file is looked for. With links
+ *   ignored there is no link to look for, and the script is the argument
+ *   or `none`.
  * - `configuration`: the project has one, carried here as it was given, so
  *   that a caller that knows more of it (where its file is) has that too.
  *   The script is the argument, else the configuration's `id`, else
  *   `unnamed`: the configuration names none. What an `unnamed` project's
  *   script is, is not said here, since it takes a read: a link beside the
- *   configuration's file, else nothing. `creation` is what the
+ *   configuration's file when `links` are counted, else nothing. `creation`
+ *   is what the
  *   configuration names to create: `deploy --force` creates from it.
  *   `create` does not ask this function: it has a rule of its own
  *   (`creationRecord`), which takes the section's name and kind as the
@@ -124,7 +134,8 @@ export type ScriptTarget<Configuration extends ScriptsConfiguration> =
       readonly mode: "link";
       readonly script:
         | { readonly from: "argument"; readonly id: ScriptId }
-        | { readonly from: "link" };
+        | { readonly from: "link" }
+        | { readonly from: "none" };
     }
   | {
       readonly mode: "configuration";
@@ -135,22 +146,33 @@ export type ScriptTarget<Configuration extends ScriptsConfiguration> =
         | {
             readonly from: "unnamed";
             readonly creation: Option.Option<ScriptCreation>;
+            /** Whether a link beside the configuration's file is looked at. */
+            readonly links: Links;
           };
     };
 
-/** The rule of the family's two modes, for the script: an argument wins over a configuration's `id`, and a project without a configuration is the link's. */
+/** The rule of the family's two modes, for the script: an argument wins over a configuration's `id`, and a project without a configuration is the link's, when links count. */
 export const scriptTarget = <
   Configuration extends ScriptsConfiguration,
 >(given: {
   readonly id: Option.Option<ScriptId>;
   readonly configuration: Option.Option<Configuration>;
+  readonly links: Links;
 }): ScriptTarget<Configuration> =>
   Option.match(given.configuration, {
     onNone: (): ScriptTarget<Configuration> => ({
       mode: "link",
       script: Option.match(given.id, {
         onSome: (id) => ({ from: "argument", id }) as const,
-        onNone: () => ({ from: "link" }) as const,
+        // A declared answer, so a third kind of `Links` does not compile here.
+        onNone: (): { readonly from: "link" } | { readonly from: "none" } => {
+          switch (given.links) {
+            case "counted":
+              return { from: "link" };
+            case "ignored":
+              return { from: "none" };
+          }
+        },
       }),
     }),
     onSome: (configuration): ScriptTarget<Configuration> => ({
@@ -171,6 +193,7 @@ export const scriptTarget = <
                     () => DEFAULT_CREATED_KIND,
                   ),
                 })),
+                links: given.links,
               }) as const,
           }),
       }),

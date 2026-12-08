@@ -1,9 +1,17 @@
 import { describe, expect } from "bun:test";
-import { EnvFile, Progress } from "@bunny.net/effect-kit";
+import {
+  EnvFile,
+  Progress,
+  ProjectConfig,
+  ProjectDirectory,
+} from "@bunny.net/effect-kit";
 import {
   effectTest,
   type MemoryEnvFile,
+  MemoryFiles,
   memoryEnvFile,
+  memoryProjectConfig,
+  memoryProjectDirectory,
   recordingProgress,
 } from "@bunny.net/effect-kit/testing";
 import {
@@ -16,7 +24,8 @@ import {
   SEEDED,
   seededAccount,
 } from "@bunny.net/scripting/testing";
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer, Option, Redacted } from "effect";
+import { ApiCredential } from "@/core/effect/credential.ts";
 import { Interactivity } from "@/core/effect/interactivity.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
@@ -28,13 +37,17 @@ import {
 } from "@/core/effect/testing/scripted-prompt.ts";
 import {
   choosePush,
+  PushNeedsAll,
   type PushRequest,
   pushDocument,
+  pushErrors,
   pushExitCode,
   reportPush,
   runPush,
   runSet,
 } from "./env-push.ts";
+import { preparePush, pushProgram, renderPush } from "./push.ts";
+import { fromFileErrors, needsErrors, runEnvSet } from "./set.ts";
 
 /** What the snapshots pin from outside, held here by what is asked, chosen and sent. */
 
@@ -44,6 +57,8 @@ interface World {
   readonly file?: MemoryEnvFile;
   readonly terminal?: boolean;
   readonly answers?: ReadonlyArray<ScriptedAnswer>;
+  /** The configuration file the run was given (`--config`), absolute. */
+  readonly config?: string;
 }
 
 const world = (options: World = {}) => {
@@ -57,6 +72,13 @@ const world = (options: World = {}) => {
   const layer = Layer.mergeAll(
     memoryScripting(seededAccount()),
     Layer.succeed(EnvFile, memoryEnvFile(files)),
+    Layer.succeed(
+      ProjectConfig,
+      memoryProjectConfig(new Map(), {
+        cwd: "/work",
+        ...(options.config === undefined ? {} : { config: options.config }),
+      }),
+    ),
     Layer.succeed(Prompt, scripted.prompt),
     Layer.succeed(Output, captured.output),
     Layer.succeed(Progress, progress.progress),
@@ -243,7 +265,7 @@ describe("pushing", () => {
             ],
             secretKeys: new Set(["FRESH_TOKEN"]),
           });
-          yield* reportPush(pushed);
+          yield* reportPush(pushed, Option.none());
           return pushed;
         }).pipe(Effect.provide(layer));
         expect(pushDocument(outcomes)).toEqual([
@@ -289,7 +311,7 @@ describe("pushing", () => {
         { id: SEEDED.alpha, variables: [] },
         { chosen: [], secretKeys: new Set() },
       ).pipe(Effect.provide(unreachable), Effect.provide(layer));
-      yield* reportPush(outcomes).pipe(Effect.provide(layer));
+      yield* reportPush(outcomes, Option.none()).pipe(Effect.provide(layer));
       expect(pushDocument(outcomes)).toEqual([]);
       expect(captured.stderr()).toEqual(["info: Nothing pushed."]);
       expect(progress.events()).toEqual([]);
@@ -343,5 +365,246 @@ describe("setting one entry", () => {
         { event: "ended", label: "Checking for conflicts..." },
       ]);
     }),
+  );
+});
+
+describe("for a run given its configuration file", () => {
+  const SHOWN = "apps/my api/x.jsonc";
+  const GIVEN = Option.some(SHOWN);
+
+  effectTest(
+    "bound: the hint of a push that nobody can choose for runs env push --all --config",
+    () =>
+      Effect.gen(function* () {
+        const { layer } = world({
+          file: entries("A=1"),
+          config: `/work/${SHOWN}`,
+        });
+        expect(
+          yield* Effect.flip(choosePush(text)).pipe(Effect.provide(layer)),
+        ).toMatchObject({ _tag: "PushNeedsAll", config: GIVEN });
+        const entry = pushErrors.PushNeedsAll;
+        expect(
+          typeof entry === "function"
+            ? entry(new PushNeedsAll({ path: ".env", config: GIVEN }))
+            : entry,
+        ).toEqual({
+          message:
+            "Nothing chose which variables to push: the picker needs a terminal, and --all was not given.",
+          hint: "Run `bunny scripts env push .env --all --config 'apps/my api/x.jsonc'` to push every variable in the file.",
+        });
+      }),
+  );
+
+  effectTest("bound: a skipped conflict's line names env remove --config", () =>
+    Effect.gen(function* () {
+      const { layer, captured } = world();
+      yield* reportPush(
+        [
+          {
+            _tag: "Skipped",
+            name: envName("API_TOKEN"),
+            secret: false,
+            heldAs: "Secret",
+          },
+        ],
+        GIVEN,
+      ).pipe(Effect.provide(layer));
+      expect(captured.lines().at(-1)).toEqual({
+        channel: "dim",
+        text: "  Remove a conflicting name first: bunny scripts env remove API_TOKEN --config 'apps/my api/x.jsonc'",
+      });
+    }),
+  );
+
+  effectTest(
+    "bound: env set's refusals, from-file with a name or with --secret and a missing name or value under JSON, carry --config in their remedy, each hint whole",
+    () =>
+      Effect.gen(function* () {
+        const { layer } = world({
+          file: entries("A=1"),
+          config: `/work/${SHOWN}`,
+        });
+        const projectFiles = new Map([
+          [
+            `/work/${SHOWN}`,
+            { text: '{ "version": "2026-05-11", "apps": {} }' },
+          ],
+        ]);
+        const set = (args: Record<string, unknown>) =>
+          Effect.flip(
+            runEnvSet({
+              profile: "default",
+              verbose: false,
+              output: "text",
+              id: SEEDED.alpha,
+              ...args,
+            }),
+          ).pipe(
+            Effect.provideService(
+              ProjectConfig,
+              memoryProjectConfig(projectFiles, {
+                cwd: "/work",
+                config: `/work/${SHOWN}`,
+              }),
+            ),
+            Effect.provideService(
+              ProjectDirectory,
+              memoryProjectDirectory(new MemoryFiles("/work")),
+            ),
+            Effect.provideService(ApiCredential, {
+              account: Effect.succeed({
+                credential: Option.some(Redacted.make("a-test-key")),
+                apiUrl: Option.none(),
+                profile: "default",
+              }),
+            }),
+            Effect.provide(layer),
+          );
+        const named = yield* set({ "from-file": ".env", name: "A" });
+        expect(named).toMatchObject({
+          _tag: "FromFileTakesNoName",
+          config: GIVEN,
+        });
+        expect(
+          named._tag === "FromFileTakesNoName" &&
+            fromFileErrors.FromFileTakesNoName(named).hint,
+        ).toBe(
+          "Drop the name, or run `bunny scripts env push .env --config 'apps/my api/x.jsonc'`.",
+        );
+        const secret = yield* set({ "from-file": "", secret: true });
+        expect(secret).toMatchObject({
+          _tag: "FromFileTakesNoSecret",
+          config: GIVEN,
+        });
+        expect(
+          secret._tag === "FromFileTakesNoSecret" &&
+            fromFileErrors.FromFileTakesNoSecret(secret).hint,
+        ).toBe(
+          "Name the encrypted ones with `bunny scripts env push .env --secrets DB_TOKEN,API_KEY --config 'apps/my api/x.jsonc'`.",
+        );
+        // Under JSON nobody is asked: a missing name, then a missing value, each with a remedy that runs env set --config.
+        const noName = yield* set({ output: "json" });
+        expect(
+          noName._tag === "SetNeedsName" && needsErrors.SetNeedsName(noName),
+        ).toEqual({
+          message: "A variable name is required under --output json.",
+          hint: "Pass the name and the value: `bunny scripts env set <name> <value> --config 'apps/my api/x.jsonc'`.",
+        });
+        const noValue = yield* set({ output: "json", name: "A" });
+        expect(
+          noValue._tag === "SetNeedsValue" &&
+            needsErrors.SetNeedsValue(noValue),
+        ).toEqual({
+          message: "A variable value is required under --output json.",
+          hint: "Pass the value: `bunny scripts env set <name> <value> --config 'apps/my api/x.jsonc'`.",
+        });
+      }),
+  );
+
+  effectTest(
+    "bound: no .env file to push: the example carries --config; unbound, as ever",
+    () =>
+      Effect.gen(function* () {
+        const hint = (config?: string) =>
+          Effect.flip(choosePush({ ...text, file: "" })).pipe(
+            Effect.provide(
+              world({ ...(config === undefined ? {} : { config }) }).layer,
+            ),
+            Effect.map((failure) => {
+              if (failure._tag !== "NoEnvFile") {
+                throw new Error(`NoEnvFile expected, ${failure._tag} found`);
+              }
+              const entry = pushErrors.NoEnvFile;
+              return typeof entry === "function" ? entry(failure) : entry;
+            }),
+          );
+        expect(yield* hint(`/work/${SHOWN}`)).toEqual({
+          message: "No .env file found.",
+          hint: "Pass a path explicitly, e.g. `bunny scripts env push .env.production --config 'apps/my api/x.jsonc'`.",
+        });
+        expect(yield* hint()).toEqual({
+          message: "No .env file found.",
+          hint: "Pass a path explicitly, e.g. `bunny scripts env push .env.production`.",
+        });
+      }),
+  );
+
+  effectTest(
+    "bound: a name skipped for a conflict, from env push and from env set --from-file, names env remove with --config",
+    () =>
+      Effect.gen(function* () {
+        // At a terminal: env set --from-file asks what to push and which are secrets; env push --all asks nothing.
+        const file = entries("SITE_NAME=plain");
+        const { layer, captured } = world({
+          file,
+          config: `/work/${SHOWN}`,
+          terminal: true,
+          answers: [file.entries, []],
+        });
+        // A secret whose name reads as a plain variable's: pushed as one, it conflicts and is skipped.
+        const seeded = seededAccount();
+        const [held] = seeded.secrets.get(SEEDED.alpha) ?? [];
+        if (held === undefined) throw new Error("the seeded secret is gone");
+        const account = {
+          ...seeded,
+          secrets: new Map([[SEEDED.alpha, [{ ...held, name: "SITE_NAME" }]]]),
+        };
+        const bound = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            Effect.provide(memoryScripting(account)),
+            Effect.provideService(
+              ProjectConfig,
+              memoryProjectConfig(
+                new Map([
+                  [
+                    `/work/${SHOWN}`,
+                    { text: '{ "version": "2026-05-11", "apps": {} }' },
+                  ],
+                ]),
+                { cwd: "/work", config: `/work/${SHOWN}` },
+              ),
+            ),
+            Effect.provideService(
+              ProjectDirectory,
+              memoryProjectDirectory(new MemoryFiles("/work")),
+            ),
+            Effect.provideService(ApiCredential, {
+              account: Effect.succeed({
+                credential: Option.some(Redacted.make("a-test-key")),
+                apiUrl: Option.none(),
+                profile: "default",
+              }),
+            }),
+            Effect.provide(layer),
+          );
+        const line = `  Remove a conflicting name first: bunny scripts env remove SITE_NAME --config 'apps/my api/x.jsonc'`;
+        // env push: its prepare, its program and its render, as the bridge runs them: `renderPush` is the command's `render`, by reference.
+        const prepared = yield* bound(
+          preparePush({
+            id: SEEDED.alpha,
+            file: PATH,
+            all: true,
+            output: "text",
+          }),
+        );
+        const pushed = yield* bound(pushProgram(prepared));
+        yield* bound(renderPush(pushed));
+        expect(captured.lines().at(-1)).toEqual({ channel: "dim", text: line });
+        // env set --from-file: the same line, from its own run.
+        yield* bound(
+          runEnvSet({
+            profile: "default",
+            verbose: false,
+            output: "text",
+            id: SEEDED.alpha,
+            "from-file": PATH,
+            link: false,
+          }),
+        );
+        expect(
+          captured.lines().filter((entry) => entry.text === line),
+        ).toHaveLength(2);
+      }),
   );
 });

@@ -1,0 +1,37 @@
+scenario: link/config-flag-below-a-file
+harness: spawned
+argv: scripts link -c ../api/x.jsonc --id 1001
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  apps/api/.keep 644
+      | 
+  apps/api/x.jsonc 644
+      | {
+      |   "$schema": "./node_modules/@bunny.net/config/generated/schema.json",
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1001,
+      |     "name": "alpha-standalone",
+      |     "type": "standalone"
+      |   }
+      | }
+      | 
+  apps/web/ (empty)
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "app": {
+      |     "name": "shop"
+      |   }
+      | }
+      | 

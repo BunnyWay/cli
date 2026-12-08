@@ -1,0 +1,38 @@
+scenario: env-pull/config-flag-other-name
+harness: spawned
+argv: scripts env pull -c apps/api/staging.jsonc
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  apps/api/.bunny/.env 600
+      | GREETING=hello
+      | Mixed_Case=
+      | REGION=
+      | 
+  apps/api/staging.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1001,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1003,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 

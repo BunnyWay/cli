@@ -5,6 +5,7 @@ import {
   type ScriptsConfigIssue,
 } from "@bunny.net/config";
 import {
+  PROJECT_CONFIG_FILE,
   ProjectConfig,
   type ProjectConfigFile,
   ProjectFileUnavailable,
@@ -22,6 +23,7 @@ import {
   scriptIdFrom,
 } from "@bunny.net/scripting";
 import { Data, Effect, Either, Option } from "effect";
+import { ScriptsConfigNotAFile } from "./config-flag.ts";
 
 /** The project's `bunny.jsonc` cannot be used. Nothing was sent. */
 export class ScriptsConfigInvalid extends Data.TaggedError(
@@ -37,8 +39,10 @@ export class ScriptsConfigInvalid extends Data.TaggedError(
 
 /** A project's `scripts` section, in the model's values, with what the command knows of the file it came from. */
 export interface ScriptsProjectFile extends ScriptsConfiguration {
-  /** The file, relative to the working directory. */
+  /** The file, relative to the working directory: what a document names, as it is. */
   readonly path: string;
+  /** The file as every sentence names it: for a run given its file, `path` through `printablePath`, so a character that is not seen or that changes how a line reads is written as its code point; `path` as it is otherwise, since a file the search found is `..` segments and `bunny.jsonc`. Worked out once, here, so that no sentence has to remember it. */
+  readonly shown: string;
   /** The working directory: where the search for the file started, and what a path is printed relative to. */
   readonly from: string;
   /** Whether the file is in the working directory itself. */
@@ -91,18 +95,18 @@ const escapedText = (text: string): string =>
 export const printablePath = (path: string): string =>
   [...path].some(isInvisible) ? escapedText(path) : path;
 
-/** Why a `main` is refused, as a sentence. */
-export const MAIN_REFUSED: Record<MainFileRefusal, string> = {
+/** Why a `main` is refused, as a sentence. `file` is the configuration file as a sentence names it: `bunny.jsonc`, wherever it was found, unless the run was given a file. */
+export const mainRefused = (file: string): Record<MainFileRefusal, string> => ({
   empty: "expected a path, as text",
   "invisible-character":
     "a path may not hold an invisible or control character",
   backslash: 'write "/" between directories, not "\\"',
-  absolute: "the path is relative to bunny.jsonc; it may not start with /",
-  drive: "the path is relative to bunny.jsonc; it may not name a drive",
+  absolute: `the path is relative to ${file}; it may not start with /`,
+  drive: `the path is relative to ${file}; it may not name a drive`,
   parent: 'the file must be inside the project; ".." is not allowed',
   directory: "expected a file, not a directory",
   "trailing-dot-or-space": "a name may not end with a dot or a space",
-};
+});
 
 /** Why a `name` is refused, as a sentence. The schema refuses an empty one first, in its own words; the arm is here so that the two cannot come to disagree in silence. */
 export const nameRefused = (
@@ -151,9 +155,11 @@ export const mainPath = (file: ScriptsProjectFile, main: MainFile): string =>
  * is; the branch is here so that they cannot come to disagree in silence.
  * The same for `type`: the schema lists the kinds a script is created
  * with, the model owns that list, and a test holds the two together.
+ * `file` names the configuration file in the sentence of a refused `main`.
  */
 export const scriptsProjectFrom = (
   section: ScriptsConfig,
+  file: string = PROJECT_CONFIG_FILE,
 ): Either.Either<ScriptsConfiguration, ReadonlyArray<string>> => {
   const issues: string[] = [];
   const id =
@@ -167,7 +173,7 @@ export const scriptsProjectFrom = (
       : Either.match(mainFileFrom(section.main), {
           onRight: Option.some,
           onLeft: (reason) => {
-            issues.push(`scripts.main: ${MAIN_REFUSED[reason]}`);
+            issues.push(`scripts.main: ${mainRefused(file)[reason]}`);
             return Option.none<MainFile>();
           },
         });
@@ -205,11 +211,13 @@ export interface ScriptsSectionRead {
  * The `scripts` section of a `bunny.jsonc`'s text: none when the text has
  * none, and the family's failure, worded once, when the text cannot be
  * read as a configuration or its section does not decode. `path` is the
- * file as the person reads it, and goes into the failure as it is.
+ * file as the person reads it, and goes into the failure as it is. `file`
+ * is how the sentence of a refused `main` names it.
  */
 export const scriptsSectionIn = (
   text: string,
   path: string,
+  file: string = PROJECT_CONFIG_FILE,
 ): Either.Either<Option.Option<ScriptsSectionRead>, ScriptsConfigInvalid> => {
   const decoded = decodeScriptsConfig(text);
   switch (decoded.kind) {
@@ -224,7 +232,7 @@ export const scriptsSectionIn = (
         }),
       );
     case "config":
-      return Either.match(scriptsProjectFrom(decoded.value), {
+      return Either.match(scriptsProjectFrom(decoded.value, file), {
         onLeft: (issues) =>
           Either.left(
             new ScriptsConfigInvalid({ path, of: "section", issues }),
@@ -237,31 +245,54 @@ export const scriptsSectionIn = (
 
 /**
  * The project's `scripts` section, or none when the nearest `bunny.jsonc`
- * has none or there is no `bunny.jsonc`.
+ * has none or there is no `bunny.jsonc`. When the run was given a file
+ * (`--config`), that file alone: a missing one or a directory is
+ * `ScriptsConfigNotAFile`, never none.
  *
  * A file that is there and is broken or unreadable fails
  * here whether or not it has a section: that cannot be known.
+ *
+ * For a run given its file, the `path` of the `ProjectFileUnavailable` this
+ * answers is the display form (`printablePath`'s), for a sentence, and never
+ * a path to open; so is the answer's `shown`, beside the true `path`.
  */
 export const readScriptsProject: Effect.Effect<
   Option.Option<ScriptsProjectFile>,
-  ProjectFileUnavailable | ScriptsConfigInvalid,
+  ProjectFileUnavailable | ScriptsConfigInvalid | ScriptsConfigNotAFile,
   ProjectConfig
 > = Effect.gen(function* () {
   const config = yield* ProjectConfig;
   const from = yield* config.directory();
+  const { given } = yield* config.runFile();
+  // A path a sentence names, for a run given its file: escaped where it holds a character that is not seen. The answer's `path` keeps the true path, for the documents, and its `shown` is this.
+  const shown = (path: string) => (given ? printablePath(path) : path);
   const found = yield* config.read().pipe(
     // A failure is worded from its own fields, so the path the person reads is put in it here.
-    Effect.mapError(
-      (failure) =>
-        new ProjectFileUnavailable({
-          ...failure,
-          path: relative(from, failure.path),
-        }),
-    ),
+    Effect.catchTags({
+      ProjectConfigNotAFile: (failure) =>
+        Effect.fail(
+          new ScriptsConfigNotAFile({
+            path: relative(from, failure.path),
+            found: failure.found,
+          }),
+        ),
+      ProjectFileUnavailable: (failure) =>
+        Effect.fail(
+          new ProjectFileUnavailable({
+            path: shown(relative(from, failure.path)),
+            operation: failure.operation,
+            code: failure.code,
+          }),
+        ),
+    }),
   );
   if (Option.isNone(found)) return Option.none();
   const path = relative(from, found.value.path);
-  const section = scriptsSectionIn(found.value.text, path);
+  const section = scriptsSectionIn(
+    found.value.text,
+    shown(path),
+    given ? printablePath(path) : PROJECT_CONFIG_FILE,
+  );
   if (Either.isLeft(section)) return yield* Effect.fail(section.left);
   if (Option.isNone(section.right)) return Option.none();
   const { decoded, project } = section.right.value;
@@ -270,6 +301,7 @@ export const readScriptsProject: Effect.Effect<
   return Option.some({
     ...project,
     path,
+    shown: shown(path),
     from,
     here: directory === from,
     directory,

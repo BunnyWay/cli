@@ -1,0 +1,8 @@
+scenario: show/config-flag-dangling-json
+
+--- stdout
+{"error":"Could not read apps/api/x.jsonc (ENOENT)."}
+
+--- stderr
+
+--- end

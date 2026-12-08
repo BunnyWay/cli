@@ -24,7 +24,9 @@ export {
   PROJECT_CONFIG_READ_LIMIT,
   ProjectConfig,
   type ProjectConfigFile,
+  ProjectConfigNotAFile,
   type ProjectConfigService,
+  type RunFile,
 } from "./host/project-config.ts";
 export {
   isPlainFileName,
@@ -37,3 +39,4 @@ export {
   type ProjectLocation,
   UnsafeProjectPath,
 } from "./host/project-directory.ts";
+export type { Same } from "./same.ts";

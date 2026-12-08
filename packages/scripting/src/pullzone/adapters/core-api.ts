@@ -67,17 +67,6 @@ const ZoneBody = Schema.Struct({
   Hostnames: absent(Schema.Array(HostnameBody)),
 });
 
-/**
- * Whether two types are the same one: `true` or `false`, for a line that
- * holds a type of this context to the generated client's. Equality, and
- * not assignability both ways: a property that is optional on both sides
- * passes that when one side gains, loses or renames it.
- */
-export type Same<A, B> =
-  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
-    ? true
-    : false;
-
 type AnyOperation = OperationDescriptor<ResponseSpec, ResponseSpec | undefined>;
 
 type Operation<D extends AnyOperation> = (

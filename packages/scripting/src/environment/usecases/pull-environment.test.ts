@@ -1,8 +1,9 @@
 import { expect } from "bun:test";
-import { ProjectDirectory } from "@bunny.net/effect-kit";
+import { ProjectConfig, ProjectDirectory } from "@bunny.net/effect-kit";
 import {
   effectTest,
   MemoryFiles,
+  memoryProjectConfig,
   memoryProjectDirectory,
 } from "@bunny.net/effect-kit/testing";
 import { Effect, Option } from "effect";
@@ -18,13 +19,16 @@ const greeting: ScriptVariable = {
   required: false,
 };
 
+/** A pull over `files`; `config`, when given, is the file the run was given, absolute. */
 const within =
-  (files: MemoryFiles) =>
-  <A, E>(effect: Effect.Effect<A, E, ProjectDirectory>) =>
-    Effect.provideService(
-      effect,
-      ProjectDirectory,
-      memoryProjectDirectory(files),
+  (files: MemoryFiles, config?: string) =>
+  <A, E>(effect: Effect.Effect<A, E, ProjectConfig | ProjectDirectory>) =>
+    effect.pipe(
+      Effect.provideService(ProjectDirectory, memoryProjectDirectory(files)),
+      Effect.provideService(
+        ProjectConfig,
+        memoryProjectConfig(new Map(), { cwd: files.cwd, config }),
+      ),
     );
 
 effectTest(
@@ -82,5 +86,28 @@ effectTest(
         path: PATH,
         code: "EISDIR",
       });
+    }),
+);
+
+effectTest(
+  "bound: .env is written in the named file's directory, whatever its name; unbound, beside the nearest link",
+  () =>
+    Effect.gen(function* () {
+      const files = new MemoryFiles("/work/project/apps/web");
+      files.write("/work/project/.bunny/script.json", '{"id":1001}');
+      const named = "/work/project/apps/api/staging.jsonc";
+      const pulled = "/work/project/apps/api/.bunny/.env";
+      expect(yield* within(files, named)(pulledEnvFile)).toEqual({
+        path: pulled,
+        exists: false,
+      });
+      expect(yield* within(files, named)(pullEnvironment([greeting]))).toEqual(
+        Option.some(pulled),
+      );
+      expect(files.read(pulled)?.content).toBe("GREETING=hello\n");
+      expect(files.read(PATH)).toBeUndefined();
+      expect(yield* within(files)(pullEnvironment([greeting]))).toEqual(
+        Option.some(PATH),
+      );
     }),
 );

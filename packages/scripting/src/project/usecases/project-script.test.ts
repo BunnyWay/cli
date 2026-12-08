@@ -3,6 +3,7 @@ import {
   ProjectConfig,
   type ProjectConfigService,
   ProjectDirectory,
+  type ProjectDirectoryService,
 } from "@bunny.net/effect-kit";
 import {
   effectTest,
@@ -71,7 +72,13 @@ interface World {
   readonly beforeRewrite?: Effect.Effect<void>;
   /** What the deletion request waits for before it answers. */
   readonly beforeDeleted?: Effect.Effect<void>;
+  /** The run was given the configuration file, from another working directory (`ELSEWHERE`). */
+  readonly bound?: boolean;
 }
+
+/** The working directory of a run given the configuration file. */
+const ELSEWHERE = "/work/elsewhere";
+const LINK_ELSEWHERE = `${ELSEWHERE}/.bunny/script.json`;
 
 const world = (given: World = {}) => {
   const configs = new Map<string, MemoryConfigFile>([
@@ -85,10 +92,14 @@ const world = (given: World = {}) => {
       },
     ],
   ]);
-  const files = new MemoryFiles(ROOT);
+  const cwd = given.bound === true ? ELSEWHERE : ROOT;
+  const files = new MemoryFiles(cwd);
   if (given.link !== undefined) files.write(LINK, given.link, 0o600);
   const refusals: MemoryDirectoryRefusals = {};
-  const held = memoryProjectConfig(configs, { cwd: ROOT });
+  const held = memoryProjectConfig(configs, {
+    cwd,
+    ...(given.bound === true ? { config: PATH } : {}),
+  });
   // What was done to the project's files, in order.
   const done: string[] = [];
   const config: ProjectConfigService = {
@@ -387,6 +398,75 @@ describe("projectScript, in a project with a configuration", () => {
   );
 
   effectTest(
+    "bound, no section: unnamed with links ignored; no link is read",
+    () =>
+      Effect.gen(function* () {
+        const dies =
+          (name: string) =>
+          (..._given: ReadonlyArray<unknown>): Effect.Effect<never> =>
+            Effect.dieMessage(`ProjectDirectory.${name} was called`);
+        const dying: ProjectDirectoryService = {
+          locate: dies("locate"),
+          pathOf: () => {
+            throw new Error("ProjectDirectory.pathOf was called");
+          },
+          read: dies("read"),
+          write: dies("write"),
+          readPlain: dies("readPlain"),
+          remove: dies("remove"),
+        };
+        const w = world({ bound: true, link: linkTo(7) });
+        w.files.write(LINK_ELSEWHERE, linkTo(9), 0o600);
+        const answer = yield* projectScript(
+          Option.none(),
+          Option.none<ConfigurationRead>(),
+          { edit, idIn, merge: true },
+          { merged: () => Effect.die("no merge is said") },
+        ).pipe(
+          Effect.provideService(ProjectDirectory, dying),
+          Effect.provide(w.layer),
+        );
+        expect(answer).toEqual({
+          _tag: "unnamed",
+          remember: "here",
+          creation: Option.none(),
+          links: "ignored",
+        });
+        expect(w.done).toEqual([]);
+      }),
+  );
+
+  effectTest(
+    "bound, a section with no id and a link beside naming a script: unnamed with the configuration, no merge, file and link unchanged",
+    () =>
+      Effect.gen(function* () {
+        const w = world({ bound: true, link: linkTo(7) });
+        w.files.write(LINK_ELSEWHERE, linkTo(9), 0o600);
+        const answer = yield* resolved(w);
+        expect(answer).toMatchObject({ _tag: "unnamed", links: "ignored" });
+        expect(
+          answer._tag === "unnamed" &&
+            answer.remember !== "here" &&
+            answer.remember.configuration.file.path,
+        ).toBe(PATH);
+        expect(w.heard).toEqual([]);
+        expect(w.done).toEqual([]);
+        expect(w.text()).toBe("takes");
+        expect(w.files.read(LINK)?.content).toBe(linkTo(7));
+        expect(w.files.read(LINK_ELSEWHERE)?.content).toBe(linkTo(9));
+      }),
+  );
+
+  effectTest(
+    "unbound, a section with no id and no link: unnamed with links counted",
+    () =>
+      Effect.gen(function* () {
+        const answer = yield* resolved(world());
+        expect(answer).toMatchObject({ _tag: "unnamed", links: "counted" });
+      }),
+  );
+
+  effectTest(
     "a notification that dies changes nothing of what is answered or done",
     () =>
       Effect.gen(function* () {
@@ -452,11 +532,11 @@ describe("linkTextBeside", () => {
         const site = { path: PATH, link: LINK };
         for (const text of [linkTo(7), "not json", ""]) {
           expect(yield* beside(world({ link: text }))).toEqual(
-            Either.right({ site, text: Option.some(text) }),
+            Either.right(Option.some({ site, text: Option.some(text) })),
           );
         }
         expect(yield* beside(world())).toEqual(
-          Either.right({ site, text: Option.none() }),
+          Either.right(Option.some({ site, text: Option.none() })),
         );
       }),
   );
@@ -498,10 +578,12 @@ describe("linkTextBeside", () => {
         const w = world();
         w.files.write("/work/.bunny/script.json", linkTo(7));
         expect(yield* beside(w)).toEqual(
-          Either.right({
-            site: { path: PATH, link: LINK },
-            text: Option.none(),
-          }),
+          Either.right(
+            Option.some({
+              site: { path: PATH, link: LINK },
+              text: Option.none(),
+            }),
+          ),
         );
       }),
   );
@@ -750,6 +832,45 @@ describe("deleteScriptForgetting", () => {
         expect(bare.done).toEqual(["delete"]);
         expect(bare.text()).toBe("takes\nid=1001");
       }),
+  );
+
+  effectTest(
+    "bound: the id is removed from the named file, and the link beside it naming the script is removed, with the same outcome as unbound",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          bound: true,
+          text: "takes\nid=1001",
+          link: linkTo(1001),
+        });
+        w.files.write(LINK_ELSEWHERE, linkTo(1001), 0o600);
+        const forgotten = yield* run(w, true);
+        const unbound = world({ text: "takes\nid=1001", link: linkTo(1001) });
+        expect(forgotten).toEqual(yield* run(unbound, true));
+        expect(forgotten).toEqual(
+          Option.some({
+            path: PATH,
+            linkPath: LINK,
+            id: Option.some({ kind: "removed" }),
+            link: Option.some({ kind: "removed" }),
+          }),
+        );
+        expect(w.done).toEqual(["delete", "rewrite", "remove"]);
+        expect(w.text()).toBe("takes");
+        expect(w.files.read(LINK)).toBeUndefined();
+        expect(w.files.read(LINK_ELSEWHERE)?.content).toBe(linkTo(1001));
+      }),
+  );
+
+  effectTest("bound: a link in the working directory is not read", () =>
+    Effect.gen(function* () {
+      const w = world({ bound: true, text: "takes\nid=1001" });
+      w.files.write(LINK_ELSEWHERE, linkTo(1001), 0o600);
+      const forgotten = Option.getOrThrow(yield* run(w, true));
+      expect(forgotten.link).toEqual(Option.none());
+      expect(w.done).toEqual(["delete", "rewrite"]);
+      expect(w.files.read(LINK_ELSEWHERE)?.content).toBe(linkTo(1001));
+    }),
   );
 
   effectTest("a deletion that fails forgets nothing, and fails as it is", () =>

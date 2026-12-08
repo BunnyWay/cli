@@ -49,9 +49,15 @@ import {
 import { temporaryDirectory } from "@/core/effect/testing/temporary-directory.ts";
 import { type LinkArgs, runLink } from "./link.ts";
 import {
+  DnsScriptNotLinked,
+  dnsNotLinkedLine,
+  LinkNotRecorded,
   LinkRefused,
   type LinkRefusedReason,
   linkErrors,
+  notRecordedLine,
+  offerQuestion,
+  offerRefusedLine,
 } from "./link-record.ts";
 import { selectScript } from "./select-script.ts";
 
@@ -108,6 +114,8 @@ interface WorldOptions {
   readonly whenFetched?: (configs: Map<string, MemoryConfigFile>) => void;
   /** What the API answers in place of the script asked for. */
   readonly answered?: (script: Script) => Script;
+  /** The file the run was given (`--config`), absolute. */
+  readonly config?: string;
 }
 
 const world = (options: WorldOptions = {}) => {
@@ -159,6 +167,7 @@ const world = (options: WorldOptions = {}) => {
       memoryProjectConfig(configs, {
         cwd: ROOT,
         uncreatable: options.uncreatable ?? (() => undefined),
+        ...(options.config === undefined ? {} : { config: options.config }),
       }),
     ),
     Layer.succeed(
@@ -850,7 +859,9 @@ describe("link refuses before the login", () => {
           const failure = failed(
             yield* w.run({ id: SEEDED.alpha, output: "json" }),
           );
-          expect(failure).toEqual(new LinkRefused({ reason }));
+          expect(failure).toEqual(
+            new LinkRefused({ reason, config: Option.none() }),
+          );
           expect(failure instanceof LinkRefused).toBe(true);
           if (failure instanceof LinkRefused) {
             expect(linkErrors.LinkRefused(failure)).toEqual(presentation);
@@ -984,6 +995,7 @@ describe("link refuses before the login", () => {
                 found: SEEDED.gamma,
                 given: Option.none(),
               },
+              config: Option.none(),
             }),
           );
           expect(w.requests()).toBe(0);
@@ -1279,6 +1291,378 @@ describe("link: a DNS script", () => {
         expect(failure._tag).toBe("NoScriptsToLink");
         expect(w.prompt.asked()).toEqual([]);
         expect(w.configs.size).toBe(0);
+      }),
+  );
+});
+
+describe("link, for a run given its file", () => {
+  /** A path that a shell would split: its remedies quote it. */
+  const SHOWN = "apps/my api/x.jsonc";
+
+  effectTest(
+    "bound, through runLink: a write that loses its race says so with --config, and the failure names the file given",
+    () =>
+      Effect.gen(function* () {
+        const named = `${ROOT}/${SHOWN}`;
+        const w = world({
+          config: named,
+          configs: { [named]: { text: APPS_ONLY } },
+          // Changed between the judgement and the write: the edit no longer takes the id.
+          whenFetched: (configs) => {
+            configs.set(named, { text: "{ not json" });
+          },
+        });
+        const failure = failed(
+          yield* w.run({ id: SEEDED.alpha, output: "text" }),
+        );
+        expect(w.sequence()).toContain(
+          `warn: ${SHOWN} changed during the link, and was left as it is. Run \`bunny scripts link --id 1001 --config 'apps/my api/x.jsonc'\` again.`,
+        );
+        expect(
+          failure instanceof LinkNotRecorded &&
+            linkErrors.LinkNotRecorded(failure).message,
+        ).toBe(
+          `Script 1001 was not linked: it could not be recorded in ${SHOWN}.`,
+        );
+      }),
+  );
+
+  effectTest(
+    "bound, through runLink: a DNS script is refused naming the file given",
+    () =>
+      Effect.gen(function* () {
+        const named = `${ROOT}/${SHOWN}`;
+        const w = world({
+          config: named,
+          configs: { [named]: { text: APPS_ONLY } },
+        });
+        const failure = failed(
+          yield* w.run({ id: SEEDED.delta, output: "json" }),
+        );
+        expect(
+          failure instanceof DnsScriptNotLinked &&
+            linkErrors.DnsScriptNotLinked(failure).message,
+        ).toBe(`Script 1004 is a DNS script, which ${SHOWN} does not record.`);
+      }),
+  );
+  const GIVEN = Option.some(SHOWN);
+  const AGAIN =
+    "Run `bunny scripts link --id 1001 --config 'apps/my api/x.jsonc'` again.";
+  const notWritten = (
+    reason: ExistingNotWrittenReason,
+    row: "new-file" | "add-section" = "add-section",
+  ) =>
+    ({
+      kind: "not-written",
+      path: `${ROOT}/${SHOWN}`,
+      reason,
+      row,
+    }) as const;
+  const reasons: ReadonlyArray<readonly [LinkRefusedReason, unknown]> = [
+    [
+      {
+        kind: "names-a-script",
+        found: SEEDED.gamma,
+        given: Option.some(SEEDED.alpha),
+      },
+      {
+        message: `${SHOWN} names script 1003 already (scripts.id).`,
+        hint: `To link script 1001 instead, change scripts.id in ${SHOWN} by hand.`,
+      },
+    ],
+    [
+      { kind: "unusable", why: { kind: "unreadable", code: "EACCES" } },
+      {
+        message: `Could not read ${SHOWN} (EACCES).`,
+        hint: `Make ${SHOWN} readable.`,
+      },
+    ],
+    [
+      { kind: "unusable", why: { kind: "unreadable", code: "EISDIR" } },
+      {
+        message: `${SHOWN} is a directory, not a configuration file.`,
+        hint: "Pass the path of a file to --config.",
+      },
+    ],
+    [
+      { kind: "cannot-take", why: { kind: "edit" } },
+      {
+        message: `${SHOWN} cannot take scripts.id (a comment is where it would go).`,
+        hint: "Move the comment.",
+      },
+    ],
+    [
+      { kind: "cannot-create", code: "ENOENT" },
+      {
+        message: `${SHOWN} cannot be created (ENOENT).`,
+        hint: "Make the directory apps/my api first: no directory is made for --config.",
+      },
+    ],
+    [
+      { kind: "cannot-create", code: "EACCES" },
+      {
+        message: `${SHOWN} cannot be created (EACCES).`,
+        hint: "Make apps/my api writable.",
+      },
+    ],
+    [
+      { kind: "cannot-create", code: "EIO" },
+      { message: `${SHOWN} cannot be created (EIO).` },
+    ],
+  ];
+
+  effectTest(
+    "bound: every refusal and not-recorded reason names the path, the remedy carries --config shell-quoted, and the offer opens with The script was not linked",
+    () =>
+      Effect.gen(function* () {
+        for (const [reason, presentation] of reasons) {
+          expect<unknown>(
+            linkErrors.LinkRefused(new LinkRefused({ reason, config: GIVEN })),
+          ).toEqual(presentation);
+          expect(
+            offerRefusedLine(reason, GIVEN).startsWith(
+              "The script was not linked. ",
+            ),
+          ).toBe(true);
+        }
+        const lines: ReadonlyArray<
+          readonly [
+            ExistingNotWrittenReason,
+            "new-file" | "add-section",
+            string,
+          ]
+        > = [
+          [
+            { kind: "other", found: SEEDED.gamma },
+            "add-section",
+            `${SHOWN} names script 1003 now (scripts.id), and was left as it is. To link script 1001 instead, change scripts.id in ${SHOWN} by hand.`,
+          ],
+          [
+            { kind: "changed" },
+            "add-section",
+            `${SHOWN} changed during the link, and was left as it is. ${AGAIN}`,
+          ],
+          [
+            { kind: "appeared" },
+            "new-file",
+            `${SHOWN} appeared during the link, and was left as it is. ${AGAIN}`,
+          ],
+          [
+            { kind: "gone" },
+            "new-file",
+            "apps/my api is no longer there; nothing was written.",
+          ],
+          [
+            { kind: "gone" },
+            "add-section",
+            `${SHOWN} is no longer there; nothing was written. ${AGAIN}`,
+          ],
+          [
+            { kind: "unavailable", code: "ENOSPC" },
+            "new-file",
+            `${SHOWN} may be there, incomplete (ENOSPC). Remove it, then run \`bunny scripts link --id 1001 --config 'apps/my api/x.jsonc'\` again.`,
+          ],
+          [
+            { kind: "unavailable", code: "EIO" },
+            "add-section",
+            `Could not write ${SHOWN} (EIO). Check the file, then run \`bunny scripts link --id 1001 --config 'apps/my api/x.jsonc'\` again.`,
+          ],
+          [
+            { kind: "answered-another", answered: SEEDED.beta },
+            "add-section",
+            `bunny.net answered with script 1002 when asked for script 1001; ${SHOWN} was left as it is.`,
+          ],
+        ];
+        for (const [reason, row, line] of lines) {
+          expect(
+            notRecordedLine(
+              notWritten(reason, row),
+              SEEDED.alpha,
+              "link",
+              GIVEN,
+            ),
+          ).toBe(line);
+        }
+        expect(
+          notRecordedLine(
+            notWritten({ kind: "changed" }),
+            SEEDED.alpha,
+            "offer",
+            GIVEN,
+          ),
+        ).toBe(
+          `${SHOWN} changed during the link, and was left as it is. Run \`bunny scripts link --id 1001 --config 'apps/my api/x.jsonc'\` to link it.`,
+        );
+        // A gone file in the working directory itself: the directory is gone.
+        expect(
+          notRecordedLine(
+            {
+              ...notWritten({ kind: "gone" }, "new-file"),
+              path: `${ROOT}/x.jsonc`,
+            },
+            SEEDED.alpha,
+            "link",
+            Option.some("x.jsonc"),
+          ),
+        ).toBe("This directory is no longer there; nothing was written.");
+        expect(
+          linkErrors.LinkNotRecorded(
+            new LinkNotRecorded({ id: SEEDED.alpha, config: GIVEN }),
+          ).message,
+        ).toBe(
+          `Script 1001 was not linked: it could not be recorded in ${SHOWN}.`,
+        );
+        expect(dnsNotLinkedLine(SEEDED.delta, GIVEN)).toBe(
+          `The script was not linked. Script 1004 is a DNS script, which ${SHOWN} does not record. Give its id to each \`bunny scripts\` command you run; \`bunny dns scripts link 1004\` links it for \`bunny dns scripts\` only.`,
+        );
+        expect(
+          linkErrors.DnsScriptNotLinked(
+            new DnsScriptNotLinked({ id: SEEDED.delta, config: GIVEN }),
+          ).message,
+        ).toBe(`Script 1004 is a DNS script, which ${SHOWN} does not record.`);
+        expect(
+          offerQuestion(true, SEEDED.alpha, "alpha-standalone", GIVEN),
+        ).toBe(`Write scripts.id 1001 ("alpha-standalone") to ${SHOWN}?`);
+        expect(
+          offerQuestion(false, SEEDED.alpha, "alpha-standalone", GIVEN),
+        ).toBe(`Create ${SHOWN} with scripts.id 1001 ("alpha-standalone")?`);
+        // Through the command: another id in the named file is refused before the login, naming it.
+        const w = world({
+          config: `${ROOT}/${SHOWN}`,
+          configs: { [`${ROOT}/${SHOWN}`]: { text: withId(SEEDED.gamma) } },
+          loggedIn: false,
+        });
+        const failure = failed(
+          yield* w.run({ id: SEEDED.alpha, output: "json" }),
+        );
+        expect(failure).toEqual(
+          new LinkRefused({
+            reason: {
+              kind: "names-a-script",
+              found: SEEDED.gamma,
+              given: Option.some(SEEDED.alpha),
+            },
+            config: GIVEN,
+          }),
+        );
+        expect(w.requests()).toBe(0);
+      }),
+  );
+
+  effectTest(
+    "bound to bunny.jsonc in the working directory: every line byte for byte as unbound",
+    () =>
+      Effect.gen(function* () {
+        const starts: ReadonlyArray<Record<string, MemoryConfigFile>> = [
+          {},
+          { [FILE]: { text: APPS_ONLY } },
+          { [FILE]: { text: withId(SEEDED.gamma) } },
+        ];
+        for (const configs of starts) {
+          const unbound = world({ configs });
+          const bound = world({ configs, config: FILE });
+          const first = yield* unbound.run({
+            id: SEEDED.alpha,
+            output: "text",
+          });
+          const second = yield* bound.run({ id: SEEDED.alpha, output: "text" });
+          expect(bound.sequence()).toEqual(unbound.sequence());
+          expect(Either.isRight(second)).toBe(Either.isRight(first));
+          if (Either.isLeft(first) && Either.isLeft(second)) {
+            const left = first.left;
+            const right = second.left;
+            if (left instanceof LinkRefused && right instanceof LinkRefused) {
+              expect(linkErrors.LinkRefused(right)).toEqual(
+                linkErrors.LinkRefused(left),
+              );
+            }
+          }
+          expect(bound.configs.get(FILE)).toEqual(unbound.configs.get(FILE));
+        }
+      }),
+  );
+
+  effectTest("bound, another name: the new-file texts name the file", () =>
+    Effect.gen(function* () {
+      const NAMED_FILE = `${ROOT}/scripts.jsonc`;
+      const w = world({
+        config: NAMED_FILE,
+        configs: { [FILE]: { text: APPS_ONLY } },
+      });
+      yield* w.run({ id: SEEDED.alpha, output: "text" });
+      expect(w.sequence()).toEqual([
+        ...FETCHED,
+        LINKED_ALPHA_LINE,
+        "success: Wrote scripts.jsonc (script 1001). Commit it.",
+      ]);
+      expect(w.configs.get(NAMED_FILE)?.text).toBe(MADE_ALPHA);
+      expect(w.configs.get(FILE)?.text).toBe(APPS_ONLY);
+      const refused = world({
+        config: NAMED_FILE,
+        uncreatable: () => "EACCES",
+      });
+      const failure = failed(
+        yield* refused.run({ id: SEEDED.alpha, output: "json" }),
+      );
+      expect(
+        failure instanceof LinkRefused && linkErrors.LinkRefused(failure),
+      ).toEqual({
+        message: "scripts.jsonc cannot be created (EACCES).",
+        hint: "Make this directory writable.",
+      });
+    }),
+  );
+
+  effectTest(
+    "bound: a path with a zero-width character, through each family of sentences, compared whole",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.void;
+        const hidden = Option.some("a\u200bpi/x.jsonc");
+        const printed = '"a\\u{200b}pi/x.jsonc"';
+        expect(
+          linkErrors.LinkRefused(
+            new LinkRefused({
+              reason: { kind: "cannot-take", why: { kind: "edit" } },
+              config: hidden,
+            }),
+          ),
+        ).toEqual({
+          message: `${printed} cannot take scripts.id (a comment is where it would go).`,
+          hint: "Move the comment.",
+        });
+        expect(
+          linkErrors.LinkRefused(
+            new LinkRefused({
+              reason: { kind: "cannot-create", code: "ENOENT" },
+              config: hidden,
+            }),
+          ),
+        ).toEqual({
+          message: `${printed} cannot be created (ENOENT).`,
+          hint: 'Make the directory "a\\u{200b}pi" first: no directory is made for --config.',
+        });
+        expect(
+          notRecordedLine(
+            {
+              kind: "not-written",
+              path: "/x",
+              reason: { kind: "changed" },
+              row: "add-section",
+            },
+            SEEDED.alpha,
+            "link",
+            hidden,
+          ),
+        ).toBe(
+          `${printed} changed during the link, and was left as it is. Run \`bunny scripts link --id 1001 --config '${printed}'\` again.`,
+        );
+        expect(
+          offerQuestion(true, SEEDED.alpha, "alpha-standalone", hidden),
+        ).toBe(`Write scripts.id 1001 ("alpha-standalone") to ${printed}?`);
+        expect(dnsNotLinkedLine(SEEDED.delta, hidden)).toContain(
+          `which ${printed} does not record.`,
+        );
       }),
   );
 });

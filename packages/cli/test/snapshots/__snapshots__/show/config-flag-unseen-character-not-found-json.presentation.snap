@@ -1,0 +1,9 @@
+scenario: show/config-flag-unseen-character-not-found-json
+
+--- stdout
+{"error":"Edge Script 999999 not found.","hint":"\"apps/a\\u{200b}b/x.jsonc\" names it as scripts.id. Correct or remove it there.","status":404,"field":"EdgeScript"}
+
+--- stderr
+ℹ Using "apps/a\u{200b}b/x.jsonc" (script 999999)
+
+--- end

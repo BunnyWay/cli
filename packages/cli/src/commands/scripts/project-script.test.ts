@@ -21,6 +21,7 @@ import { SEEDED } from "@bunny.net/scripting/testing";
 import { Effect, Layer, Option } from "effect";
 import { Output } from "@/core/effect/output.ts";
 import { capturedOutput } from "@/core/effect/testing/captured-output.ts";
+import { ConfigNamesNoScript, configFlagErrors } from "./config-flag.ts";
 import {
   ConfiguredScriptNotFound,
   linkRefusalText,
@@ -75,6 +76,8 @@ interface World {
   /** Done to the files once the configuration was read and before anything is written: another program's doing. */
   readonly afterRead?: (configs: Map<string, MemoryConfigFile>) => void;
   readonly arrange?: (files: MemoryFiles) => void;
+  /** The file the run was given (`--config`), absolute, and its text when there is one. */
+  readonly bound?: { readonly path: string; readonly file?: MemoryConfigFile };
 }
 
 const world = (options: World = {}) => {
@@ -92,7 +95,13 @@ const world = (options: World = {}) => {
   if (options.link !== undefined) files.write(LINK, options.link, 0o600);
   options.arrange?.(files);
   const refusals: MemoryDirectoryRefusals = {};
-  const held = memoryProjectConfig(configs, cwd);
+  if (options.bound?.file !== undefined) {
+    configs.set(options.bound.path, options.bound.file);
+  }
+  const held = memoryProjectConfig(configs, {
+    cwd,
+    ...(options.bound === undefined ? {} : { config: options.bound.path }),
+  });
   const service: ProjectConfigService = {
     ...held,
     read: () =>
@@ -116,13 +125,16 @@ const resolve = (
   options: Parameters<typeof resolveProjectScript>[1] = {},
 ) => Effect.provide(resolveProjectScript(given, options), w.layer);
 
-/** The failure of a project that names no script; the resolution must have answered that it names none. */
+/** The failure of a project that names no script, in the world it was resolved in; the resolution must have answered that it names none. */
 const missing = (
+  w: ReturnType<typeof world>,
   resolved: Effect.Effect.Success<ReturnType<typeof resolve>>,
   argument: "positional" | "flag" | "deploy",
 ) => {
   if (resolved.script._tag !== "unnamed") throw new Error("a script was named");
-  return noScript(resolved.script, argument);
+  return Effect.flip(noScript(resolved.script, argument)).pipe(
+    Effect.provide(w.layer),
+  );
 };
 
 const named = (
@@ -149,8 +161,11 @@ describe("resolveProjectScript: a project with no configuration", () => {
           _tag: "unnamed",
           remember: "here",
           creation: Option.none(),
+          links: "counted",
         });
-        expect(missing(unnamed, "positional")._tag).toBe("NoLinkedScript");
+        expect((yield* missing(bare, unnamed, "positional"))._tag).toBe(
+          "NoLinkedScript",
+        );
         expect(linked.output.lines()).toEqual([]);
         // The link is left as it was.
         expect(linked.files.read(LINK)?.content).toBe(linkTo(SEEDED.gamma));
@@ -365,8 +380,12 @@ describe("resolveProjectScript: a project with a scripts section", () => {
             resolved.script.remember !== "here" &&
             resolved.script.remember.configuration.path,
         ).toBe("bunny.jsonc");
-        expect(missing(resolved, "flag")).toEqual(
-          new ScriptsIdMissing({ path: "bunny.jsonc", argument: "flag" }),
+        expect(yield* missing(w, resolved, "flag")).toEqual(
+          new ScriptsIdMissing({
+            path: "bunny.jsonc",
+            argument: "flag",
+            config: Option.none(),
+          }),
         );
         expect(w.files.read(LINK)?.content).toBe(link);
         expect(w.text()).toBe(NO_ID);
@@ -510,10 +529,11 @@ describe("resolveProjectScript: from a directory below the file", () => {
         });
         const resolved = yield* resolve(w);
         expect(resolved.script._tag).toBe("unnamed");
-        expect(missing(resolved, "positional")).toEqual(
+        expect(yield* missing(w, resolved, "positional")).toEqual(
           new ScriptsIdMissing({
             path: "../../bunny.jsonc",
             argument: "positional",
+            config: Option.none(),
           }),
         );
         expect(w.text()).toBe(NO_ID);
@@ -891,6 +911,7 @@ describe("the sentences", () => {
           path,
           argument,
           named: { name: "my\u001bscript", offersCreate },
+          config: Option.none(),
         }),
       );
     expect(of("positional", true)).toEqual({
@@ -917,7 +938,11 @@ describe("the sentences", () => {
   test("a project that names no script: one message, and a hint by how the command takes an id", () => {
     const of = (argument: "positional" | "flag" | "deploy") =>
       projectScriptErrors.ScriptsIdMissing(
-        new ScriptsIdMissing({ path: "bunny.jsonc", argument }),
+        new ScriptsIdMissing({
+          path: "bunny.jsonc",
+          argument,
+          config: Option.none(),
+        }),
       );
     expect(of("positional")).toEqual({
       message: "bunny.jsonc names no script.",
@@ -978,4 +1003,186 @@ describe("the sentences", () => {
       ),
     ).toEqual([]);
   });
+});
+
+describe("resolveProjectScript and noScript, for a run given its file", () => {
+  const NAMED = `${ROOT}/apps/my api/x.jsonc`;
+  const SHOWN = "apps/my api/x.jsonc";
+  const APPS_ONLY = '{\n  "version": "2026-05-11",\n  "apps": {}\n}\n';
+
+  effectTest(
+    "a typed id passes over a named file that does not parse, a dangling one and a non-file, not over a missing one or a directory",
+    () =>
+      Effect.gen(function* () {
+        for (const file of [
+          { text: "{ not json" },
+          { link: "nowhere.jsonc" },
+          { unreadable: "EINVAL" },
+        ] as const) {
+          const w = world({ bound: { path: NAMED, file } });
+          expect((yield* resolve(w, Option.some(SEEDED.alpha))).script).toEqual(
+            named(SEEDED.alpha, "argument", false),
+          );
+        }
+        const missing = world({ bound: { path: NAMED } });
+        expect(
+          yield* Effect.flip(resolve(missing, Option.some(SEEDED.alpha))),
+        ).toMatchObject({
+          _tag: "ScriptsConfigNotAFile",
+          path: SHOWN,
+          found: "nothing",
+        });
+        const directory = world({
+          bound: { path: `${ROOT}/apps/api` },
+          arrange: () => undefined,
+        });
+        directory.configs.set(`${ROOT}/apps/api/keep`, { text: "" });
+        expect(
+          yield* Effect.flip(resolve(directory, Option.some(SEEDED.alpha))),
+        ).toMatchObject({
+          _tag: "ScriptsConfigNotAFile",
+          path: "apps/api",
+          found: "directory",
+        });
+      }),
+  );
+
+  effectTest(
+    "bound, no script: ConfigNamesNoScript, with --id, an id, and deploy's --id; the link in the working directory is not read",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          bound: { path: NAMED, file: { text: APPS_ONLY } },
+          link: linkTo(SEEDED.gamma),
+        });
+        const resolved = yield* resolve(w);
+        expect(resolved.script).toEqual({
+          _tag: "unnamed",
+          remember: "here",
+          creation: Option.none(),
+          links: "ignored",
+        });
+        const hints = {
+          positional: "pass an id",
+          flag: "pass --id",
+          deploy: "pass --id",
+        } as const;
+        for (const argument of ["positional", "flag", "deploy"] as const) {
+          const failure = yield* missing(w, resolved, argument);
+          expect(failure).toEqual(
+            new ConfigNamesNoScript({
+              path: SHOWN,
+              argument,
+              config: Option.some(SHOWN),
+            }),
+          );
+          if (failure instanceof ConfigNamesNoScript) {
+            expect(configFlagErrors.ConfigNamesNoScript(failure)).toEqual({
+              message: `${SHOWN} names no script.`,
+              hint: `Run \`bunny scripts link --config 'apps/my api/x.jsonc'\`, or ${hints[argument]}; \`bunny scripts list\` shows the ids.`,
+            });
+          }
+        }
+        expect(w.files.read(LINK)?.content).toBe(linkTo(SEEDED.gamma));
+        // Unbound, the same world reads the link.
+        const unbound = world({ link: linkTo(SEEDED.gamma) });
+        expect((yield* resolve(unbound)).script).toEqual(
+          named(SEEDED.gamma, "link", false),
+        );
+      }),
+  );
+
+  effectTest(
+    "bound: a section with scripts.name and no id offers create --config",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          bound: {
+            path: NAMED,
+            file: { text: config('{\n    "name": "my-script"\n  }') },
+          },
+        });
+        const resolved = yield* resolve(w);
+        const failure = yield* missing(w, resolved, "flag");
+        expect(failure).toEqual(
+          new ScriptsIdMissing({
+            path: SHOWN,
+            argument: "flag",
+            named: { name: "my-script", offersCreate: true },
+            config: Option.some(SHOWN),
+          }),
+        );
+        if (failure instanceof ScriptsIdMissing) {
+          expect(projectScriptErrors.ScriptsIdMissing(failure)).toEqual({
+            message: `${SHOWN} names no script: it has scripts.name "my-script" and no scripts.id.`,
+            hint: "Run `bunny scripts create --config 'apps/my api/x.jsonc'` to create it and write its id, or set scripts.id in apps/my api/x.jsonc, or pass --id; `bunny scripts list` shows the ids.",
+          });
+        }
+      }),
+  );
+
+  test("bound: deploy's ScriptsIdMissing hint drops the link sentence", () => {
+    expect(
+      projectScriptErrors.ScriptsIdMissing(
+        new ScriptsIdMissing({
+          path: SHOWN,
+          argument: "deploy",
+          config: Option.some(SHOWN),
+        }),
+      ),
+    ).toEqual({
+      message: `${SHOWN} names no script.`,
+      hint: "Set scripts.id in it, or set scripts.name and pass --force to have the script created, or pass --id.",
+    });
+  });
+
+  effectTest("unbound: NoLinkedScript as today", () =>
+    Effect.gen(function* () {
+      const w = world();
+      const failure = yield* missing(w, yield* resolve(w), "positional");
+      expect(failure._tag).toBe("NoLinkedScript");
+    }),
+  );
+
+  effectTest(
+    "bound: the Using line escapes a path given with a character that is not seen",
+    () =>
+      Effect.gen(function* () {
+        const hidden = `${ROOT}/apps/a\u200bb/x.jsonc`;
+        const w = world({
+          bound: { path: hidden, file: { text: withId(SEEDED.alpha) } },
+        });
+        yield* resolve(w);
+        expect(w.output.lines()).toEqual([
+          {
+            channel: "info",
+            text: `Using "apps/a\\u{200b}b/x.jsonc" (script ${SEEDED.alpha})`,
+          },
+        ]);
+      }),
+  );
+
+  effectTest(
+    "bound: ScriptsIdMissing names a path given with a character that is not seen escaped, in its message and in its hint",
+    () =>
+      Effect.gen(function* () {
+        const hidden = `${ROOT}/apps/a\u200bb/x.jsonc`;
+        const w = world({
+          bound: {
+            path: hidden,
+            file: { text: config('{\n    "name": "my-script"\n  }') },
+          },
+        });
+        const resolved = yield* resolve(w);
+        const failure = yield* missing(w, resolved, "flag");
+        expect(failure).toBeInstanceOf(ScriptsIdMissing);
+        if (failure instanceof ScriptsIdMissing) {
+          const shown = '"apps/a\\u{200b}b/x.jsonc"';
+          expect(projectScriptErrors.ScriptsIdMissing(failure)).toEqual({
+            message: `${shown} names no script: it has scripts.name "my-script" and no scripts.id.`,
+            hint: `Run \`bunny scripts create --config '${shown}'\` to create it and write its id, or set scripts.id in ${shown}, or pass --id; \`bunny scripts list\` shows the ids.`,
+          });
+        }
+      }),
+  );
 });

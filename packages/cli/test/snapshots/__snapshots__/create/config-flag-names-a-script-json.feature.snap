@@ -1,0 +1,36 @@
+scenario: create/config-flag-names-a-script-json
+harness: spawned
+argv: scripts create -c apps/api/scripts.jsonc --type standalone --no-pull-zone --output json
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  apps/api/scripts.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1003,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1003,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "hint": "<wording>"
+  }

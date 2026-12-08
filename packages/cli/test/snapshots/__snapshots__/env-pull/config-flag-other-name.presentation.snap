@@ -1,0 +1,10 @@
+scenario: env-pull/config-flag-other-name
+
+--- stdout
+
+--- stderr
+ℹ Using apps/api/staging.jsonc (script 1001)
+✓ Wrote 3 variable(s) to <SANDBOX>/work/apps/api/.bunny/.env
+⚠ Secrets are not included — their values cannot be read from the API.
+
+--- end

@@ -67,6 +67,14 @@ const namedIn = (idIn: IdIn, text: string, id: ScriptId): boolean => {
  * the link beside that file when it names the script. Without the second,
  * a link to a script that is gone would be merged into the configuration
  * by the next command. Never fails: the deletion has happened.
+ *
+ * This holds when the run was given its configuration file too, though no
+ * other reader of a link looks at one then (`linksCounted`): the owner
+ * ruled on 2026-12-08 that a deletion still removes the link beside the
+ * named file when it names the deleted script, so that a later run without
+ * the file named, in that directory, merges no dead id. The link is read
+ * here through this function's own `readPlain`, not through a gated
+ * reader; the working directory's link is never read.
  */
 export const forgetDeletedScript = (
   id: ScriptId,

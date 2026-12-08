@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { statSync } from "node:fs";
 import { relative, resolve } from "node:path";
-import { Progress, type ProgressStep } from "@bunny.net/effect-kit";
+import { Progress, type ProgressStep, type Same } from "@bunny.net/effect-kit";
 import {
   type AssetsZones,
   type CreatableKind,
@@ -18,11 +18,11 @@ import {
   recordedZoneIdFrom,
   recordZone,
   type Script,
-  ScriptCreatedNotRecorded,
+  type ScriptCreatedNotRecorded,
   type ScriptCreation,
   type ScriptCreationUnread,
   type ScriptId,
-  ScriptIdNotRecordable,
+  type ScriptIdNotRecordable,
   type ScriptNotFound,
   ScriptRepository,
   said,
@@ -136,11 +136,13 @@ import {
   type PullZoneToCreate,
   questionLines,
 } from "./assets-plan.ts";
+import { boundConfig, configSuffix, shownConfig } from "./config-flag.ts";
 import { failurePresentation, InvalidScriptId, scripts } from "./family.ts";
 import { printLiveAt, zonesOf } from "./live-at.ts";
 import {
   mainPath,
   printableKey,
+  printablePath,
   ScriptsConfigInvalid,
   type ScriptsProjectFile,
 } from "./project-config.ts";
@@ -162,13 +164,9 @@ import {
   wroteZoneLine,
   zoneNotRecordedReason,
 } from "./recording-lines.ts";
+import { type ConfigArgs, configOption } from "./selector-flags.ts";
 import { STORAGE_URL_VARIABLE, storageEndpoint } from "./storage-endpoint.ts";
-import {
-  type FlagGivenTwice,
-  flagGivenTwiceError,
-  type TextFlag,
-  textFlag,
-} from "./text-flag.ts";
+import { type TextFlag, textFlag } from "./text-flag.ts";
 
 const COMMAND = "deploy [file] [id]";
 const DESCRIPTION = "Deploy code to an Edge Script.";
@@ -187,7 +185,7 @@ const ARG_FORCE_ALIAS = "f";
 const ARG_FORCE_DESCRIPTION =
   "Create the script bunny.jsonc names, and answer yes to what a deploy with assets asks";
 
-export interface DeployArgs {
+export interface DeployArgs extends ConfigArgs {
   // Optional, so the parser also takes it as a flag, in every spelling a flag has.
   [ARG_FILE]?: TextFlag;
   [ARG_ID]?: number;
@@ -228,7 +226,57 @@ class ScriptsMainUnreadable extends Data.TaggedError("ScriptsMainUnreadable")<{
 }> {}
 
 /** No file was given and the project has no configuration that names one. */
-class DeployFileNotGiven extends Data.TaggedError("DeployFileNotGiven") {}
+class DeployFileNotGiven extends Data.TaggedError("DeployFileNotGiven")<{
+  /** The file given to `--config`, from the working directory: the hint names it. */
+  readonly config: Option.Option<string>;
+}> {}
+
+/**
+ * The model's `ScriptIdNotRecordable`, with the configuration file as the
+ * person reads it and the file given to `--config`, which the remedy of
+ * creating the script by hand passes on. The same tag: it is that failure,
+ * worded by this command.
+ */
+class DeployIdNotRecordable extends Data.TaggedError("ScriptIdNotRecordable")<{
+  /** The configuration file, as a sentence names it: the project's `shown`. */
+  readonly path: ScriptIdNotRecordable["path"];
+  readonly reason: ScriptIdNotRecordable["reason"];
+  readonly config: Option.Option<string>;
+}> {}
+// The fields the two constructors take, `config` apart: a field the model gains, or one this class drops, fails here, whatever its name. (`keyof` of the classes would also hold `Error`'s own keys, `name`, `message`, `stack` and `cause`, and miss a field named like one of them.)
+true satisfies Same<
+  Exclude<
+    keyof ConstructorParameters<typeof DeployIdNotRecordable>[0],
+    "config"
+  >,
+  keyof ConstructorParameters<typeof ScriptIdNotRecordable>[0]
+>;
+
+/**
+ * The model's `ScriptCreatedNotRecorded`, with the configuration file as
+ * the person reads it and the file given to `--config`, which the remedy
+ * of another id written meanwhile passes on. The same tag: it is that
+ * failure, worded by this command.
+ */
+class DeployScriptNotRecorded extends Data.TaggedError(
+  "ScriptCreatedNotRecorded",
+)<{
+  readonly id: ScriptCreatedNotRecorded["id"];
+  readonly name: ScriptCreatedNotRecorded["name"];
+  /** The configuration file, as a sentence names it: the project's `shown`. */
+  readonly path: ScriptCreatedNotRecorded["path"];
+  readonly reason: ScriptCreatedNotRecorded["reason"];
+  readonly linkedZone: ScriptCreatedNotRecorded["linkedZone"];
+  readonly config: Option.Option<string>;
+}> {}
+// The fields the two constructors take, `config` apart: a field the model gains, or one this class drops, fails here, whatever its name. (`keyof` of the classes would also hold `Error`'s own keys, `name`, `message`, `stack` and `cause`, and miss a field named like one of them.)
+true satisfies Same<
+  Exclude<
+    keyof ConstructorParameters<typeof DeployScriptNotRecorded>[0],
+    "config"
+  >,
+  keyof ConstructorParameters<typeof ScriptCreatedNotRecorded>[0]
+>;
 
 /**
  * The project's configuration names a script to create, and `--force` was
@@ -714,7 +762,8 @@ const checkAssets = (given: {
     const output = yield* Output;
     const { zones, deployed } = given;
     const { project, assets } = zones.assets;
-    const { path } = project;
+    // The file as the sentences name it.
+    const path = project.shown;
 
     // The contexts' constructors have the last word on what the schema let through: what they refuse is an issue of the configuration, with the key's whole path.
     const issues: string[] = [];
@@ -863,7 +912,7 @@ const zoneRecordable = (project: ScriptsProjectFile, how: ZoneRecording) =>
   prepareZoneRecording(project.file, how).pipe(
     Effect.mapError(
       (refused) =>
-        new PullZoneNotRecordable({ ...refused, path: project.path }),
+        new PullZoneNotRecordable({ ...refused, path: project.shown }),
     ),
   );
 
@@ -918,7 +967,8 @@ const readAssets = (given: {
   Effect.gen(function* () {
     const output = yield* Output;
     const { checked, script } = given;
-    const { path } = checked.project;
+    // The file as the sentences name it.
+    const path = checked.project.shown;
     const marked = yield* held(
       markedScriptFrom(script.id),
       "a script's id is not one a marker can hold",
@@ -1341,7 +1391,8 @@ const carryOutAssets = (given: {
   Effect.gen(function* () {
     const output = yield* Output;
     const { checked, read, agreed } = given;
-    const { path } = checked.project;
+    // The file as the sentences name it.
+    const path = checked.project.shown;
     const name = read.zoneName;
     const zoneShown = printableKey(name);
 
@@ -1689,7 +1740,7 @@ const deploying = (
       known = Option.some(named.id);
     } else {
       if (Option.isNone(named.creation) || named.remember === "here") {
-        return yield* Effect.fail(noScript(named, "deploy"));
+        return yield* noScript(named, "deploy");
       }
       const project = named.remember.configuration;
       known = Option.none();
@@ -1699,7 +1750,7 @@ const deploying = (
       });
     }
     if (args.verbose && Option.isSome(configuration)) {
-      yield* output.debug(`Configuration: ${configuration.value.path}`);
+      yield* output.debug(`Configuration: ${configuration.value.shown}`);
     }
     const target = { file: fileTarget({ file: fileGiven, configuration }) };
 
@@ -1709,16 +1760,20 @@ const deploying = (
       readonly path: string;
       /** As the person would have typed it from where the command runs. */
       readonly file: string;
-      /** The configuration file that named it, when none was typed. */
+      /** The configuration file that named it, when none was typed, as the sentences name it. */
       readonly namedBy: Option.Option<string>;
     };
+    // The file `main` names, as a sentence names it for a run given its file: escaped where it holds a character that is not seen. The result keeps the true path. The configuration file's own is its `shown`.
+    const shown: (path: string) => string = Option.isSome(yield* boundConfig)
+      ? printablePath
+      : (path) => path;
     if (Option.isSome(configuration) && target.file.from === "main") {
       const project = configuration.value;
       const path = mainPath(project, target.file.main);
       source = {
         path,
         file: relative(project.from, path),
-        namedBy: Option.some(project.path),
+        namedBy: Option.some(project.shown),
       };
     } else if (target.file.from === "argument") {
       source = {
@@ -1727,10 +1782,11 @@ const deploying = (
         namedBy: Option.none(),
       };
     } else {
+      const config = yield* boundConfig;
       return yield* Effect.fail(
         Option.match(configuration, {
-          onNone: () => new DeployFileNotGiven(),
-          onSome: ({ path }) => new ScriptsMainMissing({ path }),
+          onNone: () => new DeployFileNotGiven({ config }),
+          onSome: (project) => new ScriptsMainMissing({ path: project.shown }),
         }),
       );
     }
@@ -1742,14 +1798,14 @@ const deploying = (
         return yield* Effect.fail(
           new ScriptsMainUnreadable({
             path: namedBy.value,
-            main: file,
+            main: shown(file),
             code: found.code,
           }),
         );
       }
       return yield* Effect.fail(
         new DeployFileMissing({
-          file,
+          file: Option.isSome(namedBy) ? shown(file) : file,
           looksLikeId:
             Option.isNone(namedBy) &&
             Option.isNone(idGiven) &&
@@ -1764,7 +1820,7 @@ const deploying = (
         return yield* Effect.fail(
           new ScriptsMainNotAFile({
             path: namedBy.value,
-            main: file,
+            main: shown(file),
             what: found.facts.isDirectory()
               ? "a directory"
               : "something that is not a file",
@@ -1783,7 +1839,7 @@ const deploying = (
           onSome: (configured) =>
             new ScriptsMainUnreadable({
               path: configured,
-              main: file,
+              main: shown(file),
               code: codeOf(cause),
             }),
         }),
@@ -1793,6 +1849,7 @@ const deploying = (
     const recordable = yield* Effect.transposeMapOption(creation, (wanted) =>
       Effect.gen(function* () {
         const { configuration } = wanted;
+        const config = yield* boundConfig;
         const prepared = yield* prepareRecording(configuration.file, {
           edit: recordId,
           idIn,
@@ -1800,9 +1857,10 @@ const deploying = (
           // Worded from its own fields: the path the person reads is put in it here.
           Effect.mapError(
             (refused) =>
-              new ScriptIdNotRecordable({
-                ...refused,
-                path: configuration.path,
+              new DeployIdNotRecordable({
+                path: configuration.shown,
+                reason: refused.reason,
+                config,
               }),
           ),
         );
@@ -1833,7 +1891,8 @@ const deploying = (
         checked = Option.some(
           yield* checkAssets({
             zones: zones.assets,
-            deployed: { path, file },
+            // The deployed file as a sentence names it, for a refusal that says the assets directory holds it.
+            deployed: { path, file: shown(file) },
             environment,
           }),
         );
@@ -1864,7 +1923,7 @@ const deploying = (
         new ScriptCreationNeedsForce({
           name,
           kind,
-          path: configuration.path,
+          path: configuration.shown,
         }),
       );
     }
@@ -1877,6 +1936,7 @@ const deploying = (
     if (Option.isSome(recordable)) {
       const { name, kind, configuration, prepared } = recordable.value;
       const progress = yield* Progress;
+      const config = yield* boundConfig;
       const creation = yield* createRecorded(
         prepared,
         { name, kind },
@@ -1894,13 +1954,13 @@ const deploying = (
               onNone: () => Effect.void,
               onSome: (why) =>
                 output.warn(
-                  `Script ${printableKey(name)} may have been created: ${why}. Run \`bunny scripts list\`: if a new script of that name is there, set scripts.id in ${configuration.path} to its id before deploying again.`,
+                  `Script ${printableKey(name)} may have been created: ${why}. Run \`bunny scripts list\`: if a new script of that name is there, set scripts.id in ${configuration.shown} to its id before deploying again.`,
                 ),
             }),
-          recorded: () => output.success(wroteIdLine(configuration.path)),
+          recorded: () => output.success(wroteIdLine(configuration.shown)),
           notRecorded: (failure) =>
             output.warn(
-              `The id of script ${printableKey(failure.name)} (${failure.id}) was not written to ${configuration.path}.`,
+              `The id of script ${printableKey(failure.name)} (${failure.id}) was not written to ${configuration.shown}.`,
             ),
         },
         Option.match(linkedRecordable, {
@@ -1908,10 +1968,10 @@ const deploying = (
           onSome: (zone) => ({
             prepared: zone,
             zoneRecorded: (written: RecordedZone) =>
-              output.success(wroteZoneLine(written.id, configuration.path)),
+              output.success(wroteZoneLine(written.id, configuration.shown)),
             // A preparation that failed is said in its own words, by its own reason: the file did not change, it never took the zone.
             zoneNotRecorded: (failure: PullZoneNotRecorded) =>
-              output.warn(zoneNotRecordedLine(failure, configuration.path)),
+              output.warn(zoneNotRecordedLine(failure, configuration.shown)),
           }),
         }),
       ).pipe(
@@ -1920,14 +1980,18 @@ const deploying = (
           switch (failure._tag) {
             case "ScriptCreatedNotRecorded":
               // The zone that would have followed the id is the use case's to say, and is in the failure already.
-              return new ScriptCreatedNotRecorded({
-                ...failure,
-                path: configuration.path,
+              return new DeployScriptNotRecorded({
+                id: failure.id,
+                name: failure.name,
+                path: configuration.shown,
+                reason: failure.reason,
+                linkedZone: failure.linkedZone,
+                config,
               });
             case "ScriptCreationUnread":
               return new DeployCreationUnread({
                 name: failure.name,
-                path: configuration.path,
+                path: configuration.shown,
               });
             default:
               return failure;
@@ -1944,7 +2008,7 @@ const deploying = (
           switch (left.kind) {
             case "left-alone":
               yield* output.warn(
-                linkedZoneNotAddedLine(left.zone, configuration.path),
+                linkedZoneNotAddedLine(left.zone, configuration.shown),
               );
               break;
             case "nothing":
@@ -1993,7 +2057,7 @@ const deploying = (
           switch (toSetUp.kind) {
             case "no-linked-zone": {
               yield* output.warn(
-                `The new script has no pull zone, so its assets were not deployed. Add a pull zone to scripts.pullZones in ${project.path} and deploy again.`,
+                `The new script has no pull zone, so its assets were not deployed. Add a pull zone to scripts.pullZones in ${project.shown} and deploy again.`,
               );
               const outcome: AssetsOutcome | Declined = { kind: "not-synced" };
               return outcome;
@@ -2025,7 +2089,7 @@ const deploying = (
               });
               const answer = yield* confirmAssets(
                 read.plan,
-                project.path,
+                project.shown,
                 args,
               );
               if (answer === "declined") {
@@ -2443,7 +2507,6 @@ const createdUnread = (
 
 /** How the failures of `deploy` read, beside the family's. */
 export const deployErrors = {
-  FlagGivenTwice: (failure: FlagGivenTwice) => flagGivenTwiceError(failure),
   ConfirmationNeedsForce: (failure: ConfirmationNeedsForce) => ({
     message: failure.message,
     hint: failure.hint,
@@ -2771,33 +2834,37 @@ export const deployErrors = {
     message: `Could not read ${failure.main} (${failure.code}).`,
     hint: `Named by scripts.main in ${failure.path}.`,
   }),
-  DeployFileNotGiven: {
+  DeployFileNotGiven: (failure: DeployFileNotGiven) => ({
     message: "No file to deploy.",
-    hint: "Pass the built file, or name it as scripts.main in bunny.jsonc.",
-  },
+    hint: `Pass the built file, or name it as scripts.main in ${shownConfig(failure.config, "bunny.jsonc")}.`,
+  }),
   ScriptCreationNeedsForce: (failure: ScriptCreationNeedsForce) => ({
     message: `${failure.path} names script ${printableKey(failure.name)}, which has no id: deploying would create a new ${failure.kind} script and a pull zone.`,
     hint: "Pass --force to create them, or set scripts.id to deploy to an existing script.",
   }),
   ScriptIdNotRecordable: (
-    failure: ScriptIdNotRecordable,
+    failure: DeployIdNotRecordable,
   ): ErrorPresentation => {
     const { reason } = failure;
+    // The one remedy of a run given its file that does not carry `--config`, on purpose: `create --config` would judge this same file and refuse it for the same reason, so the script is created unrecorded (`--no-link`) and its id set by hand in the file named.
+    const create = Option.isSome(failure.config)
+      ? `create the script with \`bunny scripts create --no-link\` and set scripts.id in ${failure.path} by hand.`
+      : "create the script with `bunny scripts create` and set scripts.id by hand.";
     switch (reason.kind) {
       case "unavailable":
         return {
           message: `${failure.path} cannot be written to (${reason.code}), and the id of the script to create has to be written there. Nothing was created.`,
-          hint: "Make the file writable, or create the script with `bunny scripts create` and set scripts.id by hand.",
+          hint: `Make the file writable, or ${create}`,
         };
       case "edit":
         return {
           message: `Could not work out where to add scripts.id in ${failure.path}, so nothing was created.`,
-          hint: 'Put the opening brace of "scripts" on a line with no comment that continues below it, or create the script with `bunny scripts create` and set scripts.id by hand.',
+          hint: `Put the opening brace of "scripts" on a line with no comment that continues below it, or ${create}`,
         };
     }
   },
   ScriptCreatedNotRecorded: (
-    failure: ScriptCreatedNotRecorded,
+    failure: DeployScriptNotRecorded,
   ): ErrorPresentation => {
     const made = `Created script ${printableKey(failure.name)} (${failure.id})`;
     // With a linked zone that was to follow the id, both are to be added by hand: the zone was not attempted, and a deploy with assets would create another beside it. Which zone that is, is the use case's word.
@@ -2831,7 +2898,10 @@ export const deployErrors = {
       case "has-id":
         return {
           message: `${made}, and ${failure.path} now names script ${reason.found}.`,
-          hint: `Two scripts may exist. Keep the id you want in ${failure.path}; \`bunny scripts delete\` removes the other script; look for its pull zone too.`,
+          // Under --config the command names the file, and a placeholder for the id: which script is kept is the person's to say.
+          hint: Option.isSome(failure.config)
+            ? `Two scripts may exist. Keep the id you want in ${failure.path}; \`bunny scripts delete <other id>${configSuffix(failure.config)}\` removes the other script; look for its pull zone too.`
+            : `Two scripts may exist. Keep the id you want in ${failure.path}; \`bunny scripts delete\` removes the other script; look for its pull zone too.`,
         };
       // A preparation that had failed and was kept. `deploy` never has one: it creates only with a file found fit (`createRecorded` takes the recordable itself). The arm is here because the reason is the use case's, and is said as the write that was not made.
       case "not-recordable":
@@ -2919,24 +2989,27 @@ export const scriptsDeployCommand = scripts.flow<DeployArgs>()({
   ],
 
   builder: (yargs) =>
-    yargs
-      .positional(ARG_FILE, {
-        type: "string",
-        describe: ARG_FILE_DESCRIPTION,
-      })
-      .positional(ARG_ID, {
-        type: "number",
-        describe: ARG_ID_DESCRIPTION,
-      })
-      .option(ARG_SKIP_PUBLISH, {
-        type: "boolean",
-        describe: ARG_SKIP_PUBLISH_DESCRIPTION,
-      })
-      .option(ARG_FORCE, {
-        alias: ARG_FORCE_ALIAS,
-        type: "boolean",
-        describe: ARG_FORCE_DESCRIPTION,
-      }),
+    configOption(
+      yargs
+        .positional(ARG_FILE, {
+          type: "string",
+          describe: ARG_FILE_DESCRIPTION,
+        })
+        .positional(ARG_ID, {
+          type: "number",
+          describe: ARG_ID_DESCRIPTION,
+        })
+        .option(ARG_SKIP_PUBLISH, {
+          type: "boolean",
+          describe: ARG_SKIP_PUBLISH_DESCRIPTION,
+        })
+        .option(ARG_FORCE, {
+          alias: ARG_FORCE_ALIAS,
+          type: "boolean",
+          describe: ARG_FORCE_DESCRIPTION,
+        }),
+      "use",
+    ),
 
   run: runDeploy,
 

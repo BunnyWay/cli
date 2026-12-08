@@ -1,5 +1,4 @@
 import {
-  PROJECT_CONFIG_FILE,
   ProjectConfig,
   type ProjectConfigFile,
   ProjectDirectory,
@@ -25,6 +24,7 @@ import {
   existingRecord,
   keptFate,
 } from "../domain/recording.ts";
+import { linksCounted } from "./project-link.ts";
 import { linkPathBeside, removeLinkBeside } from "./project-script.ts";
 import type {
   CreatedHere,
@@ -37,38 +37,43 @@ import { said } from "./record-created-script.ts";
 import { fileHere, writeRefusal } from "./record-here.ts";
 
 /**
- * `link` and the picker's offer record an existing script in the working
- * directory's `bunny.jsonc`: the file is judged before anything is sent
+ * `link` and the picker's offer record an existing script in the run's
+ * file (the working directory's `bunny.jsonc`, unless the run was given a
+ * file): the file is judged before anything is sent
  * (`prepareExistingRecord`), and written once the script is read
  * (`recordExistingHere`). "Link" here means `.bunny/script.json` alone:
- * whatever is there is removed once the file is written.
+ * whatever is there is removed once the file is written, unless links do
+ * not count for the run, when it is neither read nor removed.
  */
 
 const made = Symbol("ExistingRecordable");
 
 /**
- * The working directory found fit to take the record of a script that
- * exists: an existing `bunny.jsonc` that takes a section or the missing
- * keys of one, one whose section names that script already, or a directory
- * a new file can be made in. Only `prepareExistingRecord` makes one, and
- * `recordExistingHere` writes only with one in hand.
+ * The run's file found fit to take the record of a script that exists: an
+ * existing file that takes a section or the missing keys of one, one whose
+ * section names that script already, or a run's file that can be made.
+ * Only `prepareExistingRecord` makes one, and `recordExistingHere` writes
+ * only with one in hand.
  */
 export class ExistingRecordable {
   readonly #made = made;
-  /** Where the record goes: the file as the service handed it out, or a file to make in the working directory (absolute, as it was read once). */
+  /** Where the record goes: the file as the service handed it out, or the run's file to make (its absolute path, as it was read once). */
   readonly target:
     | {
         readonly kind: "file";
         readonly row: "add-section" | "fill-section" | "already";
         readonly file: ProjectConfigFile;
       }
-    | { readonly kind: "new"; readonly directory: string };
+    | {
+        readonly kind: "new";
+        readonly at: { readonly kind: "here"; readonly path: string };
+      };
   /** Which of the two keys beside the id are to be written. */
   readonly keys: ExistingPlan<ProjectConfigFile>["keys"];
   /** The name and the type the section had when it was read: a key it had is left as it is, with this value. */
   readonly kept: ExistingPlan<ProjectConfigFile>["kept"];
   readonly how: CreationRecordHow;
-  /** Whether anything was at `.bunny/script.json` here when the directory was judged. Only then is a removal tried after the write. */
+  /** Whether anything was at `.bunny/script.json` here when the directory was judged, links counting. Only then is a removal tried after the write. */
   readonly linkHere: boolean;
   /** The id the directory was judged with, when one was given: the script recorded must be that one. */
   readonly given: Option.Option<ScriptId>;
@@ -78,7 +83,7 @@ export class ExistingRecordable {
     token: typeof made,
     plan: ExistingPlan<ProjectConfigFile>,
     how: CreationRecordHow,
-    directory: string,
+    path: string,
     linkHere: boolean,
     given: Option.Option<ScriptId>,
   ) {
@@ -90,7 +95,7 @@ export class ExistingRecordable {
     const { target } = plan;
     this.target = Object.freeze(
       target.row === "new-file"
-        ? { kind: "new", directory }
+        ? { kind: "new", at: { kind: "here" as const, path } }
         : { kind: "file", row: target.row, file: target.file },
     );
     this.keys = Object.freeze({ ...plan.keys });
@@ -107,7 +112,7 @@ export class ExistingRecordable {
   }
 }
 
-/** The working directory found fit, with the directory (absolute, as it was read once) and the nearest `bunny.jsonc` above, looked for by name only when none is here. */
+/** The run's file found fit, with the working directory (absolute, as it was read once) and the nearest `bunny.jsonc` above, looked for by name only when none is here and the run was not given its file. */
 export interface ExistingRecordPrepared {
   readonly recordable: ExistingRecordable;
   readonly directory: string;
@@ -127,12 +132,14 @@ export interface ExistingNotPrepared<Why> {
  * link, something that is not a file and a file over the bound are all
  * there; nothing is, and neither is anything under a `.bunny` that is a
  * symbolic link, which is never read or removed. A name that is not one
- * file name cannot happen for the link file's own: a defect.
+ * file name cannot happen for the link file's own: a defect. False, with
+ * nothing read, when links do not count for the run.
  */
 const linkSeenHere = (
   directory: string,
-): Effect.Effect<boolean, never, ProjectDirectory> =>
+): Effect.Effect<boolean, never, ProjectConfig | ProjectDirectory> =>
   Effect.gen(function* () {
+    if (!(yield* linksCounted)) return false;
     const state = yield* ProjectDirectory;
     const read = yield* Effect.either(
       state.readPlain(directory, SCRIPT_LINK_FILE),
@@ -161,21 +168,24 @@ const linkSeenHere = (
 
 /**
  * Find out, before anything is sent, whether and how an existing script is
- * recorded in the working directory's `bunny.jsonc`, and whether the
- * directory can take that write: gathered and judged in one call.
+ * recorded in the run's file, and whether it can take that write: gathered
+ * and judged in one call.
  *
- * - **The file** is the working directory's own, read once through a link,
+ * - **The file** is the run's file (`fileHere`), read once through a link,
  *   as every command reads it, and judged by `how`; the rule is
  *   `existingRecord`, asked with the id `given`.
- * - **The file above** is looked for only when nothing here has the name,
- *   by name alone (`readAbove`): nothing of it is read, so a file nobody may
- *   read, a directory and a link leading nowhere are found all the same.
+ * - **The file above** is looked for only when nothing has the name and the
+ *   run was not given its file, by name alone (`readAbove`): nothing of it
+ *   is read, so a file nobody may read, a directory and a link leading
+ *   nowhere are found all the same.
  * - **What is at `.bunny/script.json` here** is noted, never read for what
- *   it names: whatever is there is removed once the file is written.
+ *   it names, and only when links count: whatever is there is removed once
+ *   the file is written.
  * - **The write** is tried as `prepareCreationRecord` tries it: a file is
  *   asked writable and the keys tried on its text with stand-in values; no
- *   file, the directory is asked whether one can be made. A section that
- *   names the script already asks nothing of the file.
+ *   file, the run's file is asked whether it can be made
+ *   (`creatableHere`). A section that names the script already asks
+ *   nothing of the file.
  *
  * It never fails: the answer is the recordable or the refusal, each with
  * the directory and the file above.
@@ -190,9 +200,9 @@ export const prepareExistingRecord = <Why>(
 > =>
   Effect.gen(function* () {
     const config = yield* ProjectConfig;
-    const { directory, file } = yield* fileHere(how);
+    const { from: directory, run, file } = yield* fileHere(how);
     const above =
-      file.kind === "absent"
+      file.kind === "absent" && !run.given
         ? yield* config.readAbove(directory)
         : Option.none<string>();
     const refused = (
@@ -205,7 +215,7 @@ export const prepareExistingRecord = <Why>(
     const { target } = plan;
     if (target.row !== "already") {
       const cannot = yield* writeRefusal(
-        directory,
+        { kind: "here", path: run.path },
         target,
         { ...plan.keys, zone: false },
         how,
@@ -218,7 +228,7 @@ export const prepareExistingRecord = <Why>(
         made,
         plan,
         how,
-        directory,
+        run.path,
         linkHere,
         given,
       ),
@@ -302,10 +312,10 @@ export interface RecordedExistingSaid {
 }
 
 /**
- * Record a script that exists in the working directory's `bunny.jsonc`,
- * as `prepareExistingRecord` found it fit: one write, the removal of what
- * was at `.bunny/script.json` here, and every line, as one region an
- * interrupt does not cut. No request is made in it.
+ * Record a script that exists in the run's file, as
+ * `prepareExistingRecord` found it fit: one write, the removal of what was
+ * at `.bunny/script.json` here, and every line, as one region an interrupt
+ * does not cut. No request is made in it.
  *
  * - **It dies** on what `prepareExistingRecord` did not make, before
  *   anything is written.
@@ -313,7 +323,7 @@ export interface RecordedExistingSaid {
  *   nothing is written or removed, and nothing is said.
  * - **The script recorded is the one judged**: when an id was given and
  *   bunny.net answered another, nothing is written (`answered-another`).
- * - **One write**, `createIn` or `rewrite`, under `creationRecordChange`:
+ * - **One write**, `createHere` or `rewrite`, under `creationRecordChange`:
  *   a file that names another script by now is not overwritten, one that
  *   names this one is `already`, and a file is never made over one that
  *   appeared. A section that named the script when it was judged is not
@@ -322,7 +332,9 @@ export interface RecordedExistingSaid {
  *   when `configuredNameFrom` takes it, each only where the section has no
  *   such key.
  * - **What was at `.bunny/script.json` here** is removed once the file is
- *   written or found naming the script, by `removeLinkBeside`, unread.
+ *   written or found naming the script, by `removeLinkBeside`, unread;
+ *   when links do not count, nothing was seen there and nothing is
+ *   removed.
  *
  * It never fails: every outcome is in the answer; each but `dns-script`
  * is said through `says`, once.
@@ -344,8 +356,7 @@ export const recordExistingHere = (
   const kind: CreatableKind = scriptKind;
   const { target, keys, kept, how, given } = recordable;
   const row = target.kind === "new" ? "new-file" : target.row;
-  const plannedPath =
-    target.kind === "new" ? PROJECT_CONFIG_FILE : target.file.path;
+  const plannedPath = target.kind === "new" ? target.at.path : target.file.path;
   const notWritten = (
     reason: ExistingNotWrittenReason,
     path: string,
@@ -398,11 +409,9 @@ export const recordExistingHere = (
         const text = creationFileText(written, how);
         // The edit gave a text for the stand-in and gives none now: no file is made of nothing.
         if (Option.isNone(text)) {
-          return yield* notWritten({ kind: "changed" }, PROJECT_CONFIG_FILE);
+          return yield* notWritten({ kind: "changed" }, target.at.path);
         }
-        const made = yield* Effect.either(
-          config.createIn(target.directory, text.value),
-        );
+        const made = yield* Effect.either(config.createHere(text.value));
         if (Either.isLeft(made)) {
           const { code, path } = made.left;
           return yield* notWritten(

@@ -3,7 +3,7 @@
 "@bunny.net/config": minor
 ---
 
-feat(scripts): the `bunny scripts` commands read a `scripts` section of `bunny.jsonc`, `create` records its script there and no longer in `.bunny/script.json`, `link` and the picker's offer record there too, `deploy --force` creates the script the section names, and `deploy` serves a directory of static assets beside the script.
+feat(scripts): the `bunny scripts` commands read a `scripts` section of `bunny.jsonc`, `create` records its script there and no longer in `.bunny/script.json`, `link` and the picker's offer record there too, `deploy --force` creates the script the section names, `deploy` serves a directory of static assets beside the script, and `--config` names the file in place of the nearest one.
 
 ```jsonc
 {
@@ -109,6 +109,13 @@ What changes for a project **with** a `scripts` section:
 - A `bunny.jsonc` that is a symbolic link is written through, out of the project included; a dangling one is refused, and nothing is made where it leads.
 - A `.bunny/script.json` in the working directory is removed once `bunny.jsonc` is written; one in a directory above is left. Nothing under a `.bunny` that is a symbolic link is read or removed, where a link out of the project was refused. The new file has the default mode; the link file was readable by its owner only.
 - The picker's offer, outside a configured project, writes `bunny.jsonc` the same way and asks `Create bunny.jsonc with scripts.id <id> ("<name>")?` or `Write scripts.id <id> ("<name>") to bunny.jsonc?`. Where `link` would refuse, it asks nothing and says why, and the command still exits 0. In a directory with no `bunny.jsonc` below one that has no `scripts` section, it is not made without `--link`. Where it makes `bunny.jsonc`, `bunny apps` and `bunny sites` commands no longer read a `bunny.jsonc` above, as for `link`.
+- `--config <path>` (`-c`) names the project's configuration file instead of the nearest `bunny.jsonc`, on every command that reads or writes it (`create`, `delete`, `deploy`, `link`, `show`, `stats`, and the `env`, `deployments` and `domains` commands).
+  - The file may have any name; its path is relative to the working directory. No other `bunny.jsonc` is read, in the working directory or above it.
+  - No `.bunny/script.json` is read, merged or removed, except that `delete` removes the one beside the file when it names the deleted script.
+  - A missing file stops every command that reads it, also with an id typed: `<path> does not exist.` `create` and `link` make it when its directory exists.
+  - Keys that are paths stay relative to the file. `env pull` writes `.bunny/.env` beside it. `create --domain` does not remember the DNS zone.
+  - A file not named `bunny.jsonc` configures `bunny scripts` only, and only with `--config`.
+  - Messages name the file by its path from the working directory, escaped where it holds a character that is not seen, and remedies include `--config`, quoted for a POSIX shell when needed. Nothing changes without the flag.
 
 What changes for **every** project:
 

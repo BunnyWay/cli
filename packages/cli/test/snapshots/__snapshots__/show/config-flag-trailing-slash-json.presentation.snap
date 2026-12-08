@@ -1,0 +1,8 @@
+scenario: show/config-flag-trailing-slash-json
+
+--- stdout
+{"error":"--config apps/api/ ends in a separator, so it cannot name a file.","hint":"Pass the path of a file, such as apps/api/bunny.jsonc."}
+
+--- stderr
+
+--- end

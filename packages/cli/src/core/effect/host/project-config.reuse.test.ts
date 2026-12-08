@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { ProjectConfig } from "@bunny.net/effect-kit";
 import { runEffect } from "@bunny.net/effect-kit/testing";
 import { Effect, Option } from "effect";
-import { hostLayer } from "@/core/effect/layer.ts";
+import { edgeLayer, hostLayer } from "@/core/effect/layer.ts";
 
 // `ProjectConfig` knows no section of the file. A reader that has never heard of scripts takes it from the edge's own layer and reads another section: the service is the kit's, not a family's.
 const previous = process.cwd();
@@ -46,4 +46,35 @@ test("a second reader, of another section, uses the service as the edge provides
   expect(await runEffect(siteName.pipe(Effect.provide(hostLayer)))).toEqual(
     Option.some("docs"),
   );
+});
+
+test("a reader of another section, through edgeLayer with projectConfig, reads a file of another name below a bunny.jsonc; the unbound control reads the bunny.jsonc", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "bunny-reuse-")));
+  made.push(root);
+  mkdirSync(join(root, "web"));
+  writeFileSync(join(root, "bunny.jsonc"), '{ "sites": { "name": "docs" } }');
+  writeFileSync(
+    join(root, "web", "sites.jsonc"),
+    '{ "sites": { "name": "staging" } }',
+  );
+  process.chdir(join(root, "web"));
+  const args = {
+    profile: "default",
+    verbose: false,
+    output: "text" as const,
+  };
+  expect(
+    await runEffect(
+      siteName.pipe(
+        Effect.provide(
+          edgeLayer(args, {
+            projectConfig: Option.some(join(root, "web", "sites.jsonc")),
+          }),
+        ),
+      ),
+    ),
+  ).toEqual(Option.some("staging"));
+  expect(
+    await runEffect(siteName.pipe(Effect.provide(edgeLayer(args)))),
+  ).toEqual(Option.some("docs"));
 });

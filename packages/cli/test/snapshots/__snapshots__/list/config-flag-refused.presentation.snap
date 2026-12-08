@@ -1,0 +1,9 @@
+scenario: list/config-flag-refused
+
+--- stdout
+
+--- stderr
+✖ Unknown argument: c
+Run `bunny scripts list --help` for usage.
+
+--- end

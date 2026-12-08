@@ -1,0 +1,24 @@
+scenario: create/config-flag-directory
+harness: spawned
+argv: scripts create my-script -c apps/api --type standalone
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set: (none)
+credentials seen by the API: (none)
+network refused: (none)
+processes started: (none)
+files:
+  apps/api/.keep 644
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1003,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 

@@ -4,6 +4,7 @@ import {
   ProjectConfig,
   type ProjectConfigService,
   ProjectDirectory,
+  type ProjectDirectoryService,
   ProjectFileUnavailable,
 } from "@bunny.net/effect-kit";
 import {
@@ -119,6 +120,8 @@ interface World {
   readonly uncreatable?: string;
   /** Changes the file service, as a test needs it. */
   readonly config?: (held: ProjectConfigService) => ProjectConfigService;
+  /** The file the run was given, absolute: the service is bound to it. */
+  readonly bound?: string;
 }
 
 const world = (given: World = {}) => {
@@ -131,6 +134,7 @@ const world = (given: World = {}) => {
   const held = memoryProjectConfig(configs, {
     cwd: ROOT,
     uncreatable: () => host.uncreatable,
+    ...(given.bound === undefined ? {} : { config: given.bound }),
   });
   // What was asked of the file's service, in order.
   const done: string[] = [];
@@ -149,6 +153,8 @@ const world = (given: World = {}) => {
     read: noting("read", held.read),
     readAbove: noting("readAbove", held.readAbove),
     writable: noting("writable", held.writable),
+    creatableHere: noting("creatableHere", held.creatableHere),
+    createHere: noting("createHere", held.createHere),
     creatableIn: noting("creatableIn", held.creatableIn),
     createIn: noting("createIn", held.createIn),
     rewrite: (file, change) =>
@@ -334,7 +340,7 @@ describe("prepareExistingRecord", () => {
           const fit = world({ above });
           const answer = yield* fit.prepared();
           expect(answer.above).toEqual(Option.some(ABOVE));
-          expect(fit.done).toEqual(["readAbove", "creatableIn"]);
+          expect(fit.done).toEqual(["readAbove", "creatableHere"]);
           const refused = world({ above, uncreatable: "EACCES" });
           expect(refusedOf(yield* refused.prepare()).above).toEqual(
             Option.some(ABOVE),
@@ -424,7 +430,7 @@ const notWrittenOf = (outcome: RecordedExisting) => {
 
 describe("recordExistingHere", () => {
   effectTest(
-    "new file: createIn holds the id, the name and the type, byte for byte",
+    "new file: createHere holds the id, the name and the type, byte for byte",
     () =>
       Effect.gen(function* () {
         const w = world();
@@ -625,7 +631,7 @@ describe("recordExistingHere", () => {
   );
 
   effectTest(
-    "the edit gives no text for a new file's real values: not-written changed at the bare name",
+    "the edit gives no text for a new file's real values: not-written changed at the run's file's path",
     () =>
       Effect.gen(function* () {
         // The stand-in's id is 1: a text for it, none for the real one.
@@ -640,11 +646,11 @@ describe("recordExistingHere", () => {
         const outcome = yield* w.record((yield* w.prepared()).recordable);
         expect(outcome).toEqual({
           kind: "not-written",
-          path: "bunny.jsonc",
+          path: PATH,
           reason: { kind: "changed" },
           row: "new-file",
         });
-        expect(w.done).not.toContain("createIn");
+        expect(w.done).not.toContain("createHere");
       }),
   );
 
@@ -723,7 +729,7 @@ describe("recordExistingHere", () => {
           expect(w.text()).toBe(before);
           expect(w.files.read(LINK)?.content).toBe('{"id":7}');
           expect(w.done).not.toContain("rewrite");
-          expect(w.done).not.toContain("createIn");
+          expect(w.done).not.toContain("createHere");
         }
       }),
   );
@@ -818,7 +824,7 @@ describe("recordExistingHere", () => {
         expect(anotherExit).toEqual(
           Exit.succeed({
             kind: "not-written",
-            path: "bunny.jsonc",
+            path: PATH,
             reason: { kind: "answered-another", answered: ScriptId.make(1002) },
             row: "new-file",
           }),
@@ -837,7 +843,7 @@ describe("recordExistingHere under an interrupt", () => {
   /** A file service whose `method` signals `started`, then waits for `release` before it goes on: with `fails`, it then fails with that code instead of delegating. */
   const held =
     (
-      method: "rewrite" | "createIn",
+      method: "rewrite" | "createHere",
       started: Deferred.Deferred<void>,
       release: Deferred.Deferred<void>,
       fails?: string,
@@ -868,18 +874,16 @@ describe("recordExistingHere under an interrupt", () => {
           }
         : {
             ...config,
-            createIn: (directory, text) =>
+            createHere: (text) =>
               Effect.zipRight(
                 wait,
-                fails === undefined
-                  ? config.createIn(directory, text)
-                  : failing(directory),
+                fails === undefined ? config.createHere(text) : failing(PATH),
               ),
           };
     };
 
   const interrupted = (
-    method: "rewrite" | "createIn",
+    method: "rewrite" | "createHere",
     here: MemoryConfigFile | undefined,
     fails?: string,
   ) =>
@@ -917,9 +921,9 @@ describe("recordExistingHere under an interrupt", () => {
       }),
   );
 
-  effectTest("the same with createIn", () =>
+  effectTest("the same with createHere", () =>
     Effect.gen(function* () {
-      const { w, exit } = yield* interrupted("createIn", undefined);
+      const { w, exit } = yield* interrupted("createHere", undefined);
       expect(w.text()).toBe(
         "new\n[scripts]\nid=1001\nname=alpha-standalone\ntype=standalone",
       );
@@ -980,6 +984,142 @@ describe("recordExistingHere under an interrupt", () => {
         expect(Exit.isInterrupted(yield* Fiber.join(interrupting))).toBe(true);
         expect(w.text()).toBe("app=shop");
         expect(w.files.read(LINK)?.content).toBe('{"id":7}');
+      }),
+  );
+});
+
+describe("bound: the run was given its configuration file", () => {
+  /** The named file: another name than `bunny.jsonc`, in the working directory. */
+  const NAMED = `${ROOT}/scripts.jsonc`;
+  const dies =
+    (name: string) =>
+    (..._given: ReadonlyArray<unknown>): Effect.Effect<never> =>
+      Effect.dieMessage(`ProjectDirectory.${name} was called`);
+  const dying: ProjectDirectoryService = {
+    locate: dies("locate"),
+    pathOf: () => {
+      throw new Error("ProjectDirectory.pathOf was called");
+    },
+    read: dies("read"),
+    write: dies("write"),
+    readPlain: dies("readPlain"),
+    remove: dies("remove"),
+  };
+
+  effectTest(
+    "bound: the named file, of another name, is judged and written; the working directory's bunny.jsonc untouched",
+    () =>
+      Effect.gen(function* () {
+        const w = world({ here: { text: "app=shop" }, bound: NAMED });
+        w.configs.set(NAMED, { text: "app=named" });
+        const prepared = yield* w.prepared();
+        expect(prepared.recordable.target).toMatchObject({
+          kind: "file",
+          row: "add-section",
+          file: { path: NAMED },
+        });
+        const outcome = writtenOf(yield* w.record(prepared.recordable));
+        expect(outcome).toMatchObject({ path: NAMED, wrote: "section" });
+        expect(w.configs.get(NAMED)?.text).toBe(
+          "app=named\n[scripts]\nid=1001\nname=alpha-standalone\ntype=standalone",
+        );
+        expect(w.text()).toBe("app=shop");
+      }),
+  );
+
+  effectTest(
+    "bound to a missing file: new-file made by createHere at its name",
+    () =>
+      Effect.gen(function* () {
+        const w = world({ here: { text: "app=shop" }, bound: NAMED });
+        const prepared = yield* w.prepared();
+        expect(prepared.recordable.target).toEqual({
+          kind: "new",
+          at: { kind: "here", path: NAMED },
+        });
+        const outcome = writtenOf(yield* w.record(prepared.recordable));
+        expect(outcome).toMatchObject({ path: NAMED, wrote: "file" });
+        expect(w.done).toEqual(["creatableHere", "createHere"]);
+        expect(w.configs.get(NAMED)?.text).toBe(
+          "new\n[scripts]\nid=1001\nname=alpha-standalone\ntype=standalone",
+        );
+        expect(w.text()).toBe("app=shop");
+      }),
+  );
+
+  effectTest("bound: no readAbove", () =>
+    Effect.gen(function* () {
+      const w = world({ above: { text: "above" }, bound: NAMED });
+      const prepared = yield* w.prepared();
+      expect(prepared.above).toEqual(Option.none());
+      expect(w.done).not.toContain("readAbove");
+      expect(w.done).not.toContain("read");
+    }),
+  );
+
+  effectTest(
+    "bound: linkSeenHere reads nothing (a ProjectDirectory that dies), and both links are left",
+    () =>
+      Effect.gen(function* () {
+        const w = world({ link: '{"id":7}', bound: NAMED });
+        w.files.write(`${ROOT}/elsewhere/.bunny/script.json`, '{"id":9}');
+        const prepared = yield* prepareExistingRecord(
+          Option.some(ALPHA.id),
+          HOW,
+        ).pipe(
+          Effect.provideService(ProjectDirectory, dying),
+          Effect.provide(w.layer),
+          Effect.map(Either.getOrThrow),
+        );
+        expect(prepared.recordable.linkHere).toBe(false);
+        const outcome = yield* recordExistingHere(
+          prepared.recordable,
+          ALPHA,
+          w.says,
+        ).pipe(
+          Effect.provideService(ProjectDirectory, dying),
+          Effect.provide(w.layer),
+        );
+        expect(writtenOf(outcome).link).toEqual({ kind: "none-seen" });
+        expect(w.files.read(LINK)?.content).toBe('{"id":7}');
+        expect(
+          w.files.read(`${ROOT}/elsewhere/.bunny/script.json`)?.content,
+        ).toBe('{"id":9}');
+      }),
+  );
+
+  effectTest(
+    "bound: a new file the edit refuses is named by the run's file's path",
+    () =>
+      Effect.gen(function* () {
+        const refusing = world({
+          bound: NAMED,
+          how: { edit: () => Option.none() },
+        });
+        expect(refusedOf(yield* refusing.prepare()).refused).toEqual({
+          kind: "cannot-take",
+          path: NAMED,
+          why: { kind: "edit" },
+        });
+        // The stand-in's id is 1: a text for it, none for the real one.
+        const late = world({
+          bound: NAMED,
+          how: {
+            edit: (text, written) =>
+              written.id === ScriptId.make(1)
+                ? edit(text, written)
+                : Option.none(),
+          },
+        });
+        expect(yield* late.record((yield* late.prepared()).recordable)).toEqual(
+          {
+            kind: "not-written",
+            path: NAMED,
+            reason: { kind: "changed" },
+            row: "new-file",
+          },
+        );
+        expect(late.configs.has(NAMED)).toBe(false);
       }),
   );
 });

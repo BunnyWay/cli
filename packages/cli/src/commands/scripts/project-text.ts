@@ -14,6 +14,7 @@ import {
   withCreatedScript,
   withoutTemplateRecords,
 } from "@bunny.net/config";
+import { PROJECT_CONFIG_FILE } from "@bunny.net/effect-kit";
 import {
   type CreationRecordHow,
   type LinkRefusal,
@@ -80,10 +81,11 @@ export const CREATION_RECORD: CreationRecordHow = {
   },
 };
 
-/** A project's `bunny.jsonc` as the rule takes it, from its text as it was read: the working directory's for `create`, a new project's for `init`. `path` is the file as the person reads it. */
+/** A project's `bunny.jsonc` as the rule takes it, from its text as it was read: the run's file for `create` and `link`, a new project's for `init`. `path` is the file as the person reads it; `file` is how the sentence of a refused `main` names it (`bunny.jsonc`, unless the run was given a file). */
 export const textHere = (
   text: string,
   path: string,
+  file: string = PROJECT_CONFIG_FILE,
 ): TextJudged<ConfigUnusable> => {
   const root = scriptsRootOf(text);
   switch (root.kind) {
@@ -95,7 +97,7 @@ export const textHere = (
         why: {
           kind: "invalid",
           // The decoder reads the root as this reader does, so the failure is its own. The issue is worded here where the two differ: a `version` nested too deep to walk, in a file with no section, which the decoder does not judge.
-          failure: Either.match(scriptsSectionIn(text, path), {
+          failure: Either.match(scriptsSectionIn(text, path, file), {
             onLeft: (failure) => failure,
             onRight: () =>
               new ScriptsConfigInvalid({
@@ -107,7 +109,7 @@ export const textHere = (
         },
       };
     case "object": {
-      const section = scriptsSectionIn(text, path);
+      const section = scriptsSectionIn(text, path, file);
       if (Either.isLeft(section)) {
         return {
           kind: "section-invalid",

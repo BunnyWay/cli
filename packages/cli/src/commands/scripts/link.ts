@@ -10,6 +10,7 @@ import { requireLogin } from "@/core/effect/credential.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
 import type { GlobalArgs } from "@/core/types.ts";
+import { boundConfig } from "./config-flag.ts";
 import { InvalidScriptId, scripts } from "./family.ts";
 import {
   DnsScriptNotLinked,
@@ -18,6 +19,7 @@ import {
   linkErrors,
   linkedSays,
 } from "./link-record.ts";
+import { type ConfigArgs, configOption } from "./selector-flags.ts";
 
 const COMMAND = "link";
 const DESCRIPTION =
@@ -26,7 +28,7 @@ const DESCRIPTION =
 const ARG_ID = "id";
 const ARG_ID_DESCRIPTION = "Edge Script ID (skips interactive prompt)";
 
-export interface LinkArgs {
+export interface LinkArgs extends ConfigArgs {
   [ARG_ID]?: number;
 }
 
@@ -42,10 +44,12 @@ class NoScriptsToLink extends Data.TaggedError("NoScriptsToLink") {}
  *
  * In order:
  *
- * 1. The working directory's `bunny.jsonc` and `.bunny/script.json` are
- *    judged (`judgedHere`), with the file above found by name only when
- *    none is here: a refusal fails the command with `LinkRefused`, before
- *    the login is looked at and before anything is sent.
+ * 1. The run's file (the working directory's `bunny.jsonc`, or the file
+ *    given to `--config`) and `.bunny/script.json` are judged
+ *    (`judgedHere`), with the file above found by name only when none is
+ *    here and no file was given: a refusal fails the command with
+ *    `LinkRefused`, before the login is looked at and before anything is
+ *    sent. Given a file, no `.bunny/script.json` is read or removed.
  * 2. The login.
  * 3. The script: with `--id`, an id no script can have is refused, then it
  *    is fetched; without, the id is required under JSON, else the listing
@@ -62,6 +66,7 @@ export const runLink = (args: LinkArgs & Pick<GlobalArgs, "output">) =>
     // The id the directory is judged with, when it is one a script can have: `--id 0` is none here, and is refused after the login, as before.
     const typed = given === undefined ? Option.none() : scriptIdFrom(given);
     const prepared = yield* judgedHere(typed);
+    const config = yield* boundConfig;
     yield* requireLogin;
     const repository = yield* ScriptRepository;
     const output = yield* Output;
@@ -105,16 +110,20 @@ export const runLink = (args: LinkArgs & Pick<GlobalArgs, "output">) =>
         above: prepared.above,
         asked: typed,
         caller: "link",
+        config,
       }),
     );
     switch (recorded.kind) {
       case "dns-script":
-        return yield* Effect.fail(new DnsScriptNotLinked({ id: recorded.id }));
+        return yield* Effect.fail(
+          new DnsScriptNotLinked({ id: recorded.id, config }),
+        );
       case "not-written":
         // The script asked for: bunny.net may have answered another.
         return yield* Effect.fail(
           new LinkNotRecorded({
             id: Option.getOrElse(typed, () => script.id),
+            config,
           }),
         );
       case "written":
@@ -128,7 +137,9 @@ export const runLink = (args: LinkArgs & Pick<GlobalArgs, "output">) =>
  * `scripts.id` into the working directory's `bunny.jsonc`, with `name` and
  * `type` where the section has none. The file is made when there is none,
  * and gains a section when it has none; a file above is never written. No
- * `.bunny/script.json` is written, and one here is removed.
+ * `.bunny/script.json` is written, and one here is removed. With
+ * `--config <path>` it writes that file, of any name, making it when its
+ * directory exists, and reads and removes no `.bunny/script.json`.
  *
  * When `--id` is provided the script is fetched and recorded; otherwise an
  * interactive prompt lists the account's scripts. Under `--output json`
@@ -160,10 +171,13 @@ export const scriptsLinkCommand = scripts.flow<LinkArgs>()({
   ],
 
   builder: (yargs) =>
-    yargs.option(ARG_ID, {
-      type: "number",
-      describe: ARG_ID_DESCRIPTION,
-    }),
+    configOption(
+      yargs.option(ARG_ID, {
+        type: "number",
+        describe: ARG_ID_DESCRIPTION,
+      }),
+      "record",
+    ),
 
   run: runLink,
 

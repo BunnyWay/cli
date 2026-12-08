@@ -17,11 +17,14 @@ const inMemory: Effect.Effect<ProjectConfigSubject> = Effect.sync(() => {
   const files = new Map<string, MemoryConfigFile>();
   const nested = "/work/project/packages/app";
   let uncreatable: string | undefined;
+  const uncreatableIn = new Map<string, string>();
+  const host = {
+    cwd: nested,
+    uncreatable: (directory: string) =>
+      uncreatableIn.get(directory) ?? uncreatable,
+  };
   return {
-    config: memoryProjectConfig(files, {
-      cwd: nested,
-      uncreatable: () => uncreatable,
-    }),
+    config: memoryProjectConfig(files, host),
     root: "/work/project",
     nested,
     join: posix.join,
@@ -63,6 +66,21 @@ const inMemory: Effect.Effect<ProjectConfigSubject> = Effect.sync(() => {
       }),
     plantLink: (path, target) =>
       Effect.sync(() => void files.set(path, { link: target })),
+    bind: (path) => memoryProjectConfig(files, { ...host, config: path }),
+    // The map has no directories of its own: one is there when something lives under it.
+    plantDirectory: (path) =>
+      Effect.sync(() => void files.set(posix.join(path, "keep"), { text: "" })),
+    // The code is this adapter's own answer given back to it, as for `refuseWrites`.
+    refuseReads: (path) =>
+      Effect.sync(() => {
+        files.set(path, { unreadable: "EACCES" });
+        return "EACCES";
+      }),
+    refuseCreationIn: (directory) =>
+      Effect.sync(() => {
+        uncreatableIn.set(directory, "EACCES");
+        return "EACCES";
+      }),
   };
 });
 
@@ -105,7 +123,17 @@ const onTree: Effect.Effect<ProjectConfigSubject> = Effect.sync(() => {
     // The tree has no listing of its own: the names the clauses use are asked one by one.
     listing: (directory) =>
       Effect.sync(() =>
-        ["bunny.jsonc", "other.txt", "absent", "base.jsonc"]
+        [
+          "bunny.jsonc",
+          "other.txt",
+          "absent",
+          "base.jsonc",
+          "scripts.jsonc",
+          "linked.jsonc",
+          "target.jsonc",
+          "missing",
+          "api",
+        ]
           .filter((name) => files.exists(posix.join(directory, name)))
           .sort(),
       ),
@@ -118,6 +146,22 @@ const onTree: Effect.Effect<ProjectConfigSubject> = Effect.sync(() => {
       Effect.sync(() => {
         files.removeTree(path);
         files.link(path, target);
+      }),
+    bind: (path) => memoryProjectConfigOn(files, nested, refusals, path),
+    plantDirectory: (path) =>
+      Effect.sync(() => {
+        files.removeTree(path);
+        files.write(posix.join(path, "keep"), "");
+      }),
+    refuseReads: (path) =>
+      Effect.sync(() => {
+        refusals.read = { ...refusals.read, [path]: "EACCES" };
+        return "EACCES";
+      }),
+    refuseCreationIn: (directory) =>
+      Effect.sync(() => {
+        refusals.create = { ...refusals.create, [directory]: "EACCES" };
+        return "EACCES";
       }),
   };
 });

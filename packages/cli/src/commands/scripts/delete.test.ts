@@ -38,6 +38,7 @@ import {
   forgottenLines,
   prepareDelete,
 } from "./delete.ts";
+import { printablePath } from "./project-config.ts";
 
 /** `delete` in a project with a `scripts` section, on in-memory services: which script goes, and what the project's two files hold after. The snapshots pin the same from outside. */
 
@@ -59,6 +60,8 @@ interface World {
   readonly unwritable?: string;
   readonly link?: string;
   readonly loggedIn?: boolean;
+  /** The file the run was given (`--config`), absolute, its text, and the text of the link beside it. */
+  readonly bound?: { path: string; text?: string };
 }
 
 const world = (given: World = {}) => {
@@ -70,6 +73,9 @@ const world = (given: World = {}) => {
         ? {}
         : { unwritable: given.unwritable }),
     });
+  }
+  if (given.bound?.text !== undefined) {
+    configs.set(given.bound.path, { text: given.bound.text });
   }
   const files = new MemoryFiles(ROOT);
   if (given.link !== undefined) files.write(LINK, given.link, 0o600);
@@ -93,7 +99,13 @@ const world = (given: World = {}) => {
   const progress = recordingProgress();
   const layer = Layer.mergeAll(
     Layer.succeed(ScriptRepository, repository),
-    Layer.succeed(ProjectConfig, memoryProjectConfig(configs, ROOT)),
+    Layer.succeed(
+      ProjectConfig,
+      memoryProjectConfig(configs, {
+        cwd: ROOT,
+        ...(given.bound === undefined ? {} : { config: given.bound.path }),
+      }),
+    ),
     Layer.succeed(ProjectDirectory, memoryProjectDirectory(files, refusals)),
     Layer.succeed(Output, output.output),
     Layer.succeed(Prompt, scriptedPrompt([]).prompt),
@@ -560,4 +572,117 @@ describe("the lines about the project's files", () => {
     ]);
     expect(forgottenLines(forgotten(Option.none(), Option.none()))).toEqual([]);
   });
+});
+
+describe("delete, for a run given its file", () => {
+  const SHOWN = "apps/my api/x.jsonc";
+  const NAMED_LINK = `${ROOT}/apps/my api/.bunny/script.json`;
+
+  effectTest(
+    "bound, a named file that names no script: ConfigNamesNoScript with nothing to create, and the link in the working directory is not read",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          bound: {
+            path: `${ROOT}/${SHOWN}`,
+            text: '{ "version": "2026-05-11", "apps": {} }',
+          },
+          link: linkTo(SEEDED.alpha),
+        });
+        const failure = yield* Effect.flip(run(w));
+        expect(failure).toMatchObject({
+          _tag: "ConfigNamesNoScript",
+          path: SHOWN,
+          argument: "positional",
+        });
+        expect(w.requests).toEqual([]);
+        expect(w.link()).toBe(linkTo(SEEDED.alpha));
+      }),
+  );
+
+  effectTest(
+    "bound: the id is taken out of the named file, the link beside it naming the script is removed, and the working directory's is not read",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          bound: { path: `${ROOT}/${SHOWN}`, text: withId(SEEDED.alpha) },
+          link: linkTo(SEEDED.alpha),
+        });
+        w.files.write(NAMED_LINK, linkTo(SEEDED.alpha), 0o600);
+        const deleted = yield* run(w);
+        expect(deletedDocument(deleted)).toEqual({
+          id: SEEDED.alpha,
+          deleted: true,
+          configFile: SHOWN,
+          idRemoved: true,
+          linkFile: "apps/my api/.bunny/script.json",
+          linkRemoved: true,
+        });
+        expect(w.files.read(NAMED_LINK)).toBeUndefined();
+        expect(w.link()).toBe(linkTo(SEEDED.alpha));
+      }),
+  );
+
+  /** A bound run that removes the id and the link beside the named file, in a directory of that name. */
+  const deletedIn = (directory: string) =>
+    Effect.gen(function* () {
+      const w = world({
+        bound: {
+          path: `${ROOT}/${directory}/x.jsonc`,
+          text: withId(SEEDED.alpha),
+        },
+      });
+      w.files.write(
+        `${ROOT}/${directory}/.bunny/script.json`,
+        linkTo(SEEDED.alpha),
+        0o600,
+      );
+      return yield* run(w);
+    });
+
+  effectTest(
+    "bound: the lines about the removed records escape a path given with a character that is not seen; the document keeps it unescaped",
+    () =>
+      Effect.gen(function* () {
+        const deleted = yield* deletedIn("apps/a\u200bb");
+        expect(deleted.lines).toEqual([
+          ["success", 'Removed scripts.id from "apps/a\\u{200b}b/x.jsonc".'],
+          ["success", 'Removed "apps/a\\u{200b}b/.bunny/script.json".'],
+        ]);
+        expect(deletedDocument(deleted)).toMatchObject({
+          configFile: "apps/a\u200bb/x.jsonc",
+          linkFile: "apps/a\u200bb/.bunny/script.json",
+        });
+      }),
+  );
+
+  effectTest(
+    "bound: an escape sequence and a right-to-left override in the path given reach the lines escaped, never raw",
+    () =>
+      Effect.gen(function* () {
+        const deleted = yield* deletedIn("apps/d\u001b[31m\u202e");
+        const text = deleted.lines.map(([, line]) => line).join("\n");
+        expect(text).toContain("Removed scripts.id from ");
+        expect(
+          [...text].filter(
+            (character) => character === "\u001b" || character === "\u202e",
+          ),
+        ).toEqual([]);
+        expect(text).toContain(printablePath("apps/d\u001b[31m\u202e/x.jsonc"));
+      }),
+  );
+
+  effectTest("unbound: the lines name the files as found, as before", () =>
+    Effect.gen(function* () {
+      const w = world({
+        config: withId(SEEDED.alpha),
+        link: linkTo(SEEDED.alpha),
+      });
+      const deleted = yield* run(w);
+      expect(deleted.lines).toEqual([
+        ["success", "Removed scripts.id from bunny.jsonc."],
+        ["success", "Removed .bunny/script.json."],
+      ]);
+    }),
+  );
 });

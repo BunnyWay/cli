@@ -13,6 +13,8 @@ Options:
                  linked script)                                         [number]
       --link     Remember the picked script as scripts.id in bunny.jsonc
                  (--no-link: do not ask)                               [boolean]
+  -c, --config   Use this configuration file instead of the nearest bunny.jsonc
+                 (a path from the working directory)                    [string]
       --all      Push every variable in the file without prompting     [boolean]
       --secrets  Names to store as encrypted secrets (comma-separated or
                  repeated)                                              [string]

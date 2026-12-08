@@ -158,22 +158,22 @@ describe("scriptTarget", () => {
   > = [
     [
       "no configuration, an id: the argument",
-      { id: some(id), configuration: none() },
+      { id: some(id), links: "counted", configuration: none() },
       { mode: "link", script: { from: "argument", id } },
     ],
     [
       "no configuration, no id: the link, which is an answer and not a read",
-      { id: none(), configuration: none() },
+      { id: none(), links: "counted", configuration: none() },
       { mode: "link", script: { from: "link" } },
     ],
     [
       "a configuration with an id, and an id given: the argument wins",
-      { id: some(id), configuration: project(true) },
+      { id: some(id), links: "counted", configuration: project(true) },
       { mode: "configuration", script: { from: "argument", id } },
     ],
     [
       "a configuration with an id: the configuration's",
-      { id: none(), configuration: project(true) },
+      { id: none(), links: "counted", configuration: project(true) },
       {
         mode: "configuration",
         script: { from: "configuration", id: configured },
@@ -183,6 +183,7 @@ describe("scriptTarget", () => {
       "a configuration with an id and a name: the id, and nothing to create",
       {
         id: none(),
+        links: "counted",
         configuration: project(true, { name: some(name), kind: none() }),
       },
       {
@@ -192,16 +193,17 @@ describe("scriptTarget", () => {
     ],
     [
       "a configuration with no id and no name: unnamed, and nothing to create",
-      { id: none(), configuration: project(false) },
+      { id: none(), links: "counted", configuration: project(false) },
       {
         mode: "configuration",
-        script: { from: "unnamed", creation: none() },
+        script: { from: "unnamed", creation: none(), links: "counted" },
       },
     ],
     [
       "a configuration with a name and no id: unnamed, with the script to create, standalone when it does not say",
       {
         id: none(),
+        links: "counted",
         configuration: project(false, { name: some(name), kind: none() }),
       },
       {
@@ -209,6 +211,7 @@ describe("scriptTarget", () => {
         script: {
           from: "unnamed",
           creation: some({ name, kind: "standalone" }),
+          links: "counted",
         },
       },
     ],
@@ -216,6 +219,7 @@ describe("scriptTarget", () => {
       "the kind written is the kind created",
       {
         id: none(),
+        links: "counted",
         configuration: project(false, {
           name: some(name),
           kind: some("middleware"),
@@ -226,6 +230,7 @@ describe("scriptTarget", () => {
         script: {
           from: "unnamed",
           creation: some({ name, kind: "middleware" }),
+          links: "counted",
         },
       },
     ],
@@ -233,6 +238,7 @@ describe("scriptTarget", () => {
       "a kind with no name creates nothing",
       {
         id: none(),
+        links: "counted",
         configuration: project(false, {
           name: none(),
           kind: some("middleware"),
@@ -240,16 +246,59 @@ describe("scriptTarget", () => {
       },
       {
         mode: "configuration",
-        script: { from: "unnamed", creation: none() },
+        script: { from: "unnamed", creation: none(), links: "counted" },
       },
     ],
     [
       "a name with an id given: the argument, and nothing to create",
       {
         id: some(id),
+        links: "counted",
         configuration: project(false, { name: some(name), kind: none() }),
       },
       { mode: "configuration", script: { from: "argument", id } },
+    ],
+    [
+      "bound, no configuration, no id: no link is looked for, and the script is none",
+      { id: none(), configuration: none(), links: "ignored" },
+      { mode: "link", script: { from: "none" } },
+    ],
+    [
+      "bound, no configuration, an id: the argument, as unbound",
+      { id: some(id), configuration: none(), links: "ignored" },
+      { mode: "link", script: { from: "argument", id } },
+    ],
+    [
+      "bound, a configuration with no id: unnamed, and the link beside it is not looked at",
+      { id: none(), configuration: project(false), links: "ignored" },
+      {
+        mode: "configuration",
+        script: { from: "unnamed", creation: none(), links: "ignored" },
+      },
+    ],
+    [
+      "bound, a configuration with a name and no id: unnamed, with the script to create, and no link looked at",
+      {
+        id: none(),
+        configuration: project(false, { name: some(name), kind: none() }),
+        links: "ignored",
+      },
+      {
+        mode: "configuration",
+        script: {
+          from: "unnamed",
+          creation: some({ name, kind: "standalone" }),
+          links: "ignored",
+        },
+      },
+    ],
+    [
+      "bound, a configuration with an id: the configuration's, as unbound",
+      { id: none(), configuration: project(true), links: "ignored" },
+      {
+        mode: "configuration",
+        script: { from: "configuration", id: configured },
+      },
     ],
   ];
 
@@ -277,6 +326,7 @@ describe("scriptTarget", () => {
     const target = scriptTarget({
       id: none<typeof id>(),
       configuration: some(held),
+      links: "counted",
     });
     expect(target.mode === "configuration" && target.configuration).toBe(held);
   });

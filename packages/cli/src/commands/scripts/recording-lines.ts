@@ -15,6 +15,7 @@ import type {
 } from "@bunny.net/scripting";
 import { Option } from "effect";
 import { SCHEMA_REF } from "@/core/bunny-config.ts";
+import { rerun } from "./config-flag.ts";
 import { printableKey } from "./project-config.ts";
 import { linkNotRemovedLine } from "./project-script.ts";
 
@@ -183,6 +184,7 @@ const writtenFile = (written: CreationWritten): string =>
 export const notRecordedLine = (
   failure: NewScriptNotRecorded,
   path: string,
+  config: Option.Option<string>,
 ): string => {
   const { reason, planned } = failure;
   const created = `Script ${printableKey(failure.scriptName)} (${failure.id}) was created, and`;
@@ -194,7 +196,7 @@ export const notRecordedLine = (
   });
   switch (reason.kind) {
     case "has-id":
-      return `${created} ${path} names script ${reason.found} now, and was left as it is. Script ${failure.id} is recorded nowhere: if it is not wanted, delete it with \`bunny scripts delete ${failure.id}\`.`;
+      return `${created} ${path} names script ${reason.found} now, and was left as it is. Script ${failure.id} is recorded nowhere: if it is not wanted, delete it with \`${rerun(`delete ${failure.id}`, config)}\`.`;
     // The list is to be set only where the file as it now stands is known to list no zone: entries written meanwhile are someone's, and nothing here says to set a list over them.
     case "changed":
       return `${created} ${path} changed during the creation. ${setId}${
@@ -235,10 +237,11 @@ export const newScriptNotRecordedError = (failure: NewScriptNotRecorded) => ({
   hint: "The script exists: do not create it again.",
 });
 
-/** Where `create` recorded, for the lines it prints: the working directory, absolute, as the gather read it, and a file above, as the person reads it. */
+/** Where `create` recorded, for the lines it prints: the working directory, absolute, as the gather read it, a file above, as the person reads it, and the run's file as a sentence names it (`bunny.jsonc`, or the file given to `--config`). */
 export interface Recorded {
   readonly from: string;
   readonly above: Option.Option<string>;
+  readonly file: string;
 }
 
 /** The warnings of a script that is recorded, from what the use case answered, in order: a key the file keeps with another value, a name left out, a zone left alone, a link that could not be removed, and a file above that is no longer the nearest. `create`'s: `init` says the kept type once, in its own words, and nothing of a name left out. */
@@ -259,7 +262,7 @@ export const recordedWarnings = (
           : [];
       case "left-out":
         return [
-          `The script's name (${printableKey(here.name.asked)}) is not one bunny.jsonc can hold; scripts.name was left out.`,
+          `The script's name (${printableKey(here.name.asked)}) is not one ${paths.file} can hold; scripts.name was left out.`,
         ];
       case "written":
         return [];

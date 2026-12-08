@@ -1,4 +1,4 @@
-import { Context, type Effect, type Either, type Option } from "effect";
+import { Context, Data, type Effect, type Either, type Option } from "effect";
 import type {
   ProjectFileNotPlain,
   ProjectFileUnavailable,
@@ -35,30 +35,67 @@ export interface ProjectConfigFile {
   readonly path: string;
 }
 
+/**
+ * The run's file: the configuration file a run reads first and makes when
+ * there is none. Every path is absolute.
+ *
+ * - Unbound, it is the working directory's `bunny.jsonc`, the working
+ *   directory, and `given: false`.
+ * - Bound to a file, it is that path, whatever its name, its directory, and
+ *   `given: true`.
+ */
+export interface RunFile {
+  readonly path: string;
+  readonly directory: string;
+  /** Whether the run was given the file, rather than finding the working directory's. */
+  readonly given: boolean;
+}
+
+/**
+ * A bound service's `read` found no file at the path it was given: nothing
+ * has the name, or a directory has it (through a symbolic link too). An
+ * unbound service never fails with this. `path` is absolute.
+ */
+export class ProjectConfigNotAFile extends Data.TaggedError(
+  "ProjectConfigNotAFile",
+)<{
+  readonly path: string;
+  readonly found: "nothing" | "directory";
+}> {}
+
 export interface ProjectConfigService {
-  /** The directory a search starts in: the working directory, absolute. A failure's path is absolute; whoever words it for a person makes it relative to this. */
+  /** The working directory, which paths are printed from, absolute; unbound, it is also where the search starts. A failure's path is absolute; whoever words it for a person makes it relative to this. */
   readonly directory: () => Effect.Effect<string>;
+  /** The run's file: its path, its directory, and whether the run was given it. */
+  readonly runFile: () => Effect.Effect<RunFile>;
   /**
-   * The nearest `bunny.jsonc`, searching from the working directory upward,
-   * or none when no directory up to the top has one.
+   * Unbound, the nearest `bunny.jsonc`, searching from the working
+   * directory upward, or none when no directory up to the top has one.
+   * Bound, the run's file itself, read through a link, and nothing is
+   * searched.
    *
    * - The nearest one that is there and cannot be read is a failure, never
    *   passed over for one further up: a link that leads nowhere or back to
    *   itself, a directory of that name, no permission, something that is
    *   not a file. Only "nothing has that name" continues the search.
+   * - Bound, nothing at the name, or a directory there (a link to one
+   *   included), is `ProjectConfigNotAFile`; never none. Unbound, `read`
+   *   never fails with `ProjectConfigNotAFile`.
    * - Who a file belongs to is not asked: a file the process may read is
    *   read (the owner's ruling, 2026-12-02).
    */
   readonly read: () => Effect.Effect<
     Option.Option<ProjectConfigFile>,
-    ProjectFileUnavailable
+    ProjectFileUnavailable | ProjectConfigNotAFile
   >;
   /**
-   * The `bunny.jsonc` of the working directory itself, or none when
-   * nothing there has that name. No directory above is looked in: a file
-   * further up is not this one, and is not answered.
+   * The run's file, or none when nothing has its name: unbound, the
+   * `bunny.jsonc` of the working directory itself; bound, the named path.
+   * No directory above is looked in: a file further up is not this one,
+   * and is not answered.
    *
-   * - What is there and cannot be read is a failure, as for `read`.
+   * - What is there and cannot be read is a failure, as for `read`; a
+   *   directory at the name is `EISDIR`, bound or not.
    * - The object answered is the service's own, as `read`'s is:
    *   `directoryOf`, `writable` and `rewrite` take it.
    */
@@ -117,25 +154,27 @@ export interface ProjectConfigService {
     change: (text: string) => Either.Either<string, Refusal>,
   ) => Effect.Effect<Option.Option<Refusal>, ProjectFileUnavailable>;
   /**
-   * Whether a `bunny.jsonc` can be made in the working directory, as the
-   * system says now: the directory is there, the process may make a file
-   * in it, and nothing has the name. It changes nothing there: no file is
+   * Whether the run's file can be made, as the system says now: unbound,
+   * the working directory's `bunny.jsonc`; bound, the named path. Its
+   * directory is there, the process may make a file in it, and nothing has
+   * the name. It changes nothing there: no file is
    * made to find out. It can be stale by the time of a `createHere`: it is
    * for refusing early, before something that cannot be undone.
    *
    * A failure has `operation: "write"` and the path the file would have.
-   * Something under the name, in any form, is `EEXIST`. A working
-   * directory that is gone is a failure with the system's code, and its
-   * path is then the file's bare name: no directory is known to put
+   * Something under the name, in any form, is `EEXIST`. A missing
+   * directory is the system's code (`ENOENT`), and no directory is made. A
+   * working directory that is gone is a failure with the system's code, and
+   * its path is then the file's bare name: no directory is known to put
    * before it.
    */
   readonly creatableHere: () => Effect.Effect<void, ProjectFileUnavailable>;
   /**
-   * Make the working directory's `bunny.jsonc`, holding `text`, and answer
-   * it as a `readHere` would: the object is the service's own, and
-   * `directoryOf`, `writable` and `rewrite` take it. It is `createIn` of the
-   * working directory: its file is remembered as one whose name no link
-   * may take.
+   * Make the run's file, holding `text`, and answer it as a `readHere`
+   * would: the object is the service's own, and `directoryOf`, `writable`
+   * and `rewrite` take it. Unbound it is `createIn` of the working
+   * directory; bound, the named path is made by its own name. Its file is
+   * remembered as one whose name no link may take.
    *
    * - **Exclusively, in one opening.** The name is made and opened in one
    *   step that fails when anything has it; nothing is looked at first.
@@ -154,7 +193,8 @@ export interface ProjectConfigService {
    *   another file's by then. Whoever reads it next finds a text that is
    *   blank or does not parse.
    * - No directory above is looked in, and a `bunny.jsonc` further up
-   *   neither refuses this nor is touched.
+   *   neither refuses this nor is touched. No directory is made: a missing
+   *   one is `ENOENT`.
    * - Every failure has `operation: "write"`. A working directory that is
    *   gone is a failure with the system's code, never a defect; its path
    *   is then the file's bare name.
@@ -228,6 +268,11 @@ export interface ProjectConfigService {
  * The project's configuration file, as text. The service knows no section
  * of the file: whoever reads a section decodes it, and whoever changes
  * one says how through `rewrite`.
+ *
+ * A service may be bound, for a run, to one file of any name by an
+ * absolute path: `read`, `readHere`, `creatableHere` and `createHere` then
+ * act on that path, and `runFile` says so. `directory` stays the working
+ * directory.
  */
 export class ProjectConfig extends Context.Tag(
   "@bunny.net/effect-kit/ProjectConfig",

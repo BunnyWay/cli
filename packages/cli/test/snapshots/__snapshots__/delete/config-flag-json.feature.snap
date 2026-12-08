@@ -1,0 +1,50 @@
+scenario: delete/config-flag-json
+harness: spawned
+argv: scripts delete -c apps/api/bunny.jsonc --force --output json
+declared changes: D29
+
+exit: 0
+
+writes, in order:
+  DELETE /compute/script/1001
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  .bunny/script.json 600
+      | {
+      |   "id": 1001,
+      |   "name": "alpha-standalone",
+      |   "scriptType": 1
+      | }
+      | 
+  apps/api/.bunny/ (empty)
+  apps/api/bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1003,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+json document, keys sorted:
+  {
+    "ConfigFile": "apps/api/bunny.jsonc",
+    "Deleted": true,
+    "Id": 1001,
+    "IdRemoved": true,
+    "LinkFile": "apps/api/.bunny/script.json",
+    "LinkRemoved": true
+  }

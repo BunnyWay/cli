@@ -10,9 +10,11 @@ Positionals:
       script)                                                           [number]
 
 Options:
-      --link   Remember the picked script as scripts.id in bunny.jsonc
-               (--no-link: do not ask)                                 [boolean]
-      --limit  Show at most this many deployments, newest first         [number]
+      --link    Remember the picked script as scripts.id in bunny.jsonc
+                (--no-link: do not ask)                                [boolean]
+  -c, --config  Use this configuration file instead of the nearest bunny.jsonc
+                (a path from the working directory)                     [string]
+      --limit   Show at most this many deployments, newest first        [number]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

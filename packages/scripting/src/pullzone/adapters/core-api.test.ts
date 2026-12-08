@@ -4,13 +4,14 @@ import {
   type BunnyCoreService,
 } from "@bunny.net/api-client-effect-core";
 import { BunnyCredentials } from "@bunny.net/api-client-effect-runtime";
+import type { Same } from "@bunny.net/effect-kit";
 import { bunnyHttpClient } from "@bunny.net/effect-kit/api";
 import { effectTest } from "@bunny.net/effect-kit/testing";
 import { Context, Effect, Redacted } from "effect";
 import { SEEDED_ZONES } from "../../testing/account.ts";
 import { MOUNTS, scriptingOverFake } from "../../testing/over-fake.ts";
 import { PullZoneHostnames } from "../ports/pull-zone-hostnames.ts";
-import { CoreApi, type CoreApiService, type Same } from "./core-api.ts";
+import { CoreApi, type CoreApiService } from "./core-api.ts";
 
 /**
  * The operation declared again in `core-api.ts` is a copy with a narrower

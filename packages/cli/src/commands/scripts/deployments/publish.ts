@@ -1,6 +1,12 @@
-import { Progress } from "@bunny.net/effect-kit";
-import { findPublishable, publishRelease } from "@bunny.net/scripting";
-import { Effect } from "effect";
+import { Progress, type Same } from "@bunny.net/effect-kit";
+import {
+  findPublishable,
+  publishRelease,
+  type ReleaseNotFound,
+  type ReleaseSearchIncomplete,
+} from "@bunny.net/scripting";
+import { Data, Effect, type Option } from "effect";
+import { boundConfig, rerun } from "@/commands/scripts/config-flag.ts";
 import { scripts } from "@/commands/scripts/family.ts";
 import { printLiveAt, zonesOf } from "@/commands/scripts/live-at.ts";
 import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
@@ -21,10 +27,84 @@ const ARG_RELEASE_DESCRIPTION =
 const ARG_FORCE = "force";
 const ARG_FORCE_DESCRIPTION = "Skip the confirmation prompt";
 
-interface PublishArgs extends ScriptSelectorArgs {
+export interface PublishArgs extends ScriptSelectorArgs {
   [ARG_RELEASE]: number;
   [ARG_FORCE]?: boolean;
 }
+
+/** The model's `ReleaseNotFound`, with the file given to `--config`, which the remedy passes on. The same tag: it is that failure, worded by this command. */
+class PublishReleaseNotFound extends Data.TaggedError("ReleaseNotFound")<{
+  readonly script: ReleaseNotFound["script"];
+  readonly release: ReleaseNotFound["release"];
+  readonly config: Option.Option<string>;
+}> {}
+// The fields the two constructors take, `config` apart: a field the model gains, or one this class drops, fails here, whatever its name. (`keyof` of the classes would also hold `Error`'s own keys, `name`, `message`, `stack` and `cause`, and miss a field named like one of them.)
+true satisfies Same<
+  Exclude<
+    keyof ConstructorParameters<typeof PublishReleaseNotFound>[0],
+    "config"
+  >,
+  keyof ConstructorParameters<typeof ReleaseNotFound>[0]
+>;
+
+/** The model's `ReleaseSearchIncomplete`, with the file given to `--config`, as above. */
+class PublishSearchIncomplete extends Data.TaggedError(
+  "ReleaseSearchIncomplete",
+)<{
+  readonly script: ReleaseSearchIncomplete["script"];
+  readonly release: ReleaseSearchIncomplete["release"];
+  readonly searched: ReleaseSearchIncomplete["searched"];
+  readonly config: Option.Option<string>;
+}> {}
+// The fields the two constructors take, `config` apart: a field the model gains, or one this class drops, fails here, whatever its name. (`keyof` of the classes would also hold `Error`'s own keys, `name`, `message`, `stack` and `cause`, and miss a field named like one of them.)
+true satisfies Same<
+  Exclude<
+    keyof ConstructorParameters<typeof PublishSearchIncomplete>[0],
+    "config"
+  >,
+  keyof ConstructorParameters<typeof ReleaseSearchIncomplete>[0]
+>;
+
+/** How the two failures of finding the release read: each remedy runs `deployments list`, with `--config` when the run was given a file. */
+export const releaseErrors = {
+  ReleaseNotFound: (failure: PublishReleaseNotFound) => ({
+    message: `Release ${failure.release} not found for script ${failure.script}.`,
+    hint: `Run \`${rerun("deployments list", failure.config)}\` to see available releases.`,
+  }),
+  ReleaseSearchIncomplete: (failure: PublishSearchIncomplete) => ({
+    message: `Release ${failure.release} was not found among the first ${failure.searched} deployments of script ${failure.script}, and the API says there are more.`,
+    hint: `Check the release ID with \`${rerun("deployments list --limit <n>", failure.config)}\`.`,
+  }),
+};
+
+/** The release asked for, found among the script's: what the command publishes. Its two failures carry the file given to `--config`. */
+export const findRelease = (
+  script: Parameters<typeof findPublishable>[0],
+  given: number,
+) =>
+  Effect.flatMap(boundConfig, (config) =>
+    findPublishable(script, given).pipe(
+      Effect.catchTags({
+        ReleaseNotFound: (failure) =>
+          Effect.fail(
+            new PublishReleaseNotFound({
+              script: failure.script,
+              release: failure.release,
+              config,
+            }),
+          ),
+        ReleaseSearchIncomplete: (failure) =>
+          Effect.fail(
+            new PublishSearchIncomplete({
+              script: failure.script,
+              release: failure.release,
+              searched: failure.searched,
+              config,
+            }),
+          ),
+      }),
+    ),
+  );
 
 /**
  * Publish a past release as the live deployment — i.e. roll back.
@@ -83,7 +163,7 @@ export const scriptsDeploymentsPublishCommand = scripts.staged<PublishArgs>()({
       const { script } = selected;
       const given = args[ARG_RELEASE];
       const release = yield* Progress.step("Fetching deployments...")(
-        findPublishable(script.id, given),
+        findRelease(script.id, given),
       );
       yield* requireConfirmable(args, {
         message: `Publishing release ${release.id} needs a confirmation prompt.`,
@@ -125,16 +205,9 @@ export const scriptsDeploymentsPublishCommand = scripts.staged<PublishArgs>()({
     }),
 
   errors: {
-    ReleaseNotFound: (failure) => ({
-      message: `Release ${failure.release} not found for script ${failure.script}.`,
-      hint: "Run `bunny scripts deployments list` to see available releases.",
-    }),
+    ...releaseErrors,
     ReleaseNotPublishable: (failure) => ({
       message: `Release ${failure.release} cannot be published.`,
-    }),
-    ReleaseSearchIncomplete: (failure) => ({
-      message: `Release ${failure.release} was not found among the first ${failure.searched} deployments of script ${failure.script}, and the API says there are more.`,
-      hint: "Check the release ID with `bunny scripts deployments list --limit <n>`.",
     }),
     ConfirmationNeedsForce: (failure) => ({
       message: failure.message,

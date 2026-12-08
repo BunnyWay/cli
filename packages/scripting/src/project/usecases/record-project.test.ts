@@ -730,10 +730,12 @@ describe("prepareCreationRecord: init's form, gathered and judged in the project
         const w = world();
         w.files.write(`${WORK}/bunny.jsonc`, "above");
         const answer = Either.getOrThrow(yield* prepared(w));
-        expect(answer.recordable.target).toEqual({
-          kind: "new",
-          directory: DIR,
-        });
+        const { target } = answer.recordable;
+        expect(
+          target.kind === "new" &&
+            target.at.kind === "project" &&
+            target.at.project.directory,
+        ).toBe(DIR);
         expect(answer.above).toEqual(Option.some(`${WORK}/bunny.jsonc`));
         expect(answer.name).toEqual({ value: "demo", from: "given" });
       }),

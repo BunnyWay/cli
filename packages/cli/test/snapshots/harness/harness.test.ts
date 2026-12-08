@@ -18,6 +18,7 @@ import {
   ZONE_PASSWORD_FORM,
   zonePasswordOf,
 } from "@bunny.net/scripting/testing";
+import { configFlagScenarios } from "../scenarios/config-flag.ts";
 import {
   INIT_DEFAULTS_CONFIG,
   LINK_BY_ID_CONFIG,
@@ -1361,5 +1362,90 @@ describe("seeded scenarios", () => {
       content.push(line.slice("      | ".length));
     }
     expect(content.join("\n")).toBe(LINK_BY_ID_CONFIG);
+  });
+});
+
+/**
+ * A command a run given `--config` tells the person to run, naming one of
+ * the seventeen commands that take the flag, carries it. Read over every
+ * line of the snapshots of `scenarios/config-flag.ts`. The parser's usage
+ * refusal (`Run \`bunny scripts <command> --help\` for usage.`) is built
+ * outside the family and is exempt, and so are the two scenarios that are
+ * not runs given a file. What it does not see: a remedy that no scenario
+ * of that file prints; a row per known site holds those.
+ */
+const TAKES_CONFIG =
+  /\bbunny scripts (?:create|delete|deploy|link|show|stats|deployments (?:list|publish)|domains (?:add|list|remove|ssl)|env (?:list|pull|push|remove|set))\b/;
+const USAGE_REFUSAL = /^Run `bunny scripts [a-z ]+ --help` for usage\.$/;
+const NOT_BOUND = new Set([
+  "show/config-flag-no-config-json",
+  "list/config-flag-refused",
+]);
+/** Each command a line names, from `bunny scripts` to the closing backtick or the end of the line. */
+const commandsIn = (line: string): ReadonlyArray<string> =>
+  [...line.matchAll(new RegExp(TAKES_CONFIG.source, "g"))].map((match) => {
+    const start = match.index ?? 0;
+    const end = line.indexOf("`", start);
+    return line.slice(start, end === -1 ? undefined : end);
+  });
+
+const remediesWithoutConfig = (text: string): ReadonlyArray<string> =>
+  text
+    .split("\n")
+    .flatMap((line) => {
+      // An error document holds its hint as a value: each sentence is looked at on its own.
+      const parsed = /^\{"error"/.test(line)
+        ? Object.values(JSON.parse(line))
+        : [line];
+      return parsed.filter(
+        (value): value is string => typeof value === "string",
+      );
+    })
+    .filter(
+      (line) =>
+        !USAGE_REFUSAL.test(line.trim()) &&
+        // Every command of the seventeen the line names carries the flag, not just one of them.
+        commandsIn(line).some((command) => !command.includes("--config")),
+    );
+
+describe("the snapshots of runs given --config", () => {
+  test("every command they tell the person to run carries --config, the parser's usage refusal and the runs not given a file apart", () => {
+    const found = configFlagScenarios
+      .filter((scenario) => !NOT_BOUND.has(scenario.id))
+      .flatMap((scenario) => {
+        const paths = snapshotPaths(scenario.id);
+        return [paths.feature, paths.presentation].flatMap((path) =>
+          remediesWithoutConfig(readFileSync(path, "utf8")).map(
+            (line) => `${scenario.id}: ${line}`,
+          ),
+        );
+      });
+    expect(found).toEqual([]);
+    expect(configFlagScenarios.length).toBeGreaterThan(40);
+  });
+
+  test("planted: a remedy without --config is found, in a line and in an error document; the usage refusal and a remedy with it are not", () => {
+    expect(
+      remediesWithoutConfig(
+        "  Deploy:  bunny scripts deploy <file>\nRun `bunny scripts show --help` for usage.\n  Deploy:  bunny scripts deploy <file> --config x.jsonc",
+      ),
+    ).toEqual(["  Deploy:  bunny scripts deploy <file>"]);
+    expect(
+      remediesWithoutConfig(
+        '{"error":"x.jsonc names no script.","hint":"Run `bunny scripts link`, or pass an id."}',
+      ),
+    ).toEqual(["Run `bunny scripts link`, or pass an id."]);
+    // Two commands in one line: each is asked for the flag.
+    expect(
+      remediesWithoutConfig(
+        "Drop the name, or run `bunny scripts env push .env --config x.jsonc`; then `bunny scripts env remove A`.",
+      ),
+    ).toEqual([
+      "Drop the name, or run `bunny scripts env push .env --config x.jsonc`; then `bunny scripts env remove A`.",
+    ]);
+    // `list` takes no flag: naming it is no remedy to hold.
+    expect(
+      remediesWithoutConfig("`bunny scripts list` shows the ids."),
+    ).toEqual([]);
   });
 });

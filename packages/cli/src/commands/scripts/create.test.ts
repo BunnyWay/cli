@@ -66,7 +66,13 @@ import {
 } from "@/core/effect/testing/scripted-prompt.ts";
 import { temporaryDirectory } from "@/core/effect/testing/temporary-directory.ts";
 import { TlsProbe } from "@/core/effect/tls-probe.ts";
-import { type CreateArgs, createErrors, runCreate } from "./create.ts";
+import {
+  type CreateArgs,
+  CreateConfigWithoutLink,
+  CreateRefused,
+  createErrors,
+  runCreate,
+} from "./create.ts";
 import {
   BunnyDns,
   BunnyDnsFailed,
@@ -74,7 +80,7 @@ import {
   DnsZoneLinkFailed,
   type FoundDnsZone,
 } from "./domains/bunny-dns.ts";
-import { FlagGivenTwice } from "./text-flag.ts";
+import { FlagGivenTwice, flagGivenTwiceError } from "./text-flag.ts";
 
 /**
  * `scripts create` as a whole, on in-memory ports sharing one store (a
@@ -83,7 +89,8 @@ import { FlagGivenTwice } from "./text-flag.ts";
  * where no wait can run and both ends of the terminal are one switch.
  */
 
-const ROOT = "/work/project";
+// The working directory's name is the one a script is named by when nothing else names it.
+const ROOT = "/work/dir-named-script";
 const LINK = `${ROOT}/.bunny/script.json`;
 /** The link file of the directory above the working directory. */
 const LINK_ABOVE = "/work/.bunny/script.json";
@@ -143,6 +150,10 @@ interface Options {
   readonly configs?: Record<string, MemoryConfigFile>;
   /** The system's code for refusing to make a file in the working directory, asked on every call. */
   readonly uncreatable?: () => string | undefined;
+  /** The working directory, when not the project's: its name is the script's when nothing else names it. */
+  readonly cwd?: string;
+  /** The file the run was given (`--config`), absolute. */
+  readonly config?: string;
   /** Run when the creation is asked for: after `create` judged the directory and prepared its write, before it makes it. */
   readonly whenCreating?: (configs: Map<string, MemoryConfigFile>) => void;
   readonly bunnyDns?: {
@@ -262,7 +273,8 @@ const world = (options: Options = {}) => {
   const config =
     onDisk === undefined
       ? memoryProjectConfig(configs, {
-          cwd: ROOT,
+          cwd: options.cwd ?? ROOT,
+          ...(options.config === undefined ? {} : { config: options.config }),
           ...(uncreatable === undefined
             ? {}
             : {
@@ -321,7 +333,17 @@ const world = (options: Options = {}) => {
           order.push("rewrite");
           return config.rewrite(file, change);
         }),
-      // The file is made in the directory the gather read once: `createIn`, never a second read of the working directory.
+      // The run's file is made with `createHere`, asked first with `creatableHere`; `createIn` is `init`'s alone, and is noted so that a call of it shows.
+      creatableHere: () =>
+        Effect.suspend(() => {
+          order.push("creatableHere");
+          return config.creatableHere();
+        }),
+      createHere: (text) =>
+        Effect.suspend(() => {
+          order.push("createHere");
+          return config.createHere(text);
+        }),
       createIn: (where, text) =>
         Effect.suspend(() => {
           order.push("createIn");
@@ -435,14 +457,10 @@ const ending = (
   w: World,
   within: Duration.DurationInput = "30 minutes",
   defectExpected = false,
-  directoryName = "dir-named-script",
 ) =>
   Effect.gen(function* () {
     const fiber = yield* Effect.fork(
-      Effect.provide(
-        Effect.exit(runCreate(args(given), directoryName)),
-        w.layer,
-      ),
+      Effect.provide(Effect.exit(runCreate(args(given))), w.layer),
     );
     yield* TestClock.adjust(within);
     const polled = yield* Fiber.poll(fiber);
@@ -559,7 +577,9 @@ const warnings = (w: World) => on(w, "warn");
 const successes = (w: World) => on(w, "success");
 /** What a run wrote or removed, of everything it did to the project's files. */
 const changes = (w: World) =>
-  w.order.filter((step) => !["read", "readHere"].includes(step));
+  w.order.filter(
+    (step) => !["read", "readHere", "creatableHere"].includes(step),
+  );
 /** The project's files a refusal must leave as they were: every `bunny.jsonc`, and the two link files. */
 const projectState = (w: World) => ({
   configs: new Map(w.configs),
@@ -686,28 +706,20 @@ describe("scripts create: what is asked for", () => {
     () =>
       Effect.gen(function* () {
         for (const given of [{}, { link: false }] as const) {
-          const w = world({ loggedIn: false });
-          const exit = yield* ending(
-            { name: undefined, ...given },
-            w,
-            "30 minutes",
-            false,
-            "",
-          );
+          // The top of the tree has no name.
+          const w = world({ loggedIn: false, cwd: "/" });
+          const exit = yield* ending({ name: undefined, ...given }, w);
           expect(failureOf(exit)?._tag).toBe("ScriptNameRequired");
           expect(w.created).toEqual([]);
           expect(changes(w)).toEqual([]);
           expect(w.captured.lines()).toEqual([]);
         }
         // The same directory, where the section names the script: it is created under that name.
-        const named = world({ configs: { [CONFIG]: { text: NO_ID } } });
-        const exit = yield* ending(
-          { name: undefined, output: "json" },
-          named,
-          "30 minutes",
-          false,
-          "",
-        );
+        const named = world({
+          cwd: "/",
+          configs: { "/bunny.jsonc": { text: NO_ID } },
+        });
+        const exit = yield* ending({ name: undefined, output: "json" }, named);
         expect(resultOf(exit)?.exitCode).toBe(0);
         expect(named.created).toMatchObject([{ name: "site" }]);
       }),
@@ -2041,7 +2053,7 @@ describe("scripts create: flags and answers that are not what they seem", () => 
           expect(w.created).toEqual([]);
         }
         expect(
-          createErrors.FlagGivenTwice(new FlagGivenTwice({ flag: "domain" })),
+          flagGivenTwiceError(new FlagGivenTwice({ flag: "domain" })),
         ).toEqual({
           message: "--domain was given more than once.",
           hint: "Pass it once.",
@@ -2221,7 +2233,12 @@ describe("scripts create: the record in bunny.jsonc, by what the directory holds
           exitCode: 0,
         });
         expect(configText(w)).toBe(newFile(MADE_SECTION));
-        expect(w.order).toEqual(["readHere", "read", "createIn"]);
+        expect(w.order).toEqual([
+          "readHere",
+          "read",
+          "creatableHere",
+          "createHere",
+        ]);
         expect(w.captured.lines().slice(0, 3)).toEqual([
           { channel: "success", text: CREATED },
           { channel: "success", text: WROTE_FILE },
@@ -2601,7 +2618,8 @@ describe("scripts create: the link file beside the written file", () => {
         expect(w.order).toEqual([
           "readHere",
           "read",
-          "createIn",
+          "creatableHere",
+          "createHere",
           "remove script.json",
         ]);
         expect(warnings(w)).toEqual([]);
@@ -2732,7 +2750,7 @@ describe("scripts create: the link file beside the written file", () => {
           newFile({ ...MADE_SECTION, type: "middleware" }),
         );
         // The link that was read is not beside the written file: no removal is attempted here.
-        expect(changes(above)).toEqual(["createIn"]);
+        expect(changes(above)).toEqual(["createHere"]);
         expect(warnings(above)).toEqual([]);
       }),
   );
@@ -2776,7 +2794,7 @@ describe("scripts create: the link file beside the written file", () => {
         expect(resultOf(second)?.exitCode).toBe(0);
         expect(out.files.exists("/elsewhere")).toBe(false);
         // No link file was read there, so no removal is attempted and no warning names a file that is not there.
-        expect(changes(out)).toEqual(["createIn"]);
+        expect(changes(out)).toEqual(["createHere"]);
         expect(warnings(out)).toEqual([]);
       }),
   );
@@ -2795,7 +2813,12 @@ describe("scripts create: a bunny.jsonc in a directory above", () => {
         yield* ending({}, made);
         expect(configText(made, ABOVE)).toBe(NAMED);
         expect(configText(made)).toBe(newFile(MADE_SECTION));
-        expect(made.order).toEqual(["readHere", "read", "createIn"]);
+        expect(made.order).toEqual([
+          "readHere",
+          "read",
+          "creatableHere",
+          "createHere",
+        ]);
         expect(warnings(made)).toEqual([
           "../bunny.jsonc is not used here: this directory now has its own bunny.jsonc.",
         ]);
@@ -2927,10 +2950,7 @@ describe("scripts create: the creation and the write are one region", () => {
           ),
         });
         const fiber = yield* Effect.fork(
-          Effect.provide(
-            Effect.exit(runCreate(args(), "dir-named-script")),
-            w.layer,
-          ),
+          Effect.provide(Effect.exit(runCreate(args())), w.layer),
         );
         yield* Deferred.await(started);
         const interrupting = yield* Effect.fork(Fiber.interrupt(fiber));
@@ -2969,7 +2989,7 @@ describe("scripts create: the creation and the write are one region", () => {
         });
         const fiber = yield* Effect.fork(
           Effect.provide(
-            Effect.exit(runCreate(args({ link: false }), "dir-named-script")),
+            Effect.exit(runCreate(args({ link: false }))),
             w.layer,
           ),
         );
@@ -3549,5 +3569,308 @@ describe("scripts create: beside a bunny.jsonc that is a symbolic link, on the l
 test("the seeded account already holds a script, so a creation is a second one and not the first", () => {
   expect(seededAccount().scripts.map((script) => script.id)).toContain(
     SEEDED.alpha,
+  );
+});
+
+describe("scripts create, for a run given its file", () => {
+  /** A path a shell would split: its remedies quote it. */
+  const SHOWN = "apps/my api/x.jsonc";
+  const GIVEN = `${ROOT}/${SHOWN}`;
+  /** Something in the named file's directory, so that the directory is there. */
+  const THERE = { [`${ROOT}/apps/my api/keep.jsonc`]: { text: "{}" } };
+  const QUOTED = "'apps/my api/x.jsonc'";
+
+  effectTest.clocked(
+    "bound: --no-link refused first, before the gather and the login",
+    () =>
+      Effect.gen(function* () {
+        const w = world({ config: GIVEN, configs: THERE, loggedIn: false });
+        // A flag given twice is not looked at: the refusal is first.
+        const exit = yield* ending(
+          { link: false, domain: ["a.example.net", "b.example.net"] },
+          w,
+        );
+        const failure = failureOf(exit);
+        expect(failure).toMatchObject({
+          _tag: "CreateConfigWithoutLink",
+          path: SHOWN,
+        });
+        expect(
+          failure instanceof CreateConfigWithoutLink &&
+            createErrors.CreateConfigWithoutLink(failure),
+        ).toEqual({
+          message: "--config and --no-link cannot be used together.",
+          hint: `Leave out --no-link to record the script in ${SHOWN}, or leave out --config.`,
+        });
+        expect(w.order).toEqual([]);
+        expect(w.linkLooks).toEqual([]);
+        expect(w.created).toEqual([]);
+      }),
+  );
+
+  effectTest.clocked("bound: no hint names --no-link", () =>
+    Effect.gen(function* () {
+      const rows: ReadonlyArray<readonly [MemoryConfigFile, unknown]> = [
+        [
+          { text: NAMED },
+          {
+            message: `${SHOWN} names script 4242 already (scripts.id).`,
+            hint: "Pass --config with another file to record the script there.",
+          },
+        ],
+        [
+          { unreadable: "EACCES" },
+          {
+            message: `Could not read ${SHOWN} (EACCES).`,
+            hint: `Make ${SHOWN} readable.`,
+          },
+        ],
+        [
+          { text: "  \n" },
+          { message: `${SHOWN} holds no configuration.`, hint: "Remove it." },
+        ],
+        [
+          { text: '{ "version": "2999-01-01" }' },
+          {
+            message: `${SHOWN} has no version this CLI can add a scripts section under ("2999-01-01").`,
+            hint: "Update the CLI.",
+          },
+        ],
+        [
+          { text: NO_PLACE },
+          {
+            message: `${SHOWN} cannot take the new script (a comment is where it would go).`,
+            hint: "Move the comment.",
+          },
+        ],
+        [
+          { text: NO_SECTION, unwritable: "EROFS" },
+          {
+            message: `${SHOWN} cannot take the new script (the file is read-only).`,
+            hint: "Make the file writable.",
+          },
+        ],
+      ];
+      for (const [file, presentation] of rows) {
+        const w = world({
+          config: GIVEN,
+          configs: { ...THERE, [GIVEN]: file },
+          loggedIn: false,
+        });
+        const failure = failureOf(yield* ending({}, w));
+        expect<unknown>(
+          failure instanceof CreateRefused &&
+            createErrors.CreateRefused(failure),
+        ).toEqual(presentation);
+      }
+      const missing = world({
+        config: `${ROOT}/apps/none/x.jsonc`,
+        loggedIn: false,
+      });
+      const failure = failureOf(yield* ending({}, missing));
+      expect(
+        failure instanceof CreateRefused && createErrors.CreateRefused(failure),
+      ).toEqual({
+        message: "apps/none/x.jsonc cannot be created (ENOENT).",
+        hint: "Make the directory apps/none first: no directory is made for --config.",
+      });
+    }),
+  );
+
+  effectTest.clocked(
+    "bound: a named directory gets the directory sentence and no --no-link",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          config: `${ROOT}/apps/my api`,
+          configs: THERE,
+          loggedIn: false,
+        });
+        const failure = failureOf(yield* ending({}, w));
+        expect(
+          failure instanceof CreateRefused &&
+            createErrors.CreateRefused(failure),
+        ).toEqual({
+          message: "apps/my api is a directory, not a configuration file.",
+          hint: "Pass the path of a file to --config.",
+        });
+        expect(w.created).toEqual([]);
+      }),
+  );
+
+  effectTest.clocked("bound: the Using line names the path", () =>
+    Effect.gen(function* () {
+      const w = world({
+        config: GIVEN,
+        configs: { ...THERE, [GIVEN]: { text: NO_ID } },
+      });
+      yield* ending({ name: undefined, type: undefined }, w);
+      expect(w.captured.lines()[0]).toEqual({
+        channel: "info",
+        text: `Using ${SHOWN} (scripts.name, scripts.type)`,
+      });
+      expect(w.created).toMatchObject([{ name: "site", kind: "middleware" }]);
+      expect(recordedIn(w)).toBeUndefined();
+      expect(configText(w, GIVEN)).toContain('"id": 9001');
+    }),
+  );
+
+  effectTest.clocked(
+    "bound: a name the file cannot hold is left out, and the warning names the file given",
+    () =>
+      Effect.gen(function* () {
+        const w = world({ config: GIVEN, configs: THERE });
+        yield* ending({ name: TYPED_HIDDEN }, w);
+        expect(warnings(w)).toEqual([
+          `The script's name (${TYPED_PRINTED}) is not one ${SHOWN} can hold; scripts.name was left out.`,
+        ]);
+      }),
+  );
+
+  effectTest.clocked(
+    "bound: the browser offer declined says how to deploy with --config",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          config: GIVEN,
+          configs: THERE,
+          terminal: "both",
+          answers: ["", false],
+        });
+        yield* ending({}, w);
+        expect(texts(w).at(-1)).toBe(
+          `  Make changes locally, then run \`bunny scripts deploy <file> --config ${QUOTED}\` to publish.`,
+        );
+        // Unbound, as ever.
+        const unbound = world({ terminal: "both", answers: ["", false] });
+        yield* ending({}, unbound);
+        expect(texts(unbound).at(-1)).toBe(PUBLISH_HINT);
+      }),
+  );
+
+  effectTest.clocked(
+    "bound: an id written into the named file during the creation: the warning deletes the new script with --config",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          config: GIVEN,
+          configs: { ...THERE, [GIVEN]: { text: NO_SECTION } },
+          whenCreating: (configs) => {
+            configs.set(GIVEN, { text: NAMED });
+          },
+        });
+        yield* ending({}, w);
+        expect(warnings(w)).toContainEqual(
+          `Script "my-script" (9001) was created, and ${SHOWN} names script 4242 now, and was left as it is. Script 9001 is recorded nowhere: if it is not wanted, delete it with \`bunny scripts delete 9001 --config ${QUOTED}\`.`,
+        );
+      }),
+  );
+
+  effectTest.clocked("bound: the default name is the named directory's", () =>
+    Effect.gen(function* () {
+      const w = world({ config: GIVEN, configs: THERE, terminal: "none" });
+      const exit = yield* ending({ name: undefined, output: "json" }, w);
+      expect(resultOf(exit)?.exitCode).toBe(0);
+      expect(w.created).toMatchObject([{ name: "my api" }]);
+      // Unbound, the working directory's name.
+      const unbound = world();
+      yield* ending({ name: undefined, output: "json" }, unbound);
+      expect(unbound.created).toMatchObject([{ name: "dir-named-script" }]);
+    }),
+  );
+
+  effectTest.clocked(
+    "bound: --domain sets the domain up, and BunnyDns.linkDirectory is not called",
+    () =>
+      Effect.gen(function* () {
+        const bunnyDns = {
+          zone: Option.some(ZONE),
+          record: "declined",
+        } as const;
+        const bound = world({
+          config: GIVEN,
+          configs: THERE,
+          terminal: "both",
+          answers: [false, false],
+          bunnyDns,
+        });
+        yield* ending({ domain: DOMAIN }, bound);
+        expect(bound.dnsCalls).toEqual([
+          `findZone ${DOMAIN}`,
+          `offerRecord ${DOMAIN} to ${MADE_ZONE}`,
+        ]);
+        expect(bound.zones.calls).toContain("add");
+        // The control: the same world unbound links the directory to the zone, once.
+        const unbound = world({
+          terminal: "both",
+          answers: [false, false],
+          bunnyDns,
+        });
+        yield* ending({ domain: DOMAIN }, unbound);
+        expect(
+          unbound.dnsCalls.filter((call) => call.startsWith("linkDirectory")),
+        ).toEqual(["linkDirectory example.net"]);
+      }),
+  );
+
+  effectTest.clocked(
+    "bound: idSuffix carries --config, into the commands the domain's setup prints",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          config: GIVEN,
+          configs: THERE,
+          terminal: "both",
+          // A run given its file never links the directory to the zone: a failure of that link is never reached.
+          bunnyDns: {
+            zone: Option.some(ZONE),
+            record: "declined",
+            link: new DnsZoneLinkFailed({
+              domain: "example.net",
+              code: "EACCES",
+            }),
+          },
+          answers: [false, false],
+        });
+        yield* ending({ domain: DOMAIN }, w);
+        expect(w.dnsCalls).not.toContain("linkDirectory example.net");
+        const commands = texts(w).filter((text) =>
+          text.includes("bunny scripts domains"),
+        );
+        expect(commands.length).toBeGreaterThan(0);
+        for (const line of commands) {
+          expect(line).toContain(`--config ${QUOTED}`);
+        }
+      }),
+  );
+
+  effectTest.clocked(
+    "bound: the Retry later and Deploy lines carry --config",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          config: GIVEN,
+          configs: THERE,
+          terminal: "both",
+          answers: [false],
+          bunnyDns: {
+            zone: Option.some(ZONE),
+            record: new BunnyDnsFailed({ code: "ECONNRESET" }),
+          },
+        });
+        yield* ending({ domain: DOMAIN }, w);
+        expect(texts(w)).toContain(
+          `  Retry later: bunny scripts domains add ${DOMAIN} --config ${QUOTED} --wait`,
+        );
+        const quiet = world({ config: GIVEN, configs: THERE });
+        yield* ending({}, quiet);
+        expect(texts(quiet)).toContain(
+          `  Deploy:  bunny scripts deploy <file> --config ${QUOTED}`,
+        );
+        // Unbound, the same lines as ever.
+        const unbound = world();
+        yield* ending({}, unbound);
+        expect(texts(unbound)).toContain(DEPLOY_HINT);
+      }),
   );
 });

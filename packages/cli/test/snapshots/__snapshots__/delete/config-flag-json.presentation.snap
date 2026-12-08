@@ -1,0 +1,16 @@
+scenario: delete/config-flag-json
+
+--- stdout
+{
+  "Id": 1001,
+  "Deleted": true,
+  "ConfigFile": "apps/api/bunny.jsonc",
+  "IdRemoved": true,
+  "LinkFile": "apps/api/.bunny/script.json",
+  "LinkRemoved": true
+}
+
+--- stderr
+ℹ Using apps/api/bunny.jsonc (script 1001)
+
+--- end

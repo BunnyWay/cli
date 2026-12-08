@@ -695,7 +695,7 @@ Manage Edge Scripts.
 
 With `--output json`, every key of the document these commands print is PascalCase (`Id`, `Name`, `PullZones`). An error is printed as for every `bunny` command, with lower-case keys: `{ "error": …, "hint": …, "status": … }`.
 
-The commands that need a script (`show`, `stats`, `delete`, `deploy`, `env`, `deployments`, `domains`) take the id you type, else `scripts.id` of the nearest `bunny.jsonc` when that file has a `scripts` section, else the linked script. The next entry has the rules.
+The commands that need a script (`show`, `stats`, `delete`, `deploy`, `env`, `deployments`, `domains`) take the id you type, else `scripts.id` of the nearest `bunny.jsonc` when that file has a `scripts` section, else the linked script. The next entry has the rules. With `--config <path>` (`-c`) they read the file named instead.
 
 #### The `scripts` section of `bunny.jsonc`
 
@@ -792,6 +792,22 @@ Each comes with the hint `Remove it, or set scripts.id in <path>.` A project who
 
 - A `bunny.jsonc` at the top of a repository decides the script of every directory below it that has none of its own. When the script comes from a file that is not in the working directory, the command names the file on stderr: `Using ../bunny.jsonc (script 12345)`, or `Using ../bunny.jsonc` with no id when the script comes from a link beside that file. `deploy` reads the file whatever is typed, so from a directory below it prints the line whenever it has a script to deploy to or to create: with the id when the file names the script, with no id when the id was typed (the file typed too or not), when the script is to be created or when it comes from a link. A file above that names no script, with no id typed, gives the failure alone. `deploy --verbose` prints the file's path in every case.
 - A nearer `bunny.jsonc` without a `scripts` section hides one further up that has it.
+
+**`--config <path>` (`-c`) names the configuration file instead.** Every command that reads or writes the file (all but `list`, `docs` and `init`) takes the flag. The file is the project's configuration, whatever its name. Its path is relative to the working directory.
+
+```bash
+bunny scripts deploy -c apps/api/scripts.jsonc
+# ℹ Using apps/api/scripts.jsonc (script 12345)
+# …
+```
+
+- **Only that file is read.** No other `bunny.jsonc` is read, in the working directory or above it. No `.bunny/script.json` is read, merged or removed. The exception is `delete`, which removes the one beside the file when it names the deleted script.
+- **Keys that are paths** (`scripts.main`, `scripts.assets.directory`) are relative to the file. A path you type is relative to the working directory, and so is the configuration file's path in every message. Where that path holds a character that is not seen, or one that changes how a line reads, messages print it escaped and in double quotes (`"apps/a\u{200b}b/x.jsonc"`), as they do the `.env` that `env pull` writes beside it and the records `delete` removes; only `--output json` keeps the path unescaped.
+- **A missing file stops every command that reads it**, an id typed included: `✖ apps/api/scripts.jsonc does not exist.` `create` and `link` make it, by that name, when its directory exists. No directory is made.
+- **`env pull`** writes `.bunny/.env` in the file's directory. Two files in one directory (`staging.jsonc`, `production.jsonc`) pull into the same `.bunny/.env`.
+- **`create --domain` with `--config`** sets the domain up but does not remember its DNS zone in `.bunny/dns.json`.
+- **Remedies carry `--config`.** A path holding a space or a shell character is quoted for a POSIX shell, and a relative path starting with `-` is written `./-…`. A path holding a character that is not seen is printed escaped and in single quotes: pasted, nothing in it runs, and it names no file, so the command stops on a file that is not there. A path quoted for a POSIX shell may need other quoting in `cmd.exe` or PowerShell. A remedy that names `<other id>` asks you to fill it in.
+- **A file of another name configures `bunny scripts` alone.** `bunny apps` and `bunny sites` read only a file named `bunny.jsonc`. A `bunny scripts` command run without `--config` uses the nearest `bunny.jsonc`, and says so on stderr when that file is in a directory above (`ℹ Using ../../bunny.jsonc (script 12345)`).
 
 `scripts.id` is committed with the file, and an id belongs to one account: everyone who runs a command from the repository, a CI job included, acts on that script with their own credentials. With another account the command fails, or reaches a script of that account that happens to have the same id.
 
@@ -1006,6 +1022,7 @@ bunny scripts create my-script --domain shop.example.com
 | `--pull-zone-name` | Name for the linked pull zone                                                                                                                           |
 | `--link`           | Record the new script in this directory's `bunny.jsonc` (default: true). Use `--no-link` to skip.                                                       |
 | `--domain`         | Add a custom domain to the new script's pull zone (prompted when interactive)                                                                           |
+| `--config`, `-c`   | Record the script in this configuration file instead of the working directory's `bunny.jsonc`. Not with `--no-link`                                     |
 
 `--output json` prints `Id`, `Name`, `Type` (`standalone` or `middleware`), `Hostname`, `Linked` and `CustomDomain`, and asks nothing. `Linked` is `true` when `bunny.jsonc` was written. With `--domain` the domain is added and nothing more: no certificate, no wait. When it cannot be added the document gains `CustomDomainError` and the exit code is 1; the script exists all the same.
 
@@ -1141,6 +1158,7 @@ bunny scripts deploy --id 12345
 | ---------------- | --------------------------------------------------------------------------------------- |
 | `--skip-publish` | Upload code without publishing or syncing assets                                        |
 | `--force`, `-f`  | Create the script `bunny.jsonc` names, and answer yes to what a deploy with assets asks |
+| `--config`, `-c` | Use this configuration file instead of the nearest `bunny.jsonc`                        |
 
 A single argument is always the file, so `bunny scripts deploy 12345` looks for a file named `12345`; name a script without a file with `--id`.
 
@@ -1333,7 +1351,7 @@ With several files the last line is `Deploy again to remove them.` At most twent
 
 Link the current directory to an Edge Script: its id is written as `scripts.id` into the `bunny.jsonc` of the working directory, which every `bunny scripts` command run there then reads. No `.bunny/script.json` is written.
 
-One `bunny.jsonc` names one script, as one configuration file does in Wrangler: in a monorepo each package that deploys a script has its own `bunny.jsonc`, and a command uses the nearest one, here or above. So `link` writes the file of the directory it runs in, never one above. The picker's offer (see [`bunny scripts stats`](#bunny-scripts-stats)) follows the nearest file instead: below a `bunny.jsonc` whose section names no script, it writes `scripts.id` into that file, so the subdirectory belongs to that project.
+One `bunny.jsonc` names one script, as one configuration file does in Wrangler: in a monorepo each package that deploys a script has its own `bunny.jsonc`, and a command uses the nearest one, here or above. So `link` writes the file of the directory it runs in, never one above. With `--config <path>` it writes that file, of any name, and makes it when it is missing and its directory exists. It reads and removes no `.bunny/script.json` then. The picker's offer (see [`bunny scripts stats`](#bunny-scripts-stats)) follows the nearest file instead: below a `bunny.jsonc` whose section names no script, it writes `scripts.id` into that file, so the subdirectory belongs to that project.
 
 ```bash
 # Interactive — select from list
@@ -1471,12 +1489,13 @@ bunny scripts stats 12345 --output json
 bunny scripts stats --no-link
 ```
 
-| Flag       | Description                                                                           |
-| ---------- | ------------------------------------------------------------------------------------- |
-| `--from`   | Start: `YYYY-MM-DD`, or an ISO 8601 date and time; defaults to 30 days ago            |
-| `--to`     | End: `YYYY-MM-DD`, or an ISO 8601 date and time; defaults to today                    |
-| `--hourly` | Group statistics by hour instead of by day                                            |
-| `--link`   | Remember the picked script as `scripts.id` in `bunny.jsonc` (`--no-link`: do not ask) |
+| Flag             | Description                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------- |
+| `--from`         | Start: `YYYY-MM-DD`, or an ISO 8601 date and time; defaults to 30 days ago            |
+| `--to`           | End: `YYYY-MM-DD`, or an ISO 8601 date and time; defaults to today                    |
+| `--hourly`       | Group statistics by hour instead of by day                                            |
+| `--link`         | Remember the picked script as `scripts.id` in `bunny.jsonc` (`--no-link`: do not ask) |
+| `--config`, `-c` | Use this configuration file instead of the nearest `bunny.jsonc`                      |
 
 `--from` and `--to` are read as UTC. A date alone (`2026-05-01`) is midnight UTC at the start of that day. A date and time (`2026-05-01T10:00`, with optional seconds) is UTC unless it carries a zone (`Z` or `+02:00`). Anything else, such as `2026/05/01` or `May 1 2026`, is refused before any request, and so is a date that does not exist.
 
@@ -1514,15 +1533,16 @@ bunny scripts delete
 bunny scripts delete <script-id> --force
 ```
 
-| Flag      | Description               |
-| --------- | ------------------------- |
-| `--force` | Skip confirmation prompts |
+| Flag             | Description                                                      |
+| ---------------- | ---------------------------------------------------------------- |
+| `--force`        | Skip confirmation prompts                                        |
+| `--config`, `-c` | Use this configuration file instead of the nearest `bunny.jsonc` |
 
 In a project whose `bunny.jsonc` has a `scripts` section, `delete` also takes the deleted script out of the project's files, whether the id was typed or came from the project:
 
 - When `scripts.id` is the deleted script, it is removed from the file: `✓ Removed scripts.id from bunny.jsonc.` The section stays, also when the id was its only key, so the next command there says `bunny.jsonc names no script.` or asks you to pick one. Only the id is removed: after `bunny scripts create` and then `delete`, the section keeps `name`, `type` and `pullZones`. That is a script for `deploy --force` or `create` to make under that name, with the deleted script's pull zone still listed: remove the entry if the zone is gone.
 - When `.bunny/script.json` in the directory of that `bunny.jsonc` names the deleted script, the link file is removed: `✓ Removed .bunny/script.json.` Left there, it would be merged into the file by the next command, as the id of a script that is gone. A link that names another script is left.
-- `delete` never merges a link. When the section has no `id` and the link beside the file names a script, that script is the one deleted, the id is not written into `bunny.jsonc`, and the link is removed after.
+- `delete` never merges a link. When the section has no `id` and the link beside the file names a script, that script is the one deleted, the id is not written into `bunny.jsonc`, and the link is removed after. Not under `--config`: there the link is not read to choose the script, and `delete` fails with `<path> names no script.` The link beside the named file is still removed after a deletion when it names the deleted script.
 
 When a file cannot be updated, the script is deleted all the same and the exit code is 0. A warning says what is left to do:
 
@@ -1568,10 +1588,11 @@ bunny scripts deployments list --limit 10
 bunny scripts deployments list --output json
 ```
 
-| Flag      | Description                                                                           |
-| --------- | ------------------------------------------------------------------------------------- |
-| `--limit` | Show at most this many deployments, newest first                                      |
-| `--link`  | Remember the picked script as `scripts.id` in `bunny.jsonc` (`--no-link`: do not ask) |
+| Flag             | Description                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------- |
+| `--limit`        | Show at most this many deployments, newest first                                      |
+| `--link`         | Remember the picked script as `scripts.id` in `bunny.jsonc` (`--no-link`: do not ask) |
+| `--config`, `-c` | Use this configuration file instead of the nearest `bunny.jsonc`                      |
 
 Without `--limit` the command shows the start of the history, as much as the API returns in one request. With it, it shows at most that many, newest first; deleted ones are not counted. A bare `--limit`, or one given more than once, is an error. Dates are shown in your local time.
 
@@ -1607,9 +1628,10 @@ bunny scripts deployments publish <release-id> <script-id>
 bunny scripts deployments publish <release-id> --force
 ```
 
-| Flag      | Description                  |
-| --------- | ---------------------------- |
-| `--force` | Skip the confirmation prompt |
+| Flag             | Description                                                      |
+| ---------------- | ---------------------------------------------------------------- |
+| `--force`        | Skip the confirmation prompt                                     |
+| `--config`, `-c` | Use this configuration file instead of the nearest `bunny.jsonc` |
 
 #### `bunny scripts env`
 
@@ -1637,11 +1659,12 @@ bunny scripts env set API_KEY secret-value --secret
 bunny scripts env set --from-file .env   # same as `scripts env push .env`
 ```
 
-| Flag          | Description                                                                     |
-| ------------- | ------------------------------------------------------------------------------- |
-| `--secret`    | Store as an encrypted secret                                                    |
-| `--from-file` | Push a `.env` file to the script, as `env push` does                            |
-| `--id`        | Edge Script ID (default: `scripts.id` of `bunny.jsonc`, else the linked script) |
+| Flag             | Description                                                                     |
+| ---------------- | ------------------------------------------------------------------------------- |
+| `--secret`       | Store as an encrypted secret                                                    |
+| `--from-file`    | Push a `.env` file to the script, as `env push` does                            |
+| `--id`           | Edge Script ID (default: `scripts.id` of `bunny.jsonc`, else the linked script) |
+| `--config`, `-c` | Use this configuration file instead of the nearest `bunny.jsonc`                |
 
 ##### `bunny scripts env remove`
 
@@ -1662,9 +1685,10 @@ bunny scripts env pull <script-id>
 bunny scripts env pull --force
 ```
 
-| Flag      | Description                                    |
-| --------- | ---------------------------------------------- |
-| `--force` | Overwrite an existing `.env` without prompting |
+| Flag             | Description                                                      |
+| ---------------- | ---------------------------------------------------------------- |
+| `--force`        | Overwrite an existing `.env` without prompting                   |
+| `--config`, `-c` | Use this configuration file instead of the nearest `bunny.jsonc` |
 
 ##### `bunny scripts env push`
 
@@ -1683,12 +1707,13 @@ bunny scripts env push --all --secrets DB_TOKEN,API_KEY
 bunny scripts env push --all --plain PUBLIC_URL
 ```
 
-| Flag        | Description                                                                     |
-| ----------- | ------------------------------------------------------------------------------- |
-| `--all`     | Push every variable in the file without prompting                               |
-| `--secrets` | Names to store as encrypted secrets, overriding the name guess                  |
-| `--plain`   | Names to store as plain variables, overriding the name guess                    |
-| `--id`      | Edge Script ID (default: `scripts.id` of `bunny.jsonc`, else the linked script) |
+| Flag             | Description                                                                     |
+| ---------------- | ------------------------------------------------------------------------------- |
+| `--all`          | Push every variable in the file without prompting                               |
+| `--secrets`      | Names to store as encrypted secrets, overriding the name guess                  |
+| `--plain`        | Names to store as plain variables, overriding the name guess                    |
+| `--id`           | Edge Script ID (default: `scripts.id` of `bunny.jsonc`, else the linked script) |
+| `--config`, `-c` | Use this configuration file instead of the nearest `bunny.jsonc`                |
 
 #### `bunny scripts domains`
 
@@ -1724,6 +1749,7 @@ bunny scripts domains add shop.example.com 12345
 | `--no-force-ssl` | When issuing SSL, keep serving HTTP instead of redirecting to HTTPS             |
 | `[id]` / `--id`  | Edge Script ID (default: `scripts.id` of `bunny.jsonc`, else the linked script) |
 | `--pull-zone`    | Pull zone ID (required if the script has multiple linked zones)                 |
+| `--config`, `-c` | Use this configuration file instead of the nearest `bunny.jsonc`                |
 
 `--output json` prints `Hostname`, `PullZoneId`, `CnameTarget`, `Ssl`, `ForceSSL` and `SslError`, and asks nothing. The exit code is 1 when a certificate was asked for and was not issued (`--ssl`, or `--wait` when the pull zone has a hostname to point the domain at); the domain is on the pull zone all the same, and `SslError` says why. The wait gives up after 10 minutes, and stops at once on a failure that waiting cannot fix, such as a rejected API key or a hostname that is no longer on the pull zone.
 

@@ -1,0 +1,8 @@
+scenario: show/config-flag-no-value-json
+
+--- stdout
+{"error":"Not enough arguments following: config","hint":"Run `bunny scripts show --help` for usage."}
+
+--- stderr
+
+--- end

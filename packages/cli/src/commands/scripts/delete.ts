@@ -17,7 +17,7 @@ import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
 import type { GlobalArgs } from "@/core/types.ts";
 import { InvalidScriptId, scripts } from "./family.ts";
-import type { ScriptsProjectFile } from "./project-config.ts";
+import { printablePath, type ScriptsProjectFile } from "./project-config.ts";
 import {
   idIn,
   linkRefusalText,
@@ -26,6 +26,7 @@ import {
   removeId,
   resolveProjectScript,
 } from "./project-script.ts";
+import { type ConfigArgs, configOption } from "./selector-flags.ts";
 
 const COMMAND = "delete [id]";
 const DESCRIPTION = "Delete an Edge Script.";
@@ -33,7 +34,7 @@ const DESCRIPTION = "Delete an Edge Script.";
 const ARG_ID = "id";
 const ARG_FORCE = "force";
 
-export interface DeleteArgs {
+export interface DeleteArgs extends ConfigArgs {
   [ARG_ID]?: number;
   [ARG_FORCE]?: boolean;
 }
@@ -41,7 +42,10 @@ export interface DeleteArgs {
 /** What `delete` did: the script that is gone, and what the project still held of it, with the paths as the person reads them. */
 interface Deleted {
   readonly script: Script;
+  /** The paths unescaped, as the document carries them. */
   readonly forgotten: Option.Option<Forgotten>;
+  /** The lines about the project's files, as the text says them: for a run given its file, each path escaped where it holds a character that is not seen or that changes how a line reads. Built where the binding is known, since `render` cannot read it. */
+  readonly lines: ReadonlyArray<Line>;
 }
 
 type Line = readonly ["success" | "warn", string];
@@ -80,22 +84,25 @@ const linkLine = (fate: ForgottenLink, link: string): Line => {
   }
 };
 
-/** The lines about the project's own files, after the deletion's line. Every word is written here. */
-export const forgottenLines = (forgotten: Forgotten): ReadonlyArray<Line> => [
-  ...Option.toArray(forgotten.id).map((fate) => idLine(fate, forgotten.path)),
+/** The lines about the project's own files, after the deletion's line. Every word is written here; `shown` is how a sentence names a path. */
+export const forgottenLines = (
+  forgotten: Forgotten,
+  shown: (path: string) => string = (path) => path,
+): ReadonlyArray<Line> => [
+  ...Option.toArray(forgotten.id).map((fate) =>
+    idLine(fate, shown(forgotten.path)),
+  ),
   ...Option.toArray(forgotten.link).map((fate) =>
-    linkLine(fate, forgotten.linkPath),
+    linkLine(fate, shown(forgotten.linkPath)),
   ),
 ];
 
 /** The lines about the project's files, said after the deletion's own line. Text mode only: under JSON nothing is rendered, and the document says it. */
-const notes = (forgotten: Option.Option<Forgotten>) =>
+const notes = (lines: ReadonlyArray<Line>) =>
   Effect.gen(function* () {
     const output = yield* Output;
-    for (const held of Option.toArray(forgotten)) {
-      for (const [level, line] of forgottenLines(held)) {
-        yield* output[level](line);
-      }
+    for (const [level, line] of lines) {
+      yield* output[level](line);
     }
   });
 
@@ -123,7 +130,7 @@ export const prepareDelete = (args: DeleteArgs & Pick<GlobalArgs, "output">) =>
     const resolved = yield* resolveProjectScript(asked, { merge: false });
     if (resolved.script._tag === "unnamed") {
       // Nothing is offered to create: a script that does not exist is not one to delete.
-      return yield* Effect.fail(noScript(resolved.script, "positional", false));
+      return yield* noScript(resolved.script, "positional", false);
     }
     const id = resolved.script.id;
     yield* requireLogin;
@@ -153,9 +160,9 @@ export const prepareDelete = (args: DeleteArgs & Pick<GlobalArgs, "output">) =>
 export const deleteProgram = ({ script, configuration }: Prepared) =>
   Effect.gen(function* () {
     const progress = yield* Progress;
-    const from = yield* Effect.flatMap(ProjectConfig, (config) =>
-      config.directory(),
-    );
+    const config = yield* ProjectConfig;
+    const from = yield* config.directory();
+    const { given } = yield* config.runFile();
     // The request can be interrupted as ever; once it has answered, taking the script out of the project is not cut.
     const forgotten = yield* deleteScriptForgetting(
       script.id,
@@ -166,13 +173,20 @@ export const deleteProgram = ({ script, configuration }: Prepared) =>
         deleting: Effect.asVoid(progress.start("Deleting Edge Script...")),
       },
     );
+    const read = Option.map(forgotten, (held) => ({
+      ...held,
+      path: relative(from, held.path),
+      linkPath: relative(from, held.linkPath),
+    }));
     return {
       script,
-      forgotten: Option.map(forgotten, (held) => ({
-        ...held,
-        path: relative(from, held.path),
-        linkPath: relative(from, held.linkPath),
-      })),
+      forgotten: read,
+      // For a run given its file the paths are under the person's argument, so the text escapes them; a file the search found is `..` segments and fixed names, printed as it always was.
+      lines: Option.match(read, {
+        onNone: () => [],
+        onSome: (held) =>
+          forgottenLines(held, given ? printablePath : (path) => path),
+      }),
     } satisfies Deleted;
   });
 
@@ -250,7 +264,10 @@ const aboutTheLink = (fate: ForgottenLink, linkFile: string): AboutTheLink => {
 export const deletedDocument = ({
   script,
   forgotten,
-}: Deleted): { readonly id: number; readonly deleted: true } & AboutTheFile &
+}: Pick<Deleted, "script" | "forgotten">): {
+  readonly id: number;
+  readonly deleted: true;
+} & AboutTheFile &
   AboutTheLink => {
   const held = Option.getOrUndefined(forgotten);
   const file: AboutTheFile =
@@ -314,30 +331,33 @@ export const scriptsDeleteCommand = scripts.staged<DeleteArgs>()({
   ],
 
   builder: (yargs) =>
-    yargs
-      .positional(ARG_ID, {
-        type: "number",
-        describe:
-          "Edge Script ID (default: scripts.id of bunny.jsonc, else the linked script)",
-      })
-      .option(ARG_FORCE, {
-        alias: "f",
-        type: "boolean",
-        default: false,
-        describe: "Skip confirmation prompts",
-      }),
+    configOption(
+      yargs
+        .positional(ARG_ID, {
+          type: "number",
+          describe:
+            "Edge Script ID (default: scripts.id of bunny.jsonc, else the linked script)",
+        })
+        .option(ARG_FORCE, {
+          alias: "f",
+          type: "boolean",
+          default: false,
+          describe: "Skip confirmation prompts",
+        }),
+      "use",
+    ),
 
   prepare: prepareDelete,
 
   program: deleteProgram,
 
-  render: ({ script, forgotten }: Deleted) =>
+  render: ({ script, lines }: Deleted) =>
     Effect.gen(function* () {
       const output = yield* Output;
       yield* output.success(
         `Edge Script "${script.name}" (${script.id}) deleted.`,
       );
-      yield* notes(forgotten);
+      yield* notes(lines);
     }),
 
   json: deletedDocument,

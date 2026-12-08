@@ -1,0 +1,12 @@
+scenario: link/config-flag-by-id-json
+
+--- stdout
+{
+  "Id": 1001,
+  "Name": "alpha-standalone"
+}
+
+--- stderr
+✓ Wrote the scripts section of apps/api/scripts.jsonc (script 1001). Commit it.
+
+--- end

@@ -8,10 +8,11 @@ import {
 } from "@bunny.net/effect-kit/testing";
 import { isInvisible, type MainFileRefusal } from "@bunny.net/scripting";
 import { Effect, Either, Option } from "effect";
+import { ScriptsConfigNotAFile } from "./config-flag.ts";
 import {
   issueLine,
-  MAIN_REFUSED,
   mainPath,
+  mainRefused,
   nameRefused,
   printableKey,
   readScriptsProject,
@@ -177,6 +178,143 @@ describe("readScriptsProject", () => {
     expect(mainPath(project, Option.getOrThrow(project.main))).toBe(
       "/work/dist/index.js",
     );
+  });
+
+  test("a service bound to apps/api/scripts.jsonc answers that file, with path apps/api/scripts.jsonc, here false and directory apps/api, though the working directory's bunny.jsonc has a section", async () => {
+    const found = await runEffect(
+      Effect.either(readScriptsProject).pipe(
+        Effect.provideService(
+          ProjectConfig,
+          memoryProjectConfig(
+            new Map(
+              Object.entries({
+                "/work/bunny.jsonc": file('{ "id": 1003 }'),
+                "/work/apps/api/scripts.jsonc": file(
+                  '{ "id": 1001, "main": "dist/index.js" }',
+                ),
+              }),
+            ),
+            { cwd: "/work", config: "/work/apps/api/scripts.jsonc" },
+          ),
+        ),
+      ),
+    );
+    const project = Option.getOrThrow(Either.getOrThrow(found));
+    expect(project.path).toBe("apps/api/scripts.jsonc");
+    expect(project).toMatchObject({ here: false, directory: "/work/apps/api" });
+    expect<number | null>(Option.getOrNull(project.id)).toBe(1001);
+    expect(mainPath(project, Option.getOrThrow(project.main))).toBe(
+      "/work/apps/api/dist/index.js",
+    );
+  });
+
+  test("a missing named file and a named directory are ScriptsConfigNotAFile, mapped before the typed-id catch, with the path as read from the working directory", async () => {
+    const bound = (config: string, files: Record<string, MemoryConfigFile>) =>
+      runEffect(
+        Effect.either(readScriptsProject).pipe(
+          Effect.provideService(
+            ProjectConfig,
+            memoryProjectConfig(new Map(Object.entries(files)), {
+              cwd: "/work/apps/web",
+              config,
+            }),
+          ),
+        ),
+      );
+    const near = { "/work/apps/web/bunny.jsonc": file('{ "id": 1003 }') };
+    expect(await bound("/work/apps/none/x.jsonc", near)).toEqual(
+      Either.left(
+        new ScriptsConfigNotAFile({
+          path: "../none/x.jsonc",
+          found: "nothing",
+        }),
+      ),
+    );
+    expect(
+      await bound("/work/apps/api", {
+        ...near,
+        "/work/apps/api/keep": { text: "" },
+      }),
+    ).toEqual(
+      Either.left(
+        new ScriptsConfigNotAFile({ path: "../api", found: "directory" }),
+      ),
+    );
+    // A dangling link is a file that cannot be read, as unbound: the family's failure, which a typed id passes over.
+    expect(
+      await bound("/work/apps/api/x.jsonc", {
+        "/work/apps/api/x.jsonc": { link: "nowhere.jsonc" },
+      }),
+    ).toEqual(
+      Either.left(
+        new ProjectFileUnavailable({
+          path: "../api/x.jsonc",
+          operation: "read",
+          code: "ENOENT",
+        }),
+      ),
+    );
+  });
+
+  test("bound: a path given with a character that is not seen is escaped in the failures of a file that cannot be used or read", async () => {
+    const hidden = "/work/apps/a\u200bb/x.jsonc";
+    const read = (file: MemoryConfigFile) =>
+      runEffect(
+        Effect.either(readScriptsProject).pipe(
+          Effect.provideService(
+            ProjectConfig,
+            memoryProjectConfig(new Map([[hidden, file]]), {
+              cwd: "/work",
+              config: hidden,
+            }),
+          ),
+        ),
+      );
+    const broken = await read({ text: '{\n  "scripts": \n' });
+    expect(
+      Either.isLeft(broken) &&
+        broken.left._tag === "ScriptsConfigInvalid" &&
+        scriptsConfigErrors.ScriptsConfigInvalid(broken.left).message,
+    ).toBe('"apps/a\\u{200b}b/x.jsonc" cannot be used (1 issue).');
+    expect(await read({ unreadable: "EACCES" })).toEqual(
+      Either.left(
+        new ProjectFileUnavailable({
+          path: '"apps/a\\u{200b}b/x.jsonc"',
+          operation: "read",
+          code: "EACCES",
+        }),
+      ),
+    );
+  });
+
+  test("bound: a refused main names the file given, whatever its name; unbound, a file found above is still named bunny.jsonc", async () => {
+    const issues = async (cwd: string, config?: string) => {
+      const found = await runEffect(
+        Effect.either(readScriptsProject).pipe(
+          Effect.provideService(
+            ProjectConfig,
+            memoryProjectConfig(
+              new Map(
+                Object.entries({
+                  "/work/bunny.jsonc": file('{ "main": "/abs.js" }'),
+                  "/work/apps/x.jsonc": file('{ "main": "/abs.js" }'),
+                }),
+              ),
+              { cwd, ...(config === undefined ? {} : { config }) },
+            ),
+          ),
+        ),
+      );
+      return Either.isLeft(found) && found.left._tag === "ScriptsConfigInvalid"
+        ? found.left.issues
+        : [];
+    };
+    expect(await issues("/work", "/work/apps/x.jsonc")).toEqual([
+      "scripts.main: the path is relative to apps/x.jsonc; it may not start with /",
+    ]);
+    expect(await issues("/work/apps")).toEqual([
+      "scripts.main: the path is relative to bunny.jsonc; it may not start with /",
+    ]);
   });
 
   test("`assets` and `pullZones` are accepted, and answered as they were decoded: no value of the storage or of the pull-zone context is made here", async () => {
@@ -407,7 +545,7 @@ describe("scriptsProjectFrom: the model has the last word", () => {
       directory: "expected a file, not a directory",
       "trailing-dot-or-space": "a name may not end with a dot or a space",
     };
-    expect(MAIN_REFUSED).toEqual(sentences);
+    expect(mainRefused("bunny.jsonc")).toEqual(sentences);
   });
 });
 

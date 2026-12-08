@@ -44,9 +44,14 @@ const onDisk: Effect.Effect<ProjectConfigSubject, never, Scope.Scope> =
     const root = yield* temporaryDirectory("project-config");
     const nested = join(root, "packages", "app");
     mkdirSync(nested, { recursive: true });
-    // A case may have closed the directory to new files: opened again, so that it can be removed.
+    const closed: string[] = [nested];
+    // A case may have closed a directory to new files, or a file to reads: opened again, so that it can be removed.
     yield* Effect.addFinalizer(() =>
-      Effect.sync(() => chmodSync(nested, 0o755)),
+      Effect.sync(() => {
+        for (const path of closed) {
+          chmodSync(path, lstatSync(path).isDirectory() ? 0o755 : 0o644);
+        }
+      }),
     );
     return {
       config: liveProjectConfig({ cwd: () => nested }),
@@ -81,6 +86,24 @@ const onDisk: Effect.Effect<ProjectConfigSubject, never, Scope.Scope> =
         Effect.sync(() => {
           rmSync(path, { recursive: true, force: true });
           symlinkSync(target, path);
+        }),
+      bind: (path) => liveProjectConfig({ cwd: () => nested }, path),
+      plantDirectory: (path) =>
+        Effect.sync(() => {
+          mkdirSync(path, { recursive: true });
+          writeFileSync(join(path, "keep"), "");
+        }),
+      refuseReads: (path) =>
+        Effect.sync(() => {
+          chmodSync(path, 0o000);
+          closed.push(path);
+          return "EACCES";
+        }),
+      refuseCreationIn: (directory) =>
+        Effect.sync(() => {
+          chmodSync(directory, 0o555);
+          closed.push(directory);
+          return "EACCES";
         }),
     };
   });
@@ -158,7 +181,7 @@ describe("liveProjectConfig: what is there and cannot be read", () => {
             code,
           });
           // The read of the working directory alone fails the same way: neither passes over what is there for the file above.
-          expect(here).toEqual(found);
+          expect<unknown>(here).toEqual(found);
         }),
       ),
     );

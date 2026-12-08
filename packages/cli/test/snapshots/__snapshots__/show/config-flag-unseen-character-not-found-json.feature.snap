@@ -1,0 +1,40 @@
+scenario: show/config-flag-unseen-character-not-found-json
+harness: spawned
+argv: scripts show -c apps/a​b/x.jsonc --output json
+declared changes: (none)
+
+exit: 1
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/999999
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  apps/a​b/x.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 999999,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1003,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 
+json document, keys sorted:
+  {
+    "error": "<wording>",
+    "field": "EdgeScript",
+    "hint": "<wording>",
+    "status": 404
+  }

@@ -1,0 +1,9 @@
+scenario: link/config-flag-directory
+
+--- stdout
+
+--- stderr
+✖ apps/api is a directory, not a configuration file.
+Pass the path of a file to --config.
+
+--- end

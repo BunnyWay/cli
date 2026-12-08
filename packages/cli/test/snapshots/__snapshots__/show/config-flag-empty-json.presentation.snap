@@ -1,0 +1,8 @@
+scenario: show/config-flag-empty-json
+
+--- stdout
+{"error":"--config takes the path of a configuration file.","hint":"Pass --config <path>, or leave it out to use the nearest bunny.jsonc."}
+
+--- stderr
+
+--- end

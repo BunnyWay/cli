@@ -71,6 +71,8 @@ interface World {
   readonly whenAsked?: (configs: Map<string, MemoryConfigFile>) => void;
   /** What the API answers in place of the script read. */
   readonly answered?: (script: Script) => Script;
+  /** The file the run was given (`--config`), absolute. */
+  readonly config?: string;
 }
 
 const world = (options: World = {}) => {
@@ -103,6 +105,7 @@ const world = (options: World = {}) => {
       memoryProjectConfig(configs, {
         cwd: files.cwd,
         uncreatable: options.uncreatable ?? (() => undefined),
+        ...(options.config === undefined ? {} : { config: options.config }),
       }),
     ),
     Layer.succeed(Prompt, {
@@ -402,6 +405,13 @@ describe("offerLink", () => {
         });
     const config: ProjectConfigService = {
       directory: dies("directory"),
+      // Which file the run has is no read of the project: answered, unbound, and not counted.
+      runFile: () =>
+        Effect.succeed({
+          path: "/work/project/bunny.jsonc",
+          directory: "/work/project",
+          given: false,
+        }),
       read: dies("read"),
       readHere: dies("readHere"),
       directoryOf: dies("directoryOf"),
@@ -875,6 +885,133 @@ describe("offerLink", () => {
           channel: "success",
           text: "Wrote the scripts section of bunny.jsonc (script 1001) and removed .bunny/script.json. Commit bunny.jsonc.",
         });
+      }),
+  );
+});
+
+describe("offerLink, for a run given its file", () => {
+  const SHOWN = "apps/my api/x.jsonc";
+  const NAMED = `/work/project/${SHOWN}`;
+  const APPS =
+    '{\n  "version": "2026-05-11",\n  "app": { "name": "shop" }\n}\n';
+  const pickAlpha = (listed: ReadonlyArray<ScriptSummary>) =>
+    listed.filter((script) => script.id === SEEDED.alpha);
+  /** The picker, then the offer, in a bound world. */
+  const offered = (options: World) =>
+    Effect.gen(function* () {
+      const w = world(options);
+      const selected = yield* Effect.provide(
+        selectScript({ output: "text" }),
+        w.layer,
+      );
+      const before = w.output.lines().length;
+      yield* Effect.provide(offerLink(selected, undefined), w.layer);
+      return { w, said: w.output.lines().slice(before) };
+    });
+
+  effectTest(
+    "bound: a DNS script picked: the line names the file given and opens with The script was not linked",
+    () =>
+      Effect.gen(function* () {
+        const { said } = yield* offered({
+          config: NAMED,
+          configs: new Map([[NAMED, { text: APPS }]]),
+          answers: pickAlpha,
+          answered: (script) =>
+            script.id === SEEDED.alpha
+              ? { ...script, id: SEEDED.delta, kind: "dns" }
+              : script,
+        });
+        expect(said).toEqual([
+          { channel: "log", text: "" },
+          {
+            channel: "info",
+            text: `The script was not linked. Script 1004 is a DNS script, which ${SHOWN} does not record. Give its id to each \`bunny scripts\` command you run; \`bunny dns scripts link 1004\` links it for \`bunny dns scripts\` only.`,
+          },
+        ]);
+      }),
+  );
+
+  effectTest(
+    "bound: a named file the offer cannot write: the refusal names it, and nothing is asked",
+    () =>
+      Effect.gen(function* () {
+        const { w, said } = yield* offered({
+          config: NAMED,
+          configs: new Map([[NAMED, { text: APPS, unwritable: "EROFS" }]]),
+          answers: pickAlpha,
+        });
+        expect(said).toEqual([
+          { channel: "log", text: "" },
+          {
+            channel: "warn",
+            text: `The script was not linked. ${SHOWN} cannot take scripts.id (the file is read-only). Make the file writable.`,
+          },
+        ]);
+        expect(w.prompt.asked()).toHaveLength(1);
+      }),
+  );
+
+  effectTest(
+    "bound: a write that loses its race: the remedy links with --config",
+    () =>
+      Effect.gen(function* () {
+        const { said } = yield* offered({
+          config: NAMED,
+          configs: new Map([[NAMED, { text: APPS }]]),
+          answers: (listed) => [...pickAlpha(listed), true],
+          whenAsked: (configs) => configs.set(NAMED, { text: "{ not json" }),
+        });
+        expect(said).toContainEqual({
+          channel: "warn",
+          text: `The script was not linked. ${SHOWN} changed during the link, and was left as it is. Run \`bunny scripts link --id 1001 --config 'apps/my api/x.jsonc'\` to link it.`,
+        });
+      }),
+  );
+
+  effectTest(
+    "bound: the configured branch's question escapes a path given with a character that is not seen",
+    () =>
+      Effect.gen(function* () {
+        const hidden = "/work/project/apps/a\u200bb/x.jsonc";
+        const { w } = yield* offered({
+          config: hidden,
+          configs: new Map([
+            [
+              hidden,
+              {
+                text: '{\n  "version": "2026-05-11",\n  "scripts": {}\n}\n',
+              },
+            ],
+          ]),
+          answers: (listed) => [...pickAlpha(listed), false],
+        });
+        expect(w.prompt.asked().at(-1)?.message).toBe(
+          'Write scripts.id 1001 to "apps/a\\u{200b}b/x.jsonc"?',
+        );
+      }),
+  );
+
+  effectTest(
+    "bound: the configured branch, answered yes: the line that says the id was written escapes a path given with a character that is not seen",
+    () =>
+      Effect.gen(function* () {
+        const hidden = "/work/project/apps/a\u200bb/x.jsonc";
+        const { said } = yield* offered({
+          config: hidden,
+          configs: new Map([
+            [
+              hidden,
+              {
+                text: '{\n  "version": "2026-05-11",\n  "scripts": {}\n}\n',
+              },
+            ],
+          ]),
+          answers: (listed) => [...pickAlpha(listed), true],
+        });
+        expect(said.map((line) => line.text).join("\n")).toContain(
+          'Wrote scripts.id 1001 to "apps/a\\u{200b}b/x.jsonc".',
+        );
       }),
   );
 });

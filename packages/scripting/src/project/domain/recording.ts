@@ -227,8 +227,9 @@ export type VersionHere = "known" | "missing" | { readonly unknown: unknown };
 
 /**
  * The project's own configuration file, as it was found before anything
- * else was done: the working directory's for `create`, `link` and the
- * picker's offer, a new project's for `init`. Plain facts: nothing here
+ * else was done: the run's file for `create`, `link` and the picker's
+ * offer (the working directory's `bunny.jsonc`, unless the run was given a
+ * file), a new project's for `init`. Plain facts: nothing here
  * reads a file. `Why` is the
  * caller's reason for a file it cannot use, carried through to the
  * refusal; `File` is the handle on a file that is there, carried through
@@ -237,7 +238,7 @@ export type VersionHere = "known" | "missing" | { readonly unknown: unknown };
 export type FileHere<Why, File> =
   /** Nothing has the name in the directory. */
   | { readonly kind: "absent" }
-  /** Something is at the name that is not read: a symbolic link, dangling or not, or a file over the bound. Only a new project's file is gathered so (`init`): the working directory's is read through a link, as every command reads it. */
+  /** Something is at the name that is not read: a symbolic link, dangling or not, or a file over the bound. Only a new project's file is gathered so (`init`): the run's file is read through a link, as every command reads it. */
   | { readonly kind: "not-plain"; readonly why: "link" | "too-long" }
   /** It is there and cannot say whether it has a `scripts` section: it cannot be read, is blank, or is not an object. */
   | { readonly kind: "unusable"; readonly why: Why }
@@ -260,17 +261,18 @@ export type FileHere<Why, File> =
     };
 
 /**
- * The link that counts for a directory `create` runs in, read once, as
+ * The link that counts for the run's file of `create`, read once, as
  * text. Which link that is, is the family's rule and the caller's lookup:
- * beside the working directory's configuration where that file has a
- * section, the nearest link above otherwise. Both the script it names and
+ * beside the run's file where that file has a section, the nearest link
+ * above otherwise. When the run was given its file, no link counts, and
+ * this is `none`. Both the script it names and
  * the kind it remembers are taken from this one read.
  */
 export type LinkThatCounts =
   | { readonly kind: "none" }
   /** It is there and could not be read. */
   | { readonly kind: "unusable"; readonly reason: LinkRefusal }
-  /** `beside` is whether it is the working directory's own link file, which sits beside the configuration that is there or is about to be made; false for one found in a directory above. */
+  /** `beside` is whether it is the link file beside the run's file, there or about to be made; false for one found in a directory above. A link counts only when the run found its file, never when it was given it. */
   | { readonly kind: "read"; readonly text: string; readonly beside: boolean };
 
 /** What `creationRecord` is asked with. Gathered by `prepareCreationRecord` itself, never by a command: the package's entry does not export it. */
@@ -282,7 +284,7 @@ export interface CreationFacts<Why, File> {
     readonly name: Option.Option<string>;
     readonly kind: Option.Option<CreatableKind>;
   };
-  /** The working directory's name: the script's, when nothing else names it. */
+  /** The name of the run's file's directory (the working directory, unless the run was given a file): the script's, when nothing else names it. */
   readonly directoryName: string;
 }
 
@@ -363,11 +365,10 @@ const linkSettled = (
 
 /**
  * Whether and how `create` records the script it is about to create in
- * the working directory's configuration: the one rule, asked before
- * anything is created, prompted for or sent. The first row that is true
- * answers.
+ * the run's file: the one rule, asked before anything is created,
+ * prompted for or sent. The first row that is true answers.
  *
- * | the working directory                                         | answer                        |
+ * | the run's file                                                | answer                        |
  * | ------------------------------------------------------------- | ----------------------------- |
  * | the file here is a link or over the bound (`init` only)       | refused: `not-plain(why)`     |
  * | the file here cannot say whether it has a section             | refused: `unusable(why)`      |
@@ -600,7 +601,7 @@ export const creationFileText = (
   }
 };
 
-/** The working directory's file as `link` and the offer read it: through a link, as every command reads it, so never `not-plain`. */
+/** The run's file as `link` and the offer read it: through a link, as every command reads it, so never `not-plain`. */
 export type FileHereRead<Why, File> = Exclude<
   FileHere<Why, File>,
   { readonly kind: "not-plain" }
@@ -665,10 +666,10 @@ export type ExistingRecordRefusal<Why> =
 
 /**
  * Whether and how `link`, or the picker's offer, records an existing
- * script in the working directory's configuration: the one rule, asked
- * before anything is sent. The first row that is true answers.
+ * script in the run's file: the one rule, asked before anything is sent.
+ * The first row that is true answers.
  *
- * | the working directory                                         | answer                        |
+ * | the run's file                                                | answer                        |
  * | ------------------------------------------------------------- | ----------------------------- |
  * | the file here cannot say whether it has a section             | refused: `unusable(why)`      |
  * | the file here has a section that does not decode              | refused: `unusable(why)`      |

@@ -1,0 +1,8 @@
+scenario: env-remove/config-flag-needs-name-json
+
+--- stdout
+{"error":"A variable or secret name is required under --output json.","hint":"Pass the name: `bunny scripts env remove <name> --force --config apps/api/bunny.jsonc`."}
+
+--- stderr
+
+--- end

@@ -17,9 +17,11 @@ import {
   PROJECT_CONFIG_FILE,
   PROJECT_CONFIG_READ_LIMIT,
   type ProjectConfigFile,
+  ProjectConfigNotAFile,
   type ProjectConfigService,
   ProjectFileNotPlain,
   ProjectFileUnavailable,
+  type RunFile,
 } from "@bunny.net/effect-kit";
 import { Effect, Either, Option } from "effect";
 import { codeOf, look } from "./looked.ts";
@@ -222,9 +224,20 @@ const CREATE_MODE = 0o666;
  * Held by reading only, as no test can stage them: `O_NONBLOCK` on the
  * rewrite of a file no link may lead to (`O_RDWR` opens a pipe without
  * waiting either way), and `O_NOCTTY` on every open.
+ *
+ * **Bound to `config`**, an absolute path of any name, the run's file is
+ * that path: `read` and `readHere` look at it and read it as a candidate
+ * of the search is looked at and read, and `read` searches nothing.
+ * Nothing at the name, or a directory there (through a link too), is
+ * `ProjectConfigNotAFile` from `read`; `readHere` answers none and
+ * `EISDIR` as it does unbound. `creatableHere` and `createHere` act on the
+ * path by its own name, and make no directory. A relative `config` is a
+ * defect of every call that acts on the run's file. Unbound, `runFile`
+ * reads `cwd()` as `directory` does.
  */
 export const liveProjectConfig = (
   host: Partial<ProjectConfigHost> = {},
+  config?: string,
 ): ProjectConfigService => {
   const { cwd, write, open, read } = { ...HOST, ...host };
   const handed = handedOut<ProjectConfigFile, Remembered>();
@@ -241,13 +254,32 @@ export const liveProjectConfig = (
       : Effect.dieMessage(
           `ProjectConfig.${method} was handed a relative directory.`,
         );
-  /** The file of that name in `directory`, looked at and then read, and handed out; a failure when it is there and cannot be read; nothing when nothing there has the name. */
-  const fileIn = (
-    directory: string,
+  /** The run's file: the bound path, or the working directory's `bunny.jsonc`. A relative bound path is the caller's bug. */
+  const runFile: Effect.Effect<RunFile> = Effect.suspend(
+    (): Effect.Effect<RunFile> => {
+      if (config === undefined) {
+        const directory = resolve(cwd());
+        return Effect.succeed({
+          path: join(directory, PROJECT_CONFIG_FILE),
+          directory,
+          given: false,
+        });
+      }
+      return isAbsolute(config)
+        ? Effect.succeed({
+            path: config,
+            directory: dirname(config),
+            given: true,
+          })
+        : Effect.dieMessage("ProjectConfig was bound to a relative path.");
+    },
+  );
+  /** The file at `path`, looked at and then read, and handed out; a failure when it is there and cannot be read; nothing when nothing has the name. */
+  const fileAt = (
+    path: string,
   ):
     | Effect.Effect<Option.Option<ProjectConfigFile>, ProjectFileUnavailable>
     | undefined => {
-    const path = join(directory, PROJECT_CONFIG_FILE);
     const name = nameAt(path);
     if ("refused" in name) return unavailable(path, name.refused);
     if (name.is === "absent") return undefined;
@@ -265,9 +297,11 @@ export const liveProjectConfig = (
       return unavailable(path, codeOf(cause));
     }
   };
-  /** Whether a file can be made in `directory` as `bunny.jsonc`, asked of the system now. */
-  const creatable = (directory: string) => {
-    const path = join(directory, PROJECT_CONFIG_FILE);
+  const fileIn = (directory: string) =>
+    fileAt(join(directory, PROJECT_CONFIG_FILE));
+  /** Whether a file can be made at `path`, asked of the system now. */
+  const creatableAt = (path: string) => {
+    const directory = dirname(path);
     const asked = look(() =>
       accessSync(directory, constants.W_OK | constants.X_OK),
     );
@@ -277,12 +311,13 @@ export const liveProjectConfig = (
     if (!("code" in name)) return refused(path, "EEXIST");
     return ABSENT.has(name.code) ? Effect.void : refused(path, name.code);
   };
-  /** Make `bunny.jsonc` in `directory` with `text`, in one exclusive opening, and hand it out as a file no link may lead to. */
-  const created = (
-    directory: string,
+  const creatable = (directory: string) =>
+    creatableAt(join(directory, PROJECT_CONFIG_FILE));
+  /** Make a file at `path` with `text`, in one exclusive opening, and hand it out as a file no link may lead to. */
+  const createdAt = (
+    path: string,
     text: string,
   ): Effect.Effect<ProjectConfigFile, ProjectFileUnavailable> => {
-    const path = join(directory, PROJECT_CONFIG_FILE);
     // One open that makes the name or fails: nothing is looked at first, so nothing can take the name between a look and this.
     const opened = look(() => open(path, CREATE, CREATE_MODE));
     if ("code" in opened) return refused(path, opened.code);
@@ -302,6 +337,8 @@ export const liveProjectConfig = (
       look(() => closeSync(descriptor));
     }
   };
+  const created = (directory: string, text: string) =>
+    createdAt(join(directory, PROJECT_CONFIG_FILE), text);
   /** Read at most `limit` bytes of an open file, from its start. */
   const readBounded = (descriptor: number, limit: number): Buffer => {
     const bytes = Buffer.alloc(limit);
@@ -315,13 +352,37 @@ export const liveProjectConfig = (
   };
   return {
     directory: () => Effect.sync(() => resolve(cwd())),
+    runFile: () => runFile,
     read: () =>
-      Effect.suspend(
-        (): Effect.Effect<
+      Effect.flatMap(
+        runFile,
+        (
+          run,
+        ): Effect.Effect<
           Option.Option<ProjectConfigFile>,
-          ProjectFileUnavailable
+          ProjectFileUnavailable | ProjectConfigNotAFile
         > => {
-          let directory = resolve(cwd());
+          if (run.given) {
+            const found = fileAt(run.path);
+            if (found === undefined) {
+              return Effect.fail(
+                new ProjectConfigNotAFile({ path: run.path, found: "nothing" }),
+              );
+            }
+            // A directory at the name, through a link too: nameAt's `EISDIR`.
+            return Effect.catchIf(
+              found,
+              (failure) => failure.code === "EISDIR",
+              () =>
+                Effect.fail(
+                  new ProjectConfigNotAFile({
+                    path: run.path,
+                    found: "directory",
+                  }),
+                ),
+            );
+          }
+          let directory = run.directory;
           while (true) {
             const found = fileIn(directory);
             if (found !== undefined) return found;
@@ -333,8 +394,14 @@ export const liveProjectConfig = (
         },
       ),
     readHere: () =>
-      Effect.suspend(
-        () => fileIn(resolve(cwd())) ?? Effect.succeed(Option.none()),
+      Effect.flatMap(runFile, (run) =>
+        run.given
+          ? Effect.suspend(
+              () => fileAt(run.path) ?? Effect.succeed(Option.none()),
+            )
+          : Effect.suspend(
+              () => fileIn(resolve(cwd())) ?? Effect.succeed(Option.none()),
+            ),
       ),
     directoryOf: (file) => Effect.sync(() => dirname(handed.known(file).path)),
     writable: (file) =>
@@ -349,19 +416,31 @@ export const liveProjectConfig = (
         return "code" in asked ? refused(known.path, asked.code) : Effect.void;
       }),
     creatableHere: () =>
-      Effect.suspend(() => {
-        const where = look(() => resolve(cwd()));
-        if ("code" in where) return refused(PROJECT_CONFIG_FILE, where.code);
-        return creatable(where.facts);
-      }),
+      config === undefined
+        ? Effect.suspend(() => {
+            const where = look(() => resolve(cwd()));
+            if ("code" in where) {
+              return refused(PROJECT_CONFIG_FILE, where.code);
+            }
+            return creatable(where.facts);
+          })
+        : Effect.flatMap(runFile, (run) =>
+            Effect.suspend(() => creatableAt(run.path)),
+          ),
     createHere: (text) =>
-      Effect.suspend(
-        (): Effect.Effect<ProjectConfigFile, ProjectFileUnavailable> => {
-          const where = look(() => resolve(cwd()));
-          if ("code" in where) return refused(PROJECT_CONFIG_FILE, where.code);
-          return created(where.facts, text);
-        },
-      ),
+      config === undefined
+        ? Effect.suspend(
+            (): Effect.Effect<ProjectConfigFile, ProjectFileUnavailable> => {
+              const where = look(() => resolve(cwd()));
+              if ("code" in where) {
+                return refused(PROJECT_CONFIG_FILE, where.code);
+              }
+              return created(where.facts, text);
+            },
+          )
+        : Effect.flatMap(runFile, (run) =>
+            Effect.suspend(() => createdAt(run.path, text)),
+          ),
     creatableIn: (directory) =>
       Effect.zipRight(
         absolute(directory, "creatableIn"),

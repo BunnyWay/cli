@@ -198,4 +198,13 @@ export const PASCAL_DOCUMENTS: ReadonlySet<string> = new Set([
   "deploy-assets/skip-publish-invalid-directory-json",
   "deploy-assets/skip-publish-json",
   "deploy-assets/typed-file-outside-project",
+  // Given --config <path>: the named file's script, or the record made in it.
+  "show/config-flag-json",
+  "show/config-flag-other-name-json",
+  "show/config-flag-no-config-json",
+  "show/config-flag-broken-id-typed-json",
+  "domains-list/config-flag-json",
+  "delete/config-flag-json",
+  "link/config-flag-by-id-json",
+  "create/config-flag-json",
 ]);

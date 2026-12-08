@@ -149,6 +149,7 @@ import {
   scriptedPrompt,
 } from "@/core/effect/testing/scripted-prompt.ts";
 import { temporaryDirectory } from "@/core/effect/testing/temporary-directory.ts";
+import { ConfigNamesNoScript, configFlagErrors } from "./config-flag.ts";
 import {
   creationMayHaveHappened,
   type DeployArgs,
@@ -157,7 +158,12 @@ import {
   runDeploy,
 } from "./deploy.ts";
 import { failurePresentation } from "./family.ts";
-import { ScriptsConfigInvalid, scriptsConfigErrors } from "./project-config.ts";
+import {
+  printablePath,
+  ScriptsConfigInvalid,
+  scriptsConfigErrors,
+} from "./project-config.ts";
+import { ConfiguredScriptNotFound } from "./project-script.ts";
 
 /**
  * `scripts deploy` as a whole, on in-memory ports and real files in a
@@ -173,6 +179,8 @@ const VERSION = '"version": "2026-05-11"';
 interface World {
   /** `<project>/bunny.jsonc`, when the project has one. */
   readonly configuration?: string;
+  /** The file the run was given (`--config`), relative to the project, and its text when it is there. */
+  readonly bound?: { readonly path: string; readonly text?: string };
   /** Where the command runs, below the project. The project itself when left out. */
   readonly cwd?: string;
   /** Put things in the project before the run. */
@@ -420,10 +428,22 @@ const run = (
           written(`rule ${id} ${step.kind}`)(zonesPort.putRule(id, step)),
         ),
     };
+    const boundTo =
+      world.bound === undefined ? undefined : join(project, world.bound.path);
+    if (
+      boundTo !== undefined &&
+      world.bound?.text !== undefined &&
+      after === undefined
+    ) {
+      configurations.set(boundTo, { text: world.bound.text });
+    }
     const projectConfig =
       world.configurationOnDisk === true
-        ? liveProjectConfig({ cwd: () => from })
-        : memoryProjectConfig(configurations, { cwd: from });
+        ? liveProjectConfig({ cwd: () => from }, boundTo)
+        : memoryProjectConfig(configurations, {
+            cwd: from,
+            ...(boundTo === undefined ? {} : { config: boundTo }),
+          });
     let accountAsked = 0;
     const terminal = world.terminal ?? "none";
     const prompt = scriptedPrompt(world.answers ?? []);
@@ -597,8 +617,12 @@ const run = (
             : Effect.succeed(result),
       ),
     ).pipe(Effect.provide(layer));
-    // No deploy without assets asks who the account is.
-    if (!(ports.configuration() ?? "").includes('"assets"')) {
+    // No deploy without assets asks who the account is: read in the file the run was given, when it was given one.
+    const configured =
+      world.bound === undefined
+        ? ports.configuration()
+        : configurations.get(join(project, world.bound.path))?.text;
+    if (!(configured ?? "").includes('"assets"')) {
       expect(accountAsked).toBe(0);
     }
     return {
@@ -1245,7 +1269,7 @@ describe("how the failures of deploy read", () => {
   });
 
   test("nothing to deploy, and a configuration that names no file", () => {
-    expect(worded("DeployFileNotGiven", {})).toEqual({
+    expect(worded("DeployFileNotGiven", { config: Option.none() })).toEqual({
       message: "No file to deploy.",
       hint: "Pass the built file, or name it as scripts.main in bunny.jsonc.",
     });
@@ -2146,6 +2170,7 @@ describe("how the failures of a creation by deploy read", () => {
       path: "../bunny.jsonc",
       reason,
       linkedZone: Option.none(),
+      config: Option.none(),
     });
 
   test("a script that would be created, without the flag", () => {
@@ -2167,6 +2192,7 @@ describe("how the failures of a creation by deploy read", () => {
       worded("ScriptIdNotRecordable", {
         path: "bunny.jsonc",
         reason: { kind: "unavailable", code: "EROFS" },
+        config: Option.none(),
       }),
     ).toEqual({
       message:
@@ -2177,6 +2203,7 @@ describe("how the failures of a creation by deploy read", () => {
       worded("ScriptIdNotRecordable", {
         path: "bunny.jsonc",
         reason: { kind: "edit" },
+        config: Option.none(),
       }),
     ).toEqual({
       message:
@@ -2214,6 +2241,7 @@ describe("how the failures of a creation by deploy read", () => {
         path: "../bunny.jsonc",
         reason,
         linkedZone: Option.some(4243),
+        config: Option.none(),
       });
     const ADD_BOTH =
       'Add "id": 4242 and "pullZones": [{ "id": 4243 }] to the scripts section of ../bunny.jsonc, then deploy again. Without the id, deploy --force creates another script.';
@@ -2377,6 +2405,7 @@ describe("a script's name in what deploy prints", () => {
               path: "bunny.jsonc",
               reason,
               linkedZone: Option.none(),
+              config: Option.none(),
             })
           : undefined;
       expect(
@@ -6554,4 +6583,436 @@ describe("the canaries, as the command prints them", () => {
         }),
       ));
   });
+});
+
+describe("deploy, for a run given its file", () => {
+  /** A path a shell would split: its remedies quote it. */
+  const SHOWN = "apps/my api/x.jsonc";
+  const APPS_ONLY = `{\n  ${VERSION},\n  "apps": {}\n}\n`;
+
+  test("bound, a named file with no section: without --id ConfigNamesNoScript with pass --id; with --id and no file DeployFileNotGiven naming the path", () =>
+    scoped(
+      Effect.gen(function* () {
+        const world: World = {
+          bound: { path: SHOWN, text: APPS_ONLY },
+          // A link in the working directory names a script: it is not read.
+          link: `{"id":${IDS.alpha}}`,
+        };
+        const bare = failed((yield* run(world)).outcome);
+        expect(bare).toMatchObject({
+          _tag: "ConfigNamesNoScript",
+          path: SHOWN,
+          argument: "deploy",
+        });
+        expect(configFlagErrors.ConfigNamesNoScript(Object(bare))).toEqual({
+          message: `${SHOWN} names no script.`,
+          hint: "Run `bunny scripts link --config 'apps/my api/x.jsonc'`, or pass --id; `bunny scripts list` shows the ids.",
+        });
+        const typed = failed((yield* run(world, { id: IDS.alpha })).outcome);
+        expect(typed).toMatchObject({ _tag: "DeployFileNotGiven" });
+        expect(present(typed)).toEqual({
+          message: "No file to deploy.",
+          hint: `Pass the built file, or name it as scripts.main in ${SHOWN}.`,
+        });
+      }),
+    ));
+
+  test("bound: Created.ConfigFile holds the true path, a zero-width character included, not printablePath's form", () =>
+    scoped(
+      Effect.gen(function* () {
+        const hidden = "a\u200bpi.jsonc";
+        const ran = yield* run(
+          { bound: { path: hidden, text: NAMED } },
+          { force: true },
+        );
+        const result = Either.getOrThrow(ran.outcome);
+        expect(result.created?.configFile).toBe(hidden);
+        expect(
+          ran.staged.configurations.get(join(ran.staged.project, hidden))?.text,
+        ).toBe(recordedWithZone(Number(result.id)));
+      }),
+    ));
+
+  test("bound: an id written into the named file while the script was being created: the remedy deletes the other id with --config", () =>
+    scoped(
+      Effect.gen(function* () {
+        const ran = yield* run(
+          {
+            bound: { path: SHOWN, text: NAMED },
+            // `main` is relative to the named file.
+            plant: (project) => {
+              mkdirSync(join(project, "apps/my api/dist"), { recursive: true });
+              writeFileSync(join(project, "apps/my api/dist/index.js"), CODE);
+            },
+            create: (real, staged) => (script) =>
+              Effect.tap(real(script), () =>
+                Effect.sync(() => {
+                  staged.configurations.set(join(staged.project, SHOWN), {
+                    text: recordedIn(4242),
+                  });
+                }),
+              ),
+          },
+          { force: true },
+        );
+        const failure = failed(ran.outcome);
+        expect(failure).toMatchObject({
+          _tag: "ScriptCreatedNotRecorded",
+          path: SHOWN,
+          reason: { kind: "has-id", found: 4242 },
+        });
+        expect(present(failure).hint).toBe(
+          "Two scripts may exist. Keep the id you want in apps/my api/x.jsonc; `bunny scripts delete <other id> --config 'apps/my api/x.jsonc'` removes the other script; look for its pull zone too.",
+        );
+      }),
+    ));
+
+  test("bound: a named file the id cannot be put in: the remedy creates the script unrecorded, with --no-link, and names the file to set the id in", () =>
+    scoped(
+      Effect.gen(function* () {
+        const failure = failed(
+          (yield* run(
+            {
+              // `main` is relative to the named file.
+              plant: (project) => {
+                mkdirSync(join(project, "apps/my api/dist"), {
+                  recursive: true,
+                });
+                writeFileSync(join(project, "apps/my api/dist/index.js"), CODE);
+              },
+              bound: {
+                path: SHOWN,
+                text: `{\n  ${VERSION},\n  "scripts": { /* opens\n  closes */\n    "name": "my-script",\n    "main": "dist/index.js"\n  }\n}\n`,
+              },
+            },
+            { force: true },
+          )).outcome,
+        );
+        expect(failure).toMatchObject({ _tag: "ScriptIdNotRecordable" });
+        expect(present(failure)).toEqual({
+          message: `Could not work out where to add scripts.id in ${SHOWN}, so nothing was created.`,
+          hint: 'Put the opening brace of "scripts" on a line with no comment that continues below it, or create the script with `bunny scripts create --no-link` and set scripts.id in apps/my api/x.jsonc by hand.',
+        });
+      }),
+    ));
+
+  test("bound: a path given with a character that is not seen is escaped in the sentences of a main that is not there", () =>
+    scoped(
+      Effect.gen(function* () {
+        const hidden = "apps/a\u200bb/x.jsonc";
+        const failure = failed(
+          (yield* run({
+            bound: {
+              path: hidden,
+              text: `{ ${VERSION}, "scripts": { "id": ${IDS.alpha}, "main": "dist/index.js" } }`,
+            },
+          })).outcome,
+        );
+        expect(failure).toMatchObject({ _tag: "DeployFileMissing" });
+        expect(present(failure)).toEqual({
+          message: 'File not found: "apps/a\\u{200b}b/dist/index.js"',
+          hint: 'Named by scripts.main in "apps/a\\u{200b}b/x.jsonc".',
+        });
+      }),
+    ));
+
+  test("bound: a refused main names the file given", () =>
+    scoped(
+      Effect.gen(function* () {
+        const failure = failed(
+          (yield* run({
+            bound: {
+              path: SHOWN,
+              text: `{ ${VERSION}, "scripts": { "id": ${IDS.alpha}, "main": "/abs.js" } }`,
+            },
+          })).outcome,
+        );
+        expect(present(failure).hint).toBe(
+          `- scripts.main: the path is relative to ${SHOWN}; it may not start with /`,
+        );
+      }),
+    ));
+
+  test("bound: a section with a name and no id, without --force: ScriptCreationNeedsForce escapes a path given with a character that is not seen", () =>
+    scoped(
+      Effect.gen(function* () {
+        const failure = failed(
+          (yield* run({
+            bound: {
+              path: "apps/a\u200bb/x.jsonc",
+              text: `{ ${VERSION}, "scripts": { "name": "my-script", "main": "dist/index.js" } }`,
+            },
+            plant: (project) => {
+              mkdirSync(join(project, "apps/a\u200bb/dist"), {
+                recursive: true,
+              });
+              writeFileSync(join(project, "apps/a\u200bb/dist/index.js"), CODE);
+            },
+          })).outcome,
+        );
+        expect(failure).toMatchObject({ _tag: "ScriptCreationNeedsForce" });
+        expect(present(failure).message).toBe(
+          '"apps/a\\u{200b}b/x.jsonc" names script "my-script", which has no id: deploying would create a new standalone script and a pull zone.',
+        );
+      }),
+    ));
+
+  test("bound: the script the file names does not exist: ConfiguredScriptNotFound carries the path as its hint names it, escaped", () =>
+    scoped(
+      Effect.gen(function* () {
+        const failure = failed(
+          (yield* run({
+            bound: {
+              path: "apps/a\u200bb/x.jsonc",
+              text: `{ ${VERSION}, "scripts": { "id": ${IDS.missing}, "main": "dist/index.js" } }`,
+            },
+            plant: (project) => {
+              mkdirSync(join(project, "apps/a\u200bb/dist"), {
+                recursive: true,
+              });
+              writeFileSync(join(project, "apps/a\u200bb/dist/index.js"), CODE);
+            },
+          })).outcome,
+        );
+        // The family's table words it (`<path> names it as scripts.id. …`); `show/config-flag-unseen-character-not-found-json` holds the sentence whole.
+        expect(failure).toMatchObject({
+          _tag: "ConfiguredScriptNotFound",
+          path: '"apps/a\\u{200b}b/x.jsonc"',
+        });
+      }),
+    ));
+});
+
+describe("deploy, for a run given its file: no character of the path given that is not seen, or that changes how a line reads, is printed raw", () => {
+  /** A directory named with an escape sequence, a right-to-left override and a zero-width space: what a cloned repository can name a directory. */
+  const DIR = "apps/d\u001b[31m\u202e\u200b";
+  const FILE = `${DIR}/x.jsonc`;
+  /** The three characters the directory's name holds. */
+  const RAW: ReadonlySet<string> = new Set(["\u001b", "\u202e", "\u200b"]);
+  const rawIn = (text: string): number =>
+    [...text].filter((character) => RAW.has(character)).length;
+  /** Everything a run printed, and its failure as the command's table words it, as one text: never through `JSON.stringify`, which would escape what is counted. */
+  const printedBy = (ran: {
+    readonly outcome: Either.Either<unknown, unknown>;
+    readonly stdout: ReadonlyArray<string>;
+    readonly stderr: ReadonlyArray<string>;
+  }): string => {
+    const lines = [...ran.stdout, ...ran.stderr];
+    if (Either.isLeft(ran.outcome)) {
+      const failure = ran.outcome.left;
+      if (failure instanceof ConfiguredScriptNotFound) {
+        // Worded by the family's table, whose hint is `<path> names it as scripts.id. …`.
+        lines.push(failure.path);
+      } else {
+        const presented =
+          failure instanceof ConfigNamesNoScript
+            ? configFlagErrors.ConfigNamesNoScript(failure)
+            : present(failure);
+        lines.push(presented.message, presented.hint ?? "");
+      }
+    }
+    return lines.join("\n");
+  };
+  /** The deployed file, and an assets directory beside it, in the named file's directory. */
+  const plantBeside = (project: string) => {
+    mkdirSync(join(project, DIR, "dist"), { recursive: true });
+    writeFileSync(join(project, DIR, "dist/index.js"), CODE);
+    mkdirSync(join(project, DIR, "public"), { recursive: true });
+    writeFileSync(join(project, DIR, "public/index.html"), "<p>hi</p>\n");
+  };
+  const section = (keys: string) =>
+    `{\n  ${VERSION},\n  "scripts": {\n    ${keys}\n  }\n}\n`;
+  const MAIN = '"main": "dist/index.js"';
+  /** The directory as an escaped path starts: what every sentence that names the file, or a file in its directory, holds. */
+  const ESCAPED = printablePath(DIR).slice(0, -1);
+  const ID = `"id": ${IDS.alpha}`;
+
+  test("the counter sees what it counts: three in the path, none in the path as printablePath writes it", () => {
+    expect(rawIn(FILE)).toBe(3);
+    expect(rawIn(printablePath(FILE))).toBe(0);
+  });
+
+  /** The lines of a run's text that hold a raw character of the three: none, when every sentence escapes the path. */
+  const rawLines = (printed: string): ReadonlyArray<string> =>
+    printed.split("\n").filter((line) => rawIn(line) > 0);
+
+  /** Each failure a bound run reaches before the API, by the file it is given and the flags. */
+  const beforeTheApi: ReadonlyArray<{
+    readonly label: string;
+    /** The failure the run ends on. */
+    readonly tag: string;
+    readonly text: string;
+    readonly args?: DeployArgs;
+    readonly localAssets?: World["localAssets"];
+  }> = [
+    {
+      label: "ScriptCreationNeedsForce",
+      tag: "ScriptCreationNeedsForce",
+      text: section(`"name": "my-script",\n    ${MAIN}`),
+    },
+    {
+      label: "ScriptIdNotRecordable",
+      tag: "ScriptIdNotRecordable",
+      text: `{\n  ${VERSION},\n  "scripts": { /* opens\n  closes */\n    "name": "my-script",\n    ${MAIN}\n  }\n}\n`,
+      args: { force: true },
+    },
+    {
+      label: "ScriptsMainMissing",
+      tag: "ScriptsMainMissing",
+      text: section(ID),
+    },
+    {
+      label: "DeployFileMissing",
+      tag: "DeployFileMissing",
+      text: section(`${ID},\n    "main": "dist/none.js"`),
+    },
+    {
+      label: "ScriptsMainNotAFile",
+      tag: "ScriptsMainNotAFile",
+      text: section(`${ID},\n    "main": "dist"`),
+    },
+    {
+      label: "ScriptsConfigInvalid, a refused main",
+      tag: "ScriptsConfigInvalid",
+      text: section(`${ID},\n    "main": "/abs.js"`),
+    },
+    {
+      label: "ScriptsConfigInvalid, not JSON",
+      tag: "ScriptsConfigInvalid",
+      text: "{ not json",
+    },
+    {
+      label: "DeployFileNotGiven",
+      tag: "DeployFileNotGiven",
+      text: `{\n  ${VERSION},\n  "apps": {}\n}\n`,
+      args: { id: IDS.alpha },
+    },
+    {
+      label: "ConfigNamesNoScript",
+      tag: "ConfigNamesNoScript",
+      text: `{\n  ${VERSION},\n  "apps": {}\n}\n`,
+    },
+    {
+      label: "AssetsDirectoryUnusable, grammar",
+      tag: "AssetsDirectoryUnusable",
+      text: section(
+        `${ID},\n    ${MAIN},\n    "assets": { "directory": "../.." }`,
+      ),
+    },
+    {
+      label: "AssetsDirectoryUnusable, absent",
+      tag: "AssetsDirectoryUnusable",
+      text: section(
+        `${ID},\n    ${MAIN},\n    "assets": { "directory": "nope" }`,
+      ),
+    },
+    {
+      label: "AssetsDirectoryUnusable, holds the deployed file",
+      tag: "AssetsDirectoryUnusable",
+      text: section(
+        `${ID},\n    ${MAIN},\n    "assets": { "directory": "dist" }`,
+      ),
+    },
+    {
+      label: "AssetsDirectoryUnusable, unreadable",
+      tag: "AssetsDirectoryUnusable",
+      text: section(
+        `${ID},\n    ${MAIN},\n    "assets": { "directory": "public" }`,
+      ),
+      // The directory cannot be looked at: the walk is never reached.
+      localAssets: () => ({
+        ...memoryLocalAssets(new MemoryAssetTree()),
+        inspect: () =>
+          Effect.fail(
+            new AssetsUnreadable({ path: Option.none(), code: "EACCES" }),
+          ),
+      }),
+    },
+  ];
+
+  for (const row of beforeTheApi) {
+    test(`before the API, ${row.label}: the path is named escaped, and nothing raw is printed`, () =>
+      scoped(
+        Effect.gen(function* () {
+          const ran = yield* run(
+            {
+              bound: { path: FILE, text: row.text },
+              plant: plantBeside,
+              loggedIn: false,
+              ...(row.localAssets === undefined
+                ? {}
+                : { localAssets: row.localAssets }),
+            },
+            { verbose: true, ...row.args },
+          );
+          expect(failed(ran.outcome)).toMatchObject({ _tag: row.tag });
+          const printed = printedBy(ran);
+          expect(printed).toContain(ESCAPED);
+          expect(rawLines(printed)).toEqual([]);
+          expect(rawIn(printed)).toBe(0);
+        }),
+      ));
+  }
+
+  /** Runs that reach the API, which is the in-memory one: what a creation, a zone and the assets' question print. */
+  const onTheApi: ReadonlyArray<{
+    readonly label: string;
+    readonly text: string;
+    /** What the run prints that names the file: each is printed, so that the count is of the sentences meant. */
+    readonly holds: ReadonlyArray<string>;
+  }> = [
+    {
+      label:
+        "a script created with its assets: the creation's lines, the zone written, the question",
+      text: section(
+        `"name": "my-script",\n    ${MAIN},\n    "assets": { "directory": "public" }`,
+      ),
+      holds: [
+        `Using ${ESCAPED}/x.jsonc"`,
+        `Configuration: ${ESCAPED}/x.jsonc"`,
+        `Wrote scripts.id to ${ESCAPED}/x.jsonc".`,
+        `Wrote pull zone 9002 to scripts.pullZones in ${ESCAPED}/x.jsonc".`,
+        `This deploy, from ${ESCAPED}/x.jsonc":`,
+      ],
+    },
+    {
+      label:
+        "a script created, the file unable to take its zone: the zone's warning",
+      text: section(
+        `"name": "my-script",\n    ${MAIN},\n    "assets": { "directory": "public" } // what is served`,
+      ),
+      holds: [`its id was not written to ${ESCAPED}/x.jsonc" (a comment`],
+    },
+    {
+      label: "a zone listed by name, created and written",
+      text: section(
+        `${ID},\n    ${MAIN},\n    "assets": { "directory": "public" },\n    "pullZones": [{ "name": "my-zone" }]`,
+      ),
+      holds: [
+        `creates pull zone "my-zone" and writes its id to ${ESCAPED}/x.jsonc"`,
+        `Wrote pull zone 9001 to scripts.pullZones in ${ESCAPED}/x.jsonc".`,
+      ],
+    },
+    {
+      label: "the script the file names does not exist",
+      text: section(`"id": ${IDS.missing},\n    ${MAIN}`),
+      holds: [`${ESCAPED}/x.jsonc"`],
+    },
+  ];
+
+  for (const row of onTheApi) {
+    test(`on the API, ${row.label}: the path is named escaped, and nothing raw is printed`, () =>
+      scoped(
+        Effect.gen(function* () {
+          const ran = yield* run(
+            { bound: { path: FILE, text: row.text }, plant: plantBeside },
+            { force: true, verbose: true },
+          );
+          const printed = printedBy(ran);
+          for (const line of row.holds) expect(printed).toContain(line);
+          expect(rawLines(printed)).toEqual([]);
+          expect(rawIn(printed)).toBe(0);
+        }),
+      ));
+  }
 });

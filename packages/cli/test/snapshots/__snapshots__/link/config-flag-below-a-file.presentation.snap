@@ -1,0 +1,9 @@
+scenario: link/config-flag-below-a-file
+
+--- stdout
+
+--- stderr
+✓ Linked to alpha-standalone (1001).
+✓ Wrote ../api/x.jsonc (script 1001). Commit it.
+
+--- end

@@ -1,0 +1,37 @@
+scenario: link/config-flag-by-id
+harness: spawned
+argv: scripts link -c apps/api/scripts.jsonc --id 1001
+declared changes: (none)
+
+exit: 0
+
+writes, in order: (none)
+reads, as a set:
+  GET /compute/script/1001
+credentials seen by the API:
+  env key, user agent bunny-cli/<VERSION>
+network refused: (none)
+processes started: (none)
+files:
+  apps/api/scripts.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "app": {
+      |     "name": "shop"
+      |   },
+      |   "scripts": {
+      |     "id": 1001,
+      |     "name": "alpha-standalone",
+      |     "type": "standalone"
+      |   }
+      | }
+      | 
+  bunny.jsonc 644
+      | {
+      |   "version": "2026-05-11",
+      |   "scripts": {
+      |     "id": 1003,
+      |     "main": "dist/index.js"
+      |   }
+      | }
+      | 

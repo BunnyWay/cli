@@ -3,6 +3,7 @@ import {
   ProjectConfig,
   type ProjectConfigFile,
   type ProjectFileUnavailable,
+  type RunFile,
 } from "@bunny.net/effect-kit";
 import { Effect, Either, Option } from "effect";
 import { type CreatableKind, ScriptId } from "../../script/domain/script.ts";
@@ -15,6 +16,8 @@ import {
   type FileHereRead,
   RecordedZoneId,
 } from "../domain/recording.ts";
+import type { FetchedProject } from "../domain/scaffold.ts";
+import { creatableInProject } from "./project-file.ts";
 import type {
   CreationJudge,
   CreationRecordHow,
@@ -22,8 +25,9 @@ import type {
 } from "./record-created-here.ts";
 
 /**
- * What the two use cases that record a script in the working directory's
- * `bunny.jsonc` share: `create`'s (`recordCreatedHere`) and `link`'s and
+ * What the two use cases that record a script in the run's file (the
+ * working directory's `bunny.jsonc`, unless the run was given a file)
+ * share: `create`'s (`recordCreatedHere`) and `link`'s and
  * the picker's offer's (`recordExistingHere`). The file here as the rule
  * takes it, and whether the write the rule plans can be made, found out
  * before anything is sent. Internal: the package's entry does not export
@@ -55,16 +59,18 @@ export const judgedFile = <Why>(
   }
 };
 
-/** The working directory's file, read once: the working directory, absolute, the file as the rule takes it, and the handle on what was read, when something was. */
+/** The run's file, read once: the working directory, absolute, the run's file as the service says it, the file as the rule takes it, and the handle on what was read, when something was. */
 export interface FileHereFound<Why> {
-  readonly directory: string;
+  readonly from: string;
+  readonly run: RunFile;
   readonly file: FileHereRead<Why, ProjectConfigFile>;
   readonly read: Option.Option<ProjectConfigFile>;
 }
 
 /**
- * The working directory's own `bunny.jsonc`, never one above, read once
- * and judged. It is read through a link, as every command reads it: this
+ * The run's file, never one above, read once and judged: the working
+ * directory's own `bunny.jsonc`, or the file the run was given, whatever
+ * its name. It is read through a link, as every command reads it: this
  * form never answers `not-plain`. What is there and cannot be read is
  * `unusable`, with the caller's reason for its code.
  */
@@ -73,20 +79,23 @@ export const fileHere = <Why>(
 ): Effect.Effect<FileHereFound<Why>, never, ProjectConfig> =>
   Effect.gen(function* () {
     const config = yield* ProjectConfig;
-    const directory = yield* config.directory();
+    const from = yield* config.directory();
+    const run = yield* config.runFile();
     const found = yield* Effect.either(config.readHere());
     if (Either.isLeft(found)) {
       return {
-        directory,
+        from,
+        run,
         file: { kind: "unusable", why: how.unreadable(found.left.code) },
         read: Option.none(),
       };
     }
     if (Option.isNone(found.right)) {
-      return { directory, file: { kind: "absent" }, read: Option.none() };
+      return { from, run, file: { kind: "absent" }, read: Option.none() };
     }
     return {
-      directory,
+      from,
+      run,
       file: judgedFile(found.right.value, how),
       read: found.right,
     };
@@ -106,6 +115,37 @@ const standIn = (keys: PlannedKeys): CreationWritten => ({
 });
 
 /**
+ * Where a new file is made: the run's file (`here`, its absolute path, as
+ * `fileHere` answered it), or the `bunny.jsonc` of a project just fetched
+ * (`init`'s step 9).
+ */
+export type NewFileAt =
+  | { readonly kind: "here"; readonly path: string }
+  | { readonly kind: "project"; readonly project: FetchedProject };
+
+/** Whether the new file can be made, asked of where it goes. A declared answer per kind, so a third kind does not compile. */
+const creatableAt = (
+  where: NewFileAt,
+): Effect.Effect<void, ProjectFileUnavailable, ProjectConfig> => {
+  switch (where.kind) {
+    case "here":
+      return Effect.flatMap(ProjectConfig, (config) => config.creatableHere());
+    case "project":
+      return creatableInProject(where.project);
+  }
+};
+
+/** How a sentence names the new file: the run's file by its path, a project's by the bare name, as `init` prints it. */
+const pathAt = (where: NewFileAt): string => {
+  switch (where.kind) {
+    case "here":
+      return where.path;
+    case "project":
+      return PROJECT_CONFIG_FILE;
+  }
+};
+
+/**
  * Whether the directory can take the write the rule plans, found out
  * before anything is sent; none when it can.
  *
@@ -113,15 +153,16 @@ const standIn = (keys: PlannedKeys): CreationWritten => ({
  *   a file object the service did not hand out a defect here; then the
  *   write is tried on its text under the rule of the real one, with
  *   stand-in values holding exactly the keys this run would write.
- * - **No file**: the directory is asked whether a file can be made in it
- *   (`creatableIn`), which makes nothing, and the new file's text is tried
- *   likewise.
+ * - **No file**: whether it can be made is asked (`creatableHere` for the
+ *   run's file, `creatableInProject` for a project), which makes nothing,
+ *   and the new file's text is tried likewise. A text refused for the
+ *   run's file names its path; for a project, the bare name.
  *
  * All of it can be stale by the time of the write. A throw of what was
  * handed in is a text that does not take the keys.
  */
 export const writeRefusal = (
-  directory: string,
+  where: NewFileAt,
   target: CreationTarget<ProjectConfigFile>,
   keys: PlannedKeys,
   how: CreationRecordHow,
@@ -137,7 +178,7 @@ export const writeRefusal = (
     });
 
     if (target.row === "new-file") {
-      const asked = yield* Effect.either(config.creatableIn(directory));
+      const asked = yield* Effect.either(creatableAt(where));
       if (Either.isLeft(asked)) {
         return Option.some<CreationUnpreparable>({
           kind: "cannot-create",
@@ -149,7 +190,7 @@ export const writeRefusal = (
       if (Option.isNone(creationFileText(standIn(keys), how))) {
         return Option.some<CreationUnpreparable>({
           kind: "cannot-take",
-          path: PROJECT_CONFIG_FILE,
+          path: pathAt(where),
           why: { kind: "edit" },
         });
       }

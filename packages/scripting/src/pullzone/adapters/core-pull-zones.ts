@@ -3,6 +3,7 @@ import type {
   PullZoneModel,
   PullZoneOriginType,
 } from "@bunny.net/api-client-effect-core";
+import type { Same } from "@bunny.net/effect-kit";
 import {
   type CredentialFailure,
   doneOnAnySuccess,
@@ -33,7 +34,7 @@ import {
   type StatedTrigger,
 } from "../domain/script-rule.ts";
 import type { PullZonesService } from "../ports/pull-zones.ts";
-import type { CoreApiService, Same } from "./core-api.ts";
+import type { CoreApiService } from "./core-api.ts";
 import { hostnameOf } from "./http-pull-zone-hostnames.ts";
 
 /** What this adapter reads of a pull zone as the generated client decoded it. No key, no origin address and no code is among them: nothing here names them, so none can reach the model. */

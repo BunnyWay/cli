@@ -1,4 +1,4 @@
-import { describe, expect } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   Progress,
   ProjectConfig,
@@ -23,7 +23,8 @@ import { Effect, Layer, Option, Redacted } from "effect";
 import { ApiCredential } from "@/core/effect/credential.ts";
 import { Output } from "@/core/effect/output.ts";
 import { capturedOutput } from "@/core/effect/testing/captured-output.ts";
-import { type DomainTargetArgs, targetZone } from "./target.ts";
+import { configFlagErrors } from "../config-flag.ts";
+import { type DomainTargetArgs, targetSuffix, targetZone } from "./target.ts";
 
 /** The script a `domains` command means, in a project with a `scripts` section and in one without. Nobody is asked to pick here. */
 
@@ -37,16 +38,31 @@ const withId = (id: number) =>
   section(`{\n    "id": ${id},\n    "main": "dist/index.js"\n  }`);
 
 const world = (
-  given: { config?: string; link?: string; loggedIn?: boolean } = {},
+  given: {
+    config?: string;
+    link?: string;
+    loggedIn?: boolean;
+    /** The file the run was given (`--config`), absolute, and its text. */
+    bound?: { path: string; text: string };
+  } = {},
 ) => {
   const configs = new Map<string, MemoryConfigFile>();
   if (given.config !== undefined) configs.set(FILE, { text: given.config });
+  if (given.bound !== undefined) {
+    configs.set(given.bound.path, { text: given.bound.text });
+  }
   const files = new MemoryFiles(ROOT);
   if (given.link !== undefined) files.write(LINK, given.link, 0o600);
   const output = capturedOutput();
   const layer = Layer.mergeAll(
     Layer.succeed(ScriptRepository, memoryScriptRepository(seededAccount())),
-    Layer.succeed(ProjectConfig, memoryProjectConfig(configs, ROOT)),
+    Layer.succeed(
+      ProjectConfig,
+      memoryProjectConfig(configs, {
+        cwd: ROOT,
+        ...(given.bound === undefined ? {} : { config: given.bound.path }),
+      }),
+    ),
     Layer.succeed(ProjectDirectory, memoryProjectDirectory(files)),
     Layer.succeed(Output, output.output),
     Layer.succeed(Progress, recordingProgress().progress),
@@ -149,6 +165,46 @@ describe("targetZone", () => {
           _tag: "ConfiguredScriptNotFound",
           path: "bunny.jsonc",
         });
+      }),
+  );
+});
+
+describe("for a run given its file", () => {
+  const SHOWN = "apps/my api/x.jsonc";
+
+  test("targetSuffix: the id, --pull-zone and, bound, --config shell-quoted", () => {
+    expect(targetSuffix({ id: 1001, "pull-zone": 7 }, Option.none())).toBe(
+      " 1001 --pull-zone 7",
+    );
+    expect(targetSuffix({ id: 1001, "pull-zone": 7 }, Option.some(SHOWN))).toBe(
+      " 1001 --pull-zone 7 --config 'apps/my api/x.jsonc'",
+    );
+    expect(targetSuffix({}, Option.some("x.jsonc"))).toBe(" --config x.jsonc");
+  });
+
+  effectTest(
+    "bound, a named file that names no script: ConfigNamesNoScript, and the link in the working directory is not read",
+    () =>
+      Effect.gen(function* () {
+        const w = world({
+          bound: {
+            path: `${ROOT}/${SHOWN}`,
+            text: '{ "version": "2026-05-11", "apps": {} }',
+          },
+          link: `{"id":${IDS.alpha}}`,
+        });
+        const failure = yield* Effect.flip(target(w));
+        expect(failure).toMatchObject({
+          _tag: "ConfigNamesNoScript",
+          path: SHOWN,
+          argument: "positional",
+        });
+        expect(
+          failure._tag === "ConfigNamesNoScript" &&
+            configFlagErrors.ConfigNamesNoScript(failure).hint,
+        ).toBe(
+          "Run `bunny scripts link --config 'apps/my api/x.jsonc'`, or pass an id; `bunny scripts list` shows the ids.",
+        );
       }),
   );
 });

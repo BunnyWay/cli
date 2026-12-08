@@ -1,0 +1,8 @@
+scenario: create/config-flag-no-link-json
+
+--- stdout
+{"error":"--config and --no-link cannot be used together.","hint":"Leave out --no-link to record the script in apps/api/scripts.jsonc, or leave out --config."}
+
+--- stderr
+
+--- end

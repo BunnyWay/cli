@@ -1,0 +1,8 @@
+scenario: deploy/config-flag-no-section-json
+
+--- stdout
+{"error":"apps/api/scripts.jsonc names no script.","hint":"Run `bunny scripts link --config apps/api/scripts.jsonc`, or pass --id; `bunny scripts list` shows the ids."}
+
+--- stderr
+
+--- end

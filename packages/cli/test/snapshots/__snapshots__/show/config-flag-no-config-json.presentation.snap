@@ -1,0 +1,23 @@
+scenario: show/config-flag-no-config-json
+
+--- stdout
+{
+  "Id": 1003,
+  "Name": "gamma-bare",
+  "Type": "standalone",
+  "LastModified": "2025-12-31T23:59:59.000Z",
+  "DefaultHostname": null,
+  "SystemHostname": null,
+  "CurrentReleaseId": null,
+  "PullZones": [],
+  "Integration": null,
+  "MonthlyRequests": 0,
+  "MonthlyCpuTimeMs": 0,
+  "MonthlyCost": 0,
+  "Variables": [],
+  "Hostnames": []
+}
+
+--- stderr
+
+--- end

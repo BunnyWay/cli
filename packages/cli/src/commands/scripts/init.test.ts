@@ -2950,7 +2950,7 @@ describe("scripts init: step 9 in the project", () => {
           Layer.succeed(ProjectConfig, memoryProjectConfigOn(w.files, PROJECT)),
         );
         yield* Effect.provide(
-          runCreate({ output: "text", verbose: false }, "my-script"),
+          runCreate({ output: "text", verbose: false }),
           inProject,
         );
         expect(w.created).toMatchObject([

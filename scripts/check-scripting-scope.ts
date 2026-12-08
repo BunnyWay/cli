@@ -95,7 +95,7 @@ export const ALLOWED_PATHS: ReadonlyArray<string> = [
   "reviewer/",
   "packages/cli/README.md",
   "skills/bunny-cli/references/scripts.md",
-  // Temporary (owner, 2026-12-03): the skill's own file says what `deploy --force` does, changed with the creation by `deploy`, corrected when a link came to win over it, changed again when `--force` came to answer the question of a deploy with assets, and once more when `create` came to write `bunny.jsonc` and no link file (2026-12-04), so that a script it made deploys without `--force`, and again when `init` came to record its project in `bunny.jsonc` (2026-12-04): a script `init --deploy` made needs no `--force` either, and a project `init` made without it is created by `bunny scripts create`. To be removed once those changes are in the base this check compares with.
+  // Temporary (owner, 2026-12-03): the skill's own file says what `deploy --force` does, changed with the creation by `deploy`, corrected when a link came to win over it, changed again when `--force` came to answer the question of a deploy with assets, and once more when `create` came to write `bunny.jsonc` and no link file (2026-12-04), so that a script it made deploys without `--force`, and again when `init` came to record its project in `bunny.jsonc` (2026-12-04): a script `init --deploy` made needs no `--force` either, and a project `init` made without it is created by `bunny scripts create`, and again when `--config <path>` came to name the file in place of the nearest one (2026-12-08): under it no link is read, so `deploy --force -c <path>` beside a link still creates a script. To be removed once those changes are in the base this check compares with.
   "skills/bunny-cli/SKILL.md",
   ".changeset/",
   ".gitignore",

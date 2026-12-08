@@ -11,6 +11,7 @@ import { requireLogin } from "@/core/effect/credential.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
 import type { OutputFormat } from "@/core/types.ts";
+import { boundConfig } from "./config-flag.ts";
 import { InvalidScriptId, NoScriptsToPick } from "./family.ts";
 import {
   dnsNotLinkedLine,
@@ -81,7 +82,7 @@ export const selectScript = (
       return { script, picked: Option.none() } satisfies SelectedScript;
     }
     if (args.output === "json") {
-      return yield* Effect.fail(noScript(known, argument));
+      return yield* noScript(known, argument);
     }
     const listed = yield* Progress.step("Fetching Edge Scripts...")(
       scripts.list,
@@ -137,16 +138,17 @@ export const offerLink = (
     const { script } = selected;
     yield* output.log();
     if (link === false) return;
+    const config = yield* boundConfig;
     // Before the two branches split: no branch records a DNS script, and the check is not to be moved into one.
     if (!isCreatable(script.kind)) {
-      yield* output.info(dnsNotLinkedLine(script.id));
+      yield* output.info(dnsNotLinkedLine(script.id, config));
       return;
     }
     if (remember !== "here") {
       const wanted =
         link ??
         (yield* prompt.offer({
-          message: `Write scripts.id ${script.id} to ${remember.configuration.path}?`,
+          message: `Write scripts.id ${script.id} to ${remember.configuration.shown}?`,
         }));
       if (!wanted) return;
       yield* recordPicked(remember.configuration, script.id);
@@ -163,7 +165,10 @@ export const offerLink = (
     }
     if (Either.isLeft(prepared)) {
       yield* output.warn(
-        offerRefusedLine(linkRefusedReasonOf(prepared.left.refused, given)),
+        offerRefusedLine(
+          linkRefusedReasonOf(prepared.left.refused, given),
+          config,
+        ),
       );
       return;
     }
@@ -175,6 +180,7 @@ export const offerLink = (
           recordable.target.kind === "file",
           script.id,
           script.name,
+          config,
         ),
       }));
     if (!wanted) return;
@@ -187,6 +193,7 @@ export const offerLink = (
         above,
         asked: given,
         caller: "offer",
+        config,
       }),
     );
     switch (recorded.kind) {

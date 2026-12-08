@@ -6,6 +6,7 @@ import {
   HostnameNotOnZone,
 } from "@bunny.net/scripting/pullzone";
 import { Data, Effect, Either, Option } from "effect";
+import { boundConfig } from "@/commands/scripts/config-flag.ts";
 import { failurePresentation, scripts } from "@/commands/scripts/family.ts";
 import { Interactivity } from "@/core/effect/interactivity.ts";
 import { Output } from "@/core/effect/output.ts";
@@ -125,7 +126,7 @@ export const runAdd = (
       else sslError = attemptMessage(tried.left);
     }
 
-    const sslHint = `bunny scripts domains ssl ${name}${targetSuffix(args)}`;
+    const sslHint = `bunny scripts domains ssl ${name}${targetSuffix(args, yield* boundConfig)}`;
     /** What the wait and the Bunny DNS branch are given; there is neither without a CNAME target. */
     const waitFor = (target: string) => ({
       zone,

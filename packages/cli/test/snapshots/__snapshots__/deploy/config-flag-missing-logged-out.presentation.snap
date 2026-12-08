@@ -1,0 +1,9 @@
+scenario: deploy/config-flag-missing-logged-out
+
+--- stdout
+
+--- stderr
+✖ apps/none/x.jsonc does not exist.
+Check the path given to --config, or leave it out to use the nearest bunny.jsonc.
+
+--- end

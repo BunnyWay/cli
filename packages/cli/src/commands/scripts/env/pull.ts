@@ -1,6 +1,8 @@
 import { pullEnvironment, pulledEnvFile } from "@bunny.net/scripting";
 import { Effect, Option } from "effect";
+import { boundConfig } from "@/commands/scripts/config-flag.ts";
 import { scripts } from "@/commands/scripts/family.ts";
+import { printablePath } from "@/commands/scripts/project-config.ts";
 import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
   type ScriptSelectorArgs,
@@ -20,6 +22,12 @@ const ARG_FORCE_DESCRIPTION = "Overwrite existing .env file without prompting";
 interface PullArgs extends ScriptSelectorArgs {
   [ARG_FORCE]?: boolean;
 }
+
+/** The `.env` file as a sentence names it. For a run given its file, it is in that file's directory, whose name came from the person's argument: escaped where it holds a character that is not seen or that changes how a line reads. Found by the search, it is printed as it always was. */
+const shownEnvFile = (path: string) =>
+  Effect.map(boundConfig, (config) =>
+    Option.isSome(config) ? printablePath(path) : path,
+  );
 
 const SECRETS_WARNING =
   "Secrets are not included — their values cannot be read from the API.";
@@ -71,7 +79,7 @@ export const scriptsEnvPullCommand = scripts.staged<PullArgs>()({
       if (file.exists) {
         const overwrite = yield* gateUnlessForced(
           args[ARG_FORCE],
-          `File ${file.path} already exists. Overwrite?`,
+          `File ${yield* shownEnvFile(file.path)} already exists. Overwrite?`,
         );
         if (!overwrite) return Declined;
       }
@@ -80,7 +88,13 @@ export const scriptsEnvPullCommand = scripts.staged<PullArgs>()({
 
   program: ({ selected, write }) =>
     Effect.map(
-      write ? pullEnvironment(selected.script.variables) : Effect.succeedNone,
+      write
+        ? Effect.flatMap(
+            pullEnvironment(selected.script.variables),
+            // The path is carried to what is printed as a sentence names it.
+            Effect.transposeMapOption(shownEnvFile),
+          )
+        : Effect.succeedNone,
       (written) => ({ variables: selected.script.variables, written }),
     ),
 

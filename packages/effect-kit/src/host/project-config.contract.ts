@@ -35,6 +35,14 @@ export interface ProjectConfigSubject {
   readonly refuseCreation: () => Effect.Effect<string>;
   /** Put a symbolic link at `path` leading to `target` (absolute, or relative to the link's directory), in place of whatever was there. */
   readonly plantLink: (path: string, target: string) => Effect.Effect<void>;
+  /** A service over the same world as `config`, working in `nested`, bound to `path`: an absolute path of any name, or a relative one, handed on as it is. */
+  readonly bind: (path: string) => ProjectConfigService;
+  /** Put a directory at `path`, with something in it. */
+  readonly plantDirectory: (path: string) => Effect.Effect<void>;
+  /** Make the file at `path` one the process may not read; resolves with the system's code for that. */
+  readonly refuseReads: (path: string) => Effect.Effect<string>;
+  /** Make `directory` one in which the process may make no file; resolves with the system's code for that. */
+  readonly refuseCreationIn: (directory: string) => Effect.Effect<string>;
 }
 
 /** The file a `read` answers, which must be there. */
@@ -155,7 +163,7 @@ export const projectConfigContract = defineContract<ProjectConfigSubject>(
           operation: "read",
           code,
         });
-        expect(failure).toEqual(yield* Effect.flip(s.config.read()));
+        expect<unknown>(failure).toEqual(yield* Effect.flip(s.config.read()));
       }),
 
     "what readHere hands out is the service's own: writable, rewrite and directoryOf take it":
@@ -454,6 +462,27 @@ export const projectConfigContract = defineContract<ProjectConfigSubject>(
           expect(yield* s.textAt(path)).toBe("theirs");
           // And with the name free again, the same effect makes the file.
           yield* s.remove(path);
+          expect(yield* built).toEqual({ text: "ours", path });
+          expect(yield* s.textAt(path)).toBe("ours");
+        }),
+
+    "bound: createHere and creatableHere do nothing until they are run: building them makes no file and decides nothing, and each run is an attempt of its own":
+      (s) =>
+        Effect.gen(function* () {
+          const path = s.join(s.nested, "scripts.jsonc");
+          const bound = s.bind(path);
+          const built = bound.createHere("ours");
+          const asked = bound.creatableHere();
+          expect(yield* s.listing(s.nested)).toEqual([]);
+          // Nothing was looked at when they were built: a file that takes the name before the run is what the run meets.
+          yield* s.plant(path, "theirs");
+          const expected = { path, operation: "write", code: "EEXIST" };
+          expect(yield* Effect.flip(asked)).toMatchObject(expected);
+          expect(yield* Effect.flip(built)).toMatchObject(expected);
+          expect(yield* s.textAt(path)).toBe("theirs");
+          // And with the name free again, the same effects answer yes and make the file.
+          yield* s.remove(path);
+          yield* asked;
           expect(yield* built).toEqual({ text: "ours", path });
           expect(yield* s.textAt(path)).toBe("ours");
         }),
@@ -854,5 +883,215 @@ export const projectConfigContract = defineContract<ProjectConfigSubject>(
             Option.some(above),
           );
         }),
+
+    "bound: read answers the named file, of any name, and searches nothing; the unbound service of the same world finds the planted bunny.jsonc":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plant(s.join(s.root, PROJECT_CONFIG_FILE), '"far"');
+          const near = s.join(s.nested, PROJECT_CONFIG_FILE);
+          yield* s.plant(near, '"near"');
+          const named = s.join(s.nested, "api", "scripts.jsonc");
+          yield* s.plant(named, '"named"');
+          expect(yield* s.bind(named).read()).toEqual(
+            Option.some({ text: '"named"', path: named }),
+          );
+          expect(Option.getOrThrow(yield* s.config.read()).path).toBe(near);
+        }),
+
+    "bound: nothing at the name is ProjectConfigNotAFile nothing; a directory, and a link to one, are ProjectConfigNotAFile directory; a dangling link is ProjectFileUnavailable ENOENT":
+      (s) =>
+        Effect.gen(function* () {
+          yield* s.plant(s.join(s.nested, PROJECT_CONFIG_FILE), "{}");
+          const absent = s.join(s.nested, "absent");
+          expect(yield* Effect.flip(s.bind(absent).read())).toMatchObject({
+            _tag: "ProjectConfigNotAFile",
+            path: absent,
+            found: "nothing",
+          });
+          const directory = s.join(s.nested, "api");
+          yield* s.plantDirectory(directory);
+          expect(yield* Effect.flip(s.bind(directory).read())).toMatchObject({
+            _tag: "ProjectConfigNotAFile",
+            path: directory,
+            found: "directory",
+          });
+          const linked = s.join(s.nested, "linked.jsonc");
+          yield* s.plantLink(linked, directory);
+          expect(yield* Effect.flip(s.bind(linked).read())).toMatchObject({
+            _tag: "ProjectConfigNotAFile",
+            path: linked,
+            found: "directory",
+          });
+          const dangling = s.join(s.nested, "target.jsonc");
+          yield* s.plantLink(dangling, s.join(s.nested, "missing"));
+          expect(yield* Effect.flip(s.bind(dangling).read())).toMatchObject({
+            _tag: "ProjectFileUnavailable",
+            path: dangling,
+            operation: "read",
+            code: "ENOENT",
+          });
+        }),
+
+    "bound: a named file nobody may read is ProjectFileUnavailable EACCES": (
+      s,
+    ) =>
+      Effect.gen(function* () {
+        if (!s.refusalsHold) return;
+        const named = s.join(s.nested, "scripts.jsonc");
+        yield* s.plant(named, "{}");
+        const code = yield* s.refuseReads(named);
+        expect(code).toBe("EACCES");
+        expect(yield* Effect.flip(s.bind(named).read())).toMatchObject({
+          _tag: "ProjectFileUnavailable",
+          path: named,
+          operation: "read",
+          code,
+        });
+      }),
+
+    "bound: a link to a file is read through, and directoryOf is the link's directory":
+      (s) =>
+        Effect.gen(function* () {
+          const target = s.join(s.root, "base.jsonc");
+          yield* s.plant(target, '"base"');
+          const linked = s.join(s.nested, "linked.jsonc");
+          yield* s.plantLink(linked, target);
+          const bound = s.bind(linked);
+          const found = Option.getOrThrow(yield* bound.read());
+          expect(found).toEqual({ text: '"base"', path: linked });
+          expect(yield* bound.directoryOf(found)).toBe(s.nested);
+        }),
+
+    "runFile: bound, the named path, its directory and given; unbound, the working directory's bunny.jsonc, the working directory and not given":
+      (s) =>
+        Effect.gen(function* () {
+          const named = s.join(s.root, "api", "scripts.jsonc");
+          expect(yield* s.bind(named).runFile()).toEqual({
+            path: named,
+            directory: s.join(s.root, "api"),
+            given: true,
+          });
+          expect(yield* s.config.runFile()).toEqual({
+            path: s.join(s.nested, PROJECT_CONFIG_FILE),
+            directory: s.nested,
+            given: false,
+          });
+          expect(yield* s.bind(named).directory()).toBe(s.nested);
+        }),
+
+    "bound: readHere, creatableHere and createHere act on the named path, a name that is not bunny.jsonc included; the working directory's bunny.jsonc is not read, and the listing shows no other name":
+      (s) =>
+        Effect.gen(function* () {
+          const here = s.join(s.nested, PROJECT_CONFIG_FILE);
+          yield* s.plant(here, '"here"');
+          const named = s.join(s.nested, "scripts.jsonc");
+          const bound = s.bind(named);
+          expect(yield* bound.readHere()).toEqual(Option.none());
+          yield* bound.creatableHere();
+          expect(yield* s.listing(s.nested)).toEqual([PROJECT_CONFIG_FILE]);
+          const made = yield* bound.createHere('"made"');
+          expect(made).toEqual({ text: '"made"', path: named });
+          expect(yield* bound.directoryOf(made)).toBe(s.nested);
+          expect(yield* s.listing(s.nested)).toEqual([
+            PROJECT_CONFIG_FILE,
+            "scripts.jsonc",
+          ]);
+          expect(yield* bound.readHere()).toEqual(
+            Option.some({ text: '"made"', path: named }),
+          );
+          expect(yield* s.textAt(here)).toBe('"here"');
+        }),
+
+    "bound: createHere makes the file exclusively by its name; something at the name is EEXIST; nothing is made where a link leads":
+      (s) =>
+        Effect.gen(function* () {
+          const named = s.join(s.nested, "scripts.jsonc");
+          yield* s.plant(named, '"theirs"');
+          const expected = { path: named, operation: "write", code: "EEXIST" };
+          expect(
+            yield* Effect.flip(s.bind(named).creatableHere()),
+          ).toMatchObject(expected);
+          expect(
+            yield* Effect.flip(s.bind(named).createHere('"ours"')),
+          ).toMatchObject(expected);
+          expect(yield* s.textAt(named)).toBe('"theirs"');
+          const linked = s.join(s.nested, "linked.jsonc");
+          yield* s.plantLink(linked, s.join(s.nested, "target.jsonc"));
+          expect(
+            yield* Effect.flip(s.bind(linked).createHere('"ours"')),
+          ).toMatchObject({ path: linked, operation: "write", code: "EEXIST" });
+          expect(yield* s.listing(s.nested)).not.toContain("target.jsonc");
+        }),
+
+    "bound: creatableHere in a directory that takes no file fails with the system's code and the named path":
+      (s) =>
+        Effect.gen(function* () {
+          if (!s.refusalsHold) return;
+          const directory = s.join(s.nested, "api");
+          yield* s.plantDirectory(directory);
+          const code = yield* s.refuseCreationIn(directory);
+          const named = s.join(directory, "scripts.jsonc");
+          const expected = { path: named, operation: "write", code };
+          expect(
+            yield* Effect.flip(s.bind(named).creatableHere()),
+          ).toMatchObject(expected);
+          expect(
+            yield* Effect.flip(s.bind(named).createHere("ours")),
+          ).toMatchObject(expected);
+          expect(yield* s.listing(directory)).not.toContain("scripts.jsonc");
+        }),
+
+    "bound: a missing directory fails createHere with ENOENT and makes no directory":
+      (s) =>
+        Effect.gen(function* () {
+          const named = s.join(s.nested, "missing", "scripts.jsonc");
+          const expected = { path: named, operation: "write", code: "ENOENT" };
+          expect(
+            yield* Effect.flip(s.bind(named).creatableHere()),
+          ).toMatchObject(expected);
+          expect(
+            yield* Effect.flip(s.bind(named).createHere("ours")),
+          ).toMatchObject(expected);
+          expect(yield* s.listing(s.nested)).not.toContain("missing");
+        }),
+
+    "a relative bound path is a defect, for runFile, read, readHere, creatableHere and createHere":
+      (s) =>
+        Effect.gen(function* () {
+          const bound = s.bind("scripts.jsonc");
+          const runs: ReadonlyArray<Effect.Effect<unknown, unknown>> = [
+            bound.runFile(),
+            bound.read(),
+            bound.readHere(),
+            bound.creatableHere(),
+            bound.createHere("text"),
+          ];
+          for (const run of runs) {
+            const exit = yield* Effect.exit(run);
+            expect(Exit.isFailure(exit) && exit.cause._tag).toBe("Die");
+          }
+          expect(yield* s.listing(s.nested)).toEqual([]);
+        }),
+
+    "unbound: read never fails with ProjectConfigNotAFile": (s) =>
+      Effect.gen(function* () {
+        const name = s.join(s.nested, PROJECT_CONFIG_FILE);
+        expect(yield* s.config.read()).toEqual(Option.none());
+        const directory = s.join(s.nested, "api");
+        yield* s.plantDirectory(directory);
+        yield* s.plantLink(name, directory);
+        expect(yield* Effect.flip(s.config.read())).toMatchObject({
+          _tag: "ProjectFileUnavailable",
+          path: name,
+          code: "EISDIR",
+        });
+        yield* s.remove(name);
+        yield* s.plantDirectory(name);
+        expect(yield* Effect.flip(s.config.read())).toMatchObject({
+          _tag: "ProjectFileUnavailable",
+          path: name,
+          code: "EISDIR",
+        });
+      }),
   },
 );

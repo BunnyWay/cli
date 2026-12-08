@@ -90,6 +90,8 @@ interface Options {
   readonly hiddenFromListing?: string;
   /** The zone has no system hostname. */
   readonly noSystemHostname?: boolean;
+  /** The file the run was given (`--config`), absolute, holding a section that names the seeded script. */
+  readonly config?: string;
   /** What Bunny DNS finds and what becomes of the record offer; asked and unscripted, it is a defect. */
   readonly bunnyDns?: {
     readonly zone: Option.Option<FoundDnsZone> | BunnyDnsUnavailable;
@@ -133,7 +135,19 @@ const world = (options: Options = {}) => {
     ),
     Layer.succeed(
       ProjectConfig,
-      memoryProjectConfig(new Map(), "/work/project"),
+      options.config === undefined
+        ? memoryProjectConfig(new Map(), "/work/project")
+        : memoryProjectConfig(
+            new Map([
+              [
+                options.config,
+                {
+                  text: `{ "version": "2026-05-11", "scripts": { "id": ${SEEDED.alpha} } }`,
+                },
+              ],
+            ]),
+            { cwd: "/work/project", config: options.config },
+          ),
     ),
     Layer.succeed(Progress, progress.progress),
     Layer.succeed(Output, captured.output),
@@ -315,6 +329,21 @@ const QUESTION = {
   operation: "offer",
   message: "Wait for DNS and enable HTTPS now?",
 } as const;
+
+describe("domains add, for a run given its file", () => {
+  effectTest.clocked(
+    "bound: the hint to enable HTTPS later runs domains ssl with --config, shell-quoted",
+    () =>
+      Effect.gen(function* () {
+        const w = world({ config: "/work/project/apps/my api/x.jsonc" });
+        yield* ending({}, w);
+        expect(w.captured.lines()).toContainEqual({
+          channel: "accent",
+          text: `  ${HINT} --config 'apps/my api/x.jsonc'`,
+        });
+      }),
+  );
+});
 
 describe("domains add, with nobody at the terminal", () => {
   effectTest.clocked(

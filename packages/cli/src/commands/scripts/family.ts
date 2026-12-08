@@ -17,7 +17,7 @@ import {
   storageLayer,
   storageZonesLayer,
 } from "@bunny.net/scripting/storage";
-import { Data, Layer } from "effect";
+import { Data, Effect, Layer } from "effect";
 import {
   DnsResolverLive,
   TlsProbeLive,
@@ -36,12 +36,14 @@ import {
 } from "@/core/effect/define-effect-command.ts";
 import { edgeLayer } from "@/core/effect/layer.ts";
 import type { LegacyFailure } from "@/core/effect/legacy.ts";
+import { configFlagErrors, projectConfigFlag } from "./config-flag.ts";
 import { scriptsConfigErrors } from "./project-config.ts";
 import {
   type ConfiguredScriptNotFound,
   projectScriptErrors,
 } from "./project-script.ts";
 import { storageEndpoint } from "./storage-endpoint.ts";
+import { flagGivenTwiceError } from "./text-flag.ts";
 
 /** The id given for a script is not one a script can have. Nothing was asked of the API. */
 export class InvalidScriptId extends Data.TaggedError("InvalidScriptId")<{
@@ -70,6 +72,8 @@ const scriptNotFound = (failure: ScriptNotFound) => ({
 const familyErrors = {
   ...sharedErrorsFor(WITHHELD),
   ...scriptsConfigErrors,
+  ...configFlagErrors,
+  FlagGivenTwice: flagGivenTwiceError,
   ...projectScriptErrors,
   ScriptNotFound: scriptNotFound,
   // The same failure, for a script the project's file names: where the remedy is.
@@ -108,22 +112,27 @@ const familyErrors = {
  * has moved is defined with `scripts.staged` or `scripts.flow`.
  */
 export const scripts = effectCommands({
+  // `--config` is read once, here, before every stage: a malformed one fails the run before the login is looked at. `ProjectConfig` is then bound to the absolute path it names.
   layer: (args) =>
-    Layer.provideMerge(
-      Layer.mergeAll(
-        scriptingLayer(accountAccess(BUNNY_API_URL)),
-        pullZoneLayer(accountAccess(BUNNY_API_URL)),
-        // Storage, for a deploy with assets: the account's storage zones over the API, the zones' files over the storage hosts, and the project's directory. Where storage is reached is asked when a port is first used, and by no command that uses none.
-        storageZonesLayer(accountAccess(BUNNY_API_URL)),
-        storageLayer(storageEndpoint()),
-        localAssetsLayer,
-        // The manager that started the CLI (`bunx`, `npx`), which `init` prefers for a new project's install.
-        projectLayer(process.env.npm_config_user_agent),
-        TlsProbeLive,
-        DnsResolverLive,
-        bunnyDnsLive(args),
+    Layer.unwrapEffect(
+      Effect.map(projectConfigFlag(args), (projectConfig) =>
+        Layer.provideMerge(
+          Layer.mergeAll(
+            scriptingLayer(accountAccess(BUNNY_API_URL)),
+            pullZoneLayer(accountAccess(BUNNY_API_URL)),
+            // Storage, for a deploy with assets: the account's storage zones over the API, the zones' files over the storage hosts, and the project's directory. Where storage is reached is asked when a port is first used, and by no command that uses none.
+            storageZonesLayer(accountAccess(BUNNY_API_URL)),
+            storageLayer(storageEndpoint()),
+            localAssetsLayer,
+            // The manager that started the CLI (`bunx`, `npx`), which `init` prefers for a new project's install.
+            projectLayer(process.env.npm_config_user_agent),
+            TlsProbeLive,
+            DnsResolverLive,
+            bunnyDnsLive(args),
+          ),
+          edgeLayer(args, { withhold: WITHHELD, projectConfig }),
+        ),
       ),
-      edgeLayer(args, { withhold: WITHHELD }),
     ),
   errors: familyErrors,
   // Every document of the family has PascalCase keys (owner, 2026-11-27). Errors keep the CLI's lower-case keys (owner, 2026-12-01).

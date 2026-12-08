@@ -1,0 +1,9 @@
+scenario: env-push/config-flag-needs-all-json
+
+--- stdout
+{"error":"Nothing chose which variables to push: the picker needs a terminal, and --all was not given.","hint":"Run `bunny scripts env push <SANDBOX>/work/.env --all --config apps/api/bunny.jsonc` to push every variable in the file."}
+
+--- stderr
+ℹ Using apps/api/bunny.jsonc (script 1001)
+
+--- end

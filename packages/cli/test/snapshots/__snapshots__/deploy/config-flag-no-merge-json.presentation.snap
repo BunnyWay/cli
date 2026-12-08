@@ -1,0 +1,9 @@
+scenario: deploy/config-flag-no-merge-json
+
+--- stdout
+{"error":"apps/api/scripts.jsonc names script \"my-script\", which has no id: deploying would create a new standalone script and a pull zone.","hint":"Pass --force to create them, or set scripts.id to deploy to an existing script."}
+
+--- stderr
+ℹ Using apps/api/scripts.jsonc
+
+--- end

@@ -5,7 +5,9 @@ import {
   PROJECT_CONFIG_FILE,
   PROJECT_CONFIG_READ_LIMIT,
   type ProjectConfigFile,
+  ProjectConfigNotAFile,
   type ProjectConfigService,
+  type RunFile,
 } from "../host/project-config.ts";
 import {
   ProjectFileNotPlain,
@@ -56,8 +58,10 @@ export type MemoryConfigFile =
 export interface MemoryConfigHost {
   /** The working directory. */
   readonly cwd?: string;
-  /** The system's code for refusing to make a file in `directory` (the working directory, for `createHere`), asked on every call; nothing when one can be made. */
+  /** The system's code for refusing to make a file in `directory` (the run's file's directory, for `createHere`), asked on every call; nothing when one can be made. */
   readonly uncreatable?: (directory: string) => string | undefined;
+  /** The file the service is bound to, an absolute path of any name: the run's file in place of the working directory's `bunny.jsonc`. A relative one is a defect of every call that acts on the run's file. */
+  readonly config?: string;
 }
 
 /** What the service remembers of a file it handed out: where its name is, and whether a link may lead from that name to the file. */
@@ -78,6 +82,70 @@ const absolute = (directory: string, method: string) =>
       );
 
 /**
+ * The run's file of a service working in `from`, bound to `config` or not,
+ * or a defect when `config` is relative, as for the live service.
+ */
+const runFileOf = (
+  from: string,
+  config: string | undefined,
+): Effect.Effect<RunFile> => {
+  if (config === undefined) {
+    return Effect.succeed({
+      path: posix.join(from, PROJECT_CONFIG_FILE),
+      directory: from,
+      given: false,
+    });
+  }
+  return posix.isAbsolute(config)
+    ? Effect.succeed({
+        path: config,
+        directory: posix.dirname(config),
+        given: true,
+      })
+    : Effect.dieMessage("ProjectConfig was bound to a relative path.");
+};
+
+/** Whether `directory` stands in a world that holds no directories of its own: the working directory and those above it are there, and so is any directory something lives under. */
+const directoryThere = (
+  from: string,
+  directory: string,
+  holdsSomething: (directory: string) => boolean,
+): boolean =>
+  from === directory ||
+  from.startsWith(directory === "/" ? "/" : `${directory}/`) ||
+  holdsSomething(directory);
+
+/**
+ * A bound `read`: the run's file looked at by `look`, which answers
+ * nothing for a name nothing has. Nothing there is `ProjectConfigNotAFile`
+ * `nothing`, and a directory there (`EISDIR`, through a link too) is
+ * `ProjectConfigNotAFile` `directory`.
+ */
+const boundRead = (
+  path: string,
+  look: (
+    path: string,
+  ) =>
+    | Effect.Effect<Option.Option<ProjectConfigFile>, ProjectFileUnavailable>
+    | undefined,
+): Effect.Effect<
+  Option.Option<ProjectConfigFile>,
+  ProjectFileUnavailable | ProjectConfigNotAFile
+> =>
+  Effect.suspend(() => {
+    const found = look(path);
+    if (found === undefined) {
+      return Effect.fail(new ProjectConfigNotAFile({ path, found: "nothing" }));
+    }
+    return Effect.catchIf(
+      found,
+      (failure) => failure.code === "EISDIR",
+      () =>
+        Effect.fail(new ProjectConfigNotAFile({ path, found: "directory" })),
+    );
+  });
+
+/**
  * `ProjectConfig` over files held in memory. `files` maps an absolute path
  * to its file and may be changed between calls. A file `createHere` or
  * `createIn` makes is put into the map as a plain text.
@@ -86,9 +154,21 @@ export const memoryProjectConfig = (
   files: Map<string, MemoryConfigFile>,
   host: MemoryConfigHost | string = {},
 ): ProjectConfigService => {
-  const { cwd = "/work", uncreatable = () => undefined } =
-    typeof host === "string" ? { cwd: host } : host;
+  const {
+    cwd = "/work",
+    uncreatable = () => undefined,
+    config,
+  }: MemoryConfigHost = typeof host === "string" ? { cwd: host } : host;
   const from = posix.resolve(cwd);
+  const runFile = runFileOf(from, config);
+  /** A directory, as the map holds one: something lives under it. */
+  const holdsSomething = (directory: string) => {
+    const prefix = directory === "/" ? "/" : `${directory}/`;
+    for (const path of files.keys()) {
+      if (path.startsWith(prefix)) return true;
+    }
+    return false;
+  };
   const handed = handedOut<ProjectConfigFile, Remembered>();
   const unavailable = (path: string, code: string) =>
     new ProjectFileUnavailable({ path, operation: "write", code });
@@ -102,7 +182,7 @@ export const memoryProjectConfig = (
     for (let step = 0; step <= MAX_LINKS; step += 1) {
       const held = files.get(at);
       if (held?.link === undefined) {
-        return step > 0 && held === undefined
+        return step > 0 && held === undefined && !holdsSomething(at)
           ? { code: "ENOENT" }
           : { path: at, held };
       }
@@ -124,7 +204,12 @@ export const memoryProjectConfig = (
       }
       const { held } = target;
       if (held === undefined) {
-        return Effect.fail(unavailable(known.path, "ENOENT"));
+        return Effect.fail(
+          unavailable(
+            known.path,
+            holdsSomething(target.path) ? "EISDIR" : "ENOENT",
+          ),
+        );
       }
       if (held.unreadable !== undefined) {
         return Effect.fail(unavailable(known.path, held.unreadable));
@@ -143,22 +228,25 @@ export const memoryProjectConfig = (
       }
       return Effect.succeed({ target: target.path, held, text: held.text });
     });
-  /** The file of that name in `directory`, followed through a link, handed out; a failure when it is there and cannot be read; nothing when nothing there has the name. */
-  const fileIn = (
-    directory: string,
+  /** The file at `path`, followed through a link, handed out; a failure when it is there and cannot be read (a directory is `EISDIR`); nothing when nothing has the name. */
+  const fileAt = (
+    path: string,
   ):
     | Effect.Effect<Option.Option<ProjectConfigFile>, ProjectFileUnavailable>
     | undefined => {
-    const path = posix.join(directory, PROJECT_CONFIG_FILE);
-    if (!files.has(path)) return undefined;
     const fail = (code: string) =>
       Effect.fail(
         new ProjectFileUnavailable({ path, operation: "read", code }),
       );
+    if (!files.has(path)) {
+      return holdsSomething(path) ? fail("EISDIR") : undefined;
+    }
     const target = followed(path);
     if ("code" in target) return fail(target.code);
     const file = target.held;
-    if (file === undefined) return fail("ENOENT");
+    if (file === undefined) {
+      return fail(holdsSomething(target.path) ? "EISDIR" : "ENOENT");
+    }
     if (file.unreadable !== undefined) return fail(file.unreadable);
     if (file.text === undefined) return fail("EINVAL");
     return Effect.succeed(
@@ -170,49 +258,73 @@ export const memoryProjectConfig = (
       ),
     );
   };
-  /** Where `directory`'s file would be made, or why it cannot be: the host's refusal first, then anything that has the name, whatever it is. */
-  const creatable = (directory: string) =>
+  const fileIn = (directory: string) =>
+    fileAt(posix.join(directory, PROJECT_CONFIG_FILE));
+  /** Where a file at `path` would be made, or why it cannot be: for the bound file, a directory that is not there; then the host's refusal, then anything that has the name, whatever it is. */
+  const creatableAt = (path: string, bound = false) =>
     Effect.suspend(() => {
-      const path = posix.join(directory, PROJECT_CONFIG_FILE);
+      const directory = posix.dirname(path);
+      if (bound && !directoryThere(from, directory, holdsSomething)) {
+        return Effect.fail(unavailable(path, "ENOENT"));
+      }
       const refusal = uncreatable(directory);
       if (refusal !== undefined) return Effect.fail(unavailable(path, refusal));
-      return files.has(path)
+      return files.has(path) || holdsSomething(path)
         ? Effect.fail(unavailable(path, "EEXIST"))
         : Effect.succeed(path);
     });
-  const created = (directory: string, text: string) =>
-    Effect.map(creatable(directory), (path) => {
+  const creatable = (directory: string) =>
+    creatableAt(posix.join(directory, PROJECT_CONFIG_FILE));
+  const createdAt = (path: string, text: string, bound = false) =>
+    Effect.map(creatableAt(path, bound), (path) => {
       files.set(path, { text });
       return handed.remember(Object.freeze({ text, path }), {
         path,
         nofollow: true,
       });
     });
+  const created = (directory: string, text: string) =>
+    createdAt(posix.join(directory, PROJECT_CONFIG_FILE), text);
   return {
     directory: () => Effect.succeed(from),
+    runFile: () => runFile,
     read: () =>
-      Effect.suspend(
-        (): Effect.Effect<
+      Effect.flatMap(
+        runFile,
+        (
+          run,
+        ): Effect.Effect<
           Option.Option<ProjectConfigFile>,
-          ProjectFileUnavailable
-        > => {
-          let directory = from;
-          while (true) {
-            const found = fileIn(directory);
-            if (found !== undefined) return found;
-            const parent = posix.dirname(directory);
-            if (parent === directory) return Effect.succeed(Option.none());
-            directory = parent;
-          }
-        },
+          ProjectFileUnavailable | ProjectConfigNotAFile
+        > =>
+          run.given
+            ? boundRead(run.path, fileAt)
+            : Effect.suspend(() => {
+                let directory = from;
+                while (true) {
+                  const found = fileIn(directory);
+                  if (found !== undefined) return found;
+                  const parent = posix.dirname(directory);
+                  if (parent === directory) {
+                    return Effect.succeed(Option.none());
+                  }
+                  directory = parent;
+                }
+              }),
       ),
     readHere: () =>
-      Effect.suspend(() => fileIn(from) ?? Effect.succeed(Option.none())),
+      Effect.flatMap(runFile, (run) =>
+        Effect.suspend(() => fileAt(run.path) ?? Effect.succeed(Option.none())),
+      ),
     directoryOf: (file) =>
       Effect.sync(() => posix.dirname(handed.known(file).path)),
     writable: (file) => Effect.asVoid(current(file)),
-    creatableHere: () => Effect.asVoid(creatable(from)),
-    createHere: (text) => created(from, text),
+    creatableHere: () =>
+      Effect.flatMap(runFile, (run) =>
+        Effect.asVoid(creatableAt(run.path, run.given)),
+      ),
+    createHere: (text) =>
+      Effect.flatMap(runFile, (run) => createdAt(run.path, text, run.given)),
     creatableIn: (directory) =>
       Effect.zipRight(
         absolute(directory, "creatableIn"),
@@ -333,14 +445,17 @@ export interface MemoryConfigRefusals {
  * clone and `memoryProjectDirectory` write: links are followed as that
  * tree follows them, and a file made is a file of the tree. `cwd` is the
  * working directory. What the tree cannot stand for by its shape is set in
- * `refusals`.
+ * `refusals`. `config`, an absolute path of any name, binds the service to
+ * that file, as `MemoryConfigHost.config` does.
  */
 export const memoryProjectConfigOn = (
   files: MemoryFiles,
   cwd: string = files.cwd,
   refusals: MemoryConfigRefusals = {},
+  config?: string,
 ): ProjectConfigService => {
   const from = posix.resolve(cwd);
+  const runFile = runFileOf(from, config);
   const handed = handedOut<ProjectConfigFile, Remembered>();
   const refused = (path: string, code: string) =>
     Effect.fail(new ProjectFileUnavailable({ path, operation: "write", code }));
@@ -362,12 +477,11 @@ export const memoryProjectConfigOn = (
     const file = files.read(path);
     return file === undefined ? { code: "ENOENT" } : { text: file.content };
   };
-  const fileIn = (
-    directory: string,
+  const fileAt = (
+    path: string,
   ):
     | Effect.Effect<Option.Option<ProjectConfigFile>, ProjectFileUnavailable>
     | undefined => {
-    const path = posix.join(directory, PROJECT_CONFIG_FILE);
     if (!files.exists(path)) return undefined;
     const read = textAt(path);
     if ("code" in read) return unreadable(path, read.code);
@@ -399,48 +513,76 @@ export const memoryProjectConfigOn = (
       }
       return Effect.succeed({ path, target, text: read.text, after });
     });
-  const creatable = (directory: string) =>
+  const fileIn = (directory: string) =>
+    fileAt(posix.join(directory, PROJECT_CONFIG_FILE));
+  /** Where a file at `path` would be made, or why it cannot be: for the bound file, a directory that is not there; then the refusal set for its directory, then anything that has the name. */
+  const creatableAt = (path: string, bound = false) =>
     Effect.suspend(() => {
-      const path = posix.join(directory, PROJECT_CONFIG_FILE);
+      const directory = posix.dirname(path);
+      if (
+        bound &&
+        !directoryThere(from, directory, (at) => files.isDirectory(at))
+      ) {
+        return refused(path, "ENOENT");
+      }
       const code = refusals.create?.[directory];
       if (code !== undefined) return refused(path, code);
       return files.exists(path)
         ? refused(path, "EEXIST")
         : Effect.succeed(path);
     });
-  const created = (directory: string, text: string) =>
-    Effect.map(creatable(directory), (path) => {
+  const createdAt = (path: string, text: string, bound = false) =>
+    Effect.map(creatableAt(path, bound), (path) => {
       files.write(path, text);
       return handed.remember(Object.freeze({ text, path }), {
         path,
         nofollow: true,
       });
     });
+  const creatable = (directory: string) =>
+    creatableAt(posix.join(directory, PROJECT_CONFIG_FILE));
+  const created = (directory: string, text: string) =>
+    createdAt(posix.join(directory, PROJECT_CONFIG_FILE), text);
   return {
     directory: () => Effect.succeed(from),
+    runFile: () => runFile,
     read: () =>
-      Effect.suspend(
-        (): Effect.Effect<
+      Effect.flatMap(
+        runFile,
+        (
+          run,
+        ): Effect.Effect<
           Option.Option<ProjectConfigFile>,
-          ProjectFileUnavailable
-        > => {
-          let directory = from;
-          while (true) {
-            const found = fileIn(directory);
-            if (found !== undefined) return found;
-            const parent = posix.dirname(directory);
-            if (parent === directory) return Effect.succeed(Option.none());
-            directory = parent;
-          }
-        },
+          ProjectFileUnavailable | ProjectConfigNotAFile
+        > =>
+          run.given
+            ? boundRead(run.path, fileAt)
+            : Effect.suspend(() => {
+                let directory = from;
+                while (true) {
+                  const found = fileIn(directory);
+                  if (found !== undefined) return found;
+                  const parent = posix.dirname(directory);
+                  if (parent === directory) {
+                    return Effect.succeed(Option.none());
+                  }
+                  directory = parent;
+                }
+              }),
       ),
     readHere: () =>
-      Effect.suspend(() => fileIn(from) ?? Effect.succeed(Option.none())),
+      Effect.flatMap(runFile, (run) =>
+        Effect.suspend(() => fileAt(run.path) ?? Effect.succeed(Option.none())),
+      ),
     directoryOf: (file) =>
       Effect.sync(() => posix.dirname(handed.known(file).path)),
     writable: (file) => Effect.asVoid(current(file)),
-    creatableHere: () => Effect.asVoid(creatable(from)),
-    createHere: (text) => created(from, text),
+    creatableHere: () =>
+      Effect.flatMap(runFile, (run) =>
+        Effect.asVoid(creatableAt(run.path, run.given)),
+      ),
+    createHere: (text) =>
+      Effect.flatMap(runFile, (run) => createdAt(run.path, text, run.given)),
     creatableIn: (directory) =>
       Effect.zipRight(
         absolute(directory, "creatableIn"),

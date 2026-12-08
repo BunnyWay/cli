@@ -26,6 +26,7 @@ import {
   templateNameDiffers,
 } from "../domain/recording.ts";
 import { type FetchedProject, spent } from "../domain/scaffold.ts";
+import { creatableInProject, madeInProject } from "./project-file.ts";
 import {
   linkRefusal,
   plainFileRefusal,
@@ -351,7 +352,7 @@ export const recordProject = <Why>(
 
     // The preparation: nothing is written yet.
     if (plan.row === "new-file") {
-      const asked = yield* Effect.either(config.creatableIn(directory));
+      const asked = yield* Effect.either(creatableInProject(project));
       if (Either.isLeft(asked)) {
         return yield* Effect.uninterruptible(
           refusedWith(
@@ -426,9 +427,7 @@ export const recordProject = <Why>(
               { kind: "none" },
             );
           }
-          const made = yield* Effect.either(
-            config.createIn(directory, text.value),
-          );
+          const made = yield* Effect.either(madeInProject(project, text.value));
           if (Either.isLeft(made)) {
             return yield* refusedWith(
               refuse(

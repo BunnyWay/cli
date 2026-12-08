@@ -97,12 +97,7 @@ import {
   shownFrom,
   wroteCreatedLine,
 } from "./recording-lines.ts";
-import {
-  type FlagGivenTwice,
-  flagGivenTwiceError,
-  type TextFlag,
-  textFlag,
-} from "./text-flag.ts";
+import { type TextFlag, textFlag } from "./text-flag.ts";
 
 const COMMAND = "init";
 const DESCRIPTION = "Create a new Edge Script project.";
@@ -1021,7 +1016,10 @@ const createAndRecord = (
         recorded: (script, file) =>
           output.success(wroteCreatedLine(script.id, file, paths.shown)),
         notRecorded: (failure) =>
-          output.warn(notRecordedLine(failure, paths.shown(failure.path))),
+          // `init` takes no `--config`: its remedies are the bare commands.
+          output.warn(
+            notRecordedLine(failure, paths.shown(failure.path), Option.none()),
+          ),
       },
     ).pipe(
       // Worded from its own fields: the path the person reads is put in it here.
@@ -1456,7 +1454,6 @@ export const runInit = (
 
 /** How the failures of `init` read, beside the family's. */
 export const initErrors = {
-  FlagGivenTwice: (failure: FlagGivenTwice) => flagGivenTwiceError(failure),
   InstallFlagsConflict: {
     message: "Cannot use both --install and --skip-install.",
   },

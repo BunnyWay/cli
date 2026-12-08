@@ -1,4 +1,5 @@
 import type { Scenario } from "../harness/scenario.ts";
+import { configFlagScenarios } from "./config-flag.ts";
 import { createScenarios } from "./create.ts";
 import { deleteScenarios } from "./delete.ts";
 import { deployScenarios } from "./deploy.ts";
@@ -32,6 +33,7 @@ const TABLE: Scenario[] = [
   ...initScenarios,
   ...domainsScenarios,
   ...projectConfigScenarios,
+  ...configFlagScenarios,
   ...helpScenarios,
   ...outsideScenarios,
 ];

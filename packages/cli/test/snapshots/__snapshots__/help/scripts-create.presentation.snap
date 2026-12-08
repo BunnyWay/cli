@@ -21,6 +21,9 @@ Options:
                         (default: true). Use --no-link to skip.        [boolean]
       --domain          Add a custom domain to the new script's pull zone
                         (prompted when interactive)                     [string]
+  -c, --config          Record the script in this configuration file instead of
+                        the working directory's bunny.jsonc (a path from the
+                        working directory)                              [string]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

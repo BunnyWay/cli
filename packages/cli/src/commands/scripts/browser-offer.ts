@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { Browser } from "@/core/effect/browser.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
+import { boundConfig, rerun } from "./config-flag.ts";
 
 /**
  * Offers to open a new script's address in the browser; declined, or with
@@ -15,8 +16,9 @@ export const offerToOpen = (hostname: string) =>
       prompt.offer({ message: "Open script in browser?" }),
     );
     if (!open) {
+      // A run given its file names it in the command, as every remedy of such a run does.
       yield* output.dim(
-        "  Make changes locally, then run `bunny scripts deploy <file>` to publish.",
+        `  Make changes locally, then run \`${rerun("deploy <file>", yield* boundConfig)}\` to publish.`,
       );
       return;
     }

@@ -48,6 +48,7 @@ export {
   type LinkedInFile,
   type LinkedLeft,
   type LinkedTarget,
+  type Links,
   type MainFile,
   type MainFileRefusal,
   mainFileFrom,

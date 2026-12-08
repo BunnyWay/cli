@@ -6,7 +6,10 @@ bunny scripts link
 Link the current directory to an Edge Script, as scripts.id in its bunny.jsonc.
 
 Options:
-      --id  Edge Script ID (skips interactive prompt)                   [number]
+      --id      Edge Script ID (skips interactive prompt)               [number]
+  -c, --config  Record the script in this configuration file instead of the
+                working directory's bunny.jsonc (a path from the working
+                directory)                                              [string]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

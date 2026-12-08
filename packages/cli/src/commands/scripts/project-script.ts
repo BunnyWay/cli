@@ -30,6 +30,7 @@ import {
 } from "@bunny.net/scripting";
 import { Data, Effect, Option } from "effect";
 import { Output } from "@/core/effect/output.ts";
+import { boundConfig, ConfigNamesNoScript, rerun } from "./config-flag.ts";
 import {
   printableKey,
   readScriptsProject,
@@ -99,11 +100,13 @@ export type IdArgument = "positional" | "flag" | "deploy";
 
 /** The project's configuration names no script, nothing beside it does, and no id was given. */
 export class ScriptsIdMissing extends Data.TaggedError("ScriptsIdMissing")<{
-  /** The configuration file. */
+  /** The configuration file, as a sentence names it (the project's `shown`). */
   readonly path: string;
   readonly argument: IdArgument;
   /** Set when the section holds a valid `scripts.name`: that name, as written (print it escaped), and whether the hint offers `bunny scripts create`, which the command decides. Absent when the section has no name. */
   readonly named?: { readonly name: string; readonly offersCreate: boolean };
+  /** The file given to `--config`, relative to the working directory: what a remedy passes on. */
+  readonly config: Option.Option<string>;
 }> {}
 
 /**
@@ -115,7 +118,7 @@ export class ConfiguredScriptNotFound extends Data.TaggedError(
   "ConfiguredScriptNotFound",
 )<{
   readonly cause: ScriptNotFound;
-  /** The configuration file. */
+  /** The configuration file, as a sentence names it (the project's `shown`). */
   readonly path: string;
 }> {}
 
@@ -240,8 +243,10 @@ export const resolveProjectScript = (
       Effect.suspend(() => {
         if (announced || Option.isNone(configuration)) return Effect.void;
         announced = true;
-        const { here, path } = configuration.value;
+        const { here } = configuration.value;
         if (here) return Effect.void;
+        // A path given to `--config` is escaped where it holds a character that is not seen; a file found by the search is printed as it was found.
+        const path = configuration.value.shown;
         return output.info(
           Option.match(id, {
             onNone: () => `Using ${path}`,
@@ -292,28 +297,61 @@ export const resolveProjectScript = (
 /**
  * The failure of a project that names no script, for a command that has no
  * other way to find one. It reads no file: the name a section holds comes
- * from the model's answer (`unnamed.creation`). `offersCreate` says whether
- * the hint may send the person to `bunny scripts create` for that name:
- * `delete` says no, since there is nothing to delete once it is created.
+ * from the model's answer (`unnamed.creation`), and whether a link was
+ * looked for from `unnamed.links`. `offersCreate` says whether the hint may
+ * send the person to `bunny scripts create` for that name: `delete` says
+ * no, since there is nothing to delete once it is created. The file given
+ * to `--config`, which a remedy passes on, is read here, so that no caller
+ * can leave it out.
  */
 export const noScript = (
   unnamed: Extract<ProjectScript<ScriptsProjectFile>, { _tag: "unnamed" }>,
   argument: IdArgument,
   offersCreate = true,
-): NoLinkedScript | ScriptsIdMissing =>
-  // The model's answer says which project this is: where a picked script would be remembered.
-  unnamed.remember === "here"
-    ? new NoLinkedScript()
-    : new ScriptsIdMissing({
-        path: unnamed.remember.configuration.path,
-        argument,
-        ...Option.match(unnamed.creation, {
-          onNone: () => ({}),
-          onSome: (creation) => ({
-            named: { name: creation.name, offersCreate },
+): Effect.Effect<
+  never,
+  NoLinkedScript | ScriptsIdMissing | ConfigNamesNoScript,
+  ProjectConfig
+> =>
+  Effect.flatMap(
+    boundConfig,
+    (
+      config,
+    ): Effect.Effect<
+      never,
+      NoLinkedScript | ScriptsIdMissing | ConfigNamesNoScript
+    > => {
+      // The model's answer says which project this is: where a picked script would be remembered.
+      if (unnamed.remember !== "here") {
+        return Effect.fail(
+          new ScriptsIdMissing({
+            path: unnamed.remember.configuration.shown,
+            argument,
+            config,
+            ...Option.match(unnamed.creation, {
+              onNone: () => ({}),
+              onSome: (creation) => ({
+                named: { name: creation.name, offersCreate },
+              }),
+            }),
           }),
-        }),
-      });
+        );
+      }
+      switch (unnamed.links) {
+        // No link was looked for: the run was given a file, which names no script.
+        case "ignored":
+          if (Option.isSome(config)) {
+            return Effect.fail(
+              new ConfigNamesNoScript({ path: config.value, argument, config }),
+            );
+          }
+          break;
+        case "counted":
+          break;
+      }
+      return Effect.fail(new NoLinkedScript());
+    },
+  );
 
 /**
  * Run a request on a script that was resolved: when the configuration's
@@ -334,7 +372,8 @@ export const onNamedScript =
     ) {
       return request;
     }
-    const { path } = configuration.value;
+    // The file as the hint names it.
+    const path = configuration.value.shown;
     return Effect.catchAll(
       request,
       (failure): Effect.Effect<never, E | ConfiguredScriptNotFound> =>
@@ -387,16 +426,21 @@ export const recordPicked = (configuration: ScriptsProjectFile, id: ScriptId) =>
       edit: recordId,
       idIn,
     });
-    for (const [level, line] of chosenLines(outcome, id, configuration.path)) {
+    for (const [level, line] of chosenLines(outcome, id, configuration.shown)) {
       yield* output[level](line);
     }
   });
 
-/** The remedy of a section that names a script to create and no id, for a command that offers `create`: run it where the file is, since `create` writes only the working directory's file, never one above. */
+/** The remedy of a section that names a script to create and no id, for a command that offers `create`: run it where the file is, since `create` writes only the working directory's file, never one above; or, for a file given to `--config`, run it with that file. */
 const createItHint = (
   path: string,
   argument: "flag" | "positional",
+  config: Option.Option<string>,
 ): string => {
+  const pass = argument === "flag" ? "pass --id" : "pass an id";
+  if (Option.isSome(config)) {
+    return `Run \`${rerun("create", config)}\` to create it and write its id, or set scripts.id in ${path}, or ${pass}; \`bunny scripts list\` shows the ids.`;
+  }
   const directory = dirname(path);
   // The two a person is most often in, in words; a path otherwise.
   const where =
@@ -405,19 +449,20 @@ const createItHint = (
       : directory === ".."
         ? "the directory above"
         : directory;
-  return `Run \`bunny scripts create\` in ${where} to create it and write its id, or set scripts.id in ${path}, or ${
-    argument === "flag" ? "pass --id" : "pass an id"
-  }; \`bunny scripts list\` shows the ids.`;
+  return `Run \`bunny scripts create\` in ${where} to create it and write its id, or set scripts.id in ${path}, or ${pass}; \`bunny scripts list\` shows the ids.`;
 };
 
 const idMissingHint = (failure: ScriptsIdMissing): string => {
   const { argument } = failure;
   if (failure.named?.offersCreate === true && argument !== "deploy") {
-    return createItHint(failure.path, argument);
+    return createItHint(failure.path, argument, failure.config);
   }
   switch (argument) {
     case "deploy":
-      return "Set scripts.id in it, or set scripts.name and pass --force to have the script created, or pass --id. A link is read only from the directory of that file.";
+      // Under --config no link is read, so the sentence about where one is read is left out.
+      return Option.isSome(failure.config)
+        ? "Set scripts.id in it, or set scripts.name and pass --force to have the script created, or pass --id."
+        : "Set scripts.id in it, or set scripts.name and pass --force to have the script created, or pass --id. A link is read only from the directory of that file.";
     case "flag":
       return "Set scripts.id in it, or pass --id; `bunny scripts list` shows the ids.";
     case "positional":

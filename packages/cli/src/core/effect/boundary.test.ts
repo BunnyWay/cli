@@ -665,6 +665,37 @@ const storageClientImporterRule = (file: SourceFile): ReadonlyArray<string> => {
   );
 };
 
+/** The one file of the scripting package and of `commands/scripts/` that may make a `bunny.jsonc` by its directory: `init`'s project, through `creatableInProject` and `madeInProject`. */
+const PROJECT_FILE = `${SCRIPTING_SRC}/project/usecases/project-file.ts`;
+
+/** A call of `ProjectConfig.createIn` or `creatableIn`, by a member's name. */
+const CREATE_IN_CALL = /\.\s*(?:createIn|creatableIn)\s*\(/;
+
+/**
+ * A run's file is made with `createHere`, never by a directory: `createIn`
+ * and `creatableIn` serve `init`'s fetched project alone, and are called
+ * in one file, `PROJECT_FILE`, which checks the project with `spent`.
+ * Read over the code of each non-test file of the scripting package and
+ * of `commands/scripts/` (a command reaches `ProjectConfig` through the
+ * kit's main entry), comments gone.
+ *
+ * What it does not see, and is known: a call through an alias
+ * (`const make = config.createIn`) or a computed name, and a call from a
+ * file outside those two trees.
+ */
+const createInRule = (file: SourceFile): ReadonlyArray<string> => {
+  if (isTest(file.path)) return [];
+  const inTrees =
+    file.path.startsWith(`${SCRIPTING_SRC}/`) ||
+    file.path.startsWith(`${CLI_SRC}/commands/scripts/`);
+  if (!inTrees || file.path === PROJECT_FILE) return [];
+  return CREATE_IN_CALL.test(code(file))
+    ? [
+        `${file.path}: calls createIn or creatableIn; only ${PROJECT_FILE} may, for init's project`,
+      ]
+    : [];
+};
+
 /** The helper every test of the storage context builds its HTTP adapter, its layer or a client with: the CLI's transport behind the loopback guard, and the fake storage host's listener. */
 const SCRIPTING_STORAGE_HELPER = `${SCRIPTING_SRC}/testing/storage.ts`;
 
@@ -1416,6 +1447,21 @@ describe("the tree", () => {
     ).toEqual([]);
   });
 
+  test("createIn and creatableIn are called in project-file.ts alone, which exists and calls both", () => {
+    const files = [
+      ...filesUnder(SCRIPTING_SRC),
+      ...filesUnder(`${CLI_SRC}/commands/scripts`),
+    ];
+    expect(files.length).toBeGreaterThan(100);
+    expect(files.flatMap(createInRule)).toEqual([]);
+    // The allowance names a file that is there and still makes the calls it allows: renamed or emptied, it has to go.
+    const allowed = files.find((file) => file.path === PROJECT_FILE);
+    expect(allowed).toBeDefined();
+    const text = allowed === undefined ? "" : code(allowed);
+    expect(/\.\s*createIn\s*\(/.test(text)).toBe(true);
+    expect(/\.\s*creatableIn\s*\(/.test(text)).toBe(true);
+  });
+
   test("the storage client is imported by the storage adapter, its test and the loopback helper, and by no other file of the workspace", () => {
     const files = workspaceFiles();
     expect(files.length).toBeGreaterThan(500);
@@ -1536,6 +1582,64 @@ describe("the tree", () => {
 const planted = (path: string, source: string): SourceFile => ({
   path,
   source,
+});
+
+describe("createInRule", () => {
+  const call =
+    "export const made = (config, directory) => config.createIn(directory, text);";
+  test("a createIn call in a use case of the scripting package is refused", () => {
+    expect(
+      createInRule(
+        planted(`${SCRIPTING_SRC}/project/usecases/record-here.ts`, call),
+      ),
+    ).toEqual([
+      `${SCRIPTING_SRC}/project/usecases/record-here.ts: calls createIn or creatableIn; only ${PROJECT_FILE} may, for init's project`,
+    ]);
+    expect(
+      createInRule(
+        planted(
+          `${SCRIPTING_SRC}/project/usecases/record-here.ts`,
+          "export const asked = (config, d) => config . creatableIn (d);",
+        ),
+      ),
+    ).toHaveLength(1);
+  });
+
+  test("a createIn call in a command under commands/scripts/ is refused", () => {
+    expect(
+      createInRule(planted(`${CLI_SRC}/commands/scripts/link.ts`, call)),
+    ).toEqual([
+      `${CLI_SRC}/commands/scripts/link.ts: calls createIn or creatableIn; only ${PROJECT_FILE} may, for init's project`,
+    ]);
+  });
+
+  test("the same call in project-file.ts, in a test, in a comment, or outside the two trees passes; createHere passes anywhere", () => {
+    expect(createInRule(planted(PROJECT_FILE, call))).toEqual([]);
+    expect(
+      createInRule(
+        planted(`${SCRIPTING_SRC}/project/usecases/record-here.test.ts`, call),
+      ),
+    ).toEqual([]);
+    expect(
+      createInRule(
+        planted(
+          `${SCRIPTING_SRC}/project/usecases/record-here.ts`,
+          "// config.createIn(directory) is init's\nexport const x = 1;",
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      createInRule(planted(`${CLI_SRC}/commands/apps/init.ts`, call)),
+    ).toEqual([]);
+    expect(
+      createInRule(
+        planted(
+          `${SCRIPTING_SRC}/project/usecases/record-here.ts`,
+          "export const made = (config, text) => config.createHere(text);",
+        ),
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe("commandRule", () => {
