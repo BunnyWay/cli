@@ -1,10 +1,12 @@
 import { resolveLibraryRef } from "@/commands/stream/library/library-ref.ts";
 import { emitSecurityResult } from "@/commands/stream/library/security/shared.ts";
 import { DONE, defineToolCommand } from "@/core/define-tool-command.ts";
+import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
-import { withSpinner } from "@/core/ui.ts";
+import { isInteractive, prompts, withSpinner } from "@/core/ui.ts";
 import {
   type ReferrerChanges,
+  type SecuritySettings,
   streamSecurityGet,
   streamSecurityUpdate,
 } from "@/tools/stream/index.ts";
@@ -50,11 +52,44 @@ function parseDomains(values: string[]): string[] {
   ];
 }
 
+async function askDomains(
+  action: DomainAction,
+  security: SecuritySettings,
+): Promise<string[]> {
+  if (action === "remove") {
+    const listed = [
+      ...security.allowedDomains.map((d) => ({
+        title: `${d} (allowed)`,
+        value: d,
+      })),
+      ...security.blockedDomains.map((d) => ({
+        title: `${d} (blocked)`,
+        value: d,
+      })),
+    ];
+    if (listed.length === 0) return [];
+    const { picked } = await prompts({
+      type: "multiselect",
+      name: "picked",
+      message: "Domains to remove (space to toggle):",
+      choices: listed,
+      min: 1,
+    });
+    return picked ?? [];
+  }
+  const { value } = await prompts({
+    type: "text",
+    name: "value",
+    message: `Domains to ${action} (space- or comma-separated):`,
+  });
+  return parseDomains(String(value ?? "").split(/\s+/));
+}
+
 export function domainCommand(action: DomainAction) {
   let notice: string | undefined;
   return defineToolCommand({
     tool: streamSecurityUpdate,
-    command: `${action} <domains..>`,
+    command: `${action} [domains..]`,
     describe: DESCRIPTIONS[action],
     progress: "Updating domains...",
     examples: EXAMPLES[action],
@@ -65,7 +100,7 @@ export function domainCommand(action: DomainAction) {
           type: "string",
           array: true,
           describe:
-            "Domains, space- or comma-separated (wildcards like *.example.com)",
+            "Domains, space- or comma-separated (wildcards like *.example.com; prompts if omitted)",
         })
         .option("library", {
           alias: "lib",
@@ -75,25 +110,34 @@ export function domainCommand(action: DomainAction) {
 
     prepare: async (args, ctx) => {
       const { library, output } = args;
-      const domains = parseDomains(args.domains ?? []);
+      let domains = parseDomains(args.domains ?? []);
+      if (domains.length === 0 && !isInteractive(output)) {
+        throw new UserError(
+          `No domains to ${action}.`,
+          `Pass them as arguments, e.g. \`bunny stream libraries security domains ${action} example.com\`.`,
+        );
+      }
       const lib = await resolveLibraryRef(ctx, library, { output });
+      const security = await withSpinner("Fetching security settings...", () =>
+        streamSecurityGet.invoke(ctx, { library: lib.id }),
+      );
+      if (domains.length === 0) domains = await askDomains(action, security);
+      if (domains.length === 0) {
+        logger.log(
+          action === "remove"
+            ? "No domains on either list."
+            : "No domains given.",
+        );
+        return DONE;
+      }
 
       if (action === "allow" || action === "block") {
-        if (action === "allow") {
-          const security = await withSpinner(
-            "Fetching security settings...",
-            () => streamSecurityGet.invoke(ctx, { library: lib.id }),
-          );
-          if (security.allowedDomains.length === 0)
-            notice = "Embeds now only play on the allowed domains.";
-        }
+        if (action === "allow" && security.allowedDomains.length === 0)
+          notice = "Embeds now only play on the allowed domains.";
         const referrers: ReferrerChanges = { [action]: domains };
         return { input: { library: lib.id, referrers } };
       }
 
-      const security = await withSpinner("Fetching security settings...", () =>
-        streamSecurityGet.invoke(ctx, { library: lib.id }),
-      );
       const allowed = new Set(
         security.allowedDomains.map((d) => d.toLowerCase()),
       );
