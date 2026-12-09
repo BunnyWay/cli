@@ -79,7 +79,7 @@ Run `bunny stream libraries <command> --help` for every flag. The ones with cons
 - `--transcribing` bills per use on every new upload and re-encode.
 - `--add-replication-regions` is add-only: regions can never be removed.
 - `--content-tagging` is accepted on `update` only.
-- `--force` is required for `unlink`, `delete`, `credentials --rotate`, `player reset`, and `security show --rotate` without a TTY.
+- `--force` is required for `unlink`, `delete`, `credentials --rotate`, `player reset`, `security tokens rotate`, and `security tokens enable|disable --embed|--cdn` without a TTY.
 
 ### Player and security
 
@@ -89,9 +89,11 @@ bunny stream libraries player update my-library --color "#FF7755" --speeds 0.5,1
 bunny stream libraries player update my-library --no-controls
 bunny stream libraries player reset my-library       # dashboard defaults; confirms first
 bunny stream libraries security show my-library      # token key masked
+bunny stream libraries security tokens enable my-library --embed   # also --cdn, --bind-ip; `tokens disable` to turn off
+bunny stream libraries security tokens rotate my-library   # new token key (confirms first); signed URLs stop working
+bunny stream libraries security drm enable my-library      # `drm disable` to turn off
+bunny stream libraries security domains allow example.com --library my-library   # also `domains block|remove`
 bunny stream libraries security update my-library --embed-token --block-direct-access --allow-referrer example.com
-bunny stream libraries security update my-library --drm-basic
-bunny stream libraries security show my-library --rotate   # reset the token key (confirms first); signed URLs stop working
 ```
 
 Run `player update --help` and `security update --help` for the full flag lists; every boolean takes a `--no-` form. `security update` applies domain changes one at a time and skips ones already in place, so re-running a partly failed update is safe.
@@ -176,5 +178,5 @@ All of them state the cost before running.
 - **Expecting `videos fetch` to return a video ID.** Poll `videos list` instead.
 - **Running `videos cleanup` without `--dry-run` first.** A deleted original is gone, and re-creating renditions means a paid re-encode.
 - **Expecting to remove replication regions.** `--add-replication-regions` is add-only, permanently.
-- **Rotating keys casually.** `credentials --rotate` and `security show --rotate` break existing integrations and signed URLs.
-- **Using the old spellings.** `encode enable`, `encode reencode`, top-level `transcribe`, `smart`, and `captions`, `collections rename`, and `security reset-token` still work but are hidden; use the commands above.
+- **Rotating keys casually.** `credentials --rotate` and `security tokens rotate` break existing integrations and signed URLs.
+- **Using the old spellings.** `encode enable`, `encode reencode`, top-level `transcribe`, `smart`, and `captions`, `collections rename`, `security reset-token`, and `security show --rotate` still work but are hidden; use the commands above.
