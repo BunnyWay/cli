@@ -1,5 +1,6 @@
 import type { CommandModule } from "yargs";
 import { defineNamespace } from "@/core/define-namespace.ts";
+import { logger } from "@/core/logger.ts";
 import { streamSecurityDomainsNamespace } from "./domains/index.ts";
 import { streamSecurityDrmNamespace } from "./drm/index.ts";
 import { streamLibrarySecurityShowCommand } from "./show.ts";
@@ -18,6 +19,12 @@ const subcommands: CommandModule[] = [
     ...streamSecurityTokensRotateCommand,
     command: "reset-token [library]",
     describe: false as never,
+    handler: (args) => {
+      logger.warn(
+        "`security reset-token` is deprecated; use `bunny stream libraries security tokens rotate`.",
+      );
+      return streamSecurityTokensRotateCommand.handler(args);
+    },
   },
 ];
 

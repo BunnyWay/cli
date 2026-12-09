@@ -73,6 +73,9 @@ export const streamLibrarySecurityShowCommand = defineCommand<SecurityShowArgs>(
       apiKey,
     }) => {
       if (rotate) {
+        logger.warn(
+          "`security show --rotate` is deprecated; use `bunny stream libraries security tokens rotate`.",
+        );
         requireConfirmable(output, {
           force,
           message: "Resetting the token key needs confirmation.",
