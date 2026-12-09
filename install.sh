@@ -59,6 +59,17 @@ sha256() {
   fi
 }
 
+predates_checksums() {
+  v="${VERSION#v}"
+  major="${v%%.*}"
+  rest="${v#*.}"
+  minor="${rest%%.*}"
+  case "${major}${minor}" in
+    ""|*[!0-9]*) return 1 ;;
+  esac
+  [ "$major" -eq 0 ] && [ "$minor" -lt 18 ]
+}
+
 OS=$(get_os)
 ARCH=$(get_arch)
 
@@ -100,7 +111,7 @@ trap 'rm -f "$TMPFILE" "$SUMSFILE"' EXIT
 
 download "${BASE_URL}/${BINARY}" "$TMPFILE"
 
-# Releases published before checksums shipped have no SHA256SUMS, so only a mismatch is fatal.
+# Only releases before v0.18.0 shipped without SHA256SUMS; every later one must verify.
 if download "${BASE_URL}/SHA256SUMS" "$SUMSFILE" 2>/dev/null; then
   EXPECTED=$(awk -v f="$BINARY" '$2 == f { print $1 }' "$SUMSFILE")
   ACTUAL=$(sha256 "$TMPFILE")
@@ -108,15 +119,19 @@ if download "${BASE_URL}/SHA256SUMS" "$SUMSFILE" 2>/dev/null; then
     echo "Error: ${BINARY} is not listed in the release's SHA256SUMS."
     exit 1
   elif [ -z "$ACTUAL" ]; then
-    echo "Warning: sha256sum or shasum not found; skipping checksum verification."
+    echo "Error: sha256sum or shasum is required to verify the download."
+    exit 1
   elif [ "$EXPECTED" != "$ACTUAL" ]; then
     echo "Error: checksum mismatch for ${BINARY}."
     echo "  expected: ${EXPECTED}"
     echo "  actual:   ${ACTUAL}"
     exit 1
   fi
+elif predates_checksums; then
+  echo "Warning: ${VERSION} predates published checksums; skipping checksum verification."
 else
-  echo "Warning: could not fetch SHA256SUMS for this release; skipping checksum verification."
+  echo "Error: could not fetch SHA256SUMS for ${VERSION}."
+  exit 1
 fi
 
 chmod +x "$TMPFILE"
