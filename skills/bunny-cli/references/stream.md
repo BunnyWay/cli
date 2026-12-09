@@ -93,10 +93,10 @@ bunny stream libraries security tokens enable my-library --embed   # also --cdn,
 bunny stream libraries security tokens rotate my-library   # new token key (confirms first); signed URLs stop working
 bunny stream libraries security drm enable my-library      # `drm disable` to turn off
 bunny stream libraries security domains allow example.com --library my-library   # also `domains block|remove`
-bunny stream libraries security update my-library --embed-token --block-direct-access --allow-referrer example.com
+bunny stream libraries security update my-library --no-direct-play --block-direct-access
 ```
 
-Run `player update --help` and `security update --help` for the full flag lists; every boolean takes a `--no-` form. `security update` applies domain changes one at a time and skips ones already in place, so re-running a partly failed update is safe.
+Run `player update --help` and `security update --help` for the full flag lists; every boolean takes a `--no-` form. `security domains` applies changes one at a time and skips ones already in place, so re-running a partly failed run is safe.
 
 ---
 
@@ -179,4 +179,4 @@ All of them state the cost before running.
 - **Running `videos cleanup` without `--dry-run` first.** A deleted original is gone, and re-creating renditions means a paid re-encode.
 - **Expecting to remove replication regions.** `--add-replication-regions` is add-only, permanently.
 - **Rotating keys casually.** `credentials --rotate` and `security tokens rotate` break existing integrations and signed URLs.
-- **Using the old spellings.** `encode enable`, `encode reencode`, top-level `transcribe`, `smart`, and `captions`, `collections rename`, `security reset-token`, and `security show --rotate` still work but are hidden; use the commands above.
+- **Using the old spellings.** `encode enable`, `encode reencode`, top-level `transcribe`, `smart`, and `captions`, `collections rename`, `security reset-token`, `security show --rotate`, and the token, DRM and referrer flags on `security update` still work but are hidden; use the commands above.

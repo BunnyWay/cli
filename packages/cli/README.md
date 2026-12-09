@@ -1164,7 +1164,7 @@ bunny stream libraries security drm enable my-library      # MediaCage Basic DRM
 bunny stream libraries security domains allow example.com '*.example.com' --library my-library
 bunny stream libraries security domains block bad.example
 bunny stream libraries security domains remove example.com   # from whichever list holds it
-bunny stream libraries security update my-library --embed-token --block-direct-access --allow-referrer example.com
+bunny stream libraries security update my-library --no-direct-play --block-direct-access
 bunny stream libraries delete my-library             # confirms with the video count; --force skips it
 
 # Link the working directory to a library so video commands can omit it (also `libraries link` / `unlink`)
@@ -1273,18 +1273,7 @@ Player flags (`bunny stream libraries player update`):
 
 `security tokens enable|disable` take `--embed`, `--cdn` and `--bind-ip` (asks which when none is given) and confirm before turning embed or CDN tokens on or off; `--force` skips that. Settings already in place are skipped. `security domains allow|block|remove` take domains as arguments and the library as `--library` (defaults to the linked one).
 
-Security flags (`bunny stream libraries security update`, for several changes in one call):
-
-| Flag                                            | Description                                                              |
-| ----------------------------------------------- | ------------------------------------------------------------------------ |
-| `--direct-play`                                 | Allow playback from the direct video URL                                 |
-| `--allow-referrer`, `--remove-allowed-referrer` | Allowed domains (repeatable; wildcards like `*.example.com`)             |
-| `--block-referrer`, `--remove-blocked-referrer` | Blocked domains (repeatable)                                             |
-| `--block-direct-access`                         | Block requests with no `Referer` header                                  |
-| `--embed-token`, `--cdn-token`, `--token-ip`    | Embed view tokens, CDN tokens, and binding CDN tokens to the viewer's IP |
-| `--drm-basic`                                   | MediaCage Basic DRM; libraries on Enterprise DRM are refused             |
-
-All boolean flags take `--no-` forms. `security update` sends the settings in one request, then each domain change on its own; changes already in place are skipped, and if one fails the command stops, reports what landed, and exits non-zero, so re-running the same command is safe. CDN token state and the token key are read from the library's linked Pull Zone. `security tokens rotate` resets the token key used for both CDN and embed view tokens, after a confirmation that `--force` skips; every signed URL issued with the old key stops working. `videos embed` signs with that key when embed tokens are on.
+`security update` sets `--direct-play` (playback from the direct video URL) and `--block-direct-access` (refuse requests with no `Referer`), each with a `--no-` form; with no flags it edits those and token authentication interactively. `security domains` applies changes one at a time and skips ones already in place; if one fails the command stops, reports what landed, and exits non-zero, so re-running it is safe. CDN token state and the token key are read from the library's linked Pull Zone. `security tokens rotate` resets the token key used for both CDN and embed view tokens, after a confirmation that `--force` skips; every signed URL issued with the old key stops working. `videos embed` signs with that key when embed tokens are on.
 
 Video flags (`bunny stream videos ...`):
 
