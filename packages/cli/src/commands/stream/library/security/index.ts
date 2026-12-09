@@ -1,5 +1,6 @@
 import type { CommandModule } from "yargs";
 import { defineNamespace } from "@/core/define-namespace.ts";
+import { streamSecurityDrmNamespace } from "./drm/index.ts";
 import { streamLibrarySecurityShowCommand } from "./show.ts";
 import { streamSecurityTokensNamespace } from "./tokens/index.ts";
 import { streamSecurityTokensRotateCommand } from "./tokens/rotate.ts";
@@ -9,6 +10,7 @@ const subcommands: CommandModule[] = [
   streamLibrarySecurityShowCommand,
   streamLibrarySecurityUpdateCommand,
   streamSecurityTokensNamespace,
+  streamSecurityDrmNamespace,
   // Hidden: the old spelling of `security tokens rotate`.
   {
     ...streamSecurityTokensRotateCommand,
