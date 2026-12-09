@@ -1,0 +1,149 @@
+import { DONE, defineToolCommand } from "@/core/define-tool-command.ts";
+import { logger } from "@/core/logger.ts";
+import { withSpinner } from "@/core/ui.ts";
+import {
+  type ReferrerChanges,
+  streamSecurityGet,
+  streamSecurityUpdate,
+} from "@/tools/stream/index.ts";
+import { resolveLibraryRef } from "../../library-ref.ts";
+import { emitSecurityResult } from "../shared.ts";
+
+type DomainAction = "allow" | "block" | "remove";
+
+const DESCRIPTIONS: Record<DomainAction, string> = {
+  allow:
+    "Allow embeds on these domains only; every other domain is refused once the list has an entry.",
+  block: "Refuse embeds on these domains.",
+  remove: "Remove domains from the allowed or blocked list.",
+};
+
+const EXAMPLES: Record<DomainAction, [string, string][]> = {
+  allow: [
+    [
+      "$0 stream libraries security domains allow example.com '*.example.com'",
+      "Allow embeds on one site and its subdomains (linked library)",
+    ],
+  ],
+  block: [
+    [
+      "$0 stream libraries security domains block bad.example --library my-library",
+      "Block embeds on one domain",
+    ],
+  ],
+  remove: [
+    [
+      "$0 stream libraries security domains remove example.com",
+      "Remove a domain from whichever list holds it",
+    ],
+  ],
+};
+
+function parseDomains(values: string[]): string[] {
+  return [
+    ...new Set(
+      values
+        .flatMap((v) => String(v).split(","))
+        .map((v) => v.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+export function domainCommand(action: DomainAction) {
+  let notice: string | undefined;
+  return defineToolCommand({
+    tool: streamSecurityUpdate,
+    command: `${action} <domains..>`,
+    describe: DESCRIPTIONS[action],
+    progress: "Updating domains...",
+    examples: EXAMPLES[action],
+
+    builder: (yargs) =>
+      yargs
+        .positional("domains", {
+          type: "string",
+          array: true,
+          describe:
+            "Domains, space- or comma-separated (wildcards like *.example.com)",
+        })
+        .option("library", {
+          alias: "lib",
+          type: "string",
+          describe: "Video library name or ID (defaults to the linked library)",
+        }),
+
+    prepare: async (args, ctx) => {
+      const { library, output } = args;
+      const domains = parseDomains(args.domains ?? []);
+      const lib = await resolveLibraryRef(ctx, library, { output });
+
+      if (action === "allow" || action === "block") {
+        if (action === "allow") {
+          const security = await withSpinner(
+            "Fetching security settings...",
+            () => streamSecurityGet.invoke(ctx, { library: lib.id }),
+          );
+          if (security.allowedDomains.length === 0)
+            notice = "Embeds now only play on the allowed domains.";
+        }
+        const referrers: ReferrerChanges = { [action]: domains };
+        return { input: { library: lib.id, referrers } };
+      }
+
+      const security = await withSpinner("Fetching security settings...", () =>
+        streamSecurityGet.invoke(ctx, { library: lib.id }),
+      );
+      const allowed = new Set(
+        security.allowedDomains.map((d) => d.toLowerCase()),
+      );
+      const blocked = new Set(
+        security.blockedDomains.map((d) => d.toLowerCase()),
+      );
+      const referrers: ReferrerChanges = {};
+      const missing: string[] = [];
+      for (const domain of domains) {
+        const key = domain.toLowerCase();
+        if (allowed.has(key))
+          referrers.removeAllowed = [
+            ...(referrers.removeAllowed ?? []),
+            domain,
+          ];
+        if (blocked.has(key))
+          referrers.removeBlocked = [
+            ...(referrers.removeBlocked ?? []),
+            domain,
+          ];
+        if (!allowed.has(key) && !blocked.has(key)) missing.push(domain);
+      }
+      if (missing.length > 0 && output !== "json")
+        logger.dim(`Not on either list: ${missing.join(", ")}.`);
+      if (!referrers.removeAllowed && !referrers.removeBlocked) {
+        if (output === "json")
+          emitSecurityResult(
+            {
+              library: lib.id,
+              complete: true,
+              changes: missing.map((domain) => ({
+                change: `remove ${domain}`,
+                status: "skipped" as const,
+              })),
+            },
+            output,
+          );
+        return DONE;
+      }
+      if (referrers.removeAllowed?.length === allowed.size && allowed.size > 0)
+        notice = "The allowed list is now empty, so embeds play on any domain.";
+      return { input: { library: lib.id, referrers } };
+    },
+
+    emit: (result, { output }) => {
+      emitSecurityResult(result, output);
+      if (output !== "json" && notice) logger.dim(notice);
+      return true;
+    },
+
+    render: () => {},
+  });
+}
