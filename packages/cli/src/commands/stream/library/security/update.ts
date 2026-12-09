@@ -8,11 +8,11 @@ import type { ToolContext } from "@/tools/index.ts";
 import {
   type ReferrerChanges,
   type SecurityChanges,
-  type SecurityUpdateResult,
   streamSecurityGet,
   streamSecurityUpdate,
 } from "@/tools/stream/index.ts";
 import { resolveLibraryRef } from "../library-ref.ts";
+import { reportResult } from "./shared.ts";
 
 interface SecurityUpdateArgs {
   library?: string;
@@ -121,25 +121,11 @@ async function promptSecurityChanges(
   return changes;
 }
 
-function reportResult(result: SecurityUpdateResult): void {
-  for (const change of result.changes) {
-    if (change.status === "applied")
-      logger.success(`Applied: ${change.change}.`);
-    else if (change.status === "skipped")
-      logger.dim(`Skipped (already in place): ${change.change}.`);
-    else if (change.status === "failed")
-      logger.error(
-        `Failed: ${change.change} (${change.error ?? "unknown error"}).`,
-      );
-    else logger.warn(`Not attempted: ${change.change}.`);
-  }
-}
-
 export const streamLibrarySecurityUpdateCommand =
   defineCommand<SecurityUpdateArgs>({
     command: "update [library]",
     describe:
-      "Update a video library's security settings and allowed/blocked domains.",
+      "Update several security settings and domains in one call. For one change, `security tokens`, `security drm` and `security domains` are clearer.",
     examples: [
       [
         "$0 stream libraries security update my-library --embed-token --block-direct-access --allow-referrer example.com",
@@ -148,6 +134,10 @@ export const streamLibrarySecurityUpdateCommand =
       [
         "$0 stream libraries security update my-library --drm-basic",
         "Turn on MediaCage Basic DRM",
+      ],
+      [
+        "$0 stream libraries security update my-library --no-embed-token --no-cdn-token",
+        "Turn both token checks off in one call",
       ],
       ["$0 stream libraries security update my-library", "Edit interactively"],
     ],
@@ -160,7 +150,8 @@ export const streamLibrarySecurityUpdateCommand =
         })
         .option("direct-play", {
           type: "boolean",
-          describe: "Allow playback from the direct video URL",
+          describe:
+            "Allow playback from the direct video URL (--no-direct-play refuses it)",
         })
         .option("allow-referrer", {
           type: "string",
@@ -185,24 +176,28 @@ export const streamLibrarySecurityUpdateCommand =
         })
         .option("block-direct-access", {
           type: "boolean",
-          describe: "Block requests with no Referer header",
+          describe:
+            "Block requests with no Referer header (--no-block-direct-access allows them)",
         })
         .option("embed-token", {
           type: "boolean",
-          describe: "Require embed view token authentication",
+          describe:
+            "Require embed view token authentication (--no-embed-token turns it off)",
         })
         .option("cdn-token", {
           type: "boolean",
-          describe: "Require CDN token authentication",
+          describe:
+            "Require CDN token authentication (--no-cdn-token turns it off)",
         })
         .option("token-ip", {
           type: "boolean",
-          describe: "Bind CDN tokens to the viewer's IP",
+          describe:
+            "Bind CDN tokens to the viewer's IP (--no-token-ip unbinds them)",
         })
         .option("drm-basic", {
           type: "boolean",
           describe:
-            "MediaCage Basic DRM on/off (Enterprise DRM libraries are refused)",
+            "Turn on MediaCage Basic DRM (--no-drm-basic turns it off; Enterprise DRM libraries are refused)",
         }),
 
     handler: async (args) => {
