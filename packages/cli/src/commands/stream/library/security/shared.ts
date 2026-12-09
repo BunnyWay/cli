@@ -22,8 +22,13 @@ export function emitSecurityResult(
   result: SecurityUpdateResult,
   output: string | undefined,
 ): void {
-  if (output === "json") logger.log(JSON.stringify(result, null, 2));
-  else reportResult(result);
+  if (output === "json") {
+    // One JSON document only: `complete: false` carries the failure, the exit code signals it.
+    logger.log(JSON.stringify(result, null, 2));
+    if (!result.complete) process.exitCode = 1;
+    return;
+  }
+  reportResult(result);
   if (!result.complete) {
     throw new UserError(
       `Some security changes for video library ${result.library} did not land.`,

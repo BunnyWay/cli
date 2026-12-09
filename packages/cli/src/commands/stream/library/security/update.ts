@@ -12,7 +12,7 @@ import {
   streamSecurityGet,
   streamSecurityUpdate,
 } from "@/tools/stream/index.ts";
-import { reportResult } from "./shared.ts";
+import { emitSecurityResult } from "./shared.ts";
 
 interface SecurityUpdateArgs {
   library?: string;
@@ -292,17 +292,6 @@ export const streamLibrarySecurityUpdateCommand =
         streamSecurityUpdate.invoke(ctx, { library: lib.id, ...input }),
       );
 
-      if (output === "json") {
-        logger.log(JSON.stringify(result, null, 2));
-      } else {
-        reportResult(result);
-      }
-
-      if (!result.complete) {
-        throw new UserError(
-          `Some security changes for ${lib.name} did not land.`,
-          "Fix the failed change and re-run the same command; changes already in place are skipped.",
-        );
-      }
+      emitSecurityResult(result, output);
     },
   });
