@@ -33,14 +33,6 @@ export const streamLibrarySecurityShowCommand = defineCommand<SecurityShowArgs>(
         "$0 stream libraries security show my-library --show-secret",
         "Also reveal the token authentication key",
       ],
-      [
-        "$0 stream libraries security show my-library --rotate",
-        "Reset the token key, then show the new one (masked)",
-      ],
-      [
-        "$0 stream libraries security show my-library --rotate --force",
-        "Reset the token key without asking",
-      ],
     ],
 
     builder: (yargs) =>
@@ -54,9 +46,11 @@ export const streamLibrarySecurityShowCommand = defineCommand<SecurityShowArgs>(
           default: false,
           describe: "Reveal the token authentication key (masked by default)",
         })
+        // Hidden: `security tokens rotate` is the way to rotate now.
         .option("rotate", {
           type: "boolean",
           default: false,
+          hidden: true,
           describe:
             "Reset the token key used for CDN and embed view tokens; every signed URL issued with the old key stops working",
         })
@@ -64,6 +58,7 @@ export const streamLibrarySecurityShowCommand = defineCommand<SecurityShowArgs>(
           alias: "f",
           type: "boolean",
           default: false,
+          hidden: true,
           describe: "Skip the rotation confirmation",
         }),
 

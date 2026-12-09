@@ -1,15 +1,20 @@
 import type { CommandModule } from "yargs";
 import { defineNamespace } from "@/core/define-namespace.ts";
-import { streamLibrarySecurityResetTokenCommand } from "./reset-token.ts";
 import { streamLibrarySecurityShowCommand } from "./show.ts";
 import { streamSecurityTokensNamespace } from "./tokens/index.ts";
+import { streamSecurityTokensRotateCommand } from "./tokens/rotate.ts";
 import { streamLibrarySecurityUpdateCommand } from "./update.ts";
 
 const subcommands: CommandModule[] = [
   streamLibrarySecurityShowCommand,
   streamLibrarySecurityUpdateCommand,
   streamSecurityTokensNamespace,
-  streamLibrarySecurityResetTokenCommand,
+  // Hidden: the old spelling of `security tokens rotate`.
+  {
+    ...streamSecurityTokensRotateCommand,
+    command: "reset-token [library]",
+    describe: false as never,
+  },
 ];
 
 export const streamLibrarySecurityNamespace = defineNamespace(
