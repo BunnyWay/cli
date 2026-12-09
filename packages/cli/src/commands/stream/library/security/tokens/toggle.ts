@@ -1,3 +1,9 @@
+import { resolveLibraryRef } from "@/commands/stream/library/library-ref.ts";
+import {
+  emitSecurityResult,
+  forceOption,
+  libraryPositional,
+} from "@/commands/stream/library/security/shared.ts";
 import { DONE, defineToolCommand } from "@/core/define-tool-command.ts";
 import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
@@ -14,12 +20,6 @@ import {
   streamSecurityGet,
   streamSecurityUpdate,
 } from "@/tools/stream/index.ts";
-import { resolveLibraryRef } from "../../library-ref.ts";
-import {
-  emitSecurityResult,
-  forceOption,
-  libraryPositional,
-} from "../shared.ts";
 
 type TokenKind = "embedToken" | "cdnToken" | "tokenIp";
 

@@ -1,9 +1,12 @@
+import { resolveLibraryRef } from "@/commands/stream/library/library-ref.ts";
+import {
+  forceOption,
+  libraryPositional,
+} from "@/commands/stream/library/security/shared.ts";
 import { defineToolCommand } from "@/core/define-tool-command.ts";
 import { logger } from "@/core/logger.ts";
 import { confirm, requireConfirmable } from "@/core/ui.ts";
 import { streamSecurityResetToken } from "@/tools/stream/index.ts";
-import { resolveLibraryRef } from "../../library-ref.ts";
-import { forceOption, libraryPositional } from "../shared.ts";
 
 export const streamSecurityTokensRotateCommand = defineToolCommand({
   tool: streamSecurityResetToken,

@@ -1,3 +1,4 @@
+import { resolveLibraryRef } from "@/commands/stream/library/library-ref.ts";
 import { resolveConfig } from "@/config/index.ts";
 import { defineCommand } from "@/core/define-command.ts";
 import { UserError } from "@/core/errors.ts";
@@ -11,7 +12,6 @@ import {
   streamSecurityGet,
   streamSecurityUpdate,
 } from "@/tools/stream/index.ts";
-import { resolveLibraryRef } from "../library-ref.ts";
 import { reportResult } from "./shared.ts";
 
 interface SecurityUpdateArgs {

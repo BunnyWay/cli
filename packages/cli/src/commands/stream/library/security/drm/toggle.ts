@@ -1,3 +1,8 @@
+import { resolveLibraryRef } from "@/commands/stream/library/library-ref.ts";
+import {
+  emitSecurityResult,
+  libraryPositional,
+} from "@/commands/stream/library/security/shared.ts";
 import { DONE, defineToolCommand } from "@/core/define-tool-command.ts";
 import { logger } from "@/core/logger.ts";
 import { withSpinner } from "@/core/ui.ts";
@@ -5,8 +10,6 @@ import {
   streamSecurityGet,
   streamSecurityUpdate,
 } from "@/tools/stream/index.ts";
-import { resolveLibraryRef } from "../../library-ref.ts";
-import { emitSecurityResult, libraryPositional } from "../shared.ts";
 
 export function drmToggleCommand(enable: boolean) {
   const verb = enable ? "enable" : "disable";

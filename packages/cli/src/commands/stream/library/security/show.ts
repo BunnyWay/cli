@@ -1,3 +1,4 @@
+import { resolveLibraryRef } from "@/commands/stream/library/library-ref.ts";
 import { resolveConfig } from "@/config/index.ts";
 import { defineCommand } from "@/core/define-command.ts";
 import { maskSecret } from "@/core/format.ts";
@@ -9,7 +10,6 @@ import {
   streamSecurityResetToken,
   streamSecurityTokenKey,
 } from "@/tools/stream/index.ts";
-import { resolveLibraryRef } from "../library-ref.ts";
 import { formatSecuritySettings } from "./render.ts";
 
 interface SecurityShowArgs {
