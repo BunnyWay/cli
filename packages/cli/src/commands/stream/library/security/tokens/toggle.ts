@@ -158,6 +158,14 @@ export function tokenToggleCommand(enable: boolean) {
         return DONE;
       }
 
+      if (
+        enable &&
+        pending.includes("tokenIp") &&
+        !security.cdnToken &&
+        !pending.includes("cdnToken") &&
+        output !== "json"
+      )
+        logger.dim("IP binding only applies once CDN tokens are on (--cdn).");
       const settings: SecurityChanges = {};
       for (const kind of pending) settings[kind] = enable;
       applied = { kinds: pending, name: lib.name };
