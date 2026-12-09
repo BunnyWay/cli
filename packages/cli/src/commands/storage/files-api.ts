@@ -5,7 +5,9 @@ import type { StorageZoneModel } from "./api.ts";
 // The SDK types its upload body as a node:stream/web stream; borrow that exact type so casts stay in sync.
 type UploadStream = Parameters<typeof BunnyStorage.file.upload>[2];
 
-export type StorageZone = BunnyStorage.zone.StorageZone;
+export type StorageZone = BunnyStorage.zone.StorageZone & {
+  hostname?: string;
+};
 export type UploadOptions = BunnyStorage.file.UploadOptions;
 
 export interface StorageFile {
@@ -23,6 +25,12 @@ export interface StorageFile {
   checksum: string | null;
   replicatedZones: string[] | null;
   contentType: string;
+}
+
+export interface StorageFileListing {
+  files: StorageFile[];
+  /** Null means the server did not expose the header and may have ignored maxResults. */
+  truncated: boolean | null;
 }
 
 interface StorageFileResponse {
@@ -60,11 +68,14 @@ export function connectStorageZone(zone: StorageZoneModel): StorageZone {
     throw new UserError(`Unsupported storage region "${zone.Region}".`);
   }
 
-  return BunnyStorage.zone.connect_with_accesskey(
-    code as BunnyStorage.regions.StorageRegion,
-    zone.Name,
-    zone.Password,
-  );
+  return {
+    ...BunnyStorage.zone.connect_with_accesskey(
+      code as BunnyStorage.regions.StorageRegion,
+      zone.Name,
+      zone.Password,
+    ),
+    hostname: zone.StorageHostname ?? undefined,
+  };
 }
 
 function normalizePath(path: string): string {
@@ -76,7 +87,9 @@ export function isZoneRoot(path: string): boolean {
 }
 
 function objectUrl(zone: StorageZone, path: string, directory: boolean): URL {
-  const url = BunnyStorage.zone.addr(zone);
+  const url = zone.hostname
+    ? new URL(`https://${zone.hostname}/${zone.name}/`)
+    : BunnyStorage.zone.addr(zone);
   let clean = normalizePath(path);
   if (directory && clean !== "" && !clean.endsWith("/")) clean = `${clean}/`;
   url.pathname = `${url.pathname}${clean}`;
@@ -98,33 +111,53 @@ function listError(zone: StorageZone, status: number, dir: string): UserError {
   );
 }
 
-export async function listFiles(
+export async function listFilesWithLimit(
   zone: StorageZone,
   dir: string,
-): Promise<StorageFile[]> {
+  maxResults?: number,
+): Promise<StorageFileListing> {
   const [header, value] = BunnyStorage.zone.key(zone);
-  const response = await fetch(objectUrl(zone, dir, true), {
+  const url = objectUrl(zone, dir, true);
+  if (maxResults !== undefined) {
+    url.searchParams.set("maxResults", String(maxResults));
+  }
+
+  const response = await fetch(url, {
     headers: { Accept: "application/json", [header]: value },
   });
   if (!response.ok) throw listError(zone, response.status, dir);
 
   const entries = (await response.json()) as StorageFileResponse[];
-  return entries.map((entry) => ({
-    guid: entry.Guid,
-    userId: entry.UserId,
-    lastChanged: new Date(entry.LastChanged),
-    dateCreated: new Date(entry.DateCreated),
-    storageZoneName: entry.StorageZoneName,
-    storageZoneId: entry.StorageZoneId,
-    path: entry.Path,
-    objectName: entry.ObjectName,
-    length: entry.Length,
-    isDirectory: entry.IsDirectory,
-    serverId: entry.ServerId,
-    checksum: entry.Checksum,
-    replicatedZones: splitZones(entry.ReplicatedZones),
-    contentType: entry.ContentType,
-  }));
+  const truncatedHeader = response.headers.get("X-Bunny-List-Truncated");
+  return {
+    files: entries.map((entry) => ({
+      guid: entry.Guid,
+      userId: entry.UserId,
+      lastChanged: new Date(entry.LastChanged),
+      dateCreated: new Date(entry.DateCreated),
+      storageZoneName: entry.StorageZoneName,
+      storageZoneId: entry.StorageZoneId,
+      path: entry.Path,
+      objectName: entry.ObjectName,
+      length: entry.Length,
+      isDirectory: entry.IsDirectory,
+      serverId: entry.ServerId,
+      checksum: entry.Checksum,
+      replicatedZones: splitZones(entry.ReplicatedZones),
+      contentType: entry.ContentType,
+    })),
+    truncated:
+      maxResults === undefined || truncatedHeader === null
+        ? null
+        : truncatedHeader.toLowerCase() === "true",
+  };
+}
+
+export async function listFiles(
+  zone: StorageZone,
+  dir: string,
+): Promise<StorageFile[]> {
+  return (await listFilesWithLimit(zone, dir)).files;
 }
 
 function splitZones(value: string | null): string[] | null {
