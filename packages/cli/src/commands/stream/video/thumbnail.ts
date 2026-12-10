@@ -36,8 +36,18 @@ export function thumbnailSource(
     );
   }
   if (wantedUrl) {
+    // Masks userinfo and the query, which may hold a presigned signature.
+    const shown = wantedUrl
+      .replace(/[^/@\s]+@/g, "•••@")
+      .replace(/([?#]).*$/s, "$1•••");
     if (!/^https?:\/\/\S/i.test(wantedUrl)) {
-      throw new UserError(`Not an http(s) URL: ${url}`);
+      throw new UserError(`Not an http(s) URL: ${shown}`);
+    }
+    if (/^https?:\/\/[^/?#]*@/i.test(wantedUrl)) {
+      throw new UserError(
+        `--url carries user:password@ credentials: ${shown}`,
+        "bunny.net fetches the image anonymously: pass a public or presigned URL, or upload the image with --file.",
+      );
     }
     return { url: wantedUrl };
   }

@@ -14,3 +14,11 @@ test("thumbnailSource needs a real source: blank is missing, --url must be http(
     /Not an http\(s\) URL/,
   );
 });
+
+test("thumbnailSource refuses userinfo but keeps presigned URLs", () => {
+  expect(() =>
+    thumbnailSource("https://user:pass@example.com/t.jpg", undefined),
+  ).toThrow(/user:password@ credentials: https:\/\/•••@example\.com/);
+  const presigned = "https://b.s3.amazonaws.com/t.jpg?X-Amz-Signature=abc";
+  expect(thumbnailSource(presigned, undefined)).toEqual({ url: presigned });
+});
