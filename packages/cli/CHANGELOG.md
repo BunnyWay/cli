@@ -1,5 +1,25 @@
 # @bunny.net/cli
 
+## 0.25.0
+
+### Minor Changes
+
+- [`713aff3`](https://github.com/BunnyWay/cli/commit/713aff3da0d66cc087304b9bb17031b53427fc50) Thanks [@jamie-at-bunny](https://github.com/jamie-at-bunny)! - `storage zones` handles FTP and SFTP access, which is off on new zones: `zones list --ftp`/`--sftp` filters by it, `zones update` can change it, and connection details only appear with `--connection ftp`.
+
+- [#324](https://github.com/BunnyWay/cli/pull/324) [`2183c4f`](https://github.com/BunnyWay/cli/commit/2183c4fad58bdbf840aa533664b3dd5240bb2341) Thanks [@NathanZBunny](https://github.com/NathanZBunny)! - feat(stream): add `videos storage` for a video's storage breakdown (each rendition, original, MP4 fallback, thumbnails, previews). The Stream spec is refreshed to the current public version.
+
+### Patch Changes
+
+- [#312](https://github.com/BunnyWay/cli/pull/312) [`71ec716`](https://github.com/BunnyWay/cli/commit/71ec716e9645a191727c7470d85ddcb09705838d) Thanks [@twogood](https://github.com/twogood)! - fix: `BUNNYNET_API_URL` no longer breaks the `db`, `apps` and `sandbox` commands
+
+- [#334](https://github.com/BunnyWay/cli/pull/334) [`770075f`](https://github.com/BunnyWay/cli/commit/770075f313e5fbda2591f3f90241b67a962492f7) Thanks [@jamie-at-bunny](https://github.com/jamie-at-bunny)! - Ship musl builds for Alpine Linux
+
+- [#325](https://github.com/BunnyWay/cli/pull/325) [`8e2d8cf`](https://github.com/BunnyWay/cli/commit/8e2d8cf9d625ff2143d10b3ae0f7c2e5526847be) Thanks [@twogood](https://github.com/twogood)! - `sites create`, `sites list` and site lookups fetch storage zones in one request instead of one per pull zone, so larger accounts no longer hit `429 Too Many Requests`.
+
+- [#329](https://github.com/BunnyWay/cli/pull/329) [`b37c43e`](https://github.com/BunnyWay/cli/commit/b37c43eaed7e65ed8e2f5f8d1884fe58cf619047) Thanks [@NathanZBunny](https://github.com/NathanZBunny)! - `stream libraries create` and `storage zones create` no longer suggest SG as a replication region.
+
+- [#330](https://github.com/BunnyWay/cli/pull/330) [`6e7683d`](https://github.com/BunnyWay/cli/commit/6e7683dd07cb19f3385ed52b3a8af7c27a2576fe) Thanks [@NathanZBunny](https://github.com/NathanZBunny)! - `stream libraries create` accepts `--force` to skip every prompt
+
 ## 0.24.0
 
 ### Minor Changes
