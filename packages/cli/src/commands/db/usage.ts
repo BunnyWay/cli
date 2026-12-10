@@ -150,7 +150,11 @@ export const dbUsageCommand = defineCommand<UsageArgs>({
       toDate = now;
     }
 
-    const { id: databaseId, source } = await resolveDbId(client, databaseIdArg);
+    const { id: databaseId, source } = await resolveDbId(
+      client,
+      databaseIdArg,
+      { output, offerLink: true },
+    );
 
     // Fetch statistics and database details in parallel
     const spin = spinner("Fetching usage data...");

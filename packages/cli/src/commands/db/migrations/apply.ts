@@ -159,6 +159,8 @@ export const dbMigrationsApplyCommand = defineCommand<ApplyArgs>({
         profile,
         apiKey,
         verbose,
+        output,
+        force,
       },
     );
 

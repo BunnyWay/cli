@@ -114,6 +114,7 @@ export const dbStudioCommand = defineCommand<{
       profile,
       apiKey,
       verbose,
+      force,
     });
 
     const client = connect({

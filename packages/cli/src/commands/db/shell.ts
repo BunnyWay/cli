@@ -142,6 +142,7 @@ export const dbShellCommand = defineCommand<{
       profile,
       apiKey,
       verbose,
+      output,
     });
 
     if (tokenGenerated && output !== "json" && modeArg !== "json") {

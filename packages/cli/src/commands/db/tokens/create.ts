@@ -167,7 +167,11 @@ export const dbTokensCreateCommand = defineCommand<{
       id: databaseId,
       name: databaseName,
       source,
-    } = await resolveDbId(client, databaseIdArg);
+    } = await resolveDbId(client, databaseIdArg, {
+      output,
+      force,
+      offerLink: true,
+    });
 
     const dbLabel = databaseName
       ? `${databaseName} (${databaseId})`

@@ -59,7 +59,10 @@ export const dbShowCommand = defineCommand<ShowArgs>({
     const config = resolveConfig(profile, apiKey, verbose);
     const client = createDbClient(clientOptions(config, verbose));
 
-    const { id: databaseId } = await resolveDbId(client, databaseIdArg);
+    const { id: databaseId } = await resolveDbId(client, databaseIdArg, {
+      output,
+      offerLink: true,
+    });
 
     const spin = spinner("Fetching database...");
     spin.start();
