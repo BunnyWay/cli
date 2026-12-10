@@ -583,10 +583,13 @@ export function srtOutputProblem(url: string): string | undefined {
   const seen = new Set<string>();
   for (const pair of (match[3] ?? "").split("&").filter(Boolean)) {
     const eq = pair.indexOf("=");
-    const name = (eq === -1 ? pair : pair.slice(0, eq)).toLowerCase();
-    const raw = eq === -1 ? "" : pair.slice(eq + 1);
+    // Never quote an option: one missing its "=" (passphrase:secret) is all value.
+    if (eq === -1)
+      return "every option must be name=value (use streamid, passphrase, pbkeylen, latency or mode)";
+    const name = pair.slice(0, eq).toLowerCase();
+    const raw = pair.slice(eq + 1);
     if (!SRT_OUTPUT_OPTIONS.has(name))
-      return `"${name.slice(0, 40)}" isn't a supported option (use streamid, passphrase, pbkeylen, latency or mode)`;
+      return "it has an unsupported option (use streamid, passphrase, pbkeylen, latency or mode)";
     if (seen.has(name)) return `${name} is set more than once`;
     seen.add(name);
     let value: string;

@@ -332,7 +332,7 @@ export const streamLiveDelete = defineTool({
   name: "stream.live.delete",
   title: "Delete a live stream",
   description:
-    "Delete a live stream and everything attached to it. Cannot be undone. Its VOD, if it has one, is deleted with it: the VOD is part of the stream, not a separate video in the library.",
+    "Delete a live stream and everything attached to it. Cannot be undone. A running stream can't be deleted, even with no encoder connected: stop it with stream.live.stop first. Its VOD, if it has one, is deleted with it: the VOD is part of the stream, not a separate video in the library.",
   schema: z.strictObject({ library: libraryId, stream: streamId }),
   kind: "destructive",
   resultSchema: DeletedLiveStreamSchema,

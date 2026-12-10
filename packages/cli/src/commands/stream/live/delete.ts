@@ -16,16 +16,24 @@ import {
 } from "./shared.ts";
 
 /**
- * The API refuses to delete a stream while an encoder publishes to it, so say
- * what to do instead of confirming a delete that can't succeed.
+ * The API refuses to delete a running stream, even once no encoder is connected
+ * (a 24/7 channel whose encoder dropped), and a stream an encoder publishes to,
+ * so say what to do instead of confirming a delete that can't succeed.
  */
-export function assertNoPublisher(health: LiveStatusReport, ref: string): void {
-  if (!health.primaryLive && !health.backupLive) return;
+export function assertDeletable(health: LiveStatusReport, ref: string): void {
+  const publishing = health.primaryLive || health.backupLive;
+  if (health.status === "running") {
+    throw new UserError(
+      `${health.title} is running, so it can't be deleted yet.`,
+      publishing
+        ? `End it first with \`bunny stream live stop ${ref}\`, which disconnects the encoder, then delete it.`
+        : `End it first with \`bunny stream live stop ${ref}\`, then delete it.`,
+    );
+  }
+  if (!publishing) return;
   throw new UserError(
     `An encoder is still publishing to ${health.title}, so it can't be deleted yet.`,
-    health.status === "running"
-      ? `End it first with \`bunny stream live stop ${ref}\`, which disconnects the encoder, then delete it.`
-      : "Stop the encoder (OBS, vMix, FFmpeg) publishing to it, then delete it.",
+    "Stop the encoder (OBS, vMix, FFmpeg) publishing to it, then delete it.",
   );
 }
 
@@ -59,21 +67,16 @@ export const streamLiveDeleteCommand = defineToolCommand({
       hint: "Re-run with --force to delete non-interactively.",
     });
     const input = { library: library.id, stream: streamId };
-    const health = await withSpinner("Checking the encoder...", () =>
+    const health = await withSpinner("Checking the live stream...", () =>
       streamLiveStatus.invoke(ctx, input),
     );
-    assertNoPublisher(health, streamRef(streamId, library.id));
+    assertDeletable(health, streamRef(streamId, library.id));
     if (args.force)
       return { input, confirm: () => confirm("", { force: true }) };
 
     const stream = await withSpinner("Fetching live stream...", () =>
       streamLiveGet.invoke(ctx, { library: library.id, stream: streamId }),
     );
-    if (stream.status === "running") {
-      logger.warn(
-        `${stream.title} is live now: deleting it cuts off every viewer.`,
-      );
-    }
     // The VOD lives on the stream (there's no separate library video), so it goes too.
     const hasVod =
       stream.type === "event" &&

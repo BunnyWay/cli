@@ -298,16 +298,27 @@ export function parseRtmpOutput(value: string): {
 }
 
 /**
+ * The only part of an `--srt-output` value safe to echo: its `srt://host:port`,
+ * or nothing. A path can carry a key, and a bare value (a quoted URL split at a
+ * space) may be all secret, so nothing else is shown.
+ */
+export function srtOutputLabel(value: string): string {
+  // The port must end the authority, so user:1234@host can't pass as host:port.
+  return /^srt:\/\/[^/?#@\s]+:\d+(?=$|[/?#])/i.exec(value.trim())?.[0] ?? "";
+}
+
+/**
  * An SRT output from one `--srt-output` value: the destination's complete
  * `srt://host:port` URL, with its streamid and passphrase in the query. The URL
- * is a credential, so an error echoes it with the query masked.
+ * is a credential, so an error echoes at most its `srt://host:port`.
  */
 export function parseSrtOutput(value: string): string {
   const url = value.trim();
   const problem = srtOutputProblem(url);
   if (problem) {
+    const label = srtOutputLabel(url);
     throw new UserError(
-      `Invalid --srt-output "${maskUrlSecrets(url)}": ${problem}.`,
+      `Invalid --srt-output${label ? ` (${label})` : ""}: ${problem}.`,
       "Pass the destination's full SRT URL in quotes, e.g. 'srt://ingest.example.com:9000?streamid=<id>&passphrase=<passphrase>'.",
     );
   }

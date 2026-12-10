@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { toLiveStream } from "@/tools/stream/index.ts";
 import { bitrateSummary } from "./bitrate.ts";
 import { nextSteps, startFact } from "./create.ts";
-import { assertNoPublisher } from "./delete.ts";
+import { assertDeletable } from "./delete.ts";
 import {
   formatPingAgo,
   liveOutputEnv,
@@ -181,29 +181,38 @@ test("delete refuses while an encoder publishes, pointing at the way out", () =>
     durationSeconds: null,
     bitrateKbps: null,
     checkedAt: null,
-  } as Parameters<typeof assertNoPublisher>[0];
-  expect(() => assertNoPublisher(health, "abc")).toThrow(
+  } as Parameters<typeof assertDeletable>[0];
+  expect(() => assertDeletable(health, "abc")).toThrow(
     "An encoder is still publishing to Keynote",
   );
   expect(() =>
-    assertNoPublisher({ ...health, status: "running" }, "abc --lib 1"),
+    assertDeletable({ ...health, status: "running" }, "abc --lib 1"),
   ).toThrow("can't be deleted yet");
   try {
-    assertNoPublisher({ ...health, status: "running" }, "abc --lib 1");
+    assertDeletable({ ...health, status: "running" }, "abc --lib 1");
   } catch (err) {
     expect((err as { hint?: string }).hint).toContain(
       "bunny stream live stop abc --lib 1",
     );
   }
   expect(() =>
-    assertNoPublisher(
-      { ...health, primaryLive: false, backupLive: true },
-      "abc",
-    ),
+    assertDeletable({ ...health, primaryLive: false, backupLive: true }, "abc"),
   ).toThrow();
   expect(() =>
-    assertNoPublisher({ ...health, primaryLive: false }, "abc"),
+    assertDeletable({ ...health, primaryLive: false }, "abc"),
   ).not.toThrow();
+  // A running stream can't be deleted even when its encoder has dropped.
+  const dropped = { ...health, status: "running", primaryLive: false } as const;
+  expect(() => assertDeletable(dropped, "abc")).toThrow(
+    "Keynote is running, so it can't be deleted yet.",
+  );
+  try {
+    assertDeletable(dropped, "abc");
+  } catch (err) {
+    expect((err as { hint?: string }).hint).toBe(
+      "End it first with `bunny stream live stop abc`, then delete it.",
+    );
+  }
 });
 
 test("liveSettingsFromFlags builds a sparse create body", () => {
@@ -443,11 +452,38 @@ test("parseSrtOutput refuses a bad URL with its options masked", () => {
     message = (err as Error).message;
   }
   expect(message).toBe(
-    'Invalid --srt-output "srt://ingest.example.com:9000?•••": passphrase must be 10 to 79 printable ASCII characters.',
+    "Invalid --srt-output (srt://ingest.example.com:9000): passphrase must be 10 to 79 printable ASCII characters.",
   );
   expect(() => parseSrtOutput("rtmps://a.rtmp.youtube.com/live2/key")).toThrow(
     "must start with srt://",
   );
+});
+
+test("parseSrtOutput echoes at most srt://host:port", () => {
+  const messageFor = (value: string) => {
+    try {
+      parseSrtOutput(value);
+    } catch (err) {
+      return (err as Error).message;
+    }
+    throw new Error(`expected ${value} to be refused`);
+  };
+  for (const [value, secret] of [
+    [
+      "srt://h.example.com:9000?passphrase:publishing-password",
+      "publishing-password",
+    ],
+    ["srt://ingest.example.com:9000/publishing-key", "publishing-key"],
+    ["srt://user:1234@ingest.example.com:9000", "1234"],
+    ["srt://user:pw@ingest.example.com:9000", "pw@"],
+    ["secretpart", "secretpart"],
+  ] as const) {
+    expect(messageFor(value)).not.toContain(secret);
+  }
+  expect(
+    messageFor("srt://ingest.example.com:9000/publishing-key"),
+  ).toStartWith("Invalid --srt-output (srt://ingest.example.com:9000): ");
+  expect(messageFor("secretpart")).toStartWith("Invalid --srt-output: ");
 });
 
 test("SRT output URLs go to the environment, never into the settings", () => {

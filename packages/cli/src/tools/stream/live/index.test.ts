@@ -709,10 +709,8 @@ test("srtOutputProblem takes a complete srt://host:port URL with the supported o
     ["srt://ingest.example.com:70000", "port must be 1 to 65535"],
     ["srt://ingest.example.com:9000?streamid=a b", "whitespace"],
     ['srt://ingest.example.com:9000?streamid="a"', "quotes"],
-    [
-      "srt://ingest.example.com:9000?token=x",
-      '"token" isn\'t a supported option',
-    ],
+    ["srt://ingest.example.com:9000?token=x", "unsupported option"],
+    ["srt://h:9000?passphrase:publishing-password", "must be name=value"],
     ["srt://h:9000?streamid=a&streamid=b", "streamid is set more than once"],
     ["srt://h:9000?passphrase=short", "passphrase must be 10 to 79"],
     ["srt://h:9000?latency=1000", "latency must be 20000 to 2147483646"],
@@ -722,6 +720,10 @@ test("srtOutputProblem takes a complete srt://host:port URL with the supported o
   ] as const) {
     expect(srtOutputProblem(url)).toContain(problem);
   }
+  // A reason never quotes the URL: an option missing its "=" is all secret.
+  expect(
+    srtOutputProblem("srt://h:9000?passphrase:publishing-password"),
+  ).not.toContain("publishing-password");
 });
 
 test("liveSettingsBody reads SRT output URLs from the environment, after RTMP outputs", () => {
