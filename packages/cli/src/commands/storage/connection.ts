@@ -238,7 +238,6 @@ export function hasSecret(connection: StorageConnection): boolean {
 export function connectionChoices(
   zone: StorageZoneModel,
 ): { title: string; description: string; value: ConnectionType }[] {
-
   const types: ConnectionType[] = isS3Enabled(zone) ? ["http", "s3"] : ["http"];
   return types.map((type) => ({
     title: META[type].label,
