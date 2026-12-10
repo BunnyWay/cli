@@ -1,3 +1,18 @@
+<div align="center">
+  <a href="https://bunny.net">
+    <img src="https://raw.githubusercontent.com/BunnyWay/.github/main/profile/assets/cover.png" alt="bunny.net" width="100%" />
+  </a>
+
+  <p>
+    <a href="https://bunny.net/docs/cli">Docs</a> ·
+    <a href="https://bunny.net/docs/api-reference">API Reference</a> ·
+    <a href="https://github.com/BunnyWay/cli/blob/main/packages/cli/CHANGELOG.md">Changelog</a> ·
+    <a href="https://discord.gg/bunnynet">Discord</a> ·
+    <a href="https://github.com/BunnyWay/cli/issues">Issues</a> ·
+    <a href="mailto:support@bunny.net">Support</a>
+  </p>
+</div>
+
 # @bunny.net/cli
 
 Command-line interface for [bunny.net](https://bunny.net): manage databases, static sites, apps (Magic Containers), Edge Scripts, and more.
