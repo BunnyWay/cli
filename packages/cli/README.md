@@ -614,6 +614,8 @@ A storage zone only holds files; a **pull zone** is what serves them on the web.
 
 The tier (`--tier hdd|ssd`, Standard or Edge), the main region, and S3 compatibility (`--s3`) are all fixed at creation, so `zones create` prompts for each of them when the flag is omitted. Edge (SSD) zones are always primaried in `DE`, so `--tier ssd` rejects any other `--region` rather than letting the API rewrite it silently; replication regions are unaffected. `zones list` reports the tier and S3 support per zone, and `zones show` reports both plus the S3 endpoint when it's enabled.
 
+FTP and SFTP access are off on new zones and stay out of the default views and prompts: `--connection ftp` prints the details, `zones list --ftp`/`--sftp` finds the zones that still have them on, and `zones update --no-ftp --no-sftp` turns them off.
+
 After creating a zone, `create` offers to link the directory to it (`--link`/`--no-link`), to print connection details (`--connection http|ftp|s3`, optionally as a client config with `--format`), and to save those details to `.env` (`--save-env`). Credentials are shown in full there because they were explicitly asked for; `zones credentials` masks them by default.
 
 Saving to `.env` writes `BUNNY_STORAGE_ZONE`, `BUNNY_STORAGE_PASSWORD`, and `BUNNY_STORAGE_REGION` (lowercased, so it matches the S3 endpoint and the SDK region), plus `BUNNY_STORAGE_CDN_URL` when exactly one pull zone fronts the zone (several pull zones can share a storage origin, and picking one arbitrarily would put the wrong host in `.env`). An S3 connection writes the `AWS_*` equivalents instead. `zones show` reports the same CDN URL alongside the storage hostname, listing every one when a zone has more than one.
@@ -621,6 +623,7 @@ Saving to `.env` writes `BUNNY_STORAGE_ZONE`, `BUNNY_STORAGE_PASSWORD`, and `BUN
 ```bash
 # Zones (lifecycle)
 bunny storage zones list
+bunny storage zones list --ftp                         # only zones with FTP access enabled
 bunny storage zones create                             # interactive: prompts for name and region (alias: add)
 bunny storage zones create my-zone --region DE
 bunny storage zones create my-zone --region NY --replication LA
@@ -631,6 +634,7 @@ bunny storage zones create my-zone --region DE --s3 --connection s3 --save-env  
 bunny storage zones show my-zone
 bunny storage zones update my-zone                     # interactive: edit settings, pre-filled with current values
 bunny storage zones update my-zone --custom-404-path /404.html
+bunny storage zones update my-zone --no-ftp --no-sftp  # turn off FTP and SFTP access
 bunny storage zones delete my-zone                     # confirms twice (yes/no, then type the zone name)
 
 # Link the working directory to a zone so commands can omit it
@@ -672,12 +676,13 @@ A trailing slash on a `files` path denotes a directory: `files list images/` lis
 
 bunny.net's S3-compatible API is in preview and is opt-in per zone at creation (`zones create --s3`); it cannot be enabled on an existing zone. When a zone has it, `bunny storage zones show` surfaces its S3 endpoint, and `bunny storage zones credentials --connection s3` emits the endpoint, region, access key (the zone name), and secret (the zone password) as a table, as JSON (`--output json`), or as ready-to-use config for `rclone`, the AWS CLI, `s3cmd`, or your shell (`--format`). The table and JSON output mask the secret by default; pass `--show-secret` to reveal it (the S3 tool formats always emit it in full, since they're meant to be consumed by tools, and under `--output json` the config rides along in a `config` field). The access key and secret are the zone's existing name and password, so there's nothing new to rotate beyond the zone's own credentials.
 
-The same command also serves the two protocols every zone has: `--connection http` (the base URL and `AccessKey` header, plus a `--format sdk` snippet for [`@bunny.net/storage-sdk`](https://github.com/BunnyWay/edge-script-sdk/tree/main/libs/bunny-storage)) and `--connection ftp` (host, username, password). `--format` implies its protocol, so a conflicting `--connection` is an error. `--save-env` writes the protocol's variables (`BUNNY_STORAGE_ZONE`, `BUNNY_STORAGE_PASSWORD`, `BUNNY_STORAGE_REGION`, or the `AWS_*` quad for S3) into whichever `.env` already holds one of them.
+The same command also serves `--connection http` (the base URL and `AccessKey` header, plus a `--format sdk` snippet for [`@bunny.net/storage-sdk`](https://github.com/BunnyWay/edge-script-sdk/tree/main/libs/bunny-storage)) and `--connection ftp` (host, username, password, shared by FTP and SFTP; it warns when the zone has them off). `--format` implies its protocol, so a conflicting `--connection` is an error. `--save-env` writes the protocol's variables (`BUNNY_STORAGE_ZONE`, `BUNNY_STORAGE_PASSWORD`, `BUNNY_STORAGE_REGION`, or the `AWS_*` quad for S3) into whichever `.env` already holds one of them.
 
 | Flag                                                                                        | Commands                                 | Description                                                                                                                           |
 | ------------------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | `--region`, `--replication`                                                                 | `zones create`                           | Primary region code, plus optional replication regions (any storage region except the primary; run `storage regions` to list them)    |
 | `--tier` (`hdd` \| `ssd`), `--s3`                                                           | `zones create`                           | Storage tier and S3-compatible access; both are create-time only, and `--tier ssd` forces `DE` as the main region                     |
+| `--ftp`, `--sftp`                                                                           | `zones list`, `zones update`             | Filter the list by FTP or SFTP access; on `zones update`, set it (`--no-ftp`/`--no-sftp` turn it off)                                 |
 | `--link`, `--connection` (`http` \| `ftp` \| `s3`), `--format`, `--save-env`                | `zones create`                           | Post-create follow-ups: link the directory, print connection details (or a client config), and save them to `.env`                    |
 | `--pull-zone`, `--pull-zone-name`, `--domain`                                               | `zones create`                           | Also create a pull zone (what serves the stored files on the web) and optionally a custom domain; interactively, `create` offers both |
 | `--custom-404-path`, `--rewrite-404-to-200`, `--replication`                                | `zones update`                           | Edit zone settings; replication is additive since replicas can't be removed (see `bunny storage zones update --help`)                 |

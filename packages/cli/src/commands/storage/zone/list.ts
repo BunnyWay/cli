@@ -4,6 +4,7 @@ import {
   type StorageZoneModel,
   toSafeStorageZone,
 } from "@/commands/storage/api.ts";
+import { ftpAccess } from "@/commands/storage/connection.ts";
 import { zoneTierLabel } from "@/commands/storage/constants.ts";
 import { isS3Enabled } from "@/commands/storage/s3.ts";
 import { resolveConfig } from "@/config/index.ts";
@@ -13,16 +14,33 @@ import { formatBytes, formatTable } from "@/core/format.ts";
 import { logger } from "@/core/logger.ts";
 import { spinner } from "@/core/ui.ts";
 
-export const storageZoneListCommand = defineCommand({
+interface ZoneListArgs {
+  ftp?: boolean;
+  sftp?: boolean;
+}
+
+export const storageZoneListCommand = defineCommand<ZoneListArgs>({
   command: "list",
   aliases: ["ls"],
   describe: "List all storage zones.",
   examples: [
     ["$0 storage zones list", "List all storage zones"],
     ["$0 storage zones list --output json", "JSON output"],
+    ["$0 storage zones list --ftp", "Only zones with FTP access enabled"],
   ],
 
-  handler: async ({ profile, output, verbose, apiKey }) => {
+  builder: (yargs) =>
+    yargs
+      .option("ftp", {
+        type: "boolean",
+        describe: "Only zones with FTP access enabled (--no-ftp: disabled)",
+      })
+      .option("sftp", {
+        type: "boolean",
+        describe: "Only zones with SFTP access enabled (--no-sftp: disabled)",
+      }),
+
+  handler: async ({ ftp, sftp, profile, output, verbose, apiKey }) => {
     const config = resolveConfig(profile, apiKey, verbose);
     const client = createCoreClient(clientOptions(config, verbose));
 
@@ -30,7 +48,13 @@ export const storageZoneListCommand = defineCommand({
     spin.start();
     let zones: StorageZoneModel[];
     try {
-      zones = await fetchStorageZones(client);
+      zones = (await fetchStorageZones(client)).filter((zone) => {
+        const access = ftpAccess(zone);
+        return (
+          (ftp === undefined || access.ftp === ftp) &&
+          (sftp === undefined || access.sftp === sftp)
+        );
+      });
     } finally {
       spin.stop();
     }

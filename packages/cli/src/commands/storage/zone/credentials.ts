@@ -11,9 +11,9 @@ import {
   promptClient,
   promptConnectionType,
   storageConnection,
+  warnUnusableConnection,
 } from "@/commands/storage/connection.ts";
 import { resolveStorageZoneInteractive } from "@/commands/storage/interactive.ts";
-import { isS3Enabled } from "@/commands/storage/s3.ts";
 import { resolveConfig } from "@/config/index.ts";
 import { clientOptions } from "@/core/client-options.ts";
 import { defineCommand } from "@/core/define-command.ts";
@@ -136,11 +136,7 @@ export const storageZoneCredentialsCommand = defineCommand<CredentialsArgs>({
     // Callers from before the picker existed still expect S3.
     type ??= "s3";
 
-    if (type === "s3" && !isS3Enabled(zone)) {
-      logger.warn(
-        `S3 is not enabled on ${zone.Name}, so these credentials will not work.`,
-      );
-    }
+    warnUnusableConnection(zone, type);
 
     const conn = storageConnection(zone, type, { readOnly });
 
