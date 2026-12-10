@@ -25,17 +25,21 @@ interface ZoneUpdateArgs {
   custom404Path?: string;
   rewrite404To200?: boolean;
   replication?: string[];
+  ftp?: boolean;
+  sftp?: boolean;
   force?: boolean;
 }
 
 const FLAG_HINT =
-  "Pass at least one of --custom-404-path, --rewrite-404-to-200, --replication.";
+  "Pass at least one of --custom-404-path, --rewrite-404-to-200, --replication, --ftp, --sftp.";
 
 function hasAnyFlag(args: ZoneUpdateArgs): boolean {
   return (
     args.custom404Path !== undefined ||
     args.rewrite404To200 !== undefined ||
-    args.replication !== undefined
+    args.replication !== undefined ||
+    args.ftp !== undefined ||
+    args.sftp !== undefined
   );
 }
 
@@ -61,6 +65,8 @@ function settingsFromFlags(
       zoneScope(zone),
       zone.ReplicationRegions ?? [],
     );
+  if (args.ftp !== undefined) settings.FtpEnabled = args.ftp;
+  if (args.sftp !== undefined) settings.SftpEnabled = args.sftp;
   return settings;
 }
 
@@ -91,6 +97,21 @@ async function promptSettings(
       inactive: "no",
     },
   ];
+
+  for (const [name, label, on] of [
+    ["ftp", "FTP", zone.FtpEnabled === true],
+    ["sftp", "SFTP", zone.SftpEnabled === true],
+  ] as const) {
+    if (on)
+      questions.push({
+        type: "toggle",
+        name,
+        message: `Keep ${label} access enabled?`,
+        initial: true,
+        active: "yes",
+        inactive: "no",
+      });
+  }
   if (addable.length)
     questions.push({
       type: "multiselect",
@@ -118,6 +139,8 @@ async function promptSettings(
   return {
     Custom404FilePath: answers.custom404Path ?? "",
     Rewrite404To200: answers.rewrite404To200,
+    FtpEnabled: answers.ftp,
+    SftpEnabled: answers.sftp,
     ReplicationZones: newReplicas.length
       ? [...existing, ...newReplicas]
       : undefined,
@@ -141,6 +164,10 @@ export const storageZoneUpdateCommand = defineCommand<ZoneUpdateArgs>({
       "$0 storage zones update my-zone --replication LA",
       "Add replication regions (they can't be removed later)",
     ],
+    [
+      "$0 storage zones update my-zone --no-ftp --no-sftp",
+      "Turn off FTP and SFTP access",
+    ],
   ],
 
   builder: (yargs) =>
@@ -161,6 +188,14 @@ export const storageZoneUpdateCommand = defineCommand<ZoneUpdateArgs>({
         type: "string",
         array: true,
         describe: "Replication region codes (comma-separated or repeated)",
+      })
+      .option("ftp", {
+        type: "boolean",
+        describe: "Enable or disable (--no-ftp) FTP access",
+      })
+      .option("sftp", {
+        type: "boolean",
+        describe: "Enable or disable (--no-sftp) SFTP access",
       })
       .option("force", {
         alias: "f",

@@ -19,6 +19,7 @@ import {
   promptConnectionType,
   type StorageConnection,
   storageConnection,
+  warnUnusableConnection,
 } from "@/commands/storage/connection.ts";
 import {
   confirmAddedReplicationRegions,
@@ -35,7 +36,6 @@ import {
   zoneTierValue,
 } from "@/commands/storage/constants.ts";
 import { writeStorageManifest } from "@/commands/storage/interactive.ts";
-import { isS3Enabled } from "@/commands/storage/s3.ts";
 import { resolveConfig } from "@/config/index.ts";
 import { clientOptions } from "@/core/client-options.ts";
 import { defineCommand } from "@/core/define-command.ts";
@@ -60,19 +60,6 @@ async function zoneWithPassword(
 ): Promise<StorageZoneModel> {
   if (zone.Password || !zone.Id) return zone;
   return fetchStorageZone(client, zone.Id);
-}
-
-// S3 support is create-time only, so credentials for a zone without it can never work.
-function warnUnusableS3(
-  zone: StorageZoneModel,
-  type: ConnectionType,
-  zoneName: string,
-): void {
-  if (type === "s3" && !isS3Enabled(zone)) {
-    logger.warn(
-      `S3 is not enabled on ${zoneName}, so these credentials will not work.`,
-    );
-  }
 }
 
 interface ZoneCreateArgs {
@@ -475,7 +462,7 @@ export const storageZoneCreateCommand = defineCommand<ZoneCreateArgs>({
       let connJson: Record<string, string> | undefined;
       if (requestedType && created) {
         const zoneWithSecret = await zoneWithPassword(client, created);
-        warnUnusableS3(zoneWithSecret, requestedType, zoneName);
+        warnUnusableConnection(zoneWithSecret, requestedType);
         conn = storageConnection(zoneWithSecret, requestedType, {
           cdnUrl: pullZoneResult?.url,
         });
@@ -601,7 +588,7 @@ export const storageZoneCreateCommand = defineCommand<ZoneCreateArgs>({
 
     if (connectionType) {
       const zoneWithSecret = await zoneWithPassword(client, created);
-      warnUnusableS3(zoneWithSecret, connectionType, zoneName);
+      warnUnusableConnection(zoneWithSecret, connectionType);
       const conn = storageConnection(zoneWithSecret, connectionType, {
         cdnUrl: pullZoneResult?.url,
       });

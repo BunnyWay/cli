@@ -86,14 +86,10 @@ test(".env carries the pull zone URL when the zone is served on the web", () => 
 });
 
 test("s3 is only offered when enabled, and a missing password errors", () => {
-  expect(connectionChoices(ZONE).map((c) => c.value)).toEqual([
-    "http",
-    "ftp",
-    "s3",
-  ]);
+  expect(connectionChoices(ZONE).map((c) => c.value)).toEqual(["http", "s3"]);
   expect(
     connectionChoices({ ...ZONE, StorageZoneType: 0 }).map((c) => c.value),
-  ).toEqual(["http", "ftp"]);
+  ).toEqual(["http"]);
   expect(() => storageConnection({ ...ZONE, Password: null }, "ftp")).toThrow(
     /No password available/,
   );

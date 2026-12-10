@@ -63,6 +63,32 @@ export function connectionLabel(type: ConnectionType): string {
   return META[type].label;
 }
 
+export function ftpAccess(zone: StorageZoneModel): {
+  ftp: boolean;
+  sftp: boolean;
+} {
+  return { ftp: zone.FtpEnabled !== false, sftp: zone.SftpEnabled !== false };
+}
+
+export function warnUnusableConnection(
+  zone: StorageZoneModel,
+  type: ConnectionType,
+): void {
+  if (type === "s3" && !isS3Enabled(zone)) {
+    logger.warn(
+      `S3 is not enabled on ${zone.Name}, so these credentials will not work.`,
+    );
+  }
+  if (type !== "ftp") return;
+  const { ftp, sftp } = ftpAccess(zone);
+  if (ftp && sftp) return;
+  logger.warn(
+    ftp || sftp
+      ? `Only ${ftp ? "FTP" : "SFTP"} is enabled on ${zone.Name}, so these credentials will not work over ${ftp ? "SFTP" : "FTP"}.`
+      : `FTP and SFTP are disabled on ${zone.Name}, so these credentials will not work.`,
+  );
+}
+
 function zoneCredentials(
   zone: StorageZoneModel,
   readOnly: boolean,
@@ -212,9 +238,8 @@ export function hasSecret(connection: StorageConnection): boolean {
 export function connectionChoices(
   zone: StorageZoneModel,
 ): { title: string; description: string; value: ConnectionType }[] {
-  const types: ConnectionType[] = isS3Enabled(zone)
-    ? ["http", "ftp", "s3"]
-    : ["http", "ftp"];
+
+  const types: ConnectionType[] = isS3Enabled(zone) ? ["http", "s3"] : ["http"];
   return types.map((type) => ({
     title: META[type].label,
     description: META[type].summary,
@@ -280,11 +305,13 @@ function renderClient(
 export async function promptConnectionType(
   zone: StorageZoneModel,
 ): Promise<ConnectionType | undefined> {
+  const choices = connectionChoices(zone);
+  if (choices.length === 1) return choices[0]?.value;
   const { picked } = await prompts({
     type: "select",
     name: "picked",
     message: "Connect using:",
-    choices: connectionChoices(zone),
+    choices,
   });
   return picked;
 }
