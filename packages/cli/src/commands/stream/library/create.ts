@@ -147,6 +147,7 @@ export const streamLibraryCreateCommand = defineCommand<LibraryCreateArgs>({
 
     // Under --force an omitted flag means "don't": no replicas, no link, no .env.
     const regions = await resolveReplicationRegions(
+      toolContext(config, { verbose }),
       replicationRegions ?? (force ? [] : undefined),
       output,
     );
