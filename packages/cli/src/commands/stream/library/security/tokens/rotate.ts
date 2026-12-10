@@ -1,30 +1,28 @@
+import { resolveLibraryRef } from "@/commands/stream/library/library-ref.ts";
+import {
+  forceOption,
+  libraryPositional,
+} from "@/commands/stream/library/security/shared.ts";
 import { defineToolCommand } from "@/core/define-tool-command.ts";
 import { logger } from "@/core/logger.ts";
 import { confirm, requireConfirmable } from "@/core/ui.ts";
 import { streamSecurityResetToken } from "@/tools/stream/index.ts";
-import { resolveLibraryRef } from "../library-ref.ts";
 
-export const streamLibrarySecurityResetTokenCommand = defineToolCommand({
+export const streamSecurityTokensRotateCommand = defineToolCommand({
   tool: streamSecurityResetToken,
-  command: "reset-token [library]",
-  // Hidden: the old spelling of `security show --rotate`.
-  hidden: true,
+  command: "rotate [library]",
   describe:
     "Rotate a video library's CDN and embed view token key. Every signed URL issued with the old key stops working.",
   progress: "Resetting the token key...",
 
-  builder: (yargs) =>
-    yargs
-      .positional("library", {
-        type: "string",
-        describe: "Video library name or ID",
-      })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        default: false,
-        describe: "Skip the confirmation prompt",
-      }),
+  examples: [
+    [
+      "$0 stream libraries security tokens rotate my-library",
+      "Rotate the token key (confirms first)",
+    ],
+  ],
+
+  builder: (yargs) => forceOption(libraryPositional(yargs)),
 
   prepare: async ({ library, output, force }, ctx) => {
     requireConfirmable(output, {

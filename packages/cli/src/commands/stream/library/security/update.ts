@@ -1,3 +1,4 @@
+import { resolveLibraryRef } from "@/commands/stream/library/library-ref.ts";
 import { resolveConfig } from "@/config/index.ts";
 import { defineCommand } from "@/core/define-command.ts";
 import { UserError } from "@/core/errors.ts";
@@ -8,11 +9,10 @@ import type { ToolContext } from "@/tools/index.ts";
 import {
   type ReferrerChanges,
   type SecurityChanges,
-  type SecurityUpdateResult,
   streamSecurityGet,
   streamSecurityUpdate,
 } from "@/tools/stream/index.ts";
-import { resolveLibraryRef } from "../library-ref.ts";
+import { emitSecurityResult } from "./shared.ts";
 
 interface SecurityUpdateArgs {
   library?: string;
@@ -29,7 +29,69 @@ interface SecurityUpdateArgs {
 }
 
 const FLAG_HINT =
-  "Pass at least one of --direct-play, --block-direct-access, --embed-token, --cdn-token, --token-ip, --drm-basic (or their --no- forms), --allow-referrer, --remove-allowed-referrer, --block-referrer, --remove-blocked-referrer.";
+  "Pass --direct-play or --block-direct-access (or their --no- forms). Tokens, DRM and domains have their own commands: `security tokens`, `security drm`, `security domains`.";
+
+const SECURITY = "bunny stream libraries security";
+
+// Old flags still applied, but hidden from help and warned about.
+const DEPRECATED_FLAGS: {
+  key: keyof SecurityUpdateArgs;
+  flag: string;
+  use: (value: boolean | string[]) => string;
+}[] = [
+  {
+    key: "embedToken",
+    flag: "embed-token",
+    use: (on) => `${SECURITY} tokens ${on ? "enable" : "disable"} --embed`,
+  },
+  {
+    key: "cdnToken",
+    flag: "cdn-token",
+    use: (on) => `${SECURITY} tokens ${on ? "enable" : "disable"} --cdn`,
+  },
+  {
+    key: "tokenIp",
+    flag: "token-ip",
+    use: (on) => `${SECURITY} tokens ${on ? "enable" : "disable"} --bind-ip`,
+  },
+  {
+    key: "drmBasic",
+    flag: "drm-basic",
+    use: (on) => `${SECURITY} drm ${on ? "enable" : "disable"}`,
+  },
+  {
+    key: "allowReferrer",
+    flag: "allow-referrer",
+    use: () => `${SECURITY} domains allow`,
+  },
+  {
+    key: "blockReferrer",
+    flag: "block-referrer",
+    use: () => `${SECURITY} domains block`,
+  },
+  {
+    key: "removeAllowedReferrer",
+    flag: "remove-allowed-referrer",
+    use: () => `${SECURITY} domains remove`,
+  },
+  {
+    key: "removeBlockedReferrer",
+    flag: "remove-blocked-referrer",
+    use: () => `${SECURITY} domains remove`,
+  },
+];
+
+function warnDeprecatedFlags(args: SecurityUpdateArgs): void {
+  for (const { key, flag, use } of DEPRECATED_FLAGS) {
+    const value = args[key];
+    if (value === undefined) continue;
+    const spelled = value === false ? `--no-${flag}` : `--${flag}`;
+    const domains = Array.isArray(value) ? ` ${value.join(" ")}` : "";
+    logger.warn(
+      `\`security update ${spelled}\` is deprecated; use \`${use(value as boolean | string[])}${domains}\`.`,
+    );
+  }
+}
 
 export function securityChangesFromFlags(args: SecurityUpdateArgs): {
   settings: SecurityChanges;
@@ -121,33 +183,15 @@ async function promptSecurityChanges(
   return changes;
 }
 
-function reportResult(result: SecurityUpdateResult): void {
-  for (const change of result.changes) {
-    if (change.status === "applied")
-      logger.success(`Applied: ${change.change}.`);
-    else if (change.status === "skipped")
-      logger.dim(`Skipped (already in place): ${change.change}.`);
-    else if (change.status === "failed")
-      logger.error(
-        `Failed: ${change.change} (${change.error ?? "unknown error"}).`,
-      );
-    else logger.warn(`Not attempted: ${change.change}.`);
-  }
-}
-
 export const streamLibrarySecurityUpdateCommand =
   defineCommand<SecurityUpdateArgs>({
     command: "update [library]",
     describe:
-      "Update a video library's security settings and allowed/blocked domains.",
+      "Update a video library's direct play and direct-access settings; with no flags, edit them and token authentication interactively.",
     examples: [
       [
-        "$0 stream libraries security update my-library --embed-token --block-direct-access --allow-referrer example.com",
-        "Require embed tokens and lock embeds to one domain",
-      ],
-      [
-        "$0 stream libraries security update my-library --drm-basic",
-        "Turn on MediaCage Basic DRM",
+        "$0 stream libraries security update my-library --no-direct-play --block-direct-access",
+        "Refuse direct video URLs and requests with no Referer",
       ],
       ["$0 stream libraries security update my-library", "Edit interactively"],
     ],
@@ -156,57 +200,71 @@ export const streamLibrarySecurityUpdateCommand =
       yargs
         .positional("library", {
           type: "string",
-          describe: "Video library name or ID",
+          describe: "Video library name or ID (defaults to the linked library)",
         })
         .option("direct-play", {
           type: "boolean",
-          describe: "Allow playback from the direct video URL",
+          describe:
+            "Allow playback from the direct video URL (--no-direct-play refuses it)",
         })
         .option("allow-referrer", {
           type: "string",
           array: true,
+          hidden: true,
           describe:
             "Add an allowed domain (repeatable; wildcards like *.example.com)",
         })
         .option("remove-allowed-referrer", {
           type: "string",
           array: true,
+          hidden: true,
           describe: "Remove an allowed domain (repeatable)",
         })
         .option("block-referrer", {
           type: "string",
           array: true,
+          hidden: true,
           describe: "Add a blocked domain (repeatable)",
         })
         .option("remove-blocked-referrer", {
           type: "string",
           array: true,
+          hidden: true,
           describe: "Remove a blocked domain (repeatable)",
         })
         .option("block-direct-access", {
           type: "boolean",
-          describe: "Block requests with no Referer header",
+          describe:
+            "Block requests with no Referer header (--no-block-direct-access allows them)",
         })
         .option("embed-token", {
           type: "boolean",
-          describe: "Require embed view token authentication",
+          hidden: true,
+          describe:
+            "Require embed view token authentication (--no-embed-token turns it off)",
         })
         .option("cdn-token", {
           type: "boolean",
-          describe: "Require CDN token authentication",
+          hidden: true,
+          describe:
+            "Require CDN token authentication (--no-cdn-token turns it off)",
         })
         .option("token-ip", {
           type: "boolean",
-          describe: "Bind CDN tokens to the viewer's IP",
+          hidden: true,
+          describe:
+            "Bind CDN tokens to the viewer's IP (--no-token-ip unbinds them)",
         })
         .option("drm-basic", {
           type: "boolean",
+          hidden: true,
           describe:
-            "MediaCage Basic DRM on/off (Enterprise DRM libraries are refused)",
+            "Turn on MediaCage Basic DRM (--no-drm-basic turns it off; Enterprise DRM libraries are refused)",
         }),
 
     handler: async (args) => {
       const { library, profile, output, verbose, apiKey } = args;
+      warnDeprecatedFlags(args);
       const fromFlags = securityChangesFromFlags(args);
       const hasFlags =
         Object.keys(fromFlags.settings).length > 0 ||
@@ -234,17 +292,6 @@ export const streamLibrarySecurityUpdateCommand =
         streamSecurityUpdate.invoke(ctx, { library: lib.id, ...input }),
       );
 
-      if (output === "json") {
-        logger.log(JSON.stringify(result, null, 2));
-      } else {
-        reportResult(result);
-      }
-
-      if (!result.complete) {
-        throw new UserError(
-          `Some security changes for ${lib.name} did not land.`,
-          "Fix the failed change and re-run the same command; changes already in place are skipped.",
-        );
-      }
+      emitSecurityResult(result, output);
     },
   });
