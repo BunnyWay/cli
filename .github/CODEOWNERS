@@ -1,0 +1,4 @@
+# Release pipeline, the hosted installer, and the sandbox image need an owner's review.
+/.github/ @jamie-at-bunny
+/install.sh @jamie-at-bunny
+/sandbox/ @jamie-at-bunny @amir-at-bunny

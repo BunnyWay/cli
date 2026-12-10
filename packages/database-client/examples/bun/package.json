@@ -9,6 +9,6 @@
     "@bunny.net/database-client": "*"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@types/bun": "1.4.5"
   }
 }
