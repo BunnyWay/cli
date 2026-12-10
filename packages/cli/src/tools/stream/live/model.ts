@@ -525,8 +525,18 @@ export function maskUrlSecrets(value: string): string {
 }
 
 // Query parameter names that carry a signature or credential: S3/GCS presigned URLs, CloudFront, Azure SAS, token auth.
-const SECRET_PARAM =
-  /^x-(amz|goog)-|sig|token|key|secret|passw|pwd|credential|auth|policy|session/i;
+const SECRET_PARAM_PREFIX = /^x-(amz|goog)-/i;
+// Matched against whole words of the name, so `author`, `design` and `keyword` pass.
+const SECRET_PARAM_WORD =
+  /^(sig|signature|token|key|secret|password|passwd|pwd|credentials?|auth|authorization|policy|session|apikey|accesstoken|sessiontoken)$/i;
+
+function isSecretParam(name: string): boolean {
+  if (SECRET_PARAM_PREFIX.test(name)) return true;
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[^A-Za-z0-9]+/)
+    .some((word) => SECRET_PARAM_WORD.test(word));
+}
 
 /**
  * Whether a URL authenticates by itself: userinfo, or a signed or secret-named
@@ -540,9 +550,7 @@ export function urlHasCredentials(url: string): boolean {
     return false;
   }
   if (parsed.username || parsed.password) return true;
-  return [...parsed.searchParams.keys()].some((name) =>
-    SECRET_PARAM.test(name),
-  );
+  return [...parsed.searchParams.keys()].some(isSecretParam);
 }
 
 /** SRT output URL options the API accepts; anything else is refused. */
