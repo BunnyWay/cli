@@ -2,6 +2,11 @@
   "name": "@bunny.net/sandbox",
   "version": "0.4.5",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BunnyWay/cli.git",
+    "directory": "packages/sandbox"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",

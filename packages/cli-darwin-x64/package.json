@@ -3,6 +3,11 @@
   "version": "0.25.0",
   "description": "bunny.net CLI binary for macOS x64",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BunnyWay/cli.git",
+    "directory": "packages/cli-darwin-x64"
+  },
   "os": [
     "darwin"
   ],
