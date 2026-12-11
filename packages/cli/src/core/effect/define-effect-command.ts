@@ -3,7 +3,15 @@ import {
   describeCauseWithStack,
   describeKnownCause,
 } from "@bunny.net/effect-kit/api";
-import { Cause, Effect, Exit, type Layer, Option, type Scope } from "effect";
+import {
+  Cause,
+  Data,
+  Effect,
+  Exit,
+  type Layer,
+  Option,
+  type Scope,
+} from "effect";
 import type { Argv, CommandModule } from "yargs";
 import { defineCommand } from "@/core/define-command.ts";
 import { ApiError, UserError } from "@/core/errors.ts";
@@ -285,6 +293,32 @@ export interface EffectCommands<R, EL extends Tagged, Table> {
   readonly flow: <A = NoArguments>() => <Result, E extends Tagged = never>(
     def: FlowDefinition<A, Result, E, R, EL, Table>,
   ) => CommandModule;
+  /** A staged command with no parser attached, for the Effect root to run under any parser. */
+  readonly native: <A = NoArguments>() => <
+    Input,
+    Result,
+    EP extends Tagged = never,
+    EU extends Tagged = never,
+    EA extends Tagged = never,
+  >(
+    def: StagedDefinition<A, Input, Result, EP, EU, EA, R, EL, Table>,
+  ) => NativeCommand<A>;
+}
+
+/** A failure already worded by its family's table, as the error `reportError` prints. */
+export class WordedFailure extends Data.TaggedError("WordedFailure")<{
+  readonly error: Error;
+}> {}
+
+/** A command the Effect root runs: what it is called, and its effect once the flags are parsed. */
+export interface NativeCommand<A> {
+  readonly command: string;
+  readonly aliases?: readonly string[];
+  readonly describe: string;
+  readonly examples?: ReadonlyArray<readonly [string, string]>;
+  readonly epilogue?: string;
+  /** Exits with the code returned; every failure arrives worded, an interrupt stays an interrupt. */
+  readonly run: (args: A & GlobalArgs) => Effect.Effect<0 | 1, WordedFailure>;
 }
 
 /**
@@ -461,6 +495,32 @@ const run = async <E extends Tagged, R>(
   throw toDefect(exit.cause, mode.json);
 };
 
+/** Provide a command's layer and scope, and word whatever fails, for a caller that owns the runtime. */
+const worded = <E extends Tagged, R>(
+  effect: Effect.Effect<0 | 1, E, R | Scope.Scope>,
+  layer: Layer.Layer<R, Tagged>,
+  table: AnyTable,
+  mode: { readonly verbose: boolean; readonly json: boolean },
+): Effect.Effect<0 | 1, WordedFailure> =>
+  Effect.provide(Effect.scoped(effect), layer).pipe(
+    Effect.catchAllCause((cause) => {
+      if (Cause.isInterruptedOnly(cause)) return Effect.failCause(cause);
+      const failure = Cause.failureOption(cause);
+      if (Option.isSome(failure)) {
+        const presentation = presentationOf(table, failure.value);
+        if (presentation.detail !== undefined) {
+          logger.debug(presentation.detail, mode.verbose);
+        }
+        return Effect.fail(
+          new WordedFailure({ error: toThrown(presentation) }),
+        );
+      }
+      return Effect.fail(
+        new WordedFailure({ error: toDefect(cause, mode.json) }),
+      );
+    }),
+  ) as Effect.Effect<0 | 1, WordedFailure>;
+
 const print = <Result>(
   def: Presented<Result>,
   result: Result,
@@ -569,5 +629,80 @@ export const effectCommands = <
               { verbose: args.verbose, json: args.output === "json" },
             ),
         }),
+
+    native:
+      <A = NoArguments>() =>
+      <
+        Input,
+        Result,
+        EP extends Tagged = never,
+        EU extends Tagged = never,
+        EA extends Tagged = never,
+      >(
+        def: StagedDefinition<A, Input, Result, EP, EU, EA, R, EL, Table>,
+      ): NativeCommand<A> => ({
+        command: def.command,
+        aliases: def.aliases,
+        describe: def.describe,
+        examples: def.examples,
+        epilogue: def.epilogue,
+        run: (args) =>
+          worded(
+            Effect.gen(function* () {
+              const prepared = yield* def.prepare(args);
+              if (isDeclined(prepared)) {
+                const output = yield* Output;
+                yield* output.log("Cancelled.");
+                return 0 as const;
+              }
+              const result = yield* def.program(prepared);
+              if (args.output === "json") {
+                yield* print(def, result, written);
+              } else {
+                yield* def.render(result, args);
+                if (def.after) yield* def.after(result, prepared, args);
+              }
+              return def.exitCode?.(result) ?? 0;
+            }),
+            family.layer(args),
+            { ...family.errors, ...def.errors },
+            { verbose: args.verbose, json: args.output === "json" },
+          ),
+      }),
   };
 };
+
+/**
+ * A native command, mounted on yargs as well while its family is bridged,
+ * so the family's help lists it and an old entry can still run it.
+ */
+export const toYargs = <A>(
+  native: NativeCommand<A>,
+  builder?: CommandShape<A>["builder"],
+): CommandModule =>
+  defineCommand<A>({
+    command: native.command,
+    aliases: native.aliases,
+    describe: native.describe,
+    examples: native.examples,
+    epilogue: native.epilogue,
+    builder,
+    handler: async (args) => {
+      const interrupt = new AbortController();
+      const onSigint = () => {
+        if (interrupt.signal.aborted) process.exit(INTERRUPTED);
+        interrupt.abort();
+      };
+      process.on("SIGINT", onSigint);
+      const exit = await Effect.runPromiseExit(native.run(args), {
+        signal: interrupt.signal,
+      }).finally(() => process.off("SIGINT", onSigint));
+      if (Exit.isSuccess(exit)) {
+        if (exit.value === 1) process.exitCode = 1;
+        return;
+      }
+      const failure = Cause.failureOption(exit.cause);
+      if (Option.isSome(failure)) throw failure.value.error;
+      process.exit(INTERRUPTED);
+    },
+  });

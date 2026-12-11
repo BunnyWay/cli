@@ -10,10 +10,14 @@ import { instant, orNull } from "@/commands/scripts/documents.ts";
 import { scripts } from "@/commands/scripts/family.ts";
 import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
+  ARG_ID_DESCRIPTION,
+  ARG_LINK_DESCRIPTION,
   type ScriptSelectorArgs,
-  scriptSelectorBuilder,
 } from "@/commands/scripts/selector-flags.ts";
+import { flag, positional, type Specs } from "@/core/cli-spec/spec.ts";
+import { yargsBuilder } from "@/core/cli-spec/yargs.ts";
 import { requireLogin } from "@/core/effect/credential.ts";
+import { toYargs } from "@/core/effect/define-effect-command.ts";
 import { Output } from "@/core/effect/output.ts";
 import { formatKeyValue, formatTable } from "@/core/format.ts";
 import { formatBucketLabel, renderBarChart } from "@/core/stats.ts";
@@ -53,7 +57,7 @@ const given = (value: string | undefined) =>
  * bunny scripts stats 12345 --hourly --output json
  * ```
  */
-export const scriptsStatsCommand = scripts.staged<StatsArgs>()({
+export const scriptsStats = scripts.native<StatsArgs>()({
   command: "stats [id]",
   describe: "Show usage statistics for an Edge Script.",
   examples: [
@@ -64,23 +68,6 @@ export const scriptsStatsCommand = scripts.staged<StatsArgs>()({
     ],
     ["$0 scripts stats 12345 --hourly", "Hourly grouping"],
   ],
-
-  builder: (yargs) =>
-    scriptSelectorBuilder(yargs)
-      .option("from", {
-        type: "string",
-        describe:
-          "Start: YYYY-MM-DD, or an ISO 8601 date and time (UTC unless it has a zone); defaults to 30 days ago",
-      })
-      .option("to", {
-        type: "string",
-        describe:
-          "End: YYYY-MM-DD, or an ISO 8601 date and time (UTC unless it has a zone); defaults to today",
-      })
-      .option("hourly", {
-        type: "boolean",
-        describe: "Group statistics by hour instead of by day",
-      }),
 
   prepare: (args) =>
     Effect.gen(function* () {
@@ -191,3 +178,29 @@ export const scriptsStatsCommand = scripts.staged<StatsArgs>()({
     }),
   },
 });
+
+/** Its flags and positional, as data: the yargs builder, the native parser and the help all come from here. */
+export const STATS_SPECS = {
+  positionals: { id: positional.number("id", ARG_ID_DESCRIPTION) },
+  flags: {
+    link: flag.boolean("link", ARG_LINK_DESCRIPTION),
+    from: flag.string(
+      "from",
+      "Start: YYYY-MM-DD, or an ISO 8601 date and time (UTC unless it has a zone); defaults to 30 days ago",
+    ),
+    to: flag.string(
+      "to",
+      "End: YYYY-MM-DD, or an ISO 8601 date and time (UTC unless it has a zone); defaults to today",
+    ),
+    hourly: flag.boolean(
+      "hourly",
+      "Group statistics by hour instead of by day",
+    ),
+  },
+} satisfies Specs;
+
+/** The same command on yargs, for `bunny scripts --help` and any entry that still parses with yargs. */
+export const scriptsStatsCommand = toYargs(
+  scriptsStats,
+  yargsBuilder(STATS_SPECS),
+);

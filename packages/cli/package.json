@@ -51,5 +51,10 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "dependencies": {
+    "@effect/cli": "^0.77.2",
+    "cliui": "^9.0.1",
+    "string-width": "^9.0.0"
   }
 }

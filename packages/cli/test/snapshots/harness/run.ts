@@ -28,7 +28,7 @@ import {
 } from "./snapshot.ts";
 
 const CLI_ENTRY = join(import.meta.dir, "..", "..", "..", "src", "index.ts");
-const CLI_MODULE = join(import.meta.dir, "..", "..", "..", "src", "cli.ts");
+const CLI_MODULE = join(import.meta.dir, "..", "..", "..", "src", "main.ts");
 let runCounter = 0;
 // Captured before any in-process run replaces `Bun.spawn`.
 const spawnProcess = Bun.spawn;
@@ -507,14 +507,13 @@ export async function runInProcess(scenario: Scenario): Promise<ScenarioRun> {
       throw new ExitSignal(code ?? 0);
     }) as typeof process.exit;
 
-    // A fresh parser for every run: yargs keeps state on its instance, and a
-    // parser whose failure handler threw (our `process.exit`) stays frozen.
-    // The query string makes Bun evaluate `cli.ts` again; the command modules
-    // it imports are evaluated once per process, as in the real CLI.
+    // The root builds a fresh yargs router for every run; the query string
+    // evaluates `main.ts` again, while the command modules it imports are
+    // evaluated once per process, as in the real CLI.
     runCounter += 1;
-    const { cli } = (await import(
+    const { runCli } = (await import(
       `${CLI_MODULE}?snapshot-run=${runCounter}`
-    )) as typeof import("@/cli.ts");
+    )) as typeof import("@/main.ts");
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<"timeout">((resolve) => {
@@ -522,7 +521,7 @@ export async function runInProcess(scenario: Scenario): Promise<ScenarioRun> {
     });
     const parsed = (async () => {
       try {
-        await cli.parseAsync(staged.args);
+        await runCli(staged.args);
       } catch (error) {
         if (!(error instanceof ExitSignal) && !exited) throw error;
       }

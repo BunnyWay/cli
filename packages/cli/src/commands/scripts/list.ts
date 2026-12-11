@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { kindLabel, scriptDocument } from "@/commands/scripts/documents.ts";
 import { scripts } from "@/commands/scripts/family.ts";
 import { requireLogin } from "@/core/effect/credential.ts";
+import { toYargs } from "@/core/effect/define-effect-command.ts";
 import { Output } from "@/core/effect/output.ts";
 import { formatTable } from "@/core/format.ts";
 
@@ -27,7 +28,7 @@ const DESCRIPTION = "List all Edge Scripts.";
  * bunny scripts list --output json
  * ```
  */
-export const scriptsListCommand = scripts.staged()({
+export const scriptsList = scripts.native()({
   command: COMMAND,
   aliases: ["ls"],
   describe: DESCRIPTION,
@@ -67,3 +68,6 @@ export const scriptsListCommand = scripts.staged()({
 
   errors: {},
 });
+
+/** The same command on yargs, for `bunny scripts --help` and any entry that still parses with yargs. */
+export const scriptsListCommand = toYargs(scriptsList);

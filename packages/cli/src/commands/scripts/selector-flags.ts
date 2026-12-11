@@ -5,8 +5,9 @@ import type { Argv } from "yargs";
  * Nothing here reads a script: that is `select-script.ts`.
  */
 
-const ARG_ID_DESCRIPTION = "Edge Script ID (uses linked script if omitted)";
-const ARG_LINK_DESCRIPTION =
+export const ARG_ID_DESCRIPTION =
+  "Edge Script ID (uses linked script if omitted)";
+export const ARG_LINK_DESCRIPTION =
   "Link the directory to the picked script (use --no-link to skip the prompt)";
 
 /** Args contributed by {@link scriptSelectorBuilder}. Extend a command's args with this. */
