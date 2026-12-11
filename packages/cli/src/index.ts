@@ -2,7 +2,11 @@
 
 import { cli } from "./cli.ts";
 import { hintGlobalSkillInstall } from "./commands/skills/offer.ts";
-import { checkForUpdate, getLatestVersion } from "./core/update-check.ts";
+import {
+  checkForUpdate,
+  getLatestVersion,
+  isNewer,
+} from "./core/update-check.ts";
 import { VERSION } from "./core/version.ts";
 
 const args = process.argv.slice(2);
@@ -11,8 +15,8 @@ const bareVerbose = args.length === 1 && args[0] === "-v";
 if (args.includes("--version") || args.includes("-V") || bareVerbose) {
   console.log(`${VERSION} ${process.platform}-${process.arch}`);
   const latest = await getLatestVersion();
-  if (latest && latest !== VERSION) {
-    console.log(
+  if (latest && isNewer(latest, VERSION)) {
+    console.error(
       `\nUpdate available: ${VERSION} → ${latest}` +
         `\nRun: npm install -g @bunny.net/cli`,
     );
