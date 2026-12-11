@@ -456,8 +456,12 @@ jobs:
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          node-version: "22"
+          node-version: "24"
           registry-url: "https://registry.npmjs.org"
+
+      # Trusted publishing (OIDC) needs npm 11.5.1 or later.
+      - name: Install npm with trusted publishing support
+        run: npm install -g npm@11.21.3
 
       - name: Download all platform artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -520,13 +524,16 @@ jobs:
             VERSION=$(node -p "require('./package.json').version")
             if [ -n "$(npm view "@bunny.net/$pkg@$VERSION" version 2>/dev/null)" ]; then
               echo "Skipping @bunny.net/$pkg@$VERSION (already published)"
+            elif [ -z "$(npm view "@bunny.net/$pkg" name 2>/dev/null)" ]; then
+              # A package's first publish needs the token: trusted publishing is configured per existing package.
+              NODE_AUTH_TOKEN="$NPM_TOKEN" npm publish --access public
             else
               npm publish --access public
             fi
             cd ../..
           done
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Wait for platform packages on npm
         run: |
@@ -549,8 +556,6 @@ jobs:
           else
             npm publish --access public
           fi
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
