@@ -49,7 +49,7 @@ function writeCache(latest: string): void {
   } catch {}
 }
 
-function isNewer(latest: string, current: string): boolean {
+export function isNewer(latest: string, current: string): boolean {
   const parse = (v: string) => v.replace(/^v/, "").split(".").map(Number);
   const [a, b] = [parse(latest), parse(current)];
   for (let i = 0; i < 3; i++) {
