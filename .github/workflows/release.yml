@@ -453,6 +453,10 @@ jobs:
       - smoke-test-cli
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: bun install --frozen-lockfile
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -520,17 +524,7 @@ jobs:
       - name: Publish platform packages
         run: |
           for pkg in cli-linux-x64 cli-linux-arm64 cli-linux-x64-musl cli-linux-arm64-musl cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
-            cd packages/$pkg
-            VERSION=$(node -p "require('./package.json').version")
-            if [ -n "$(npm view "@bunny.net/$pkg@$VERSION" version 2>/dev/null)" ]; then
-              echo "Skipping @bunny.net/$pkg@$VERSION (already published)"
-            elif [ -z "$(npm view "@bunny.net/$pkg" name 2>/dev/null)" ]; then
-              # A package's first publish needs the token: trusted publishing is configured per existing package.
-              NODE_AUTH_TOKEN="$NPM_TOKEN" npm publish --access public
-            else
-              npm publish --access public
-            fi
-            cd ../..
+            .github/scripts/npm-publish.sh packages/$pkg
           done
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
@@ -548,14 +542,9 @@ jobs:
           done
 
       - name: Publish @bunny.net/cli
-        run: |
-          cd packages/cli
-          VERSION=$(node -p "require('./package.json').version")
-          if [ -n "$(npm view "@bunny.net/cli@$VERSION" version 2>/dev/null)" ]; then
-            echo "Skipping @bunny.net/cli@$VERSION (already published)"
-          else
-            npm publish --access public
-          fi
+        run: .github/scripts/npm-publish.sh packages/cli
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
