@@ -1,5 +1,7 @@
+import * as clack from "@clack/prompts";
 import ora, { type Ora } from "ora";
 import promptsLib from "prompts";
+import { bunny } from "./colors.ts";
 import { UserError } from "./errors.ts";
 import { logger } from "./logger.ts";
 
@@ -19,6 +21,13 @@ function abortUnanswerablePrompt(reason: "not-a-terminal" | "ended"): null {
     );
   }
   return null;
+}
+
+/** Whether a test has taken over the `prompts` library's answers, even with none left. */
+export function promptsAreInjected(): boolean {
+  return (
+    (promptsLib as unknown as { _injected?: unknown[] })._injected !== undefined
+  );
 }
 
 // Injected test answers resolve without touching stdin, so they are exempt from the terminal requirement.
@@ -212,7 +221,7 @@ export function spinner(text: string) {
 
 /** How many spinners are started and not yet stopped; for tests. */
 export function trackedSpinners(): number {
-  return spinners.size;
+  return spinners.size + clackSteps;
 }
 
 /** Write above any live spinner (clear, write, redraw), so the line never lands on a half-drawn frame. */
@@ -249,4 +258,179 @@ export function openBrowser(url: string) {
   if (args) {
     Bun.spawn(args, { stdio: ["ignore", "ignore", "ignore"] });
   }
+}
+
+/** What a Clack prompt came to: an answer, a cancel (Ctrl-C, Escape), or nobody there to answer. */
+export type Asked<T> = { readonly answered: T } | "cancelled" | "unanswerable";
+
+/** A choice offered by `ask.select` and `ask.multiselect`. */
+export interface AskChoice<T> {
+  readonly title: string;
+  readonly value: T;
+  readonly hint?: string;
+  readonly selected?: boolean;
+}
+
+/** The questions `ask` puts, in the shape a test can answer without a terminal. */
+export interface Ask {
+  select<T>(question: {
+    message: string;
+    choices: ReadonlyArray<AskChoice<T>>;
+    initial?: number;
+  }): Promise<Asked<T>>;
+  multiselect<T>(question: {
+    message: string;
+    choices: ReadonlyArray<AskChoice<T>>;
+  }): Promise<Asked<ReadonlyArray<T>>>;
+  text(question: {
+    message: string;
+    initial?: string;
+    validate?: (value: string) => true | string;
+  }): Promise<Asked<string>>;
+  password(question: { message: string }): Promise<Asked<string>>;
+  confirm(question: {
+    message: string;
+    initial?: boolean;
+  }): Promise<Asked<boolean>>;
+}
+
+// Prompts render on stderr, so stdout stays the command's document.
+const askOutput = { output: process.stderr };
+
+async function asked<T>(
+  run: () => Promise<T | symbol>,
+): Promise<Asked<Exclude<T, symbol>>> {
+  const result = await promptOrEof(async () => ({ value: await run() }));
+  if (result === null) return "unanswerable";
+  return clack.isCancel(result.value)
+    ? "cancelled"
+    : { answered: result.value as Exclude<T, symbol> };
+}
+
+// Clack only answers with an index it was offered, so a miss is a bug, and reads as one.
+const chosen = <T>(choices: ReadonlyArray<AskChoice<T>>, index: number): T => {
+  const choice = choices[index];
+  if (choice === undefined) throw new Error(`No choice at index ${index}`);
+  return choice.value;
+};
+
+const answerOf = <A, B>(result: Asked<A>, map: (value: A) => B): Asked<B> =>
+  typeof result === "string" ? result : { answered: map(result.answered) };
+
+// Clack is handed indexes, so a choice's value can be any object and comes back as the very one offered.
+const options = <T>(choices: ReadonlyArray<AskChoice<T>>) =>
+  choices.map((choice, value) => ({
+    value,
+    label: choice.title,
+    ...(choice.hint === undefined ? {} : { hint: choice.hint }),
+  }));
+
+/** Clack prompts behind the same terminal and EOF guards as `prompts()`. */
+export const ask: Ask = {
+  select: async (question) =>
+    answerOf(
+      await asked(() =>
+        clack.select<number>({
+          ...askOutput,
+          message: question.message,
+          options: options(question.choices),
+          ...(question.initial === undefined
+            ? {}
+            : { initialValue: question.initial }),
+        }),
+      ),
+      (index) => chosen(question.choices, index),
+    ),
+  multiselect: async (question) =>
+    answerOf(
+      await asked(() =>
+        clack.multiselect<number>({
+          ...askOutput,
+          message: question.message,
+          required: false,
+          options: options(question.choices),
+          initialValues: question.choices.flatMap((choice, index) =>
+            choice.selected ? [index] : [],
+          ),
+        }),
+      ),
+      (indexes) => indexes.map((index) => chosen(question.choices, index)),
+    ),
+  text: (question) => {
+    const validate = question.validate;
+    return asked(() =>
+      clack.text({
+        ...askOutput,
+        message: question.message,
+        ...(question.initial === undefined
+          ? {}
+          : { initialValue: question.initial }),
+        ...(validate === undefined
+          ? {}
+          : {
+              validate: (value) => {
+                const verdict = validate(value ?? "");
+                return verdict === true ? undefined : verdict;
+              },
+            }),
+      }),
+    );
+  },
+  password: (question) =>
+    asked(() => clack.password({ ...askOutput, message: question.message })),
+  confirm: (question) =>
+    asked(() =>
+      clack.confirm({
+        ...askOutput,
+        message: question.message,
+        initialValue: question.initial ?? false,
+      }),
+    ),
+};
+
+/** Clack spinners started and not yet stopped, counted whether or not they draw. */
+let clackSteps = 0;
+
+/** A Clack spinner on stderr, silent when stdout is not a terminal; `stop()` clears it. */
+export function clackSpinner(text: string) {
+  const silent = !process.stdout.isTTY;
+  // With stderr redirected there is nothing to animate: one `- text` line on start, as ora wrote.
+  const plain = !silent && !process.stderr.isTTY;
+  const spin =
+    silent || plain
+      ? undefined
+      : clack.spinner({
+          output: process.stderr,
+          withGuide: false,
+          styleFrame: (frame) => bunny(frame),
+        });
+  let current = text;
+  let running = false;
+  const step = {
+    get text() {
+      return current;
+    },
+    set text(value: string) {
+      current = value;
+      if (running) spin?.message(value);
+    },
+    start() {
+      if (running) return step;
+      running = true;
+      clackSteps += 1;
+      if (plain) process.stderr.write(`- ${current}\n`);
+      spin?.start(current);
+      // Clack reads Ctrl-C as a keypress in raw mode and exits 0; cooked mode makes it SIGINT, which the root interrupts on.
+      if (spin && process.stdin.isTTY) process.stdin.setRawMode(false);
+      return step;
+    },
+    stop() {
+      if (!running) return step;
+      running = false;
+      clackSteps -= 1;
+      spin?.clear();
+      return step;
+    },
+  };
+  return step;
 }

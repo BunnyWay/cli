@@ -1,13 +1,13 @@
 import type { ProgressService } from "@bunny.net/effect-kit";
 import { Effect } from "effect";
-import { spinner } from "@/core/ui.ts";
+import { clackSpinner } from "@/core/ui.ts";
 
-/** `Progress` as the CLI's spinner, which is silent when stdout is not a terminal. */
+/** `Progress` as a Clack spinner on stderr, silent when stdout is not a terminal. */
 export const liveProgress: ProgressService = {
   start: (label) =>
     Effect.map(
       Effect.acquireRelease(
-        Effect.sync(() => spinner(label).start()),
+        Effect.sync(() => clackSpinner(label).start()),
         (spin) => Effect.sync(() => void spin.stop()),
       ),
       (spin) => ({

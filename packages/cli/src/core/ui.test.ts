@@ -61,13 +61,15 @@ test("piped stdin is refused instead of prompted", async () => {
 }, 10_000);
 
 // Only ui.ts may import the raw library: its EOF-safe prompts() wrapper is what keeps CI runs from spinning (type-only imports and prompts.inject in tests are fine).
-test("no runtime imports of the prompts library outside ui.ts", async () => {
+test("no runtime imports of the prompts library or Clack outside ui.ts", async () => {
   const srcRoot = new URL("..", import.meta.url).pathname;
   const offenders: string[] = [];
   for await (const rel of new Bun.Glob("**/*.ts").scan(srcRoot)) {
     if (rel === "core/ui.ts" || rel.endsWith(".test.ts")) continue;
     const text = await Bun.file(srcRoot + rel).text();
-    if (/^import (?!type ).*from "prompts";/m.test(text)) offenders.push(rel);
+    if (/^import (?!type ).*from "(prompts|@clack\/prompts)";/m.test(text)) {
+      offenders.push(rel);
+    }
   }
   expect(offenders).toEqual([]);
 });

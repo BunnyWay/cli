@@ -1,6 +1,15 @@
 import { Effect, Layer, Redacted } from "effect";
 import { logger } from "@/core/logger.ts";
-import { confirm, confirmTyped, isInteractive, prompts } from "@/core/ui.ts";
+import {
+  type Ask,
+  type Asked,
+  ask,
+  confirm,
+  confirmTyped,
+  isInteractive,
+  prompts,
+  promptsAreInjected,
+} from "@/core/ui.ts";
 import { Browser, browserLaunch } from "./browser.ts";
 import { Interactivity } from "./interactivity.ts";
 import { fromLegacy } from "./legacy.ts";
@@ -35,8 +44,8 @@ const libraryChoices = <T>(choices: ReadonlyArray<PromptChoice<T>>) =>
     ...(choice.selected === undefined ? {} : { selected: choice.selected }),
   }));
 
-/** `Prompt` over `core/ui.ts`, unchanged: its refusal without a terminal and the line it writes stay. */
-export const livePrompt: PromptService = {
+/** `Prompt` over the `prompts` library in `core/ui.ts`, which is what injected test answers reach. */
+export const injectedPrompt: PromptService = {
   select: (question) =>
     Effect.flatMap(
       Effect.promise(() =>
@@ -186,6 +195,125 @@ export const liveBrowser = Browser.of({
       });
     }),
 });
+
+/** The answer, or the failure of an operation that needs one. */
+const required = <T>(
+  operation: PromptOperation,
+  message: string,
+  result: Asked<T>,
+): Effect.Effect<T, PromptUnanswered> =>
+  typeof result === "string"
+    ? Effect.fail(unanswered(operation, message))
+    : Effect.succeed(result.answered);
+
+/** `Prompt` drawn by Clack; a gate reads a cancel as no, and only nobody there to answer fails it. */
+export const clackPrompt = (questions: Ask): PromptService => ({
+  select: (question) =>
+    Effect.flatMap(
+      Effect.promise(() =>
+        questions.select({
+          message: question.message,
+          choices: question.choices.map(toAsk),
+          ...(question.initial === undefined
+            ? {}
+            : { initial: question.initial }),
+        }),
+      ),
+      (result) => required("select", question.message, result),
+    ),
+  multiselect: (question) =>
+    Effect.flatMap(
+      Effect.promise(() =>
+        questions.multiselect({
+          message: question.message,
+          choices: question.choices.map(toAsk),
+        }),
+      ),
+      (result) => required("multiselect", question.message, result),
+    ),
+  text: (question) =>
+    Effect.flatMap(
+      Effect.promise(() =>
+        questions.text({
+          message: question.message,
+          ...(question.initial === undefined
+            ? {}
+            : { initial: question.initial }),
+          ...(question.validate === undefined
+            ? {}
+            : { validate: question.validate }),
+        }),
+      ),
+      (result) => required("text", question.message, result),
+    ),
+  password: (question) =>
+    Effect.flatMap(
+      Effect.promise(() => questions.password({ message: question.message })),
+      (result) =>
+        Effect.map(
+          required("password", question.message, result),
+          Redacted.make,
+        ),
+    ),
+  confirm: (question) =>
+    Effect.flatMap(
+      Effect.promise(() => questions.confirm(question)),
+      (result) => required("confirm", question.message, result),
+    ),
+  gate: (question) =>
+    Effect.flatMap(
+      Effect.promise(() => questions.confirm(question)),
+      (result) =>
+        result === "cancelled"
+          ? Effect.succeed(false)
+          : required("gate", question.message, result),
+    ),
+  typedGate: (expected) => {
+    const message = `Type "${expected}" to confirm:`;
+    return Effect.flatMap(
+      Effect.promise(() => questions.text({ message })),
+      (result) =>
+        result === "cancelled"
+          ? Effect.succeed(false)
+          : Effect.map(
+              required("typed-gate", message, result),
+              (typed) => typed === expected,
+            ),
+    );
+  },
+  offer: (question) =>
+    Effect.map(
+      Effect.promise(() => questions.confirm(question)),
+      (result) => (typeof result === "string" ? false : result.answered),
+    ),
+});
+
+const toAsk = <T>(choice: PromptChoice<T>) => ({
+  title: choice.title,
+  value: choice.value,
+  ...(choice.description === undefined ? {} : { hint: choice.description }),
+  ...(choice.selected === undefined ? {} : { selected: choice.selected }),
+});
+
+const drawn = clackPrompt(ask);
+
+// Injected answers belong to the `prompts` library, so a run a test answers goes there and every other run is drawn by Clack.
+const answering = (): PromptService =>
+  promptsAreInjected() ? injectedPrompt : drawn;
+
+/** `Prompt` at the terminal: Clack, or the `prompts` library while a test injects answers. */
+export const livePrompt: PromptService = {
+  select: (question) => Effect.suspend(() => answering().select(question)),
+  multiselect: (question) =>
+    Effect.suspend(() => answering().multiselect(question)),
+  text: (question) => Effect.suspend(() => answering().text(question)),
+  password: (question) => Effect.suspend(() => answering().password(question)),
+  confirm: (question) => Effect.suspend(() => answering().confirm(question)),
+  gate: (question) => Effect.suspend(() => answering().gate(question)),
+  typedGate: (expected) =>
+    Effect.suspend(() => answering().typedGate(expected)),
+  offer: (question) => Effect.suspend(() => answering().offer(question)),
+};
 
 /** The terminal: prompts, output, the browser, and who is at the other end. */
 export const terminalLayer: Layer.Layer<

@@ -1,10 +1,10 @@
 import type { Argv, CommandModule } from "yargs";
 import yargs from "yargs";
 import { groupHelpOptions, optionKeys } from "@/core/define-command.ts";
-import { type Family, familyName, families } from "./families.ts";
 import { logger } from "@/core/logger.ts";
 import { suggest } from "@/core/suggest.ts";
 import { VERSION } from "@/core/version.ts";
+import { type Family, families, familyName } from "./families.ts";
 
 /** A family as yargs sees it: its name and description now, its module only once yargs walks into it. */
 function shell(family: Family): CommandModule {

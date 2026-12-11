@@ -1,14 +1,15 @@
 import { stripVTControlCharacters } from "node:util";
 import { Args, Command, HelpDoc, Options, ValidationError } from "@effect/cli";
+import { FileSystem, Path, Terminal } from "@effect/platform";
+import { Console, Effect, Layer, Option } from "effect";
 import type { HelpDoc as CommandHelp } from "@/core/cli-spec/help.ts";
 import type { Spec, Specs, Values } from "@/core/cli-spec/spec.ts";
-import { FileSystem, Path, Terminal } from "@effect/platform";
-import { Effect, Layer, Option } from "effect";
 import type { WordedFailure } from "@/core/effect/define-effect-command.ts";
-import { CommandLineRejected, type LeafFlags } from "./leaf-flags.ts";
 import type { GlobalArgs } from "@/core/types.ts";
 import { VERSION } from "@/core/version.ts";
+import { CommandLineRejected } from "./failures.ts";
 import { GLOBAL_HELP } from "./global-flags.ts";
+import type { LeafFlags } from "./leaf-flags.ts";
 
 /** Loaded by the root only for a native leaf, so yargs-only runs never import `@effect/cli`. */
 
@@ -41,6 +42,17 @@ const cliEnvironment = Layer.mergeAll(
   Path.layer,
   FileSystem.layerNoop({}),
 );
+
+// `@effect/cli` prints a rejected command line itself; the root words it instead, so its console says nothing.
+const silentConsole = new Proxy({} as Console.Console, {
+  get: (_, key) => {
+    if (key === Console.TypeId) return Console.TypeId;
+    if (key === "unsafe") return new Proxy({}, { get: () => () => {} });
+    return key === "clear" || key === "groupEnd"
+      ? Effect.void
+      : () => Effect.void;
+  },
+});
 
 interface LeafSpec<P, F> {
   /** As yargs wrote it, positionals included: `stats [id]`. */
@@ -169,6 +181,7 @@ export const nativeLeaf = <
       const leafAt = args.indexOf(called);
       if (leafAt !== -1) args[leafAt] = name;
       return cli(["bun", "bunny", ...args]).pipe(
+        Effect.withConsole(silentConsole),
         Effect.provide(cliEnvironment),
         Effect.catchIf(
           (error) => error._tag !== "WordedFailure",

@@ -2,7 +2,8 @@ import { describe, expect } from "bun:test";
 import { effectTest, runContract } from "@bunny.net/effect-kit/testing";
 import { Cause, Effect, Exit } from "effect";
 import promptsLibrary from "prompts";
-import { livePrompt } from "./live.ts";
+import type { Ask, Asked } from "@/core/ui.ts";
+import { clackPrompt, livePrompt } from "./live.ts";
 import { type PromptSubject, promptContract } from "./prompt.contract.ts";
 import {
   CANCEL,
@@ -48,9 +49,70 @@ const live: Effect.Effect<PromptSubject> = Effect.succeed({
     Effect.sync(() => promptsLibrary.inject([...answers])),
 });
 
+/** Questions answered in order from a queue, as Clack's are: an answer, "cancelled" or "unanswerable". */
+const askedFrom = (queue: Array<Asked<unknown> | unknown>): Ask => {
+  const next = <T>(): Promise<Asked<T>> => {
+    const answer = queue.shift();
+    return Promise.resolve(
+      answer === "cancelled" || answer === "unanswerable"
+        ? answer
+        : { answered: answer as T },
+    );
+  };
+  return {
+    select: next,
+    multiselect: next,
+    text: next,
+    password: next,
+    confirm: next,
+  };
+};
+
+const clack: Effect.Effect<PromptSubject> = Effect.sync(() => {
+  const queue: unknown[] = [];
+  return {
+    prompt: clackPrompt(askedFrom(queue)),
+    answering: (answers) => Effect.sync(() => void queue.push(...answers)),
+  };
+});
+
 runContract(promptContract, {
   scripted,
   "core/ui.ts with injected answers": live,
+  "Clack, answered in order": clack,
+});
+
+describe("clackPrompt", () => {
+  effectTest(
+    "a cancel fails a question, is a no at a gate, a typed gate and an offer",
+    () =>
+      Effect.gen(function* () {
+        const prompt = clackPrompt(askedFrom(Array(5).fill("cancelled")));
+        const failed = yield* Effect.flip(prompt.text({ message: "Name" }));
+        expect(failed).toMatchObject({ operation: "text", message: "Name" });
+        expect(yield* prompt.gate({ message: "Delete?" })).toBe(false);
+        expect(yield* prompt.typedGate("the-name")).toBe(false);
+        expect(yield* prompt.offer({ message: "Link?" })).toBe(false);
+        expect(
+          yield* Effect.flip(prompt.confirm({ message: "Secret?" })),
+        ).toMatchObject({ operation: "confirm" });
+      }),
+  );
+
+  effectTest(
+    "nobody there to answer fails a gate and a typed gate, and is a no to an offer",
+    () =>
+      Effect.gen(function* () {
+        const prompt = clackPrompt(askedFrom(Array(3).fill("unanswerable")));
+        expect(
+          yield* Effect.flip(prompt.gate({ message: "Delete?" })),
+        ).toMatchObject({ operation: "gate" });
+        expect(yield* Effect.flip(prompt.typedGate("the-name"))).toMatchObject({
+          operation: "typed-gate",
+        });
+        expect(yield* prompt.offer({ message: "Link?" })).toBe(false);
+      }),
+  );
 });
 
 describe("scriptedPrompt", () => {

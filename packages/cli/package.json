@@ -53,6 +53,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@clack/prompts": "^1.7.0",
     "@effect/cli": "^0.77.2",
     "cliui": "^9.0.1",
     "string-width": "^9.0.0"

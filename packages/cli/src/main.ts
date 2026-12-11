@@ -1,32 +1,29 @@
-import { Cause, Data, Effect, Exit, Option } from "effect";
-import { reportError } from "@/core/define-command.ts";
-import { WordedFailure } from "@/core/effect/define-effect-command.ts";
+import { Cause, Effect, Exit, Option } from "effect";
 import { renderHelp } from "@/core/cli-spec/help.ts";
+import { reportError } from "@/core/define-command.ts";
+import {
+  presentedBy,
+  toThrown,
+  WordedFailure,
+} from "@/core/effect/define-effect-command.ts";
 import { liveOutput } from "@/core/effect/live.ts";
-import { logger } from "@/core/logger.ts";
-import { suggest } from "@/core/suggest.ts";
-import { GLOBAL_HELP } from "@/root/global-flags.ts";
-import { CommandLineRejected, unknownFlags } from "@/root/leaf-flags.ts";
 import { Output } from "@/core/effect/output.ts";
 import { getLatestVersion } from "@/core/update-check.ts";
 import { VERSION } from "@/core/version.ts";
+import {
+  BridgedDefect,
+  type RootFailure,
+  rootErrors,
+  UnknownFlags,
+} from "@/root/failures.ts";
 import { families, familyName } from "@/root/families.ts";
+import { GLOBAL_HELP } from "@/root/global-flags.ts";
 import { type Invocation, readInvocation } from "@/root/globals.ts";
 import { landing } from "@/root/landing.ts";
+import { unknownFlags } from "@/root/leaf-flags.ts";
 
 const OUTPUT_FORMATS = new Set(["text", "json", "table", "csv", "markdown"]);
 const INTERRUPTED = 130;
-
-/** Flags a native leaf does not take, refused before `@effect/cli` sees them, worded as yargs worded them. */
-class UnknownFlags extends Data.TaggedError("UnknownFlags")<{
-  readonly flags: ReadonlyArray<string>;
-  readonly known: ReadonlyArray<string>;
-}> {}
-
-/** A thrown error from a family still on yargs, which has printed it unless it is a defect. */
-class BridgedDefect extends Data.TaggedError("BridgedDefect")<{
-  readonly cause: unknown;
-}> {}
 
 const version = Effect.gen(function* () {
   const output = yield* Output;
@@ -98,7 +95,21 @@ const program = (argv: ReadonlyArray<string>) =>
         catch: (cause) => new BridgedDefect({ cause }),
       });
     }
-  }).pipe(Effect.provideService(Output, liveOutput));
+  }).pipe(
+    Effect.catchTags({
+      UnknownFlags: (failure) => worded(argv, failure),
+      CommandLineRejected: (failure) => worded(argv, failure),
+    }),
+    Effect.provideService(Output, liveOutput),
+  );
+
+/** A root failure as the error every command prints, worded by `rootErrors`. */
+const worded = (argv: ReadonlyArray<string>, failure: RootFailure) =>
+  Effect.fail(
+    new WordedFailure({
+      error: toThrown(presentedBy(rootErrors(readInvocation(argv)), failure)),
+    }),
+  );
 
 /** Run the CLI on a command line without the runtime and script, and leave the exit code on the process. */
 export const runCli = async (argv: ReadonlyArray<string>): Promise<void> => {
@@ -117,38 +128,11 @@ export const runCli = async (argv: ReadonlyArray<string>): Promise<void> => {
 
   const failure = Cause.failureOption(exit.cause);
   if (Option.isSome(failure)) {
-    const error = failure.value;
-    if (error instanceof WordedFailure) {
-      reportError(error.error, readInvocation(argv).globals);
+    if (failure.value._tag === "WordedFailure") {
+      reportError(failure.value.error, readInvocation(argv).globals);
     }
-    if (error instanceof UnknownFlags) {
-      const { globals, positionals } = readInvocation(argv);
-      const message = `Unknown argument${error.flags.length > 1 ? "s" : ""}: ${error.flags.join(", ")}`;
-      const match = suggest(error.flags[0] ?? "", [...error.known]);
-      const suggestion = match ? `Did you mean --${match}?` : undefined;
-      const usage = `Run \`${["bunny", ...positionals.slice(0, 2), "--help"].join(" ")}\` for usage.`;
-      if (globals.output === "json") {
-        const hint = [suggestion, usage].filter(Boolean).join(" ");
-        console.log(JSON.stringify({ error: message, hint }));
-      } else {
-        logger.error(message);
-        if (suggestion) logger.dim(suggestion);
-        logger.dim(usage);
-      }
-      process.exitCode = 1;
-      return;
-    }
-    if (error instanceof CommandLineRejected) {
-      const { globals, positionals } = readInvocation(argv);
-      if (globals.output === "json") {
-        const usage = `Run \`${["bunny", ...positionals.slice(0, 2), "--help"].join(" ")}\` for usage.`;
-        console.log(JSON.stringify({ error: error.message, hint: usage }));
-      }
-      process.exitCode = 1;
-      return;
-    }
-    // The yargs harness and tests stop a run by throwing from `process.exit`; let that through untouched.
-    throw error.cause;
+    // yargs has printed what it threw, and the harness stops a run by throwing from `process.exit`: rethrow it untouched.
+    throw failure.value.cause;
   }
   throw Cause.squash(exit.cause);
 };

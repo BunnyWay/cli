@@ -32,8 +32,8 @@ Platform primitives: `Bun.serve()` (auth callback server), `Bun.spawn()` (browse
 - No `dotenv`: Bun loads `.env` automatically.
 - No `execa`: use `Bun.spawn()` or `Bun.$`.
 - No `express` or `node:http`: use `Bun.serve()`.
-- No `ink` or `react`: the stack is `ora` + `prompts` + `chalk`.
-- No `commander` or `clipanion`: we use `yargs`.
+- No `ink` or `react`: prompts and progress on Effect commands are `@clack/prompts`; the old stack's are `prompts` + `ora`; colour is `chalk`.
+- No `commander` or `clipanion`: a native leaf is parsed by `@effect/cli`, everything else by `yargs` until its family moves.
 - No `cosmiconfig`: config resolution is hand-rolled to match the Go CLI's behaviour.
 - No `@libsql/client`: `@bunny.net/database-client` is our own and everything database-related goes through it.
 
@@ -71,8 +71,9 @@ Each package's README is the reference for its public API. Do not restate it her
 
 ```
 packages/cli/src/
-├── index.ts       # entry point: shebang + cli.parse()
-├── cli.ts         # root yargs instance, global flags, command registration
+├── index.ts       # entry point: shebang + runCli()
+├── main.ts        # the Effect root: globals, landing, dispatch, failures, exit codes
+├── root/          # family registry, native leaves, the yargs router, root failures
 ├── core/          # shared internals: factories, logger, format, ui, errors, manifest
 ├── config/        # profile/config file schema, resolution, paths
 ├── tools/         # headless API work (defineTool): no prompts, no printing
@@ -81,7 +82,7 @@ packages/cli/src/
 
 - **One command per file.** Each file in `commands/` exports a single command or namespace.
 - **Namespaces are directories** with an `index.ts` calling `defineNamespace()`. Leaf commands are `.ts` files calling `defineCommand()`.
-- **Top-level commands** (`login`, `logout`, `whoami`, `open`, `docs`, `api`) register directly in `cli.ts`.
+- **Every top-level command and namespace** is an entry in `root/families.ts`, loaded when it is called.
 - **Import CLI-internal modules with `@/`, not `../`.** The root `tsconfig.json` maps `@/*` to `packages/cli/src/*`; `bun run`, `bun test`, `bun build --compile`, and `tsc` all honour it. Repo-root assets the CLI embeds at bundle time have their own mappings, `@templates/*` and `@skills/*`, so no import climbs out of the package on a `../` chain. Same-directory `./` imports stay relative, and so does the CLI's own `package.json`. The aliases are CLI-only: the published packages emit through `tsc`, which does not rewrite `paths` on emit.
 - **`commands/` do not create API clients.** API work goes in `tools/`, or, in a family that has moved to Effect, in the family's package; see "Tools layer" and "Effect commands". `core/tools-boundary.test.ts` ratchets the remaining direct uses down.
 - **`core/` never imports from `commands/`.** Layering is one-way. When two domains need the same vocabulary, lift it into `core/` and re-export, do not import upward or duplicate.
@@ -139,7 +140,7 @@ Groups subcommands and enforces `demandCommand(1)`, so a bare namespace shows he
 
 **The rule.** A CLI command is glue: flags in, prompts and confirmations, a call to headless work, rendering out. Command modules must not create API clients or call endpoints directly. `packages/cli/src/core/tools-boundary.test.ts` enforces this with an explicit `PENDING_MIGRATION` allowlist: new direct client use fails the test, and migrating a family removes its entries (the list only shrinks). Host-inherent flows stay in the CLI even at the end state: `auth login` (browser plus loopback callback), docker build/push in `apps deploy`, interactive pickers, and `.env`/`bunny.jsonc` writes.
 
-**Two mechanisms hold the headless work; Effect is where the CLI is going.** This section describes the first: tools, with Zod schemas, on the `openapi-fetch` clients. The commands defined with `defineToolCommand`, and those that call `tool.invoke`, are on it; `PENDING_MIGRATION` lists the command files that still create their own clients. The second is Effect (see "Effect commands" below): typed failures, the generated Effect clients, and a domain model per family in its own package. The whole CLI is meant to move there, one family at a time, and `bunny scripts` is the first: every one of its commands is on Effect since 2026-11-27, and a new command in it is defined on the bridge (`scripts.staged` or `scripts.flow`). The one scripting file left on `PENDING_MIGRATION` is the seam to the old Bunny DNS functions, which goes when the DNS family moves. A family that has not moved keeps what it uses today, and a new command in it uses `defineToolCommand`. No second family has started on Effect; when one does, and which, is the owner's decision.
+**Two mechanisms hold the headless work; Effect is where the CLI is going.** This section describes the first: tools, with Zod schemas, on the `openapi-fetch` clients. The commands defined with `defineToolCommand`, and those that call `tool.invoke`, are on it; `PENDING_MIGRATION` lists the command files that still create their own clients. The second is Effect (see "Effect commands" below): typed failures, the generated Effect clients, and a domain model per family in its own package. The whole CLI is meant to move there, one family at a time, and `bunny scripts` is the first: every one of its commands is on Effect since 2026-11-27, and a new command in it is defined on the bridge (`scripts.staged` or `scripts.flow`). The one scripting file left on `PENDING_MIGRATION` is the seam to the old Bunny DNS functions, which goes when the DNS family moves. A family that has not moved keeps what it uses today, and a new command in it uses `defineToolCommand`. No second family has started on Effect; when one does, and which, is the owner's decision. The tools layer is frozen since 2026-12-11: no new tools, and a command that is rewritten moves to Effect, not onto `defineToolCommand`.
 
 ### `defineTool(def)`
 
@@ -312,9 +313,18 @@ A port has a `<port>.contract.ts` beside it, stating its behaviour once, and eve
 
 ---
 
+## The Effect root
+
+`src/main.ts` is the entry of every run: an Effect program that reads the globals (`root/globals.ts`), prints the version or the landing, and dispatches. A run ends there too: Ctrl-C interrupts it (exit 130, a second one exits at once), and a failure is reported through `reportError`, so a command's exit code does not depend on how it was parsed.
+
+- **Families load when called.** `root/families.ts` lists each top-level command with its description and a lazy `load`. Nothing reachable from `main.ts` imports `yargs` or `@effect/cli` up front; `root/startup.test.ts` holds that.
+- **A native leaf skips yargs.** A family's `native` map names the leaves `@effect/cli` parses, each a `<leaf>.cli.ts` built with `nativeLeaf()` from `root/native.ts`, which is the only file that imports `@effect/cli`. Every other command line goes to `root/router.ts`, the old yargs tree, one lazy shell per family. Moving a leaf is: define it with `family.native()`, describe its arguments once as a `Specs` (`core/cli-spec/spec.ts`), and add its `.cli.ts`; `yargsBuilder(specs)` keeps the yargs path for the same leaf. yargs goes when the last leaf moves.
+- **Help is ours.** `core/cli-spec/help.ts` renders a native leaf's `--help` in the layout yargs prints, so help does not change when a leaf moves. `@effect/cli`'s built-in flags and its own wording never reach the user: the root answers `--help`, refuses unknown flags itself, and runs the parser on a silent console.
+- **Root failures are tagged errors with a table**, as in a family: `UnknownFlags` and `CommandLineRejected` in `root/failures.ts`, worded by `rootErrors`, printed by `reportError` with a `{ error, hint }` document under `--output json`.
+
 ## Global flags
 
-Registered on the root yargs instance with `global: true`, available on every handler's args object.
+Read by the root (`root/globals.ts`) and declared on the yargs router with `global: true`; `root/global-flags.ts` is their help.
 
 | Flag        | Alias | Type      | Default     | Description                                               |
 | ----------- | ----- | --------- | ----------- | --------------------------------------------------------- |
@@ -323,9 +333,7 @@ Registered on the root yargs instance with `global: true`, available on every ha
 | `--output`  | `-o`  | `string`  | `"text"`    | Output format: `text`, `json`, `table`, `csv`, `markdown` |
 | `--api-key` |       | `string`  |             | API key; takes priority over profile and environment      |
 
-Root instance also sets: a branded landing page as the `$0` default command, `recommendCommands()`, `strict()`, `.version()`, `.help()`, and `.completion()`. Global options sit in their own "Global Options:" help group so command flags read first.
-
-The `.fail()` handler prints the error, a "Did you mean" suggestion when a top-level command or flag is a near miss (`core/suggest.ts`; yargs' own recommendation only fires below the root because of the `$0` default command), and a one-line pointer to `--help` instead of dumping the full help text. Under `--output json` it emits the same `{ error, hint }` payload command errors use.
+The root prints the landing for a bare `bunny` and the version for `--version`. The yargs router keeps `recommendCommands()`, `strict()`, `.help()` and `.completion()`, and its `.fail()` handler prints the error, a "Did you mean" suggestion (`core/suggest.ts`) and a one-line pointer to `--help`, or the `{ error, hint }` document under `--output json`; native leaves word the same failures the same way.
 
 ---
 
@@ -469,6 +477,8 @@ All of this lives in `core/ui.ts`. The rules here are load-bearing.
 | `requireConfirmable(output, { force, message, hint })` | Guard called immediately before a `confirm()` that gates a destructive action. Returns silently under `force` or when interactive; otherwise throws with `hint`. Without it an unattended run blocks forever on a prompt nobody can answer, and the prompt lands on stdout ahead of the JSON payload. |
 | `spinner(text)`                                        | `ora` spinner, auto-silenced when stdout is not a TTY                                                                                                                                                                                                                                                 |
 
+**Effect commands are drawn by Clack.** `ask` and `clackSpinner` in `ui.ts` wrap `@clack/prompts` behind the same terminal and EOF guards, on stderr; `livePrompt` and `liveProgress` use them, and fall back to the `prompts` library only while a test has injected answers. `ui.ts` stays the one file that imports either library. A spinner leaves stdin in cooked mode, so Ctrl-C is a SIGINT the root interrupts on, not a keypress Clack would answer with exit 0.
+
 ---
 
 ## Agent & scripting compatibility
@@ -490,7 +500,7 @@ The CLI must be fully usable by agents, scripts, and pipelines.
 - **Symlink escapes are refused**, so a checkout cannot plant links that make the installer overwrite unrelated files. Symlinks resolving inside the project are followed.
 - **`SKILL.md` is a completion sentinel**: boundary-checked, removed first and written last per root, and the installed check requires every global root. Partial installs and failed refreshes therefore re-offer.
 - **Single source of truth**: `commands/skills/content.ts` embeds `skills/bunny-cli/**` at bundle time via Bun text imports, so the installed skill is always the shipped one. `content.test.ts` fails if `SKILL.md` routes to a reference that is not embedded.
-- **Experimental namespaces stay out** of the skill and the AGENTS.md section (`apps`, `registry`); add them back when they graduate to the visible command list in `cli.ts`.
+- **Experimental namespaces stay out** of the skill and the AGENTS.md section (`apps`, `registry`); add them back when they graduate to the visible families in `root/families.ts`.
 - **Onboarding nudges**: `bunny login` makes a one-time interactive offer (`--install-skill` / `--no-install-skill` decide it without prompting). Users who authenticate another way get a one-time passive stderr hint instead. Both share one marker file in the XDG cache dir, so users see at most one. The marker is written on a decline or a successful install only, so an interrupted prompt re-offers.
 
 ---
@@ -758,7 +768,7 @@ CI runs `bun run typecheck`, the scripting scope check (`scripts/check-scripting
 8. Use `logger` for all output. **Every command returning data must support `--output json`**, handled first.
 9. Throw `UserError` for expected failures; let unexpected ones reach the factory's catch.
 10. Guard destructive confirmations with `requireConfirmable`.
-11. Register the command in `packages/cli/src/cli.ts`.
+11. A new top-level command or namespace is an entry in `packages/cli/src/root/families.ts`; a leaf on Effect may also be a native leaf (see "The Effect root").
 12. Update `packages/cli/README.md`. Update this file only if you changed a **rule**, not a command.
 13. Regenerate the help snapshots. `packages/cli/test/snapshots/` pins the root help, each namespace's help and the completion script, so a new, moved or re-described command fails `bun test` until you run `UPDATE_SNAPSHOTS=1 bun test packages/cli/test/snapshots/snapshots.test.ts` and commit the changed snapshots after reading their diff. For a command under `bunny scripts`, add scenarios too: `packages/cli/test/snapshots/README.md` says how. `scripts/check-scripting-scope.ts` runs in CI and fails a change to scripting code that moves a scenario's feature snapshot without a declared change, or touches files outside its allowlist.
 
