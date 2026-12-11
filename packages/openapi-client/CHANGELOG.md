@@ -1,5 +1,17 @@
 # @bunny.net/openapi-client
 
+## 0.4.0
+
+### Minor Changes
+
+- [#312](https://github.com/BunnyWay/cli/pull/312) [`71ec716`](https://github.com/BunnyWay/cli/commit/71ec716e9645a191727c7470d85ddcb09705838d) Thanks [@twogood](https://github.com/twogood)! - fix: `BUNNYNET_API_URL` no longer breaks the `db`, `apps` and `sandbox` commands
+
+- [#324](https://github.com/BunnyWay/cli/pull/324) [`2183c4f`](https://github.com/BunnyWay/cli/commit/2183c4fad58bdbf840aa533664b3dd5240bb2341) Thanks [@NathanZBunny](https://github.com/NathanZBunny)! - feat(stream): add `videos storage` for a video's storage breakdown (each rendition, original, MP4 fallback, thumbnails, previews). The Stream spec is refreshed to the current public version.
+
+### Patch Changes
+
+- [`713aff3`](https://github.com/BunnyWay/cli/commit/713aff3da0d66cc087304b9bb17031b53427fc50) Thanks [@jamie-at-bunny](https://github.com/jamie-at-bunny)! - `storage zones` handles FTP and SFTP access, which is off on new zones: `zones list --ftp`/`--sftp` filters by it, `zones update` can change it, and connection details only appear with `--connection ftp`.
+
 ## 0.3.3
 
 ### Patch Changes

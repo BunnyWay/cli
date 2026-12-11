@@ -1,6 +1,6 @@
 {
   "name": "@bunny.net/cli",
-  "version": "0.24.0",
+  "version": "0.25.0",
   "license": "MIT",
   "type": "module",
   "module": "src/index.ts",
@@ -39,13 +39,13 @@
     "@bunny.net/framework-detector": "workspace:*"
   },
   "optionalDependencies": {
-    "@bunny.net/cli-linux-x64": "0.24.0",
-    "@bunny.net/cli-linux-arm64": "0.24.0",
-    "@bunny.net/cli-linux-x64-musl": "0.24.0",
-    "@bunny.net/cli-linux-arm64-musl": "0.24.0",
-    "@bunny.net/cli-darwin-x64": "0.24.0",
-    "@bunny.net/cli-darwin-arm64": "0.24.0",
-    "@bunny.net/cli-windows-x64": "0.24.0"
+    "@bunny.net/cli-linux-x64": "0.25.0",
+    "@bunny.net/cli-linux-arm64": "0.25.0",
+    "@bunny.net/cli-linux-x64-musl": "0.25.0",
+    "@bunny.net/cli-linux-arm64-musl": "0.25.0",
+    "@bunny.net/cli-darwin-x64": "0.25.0",
+    "@bunny.net/cli-darwin-arm64": "0.25.0",
+    "@bunny.net/cli-windows-x64": "0.25.0"
   },
   "publishConfig": {
     "access": "public"
