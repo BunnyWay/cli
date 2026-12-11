@@ -3,6 +3,11 @@
   "version": "0.2.9",
   "description": "Bunny Database shell binary for macOS arm64",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BunnyWay/cli.git",
+    "directory": "packages/database-shell-darwin-arm64"
+  },
   "os": [
     "darwin"
   ],

@@ -2,6 +2,11 @@
   "name": "@bunny.net/database-shell",
   "version": "0.2.9",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BunnyWay/cli.git",
+    "directory": "packages/database-shell"
+  },
   "type": "module",
   "module": "src/index.ts",
   "bin": {

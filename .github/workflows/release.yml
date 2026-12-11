@@ -638,13 +638,24 @@ jobs:
       - version
       - build-database-shell-binaries
       - build-database-shell-baseline
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: bun install --frozen-lockfile
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          node-version: "22"
+          node-version: "24"
           registry-url: "https://registry.npmjs.org"
+
+      # Trusted publishing (OIDC) needs npm 11.5.1 or later.
+      - name: Install npm with trusted publishing support
+        run: npm install -g npm@11.21.3
 
       - name: Download all platform artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -674,31 +685,16 @@ jobs:
 
       - name: Publish platform packages
         run: |
-          # Re-runs after a partial release must not die on packages that already went up.
           for pkg in database-shell-linux-x64 database-shell-linux-arm64 database-shell-darwin-x64 database-shell-darwin-arm64 database-shell-windows-x64; do
-            cd packages/$pkg
-            VERSION=$(node -p "require('./package.json').version")
-            if [ -n "$(npm view "@bunny.net/$pkg@$VERSION" version 2>/dev/null)" ]; then
-              echo "Skipping @bunny.net/$pkg@$VERSION (already published)"
-            else
-              npm publish --access public
-            fi
-            cd ../..
+            .github/scripts/npm-publish.sh packages/$pkg
           done
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish @bunny.net/database-shell
-        run: |
-          cd packages/database-shell
-          VERSION=$(node -p "require('./package.json').version")
-          if [ -n "$(npm view "@bunny.net/database-shell@$VERSION" version 2>/dev/null)" ]; then
-            echo "Skipping @bunny.net/database-shell@$VERSION (already published)"
-          else
-            npm publish --access public
-          fi
+        run: .github/scripts/npm-publish.sh packages/database-shell
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   publish-openapi-client:
     name: Publish openapi-client
@@ -797,6 +793,9 @@ jobs:
       - publish-openapi-client
     # stream-import depends on the published openapi-client version, so it publishes after it.
     if: ${{ !cancelled() && needs.version.outputs.stream-import-version && (needs.publish-openapi-client.result == 'success' || !needs.version.outputs.openapi-client-version) }}
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -811,18 +810,19 @@ jobs:
       - name: Build package
         run: bun run --filter @bunny.net/stream-import build
 
-      # bun publish (not npm) rewrites the workspace:* dependency on @bunny.net/openapi-client to a real version.
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      # Trusted publishing (OIDC) needs npm 11.5.1 or later.
+      - name: Install npm with trusted publishing support
+        run: npm install -g npm@11.21.3
+
       - name: Publish @bunny.net/stream-import
-        run: |
-          cd packages/stream-import
-          VERSION=$(node -p "require('./package.json').version")
-          if [ -n "$(npm view "@bunny.net/stream-import@$VERSION" version 2>/dev/null)" ]; then
-            echo "Skipping @bunny.net/stream-import@$VERSION (already published)"
-          else
-            bun publish --access public
-          fi
+        run: .github/scripts/npm-publish.sh packages/stream-import
         env:
-          NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   publish-stream-import-adapters:
     name: Publish ${{ matrix.pkg }}
@@ -832,6 +832,9 @@ jobs:
       - publish-stream-import
     # The adapters build against stream-import's package exports (dist/) and depend on its published version, so they publish after it.
     if: ${{ !cancelled() && needs.version.outputs.stream-import-adapters-version && (needs.publish-stream-import.result == 'success' || !needs.version.outputs.stream-import-version) }}
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       matrix:
         pkg:
@@ -857,15 +860,16 @@ jobs:
       - name: Build package
         run: bun run --filter @bunny.net/${{ matrix.pkg }} build
 
-      # bun publish (not npm) rewrites the workspace:^ dependency on @bunny.net/stream-import to a real version.
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      # Trusted publishing (OIDC) needs npm 11.5.1 or later.
+      - name: Install npm with trusted publishing support
+        run: npm install -g npm@11.21.3
+
       - name: Publish @bunny.net/${{ matrix.pkg }}
-        run: |
-          cd packages/${{ matrix.pkg }}
-          VERSION=$(node -p "require('./package.json').version")
-          if [ -n "$(npm view "@bunny.net/${{ matrix.pkg }}@$VERSION" version 2>/dev/null)" ]; then
-            echo "Skipping @bunny.net/${{ matrix.pkg }}@$VERSION (already published)"
-          else
-            bun publish --access public
-          fi
+        run: .github/scripts/npm-publish.sh packages/${{ matrix.pkg }}
         env:
-          NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
