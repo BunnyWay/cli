@@ -250,6 +250,14 @@ export function authMiddleware(options: ClientOptions): Middleware {
   };
 }
 
+/** Drop trailing slashes without a regex: `/\/+$/` backtracks quadratically on a run of slashes. */
+function trimTrailingSlashes(input: string): string {
+  let end = input.length;
+  while (end > 0 && input[end - 1] === "/") end--;
+
+  return input.slice(0, end);
+}
+
 /** Resolve the base URL of a client served from the bunny.net API. */
 export function resolveBaseUrl(
   options: Pick<ClientOptions, "baseUrl" | "apiUrl">,
@@ -257,6 +265,6 @@ export function resolveBaseUrl(
 ): string {
   return (
     options.baseUrl ??
-    `${(options.apiUrl || "https://api.bunny.net").replace(/\/+$/, "")}${prefix}`
+    `${trimTrailingSlashes(options.apiUrl || "https://api.bunny.net")}${prefix}`
   );
 }
