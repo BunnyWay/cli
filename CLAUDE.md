@@ -44,6 +44,7 @@ This is a Bun workspace monorepo. Its main packages, plus one package per Stream
 - See `AGENTS.md` for full architecture documentation.
 - `packages/cli/src/main.ts` is the Effect root: a new top-level command is a lazy entry in `root/families.ts`, and nothing the root imports up front may load `yargs` or `@effect/cli` (`root/startup.test.ts`).
 - The tools layer is frozen: new and rewritten commands go on Effect.
+- A command that is one API call is generated: name it in `packages/cli/catalogue/overlay.ts` and run `bun run catalogue:generate`; never edit `packages/cli/src/generated/`. `AGENTS.md` "Generated commands" has the rules.
 - Commands use `defineCommand()` from `packages/cli/src/core/define-command.ts`.
 - Namespaces use `defineNamespace()` from `packages/cli/src/core/define-namespace.ts`.
 - Resolve config via `resolveConfig(profile, apiKey, verbose)` — always pass `profile` and `apiKey`; pass `verbose` so credential-source debug lines respect the flag.

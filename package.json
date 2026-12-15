@@ -22,6 +22,7 @@
     "lint:prettier": "prettier --write \"**/*.{md,mdx,yml,yaml}\"",
     "lint:prettier:ci": "prettier --check \"**/*.{md,mdx,yml,yaml}\"",
     "openapi:generate": "bun run --filter @bunny.net/openapi-client generate",
+    "catalogue:generate": "bun packages/cli/scripts/generate-catalogue.ts",
     "openapi:update": "bun run --filter @bunny.net/openapi-client update-specs",
     "changeset": "changeset",
     "version": "changeset version && bun install --lockfile-only",

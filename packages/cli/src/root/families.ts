@@ -1,4 +1,5 @@
 import type { CommandModule } from "yargs";
+import { withCatalogue } from "@/catalogue/families.ts";
 import type { NativeLeaf } from "./native.ts";
 
 /** A top-level command, known by name without importing it, so a run loads only the family it calls. */
@@ -19,7 +20,7 @@ const scriptsList = () =>
 const scriptsStats = () =>
   import("@/commands/scripts/stats.cli.ts").then((m) => m.scriptsStatsLeaf);
 
-export const families: ReadonlyArray<Family> = [
+const handWritten: ReadonlyArray<Family> = [
   {
     command: "login",
     describe: "Authenticate with bunny.net via the browser.",
@@ -130,6 +131,9 @@ export const families: ReadonlyArray<Family> = [
     load: () => import("@/commands/pz/index.ts").then((m) => m.pzNamespace),
   },
 ];
+
+/** Every family: the hand-written ones, with generated leaves mounted where the catalogue names them, then the generated ones. */
+export const families: ReadonlyArray<Family> = withCatalogue(handWritten);
 
 /** The name a family is called by: the first word of its command. */
 export const familyName = (family: Family): string =>

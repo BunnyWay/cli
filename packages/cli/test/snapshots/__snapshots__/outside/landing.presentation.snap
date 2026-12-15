@@ -45,6 +45,14 @@ scenario: outside/landing
     docs        Open bunny.net documentation in the browser.
     open        Open the bunny.net dashboard in the browser.
     api         Make a raw API request to bunny.net.
+    api-keys    List the account's API keys.
+    audit-log   Read the account audit log.
+    billing     Read billing details and charges.
+    countries   List countries and their tax rates.
+    pricing     Estimate the price of a resource.
+    purge       Purge URLs from the CDN cache.
+    regions     List CDN regions and their pricing.
+    statistics  Read traffic statistics.
     -p, --profile         Configuration profile to use (default: "default")
     -o, --output          Output format: text, json, table, csv, markdown (default: "text")
     --api-key             API key (takes priority over profile and environment)

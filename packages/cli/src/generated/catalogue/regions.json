@@ -1,0 +1,34 @@
+{
+  "commands": [
+    {
+      "id": "regions.list",
+      "path": ["regions", "list"],
+      "operationId": "RegionPublic_Index",
+      "http": {
+        "method": "GET",
+        "path": "/region"
+      },
+      "summary": "List CDN regions with their price per GB.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [],
+      "response": {
+        "shape": "list",
+        "model": "RegionModel",
+        "enums": {}
+      },
+      "view": ["Id", "RegionCode", "Name", "ContinentCode", "PricePerGigabyte"],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "List CDN regions with their price per GB.",
+        "aliases": ["ls"]
+      }
+    }
+  ]
+}

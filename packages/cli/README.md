@@ -573,6 +573,7 @@ bunny dns zone list
 bunny dns zone create example.com
 bunny dns zone create             # prompts for the domain (alias: add)
 bunny dns zone show example.com
+bunny dns zone check-availability example.com
 bunny dns zone delete example.com
 
 # Query statistics (defaults to the last 30 days; text mode draws a bar chart)
@@ -1770,6 +1771,31 @@ Remove one or more persistent variables. Names that are not set are reported and
 bunny sandbox env remove my-sandbox NODE_ENV
 bunny sandbox env rm my-sandbox API_URL LOG_LEVEL    # alias
 bunny sandbox env unset my-sandbox API_URL           # alias
+```
+
+### Account, billing and traffic
+
+Generated from the API spec. Every command takes `--dry-run` (print the request instead of sending it); commands that print data take `--fields a,b` (pick columns, dotted paths reach into lists) and `--full` (the whole answer as the API sent it). Enum values are typed by name, in any case.
+
+```bash
+bunny billing show                     # balance and this month's charges
+bunny billing summary                  # charges per pull zone
+bunny billing payment-requests
+bunny billing affiliate
+
+bunny statistics show --pull-zone 123 --date-from 2026-12-01
+bunny statistics optimizer [pull-zone-id]       # prompts for the pull zone when omitted
+bunny statistics origin-shield [pull-zone-id]
+bunny statistics safehop [pull-zone-id]
+
+bunny purge url https://example.b-cdn.net/style.css
+bunny purge url 'https://example.b-cdn.net/assets/*' --force
+
+bunny regions list
+bunny countries list --fields IsoCode,Name,TaxRate
+bunny api-keys list
+bunny audit-log list 2026-12-01 --limit 20
+bunny pricing show Transcribing 123 --units 60
 ```
 
 ### `bunny api`

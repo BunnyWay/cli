@@ -27,6 +27,8 @@
         "string-width": "^9.0.0",
       },
       "devDependencies": {
+        "@bunny.net/api-client-effect-core": "^1.4.202611231408",
+        "@bunny.net/api-client-effect-runtime": "^1.2.2",
         "@bunny.net/config": "workspace:*",
         "@bunny.net/database-client": "workspace:*",
         "@bunny.net/database-shell": "workspace:*",

@@ -1,0 +1,134 @@
+[
+  {
+    "id": "pullzones.list",
+    "response": {
+      "shape": "list",
+      "model": "PullZoneModel",
+      "enums": {
+        "Hostnames.CertificateKeyType": {
+          "values": [0, 1],
+          "names": ["Ecdsa", "Rsa"]
+        },
+        "Hostnames.CertificateProvisionType": {
+          "values": [0, 1, 2, 3, 4],
+          "names": ["Unknown", "Http01", "Dns01", "Custom", "Managed"]
+        },
+        "EdgeScriptExecutionPhase": {
+          "values": [0, 1, 2],
+          "names": ["Cache", "LoadBalancer", "PreCache"]
+        },
+        "IpFamilyPolicy": {
+          "values": [0, 1, 2, 3],
+          "names": ["IPv4Only", "DualStack", "DualStackPreferIPv6", "IPv6Only"]
+        },
+        "Type": {
+          "values": [0, 1],
+          "names": ["Premium", "Volume"]
+        },
+        "EdgeRules.ActionType": {
+          "values": [
+            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+            19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 37
+          ],
+          "names": [
+            "ForceSSL",
+            "Redirect",
+            "OriginUrl",
+            "OverrideCacheTime",
+            "BlockRequest",
+            "SetResponseHeader",
+            "SetRequestHeader",
+            "ForceDownload",
+            "DisableTokenAuthentication",
+            "EnableTokenAuthentication",
+            "OverrideCacheTimePublic",
+            "IgnoreQueryString",
+            "DisableOptimizer",
+            "ForceCompression",
+            "SetStatusCode",
+            "BypassPermaCache",
+            "OverrideBrowserCacheTime",
+            "OriginStorage",
+            "SetNetworkRateLimit",
+            "SetConnectionLimit",
+            "SetRequestsPerSecondLimit",
+            "RunEdgeScript",
+            "OriginMagicContainers",
+            "DisableWAF",
+            "RetryOrigin",
+            "OverrideBrowserCacheResponseHeader",
+            "RemoveBrowserCacheResponseHeader",
+            "DisableShieldChallenge",
+            "DisableShield",
+            "DisableShieldBotDetection",
+            "BypassAwsS3Authentication",
+            "DisableShieldAccessLists",
+            "DisableShieldRateLimiting",
+            "EnableRequestCoalescing",
+            "DisableRequestCoalescing",
+            "StripCookiesClientToOrigin"
+          ]
+        },
+        "EdgeRules.TriggerMatchingType": {
+          "values": [0, 1, 2],
+          "names": ["MatchAny", "MatchAll", "MatchNone"]
+        },
+        "LogForwardingProtocol": {
+          "values": [0, 1, 2, 3],
+          "names": ["UDP", "TCP", "TCPEncrypted", "DataDog"]
+        },
+        "OptimizerWatermarkPosition": {
+          "values": [0, 1, 2, 3, 4, 5],
+          "names": [
+            "BottomLeft",
+            "BottomRight",
+            "TopLeft",
+            "TopRight",
+            "Center",
+            "CenterStretch"
+          ]
+        },
+        "PermaCacheType": {
+          "values": [0, 1],
+          "names": ["Automatic", "Manual"]
+        },
+        "LogAnonymizationType": {
+          "values": [0, 1],
+          "names": ["OneDigit", "Drop"]
+        },
+        "LogFormat": {
+          "values": [0, 1],
+          "names": ["Plain", "JSON"]
+        },
+        "LogForwardingFormat": {
+          "values": [0, 1],
+          "names": ["Plain", "JSON"]
+        },
+        "ShieldDDosProtectionType": {
+          "values": [0, 1, 2],
+          "names": ["DetectOnly", "ActiveStandard", "ActiveAggressive"]
+        },
+        "OriginType": {
+          "values": [0, 1, 2, 3, 4, 5, 6],
+          "names": [
+            "OriginUrl",
+            "DnsAccelerate",
+            "StorageZone",
+            "LoadBalancer",
+            "EdgeScript",
+            "MagicContainers",
+            "PushZone"
+          ]
+        },
+        "PreloadingScreenTheme": {
+          "values": [0, 1],
+          "names": ["Light", "Dark"]
+        },
+        "StickySessionType": {
+          "values": [0, 1],
+          "names": ["Off", "On"]
+        }
+      }
+    }
+  }
+]

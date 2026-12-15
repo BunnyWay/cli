@@ -1,0 +1,365 @@
+{
+  "commands": [
+    {
+      "id": "statistics.optimizer",
+      "path": ["statistics", "optimizer"],
+      "operationId": "GetOptimizerStatisticsEndpoint_GetOptimizerStatistics",
+      "http": {
+        "method": "GET",
+        "path": "/pullzone/{pullZoneId}/optimizer/statistics"
+      },
+      "summary": "Show Bunny Optimizer statistics for a pull zone.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [
+        {
+          "name": "pullZoneId",
+          "flag": "pull-zone-id",
+          "type": "integer",
+          "required": true,
+          "description": "Id of Pull Zone",
+          "format": "int64",
+          "in": "path"
+        },
+        {
+          "name": "dateFrom",
+          "flag": "date-from",
+          "type": "string",
+          "required": false,
+          "description": "The start date of the statistics. If no value is passed, the last 30 days will be returned.",
+          "format": "date-time",
+          "in": "query"
+        },
+        {
+          "name": "dateTo",
+          "flag": "date-to",
+          "type": "string",
+          "required": false,
+          "description": "The end date of the statistics. If no value is passed, the last 30 days will be returned.",
+          "format": "date-time",
+          "in": "query"
+        },
+        {
+          "name": "hourly",
+          "flag": "hourly",
+          "type": "boolean",
+          "required": false,
+          "description": "If true, the statistics data will be returned in hourly groupping.",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "item",
+        "model": "OptimizerStatisticsModel",
+        "enums": {}
+      },
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Show Bunny Optimizer statistics for a pull zone.",
+        "pick": {
+          "pullZoneId": {
+            "from": "pullzones.list",
+            "label": "Pull zone"
+          }
+        }
+      }
+    },
+    {
+      "id": "statistics.origin-shield",
+      "path": ["statistics", "origin-shield"],
+      "operationId": "GetOriginShieldConcurrencyStatisticsEndpoint_GetOriginShieldConcurrencyStatistics",
+      "http": {
+        "method": "GET",
+        "path": "/pullzone/{pullZoneId}/originshield/queuestatistics"
+      },
+      "summary": "Show Origin Shield queue statistics for a pull zone.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [
+        {
+          "name": "pullZoneId",
+          "flag": "pull-zone-id",
+          "type": "integer",
+          "required": true,
+          "description": "Id of a Pull Zone",
+          "format": "int64",
+          "in": "path"
+        },
+        {
+          "name": "dateFrom",
+          "flag": "date-from",
+          "type": "string",
+          "required": false,
+          "description": "The start date of the statistics. If no value is passed, the last 30 days will be returned.",
+          "format": "date-time",
+          "in": "query"
+        },
+        {
+          "name": "dateTo",
+          "flag": "date-to",
+          "type": "string",
+          "required": false,
+          "description": "The end date of the statistics. If no value is passed, the last 30 days will be returned.",
+          "format": "date-time",
+          "in": "query"
+        },
+        {
+          "name": "hourly",
+          "flag": "hourly",
+          "type": "boolean",
+          "required": false,
+          "description": "If true, the statistics data will be returned in hourly groupping.",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "item",
+        "model": "OriginShieldConcurrencyStatisticsModel",
+        "enums": {}
+      },
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Show Origin Shield queue statistics for a pull zone.",
+        "pick": {
+          "pullZoneId": {
+            "from": "pullzones.list",
+            "label": "Pull zone"
+          }
+        }
+      }
+    },
+    {
+      "id": "statistics.safehop",
+      "path": ["statistics", "safehop"],
+      "operationId": "GetSafeHopStatisticsEndpoint_GetSafeHopStatistics",
+      "http": {
+        "method": "GET",
+        "path": "/pullzone/{pullZoneId}/safehop/statistics"
+      },
+      "summary": "Show SafeHop statistics for a pull zone.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [
+        {
+          "name": "pullZoneId",
+          "flag": "pull-zone-id",
+          "type": "integer",
+          "required": true,
+          "description": "Id of a Pull Zone",
+          "format": "int64",
+          "in": "path"
+        },
+        {
+          "name": "dateFrom",
+          "flag": "date-from",
+          "type": "string",
+          "required": false,
+          "description": "The start date of the statistics. If no value is passed, the last 30 days will be returned.",
+          "format": "date-time",
+          "in": "query"
+        },
+        {
+          "name": "dateTo",
+          "flag": "date-to",
+          "type": "string",
+          "required": false,
+          "description": "The end date of the statistics. If no value is passed, the last 30 days will be returned.",
+          "format": "date-time",
+          "in": "query"
+        },
+        {
+          "name": "hourly",
+          "flag": "hourly",
+          "type": "boolean",
+          "required": false,
+          "description": "If true, the statistics data will be returned in hourly groupping.",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "item",
+        "model": "SafeHopStatisticsModel",
+        "enums": {}
+      },
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Show SafeHop statistics for a pull zone.",
+        "pick": {
+          "pullZoneId": {
+            "from": "pullzones.list",
+            "label": "Pull zone"
+          }
+        }
+      }
+    },
+    {
+      "id": "statistics.show",
+      "path": ["statistics", "show"],
+      "operationId": "StatisticsPublic_GetStatistics",
+      "http": {
+        "method": "GET",
+        "path": "/statistics"
+      },
+      "summary": "Show traffic statistics for the account or one pull zone.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [
+        {
+          "name": "dateFrom",
+          "flag": "date-from",
+          "type": "string",
+          "required": false,
+          "description": "The start date of the statistics. If no value is passed, the last 30 days will be returned.",
+          "format": "date-time",
+          "in": "query"
+        },
+        {
+          "name": "dateTo",
+          "flag": "date-to",
+          "type": "string",
+          "required": false,
+          "description": "The end date of the statistics. If no value is passed, the last 30 days will be returned.",
+          "format": "date-time",
+          "in": "query"
+        },
+        {
+          "name": "pullZone",
+          "flag": "pull-zone",
+          "type": "integer",
+          "required": false,
+          "description": "If set, the statistics will be only returned for the given Pull Zone",
+          "format": "int64",
+          "in": "query"
+        },
+        {
+          "name": "serverZoneId",
+          "flag": "server-zone-id",
+          "type": "integer",
+          "required": false,
+          "description": "If set, the statistics will be only returned for the given region ID",
+          "format": "int64",
+          "in": "query"
+        },
+        {
+          "name": "loadErrors",
+          "flag": "load-errors",
+          "type": "boolean",
+          "required": false,
+          "description": "If set, the respose will contain the non-2xx response",
+          "in": "query"
+        },
+        {
+          "name": "hourly",
+          "flag": "hourly",
+          "type": "boolean",
+          "required": false,
+          "description": "If true, the statistics data will be returned in hourly groupping.",
+          "in": "query"
+        },
+        {
+          "name": "exactRange",
+          "flag": "exact-range",
+          "type": "boolean",
+          "required": false,
+          "description": "If true and hourly=true, the exact hour components of dateFrom and dateTo will be preserved instead of rounding to full-day boundaries.",
+          "in": "query"
+        },
+        {
+          "name": "loadOriginResponseTimes",
+          "flag": "load-origin-response-times",
+          "type": "boolean",
+          "required": false,
+          "description": "Load Origin Response Times",
+          "in": "query"
+        },
+        {
+          "name": "loadOriginTraffic",
+          "flag": "load-origin-traffic",
+          "type": "boolean",
+          "required": false,
+          "description": "Load Origin Traffic",
+          "in": "query"
+        },
+        {
+          "name": "loadRequestsServed",
+          "flag": "load-requests-served",
+          "type": "boolean",
+          "required": false,
+          "description": "Load Requests Served",
+          "in": "query"
+        },
+        {
+          "name": "loadBandwidthUsed",
+          "flag": "load-bandwidth-used",
+          "type": "boolean",
+          "required": false,
+          "description": "Load Bandwidth Used",
+          "in": "query"
+        },
+        {
+          "name": "loadOriginShieldBandwidth",
+          "flag": "load-origin-shield-bandwidth",
+          "type": "boolean",
+          "required": false,
+          "description": "Load Origin Shield Bandwidth",
+          "in": "query"
+        },
+        {
+          "name": "loadGeographicTrafficDistribution",
+          "flag": "load-geographic-traffic-distribution",
+          "type": "boolean",
+          "required": false,
+          "description": "Load Geographic Traffic Distribution",
+          "in": "query"
+        },
+        {
+          "name": "loadUserBalanceHistory",
+          "flag": "load-user-balance-history",
+          "type": "boolean",
+          "required": false,
+          "description": "Load User Balance History",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "item",
+        "model": "StatisticsModel",
+        "enums": {}
+      },
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Show traffic statistics for the account or one pull zone.",
+        "examples": [
+          [
+            "$0 statistics show --pull-zone 123 --date-from 2026-12-01",
+            "One pull zone since the 1st"
+          ]
+        ]
+      }
+    }
+  ]
+}

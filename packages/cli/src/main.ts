@@ -38,18 +38,27 @@ const version = Effect.gen(function* () {
 
 /** The leaf the root runs itself, when the command line names one and its globals are valid. */
 const nativeLeaf = (invocation: Invocation) => {
-  const [name, sub] = invocation.positionals;
+  const [name, ...words] = invocation.positionals;
   const family = families.find((entry) => familyName(entry) === name);
-  const load = sub === undefined ? undefined : family?.native?.[sub];
   if (
-    !load ||
     !name ||
-    !sub ||
+    !family?.native ||
     !OUTPUT_FORMATS.has(invocation.globals.output)
   ) {
     return undefined;
   }
-  return { name, sub, load };
+  // The longest path the family runs natively that the command line starts with: `zone check-availability` before `zone`.
+  const match = Object.keys(family.native)
+    .map((key) => key.split(" "))
+    .filter((path) => path.every((word, index) => words[index] === word))
+    .sort((a, b) => b.length - a.length)[0];
+  const load = match && family.native[match.join(" ")];
+  if (!match || !load) return undefined;
+  return {
+    name: [name, ...match.slice(0, -1)].join(" "),
+    sub: match.at(-1) ?? "",
+    load,
+  };
 };
 
 /** One run of the CLI: the root decides, then a native leaf or the yargs router does the work. */
@@ -72,6 +81,7 @@ const program = (argv: ReadonlyArray<string>) =>
       if (unknown.length > 0) {
         return yield* Effect.fail(
           new UnknownFlags({
+            command: `${native.name} ${native.sub}`,
             flags: unknown,
             known: [
               ...leaf.flags,

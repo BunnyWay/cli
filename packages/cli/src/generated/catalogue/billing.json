@@ -1,0 +1,142 @@
+{
+  "commands": [
+    {
+      "id": "billing.affiliate",
+      "path": ["billing", "affiliate"],
+      "operationId": "GetAffiliateDetailsEndpoint_AffiliateDetails",
+      "http": {
+        "method": "GET",
+        "path": "/billing/affiliate"
+      },
+      "summary": "Show affiliate balance and link.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [],
+      "response": {
+        "shape": "item",
+        "model": "BillingAffiliateDetailsModel",
+        "enums": {}
+      },
+      "view": ["AffiliateBalance", "AffiliateUrl", "MinimumPayoutAmount"],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Show affiliate balance and link."
+      }
+    },
+    {
+      "id": "billing.payment-requests",
+      "path": ["billing", "payment-requests"],
+      "operationId": "GetPaymentRequestsEndpoint_GetPaymentRequests",
+      "http": {
+        "method": "GET",
+        "path": "/billing/payment-requests"
+      },
+      "summary": "List pending payment requests.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [],
+      "response": {
+        "shape": "list",
+        "model": "PaymentRequestModel",
+        "enums": {}
+      },
+      "view": ["Id", "Description", "Amount", "DateDue", "Paid"],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "List pending payment requests."
+      }
+    },
+    {
+      "id": "billing.show",
+      "path": ["billing", "show"],
+      "operationId": "GetBillingDetailsEndpoint_GetBillingDetails",
+      "http": {
+        "method": "GET",
+        "path": "/billing"
+      },
+      "summary": "Show the account balance and this month's charges.",
+      "description": "Get the billing status details",
+      "readOnly": true,
+      "destructive": false,
+      "params": [],
+      "response": {
+        "shape": "item",
+        "model": "BillingModel",
+        "enums": {
+          "BillingRecords.Type": {
+            "values": [0, 1, 2, 3, 4, 5, 6, 7],
+            "names": [
+              "PayPal",
+              "Crypto",
+              "CreditCard",
+              "MonthlyUsage",
+              "Refund",
+              "CouponCode",
+              "BankTransfer",
+              "AffiliateCredits"
+            ]
+          }
+        }
+      },
+      "view": [
+        "Balance",
+        "ThisMonthCharges",
+        "AvailableBalance",
+        "MonthlyBandwidthUsed",
+        "BillingEnabled"
+      ],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Show the account balance and this month's charges."
+      }
+    },
+    {
+      "id": "billing.summary",
+      "path": ["billing", "summary"],
+      "operationId": "GetBillingSummaryEndpoint_GetSummaryEndpoint",
+      "http": {
+        "method": "GET",
+        "path": "/billing/summary"
+      },
+      "summary": "Show this month's charges per pull zone.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [],
+      "response": {
+        "shape": "list",
+        "model": "BillingSummaryItem",
+        "enums": {}
+      },
+      "view": ["PullZoneId", "MonthlyUsage", "MonthlyBandwidthUsed"],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Show this month's charges per pull zone.",
+        "examples": [["$0 billing summary", "Charges per pull zone this month"]]
+      }
+    }
+  ]
+}

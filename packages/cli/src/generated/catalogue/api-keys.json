@@ -1,0 +1,51 @@
+{
+  "commands": [
+    {
+      "id": "api-keys.list",
+      "path": ["api-keys", "list"],
+      "operationId": "ApiKeyPublic_GetApiKeysByAccountEndpoint",
+      "http": {
+        "method": "GET",
+        "path": "/apikey"
+      },
+      "summary": "List the account's API keys.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [
+        {
+          "name": "page",
+          "flag": "page",
+          "type": "integer",
+          "required": false,
+          "format": "int32",
+          "in": "query"
+        },
+        {
+          "name": "perPage",
+          "flag": "per-page",
+          "type": "integer",
+          "required": false,
+          "format": "int32",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "page",
+        "model": "ApiKeyModel",
+        "enums": {}
+      },
+      "view": ["Id", "Roles"],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "List the account's API keys.",
+        "aliases": ["ls"]
+      }
+    }
+  ]
+}

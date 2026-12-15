@@ -1,0 +1,51 @@
+{
+  "commands": [
+    {
+      "id": "dns.zone.check-availability",
+      "path": ["dns", "zone", "check-availability"],
+      "operationId": "DnsZonePublic_CheckAvailability",
+      "http": {
+        "method": "POST",
+        "path": "/dnszone/checkavailability"
+      },
+      "summary": "Check whether a domain can be added as a DNS zone.",
+      "readOnly": false,
+      "destructive": false,
+      "params": [],
+      "body": {
+        "required": true,
+        "fields": [
+          {
+            "name": "Name",
+            "flag": "name",
+            "type": "string",
+            "required": false,
+            "description": "The name of the zone that we are checking"
+          }
+        ]
+      },
+      "response": {
+        "shape": "none"
+      },
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Check whether a domain can be added as a DNS zone.",
+        "positional": ["Name"],
+        "ask": ["Name"],
+        "spinner": "Checking",
+        "examples": [
+          [
+            "$0 dns zone check-availability example.com",
+            "Can example.com be added?"
+          ]
+        ]
+      }
+    }
+  ]
+}

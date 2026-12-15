@@ -1,0 +1,70 @@
+{
+  "commands": [
+    {
+      "id": "purge.url",
+      "path": ["purge", "url"],
+      "operationId": "PurgePublic_IndexPost",
+      "http": {
+        "method": "POST",
+        "path": "/purge"
+      },
+      "summary": "Purge a URL from the CDN cache.",
+      "readOnly": false,
+      "destructive": false,
+      "params": [
+        {
+          "name": "url",
+          "flag": "url",
+          "type": "string",
+          "required": true,
+          "description": "The URL that will be purged from cache.",
+          "in": "query"
+        },
+        {
+          "name": "async",
+          "flag": "async",
+          "type": "boolean",
+          "required": false,
+          "description": "Whether the call should wait for the purge logic to complete",
+          "in": "query"
+        },
+        {
+          "name": "exactPath",
+          "flag": "exact-path",
+          "type": "boolean",
+          "required": false,
+          "description": "When true and the URL ends with '/', purges only the exact path without adding a wildcard suffix. Only applies when the pull zone has IgnoreQueryStrings disabled.",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "none"
+      },
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Purge a URL from the CDN cache.",
+        "positional": ["url"],
+        "ask": ["url"],
+        "confirm": "Purge {url} from the cache?",
+        "spinner": "Purging",
+        "success": "Purged {url}.",
+        "examples": [
+          [
+            "$0 purge url https://example.b-cdn.net/style.css",
+            "Purge one file"
+          ],
+          [
+            "$0 purge url 'https://example.b-cdn.net/assets/*' --force",
+            "Purge a path, without asking"
+          ]
+        ]
+      }
+    }
+  ]
+}

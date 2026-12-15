@@ -322,6 +322,15 @@ A port has a `<port>.contract.ts` beside it, stating its behaviour once, and eve
 - **Help is ours.** `core/cli-spec/help.ts` renders a native leaf's `--help` in the layout yargs prints, so help does not change when a leaf moves. `@effect/cli`'s built-in flags and its own wording never reach the user: the root answers `--help`, refuses unknown flags itself, and runs the parser on a silent console.
 - **Root failures are tagged errors with a table**, as in a family: `UnknownFlags` and `CommandLineRejected` in `root/failures.ts`, worded by `rootErrors`, printed by `reportError` with a `{ error, hint }` document under `--output json`.
 
+## Generated commands
+
+A command that is one API call with no logic of its own is generated, not written. `packages/cli/scripts/generate-catalogue.ts` (`bun run catalogue:generate`) reads `packages/openapi-client/specs/core.json` and `packages/cli/catalogue/overlay.ts`, and writes `packages/cli/src/generated/catalogue/`: one JSON slice per family, an `index.ts` the root reads at startup, and `operations.ts`, which calls each command's method on the Effect 3 Core client, so a method the client renames fails `tsc`. Never edit the generated files; `src/catalogue/catalogue.test.ts` fails when they are stale.
+
+- **The overlay is the only hand-written part.** It names operations (`groups` for a tag generated whole, `commands` for one operation, mounted into the family that owns its first word), hides some (`hidden`), sets default fields per model (`views`, also the table columns) and keeps secrets out of them (`secretFields`). `dx` is the human side of each command: `describe`, `positional`, `aliases`, `ask` (prompted when missing and a person can answer), `pick` (a missing ID chosen from a list command's rows), `confirm`, `spinner`, `success`, `examples`. The generator fails on any name that does not fit the spec, and on an API field that would take a flag the CLI owns.
+- **One runner for all of them.** `src/catalogue/command.ts` turns an entry into a staged command on the Effect bridge, so prompts, confirmations, `--force`, error wording and exit codes are the same as a hand-written family's. Text output is a table or key-value block from the view; `--output json` is the same fields; `--fields`, `--full` and `--dry-run` are on every command that can use them. Destructive commands always confirm.
+- **Where a generated command goes.** A tag in `groups` becomes a family of its own, listed after the hand-written ones. An operation in an existing family is mounted as a native leaf of that family (`withCatalogue` in `src/catalogue/families.ts`); a hand-written leaf of the same path wins. A family that outgrows the runner (several calls, local files, a wizard) is written by hand on Effect and its operations leave the overlay.
+- **Startup stays lazy.** The root imports only the index; a family's slice, the runner and `@effect/cli` load when one of its commands runs.
+
 ## Global flags
 
 Read by the root (`root/globals.ts`) and declared on the yargs router with `global: true`; `root/global-flags.ts` is their help.

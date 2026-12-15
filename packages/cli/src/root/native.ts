@@ -15,7 +15,7 @@ import type { LeafFlags } from "./leaf-flags.ts";
 
 /** A subcommand the Effect root parses with `@effect/cli` and runs in its own runtime, instead of yargs. */
 export interface NativeLeaf extends LeafFlags {
-  /** Its help, as `bunny <family> <leaf> --help` prints it. */
+  /** Its help, as `bunny <family> <leaf> --help` prints it; `family` is every word before the leaf (`dns zone`). */
   readonly help: (family: string) => CommandHelp;
   /** Parse the leaf's flags from `rest` and run it; the globals are read by the root and never parsed twice. */
   readonly run: (
@@ -172,12 +172,17 @@ export const nativeLeaf = <
         ),
       );
       const cli = Command.run(
-        Command.make(family).pipe(Command.withSubcommands([command])),
+        Command.make(family.split(" ")[0] ?? family).pipe(
+          Command.withSubcommands([command]),
+        ),
         { name: "bunny", version: VERSION },
       );
-      // `@effect/cli` names the root command itself and has no aliases: drop the family's word, call the leaf by its name.
-      const at = rest.indexOf(family);
-      const args = rest.filter((_, index) => index !== at);
+      // `@effect/cli` names the root command itself and has no aliases: drop the words before the leaf, call it by its name.
+      const args = [...rest];
+      for (const word of family.split(" ")) {
+        const at = args.indexOf(word);
+        if (at !== -1) args.splice(at, 1);
+      }
       const leafAt = args.indexOf(called);
       if (leafAt !== -1) args[leafAt] = name;
       return cli(["bun", "bunny", ...args]).pipe(
@@ -188,6 +193,7 @@ export const nativeLeaf = <
           (rejected) =>
             Effect.fail(
               new CommandLineRejected({
+                command: `${family} ${called}`,
                 message: stripVTControlCharacters(
                   HelpDoc.toAnsiText(
                     (rejected as { error: HelpDoc.HelpDoc }).error,

@@ -1,0 +1,128 @@
+{
+  "commands": [
+    {
+      "id": "pricing.show",
+      "path": ["pricing", "show"],
+      "operationId": "GetPriceEstimationEndpoint_GetPriceEstimation",
+      "http": {
+        "method": "GET",
+        "path": "/v1/pricing/{source}/{resourceId}"
+      },
+      "summary": "Show the price of a resource, and an estimate for a usage.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [
+        {
+          "name": "source",
+          "flag": "source",
+          "type": "integer",
+          "required": true,
+          "description": "The billing source to estimate pricing for",
+          "enum": [
+            1101, 1102, 1103, 1104, 1105, 1106, 1201, 1202, 1203, 1204, 1205,
+            1206, 1300, 1400, 1501, 1502, 1503, 1504, 1505, 1506, 1510, 1630,
+            1701, 1702, 1703, 1704, 1705, 1706, 1710, 1801, 1802, 1803, 1804,
+            1805, 1806, 1810, 2100, 2200, 2300, 2400, 4100, 4200, 4300, 4400,
+            4501, 4502, 4503, 5200, 5300
+          ],
+          "enumNames": [
+            "CDN_Standard_Tier_EU_Traffic",
+            "CDN_Standard_Tier_NA_Traffic",
+            "CDN_Standard_Tier_APAC_Traffic",
+            "CDN_Standard_Tier_AF_Traffic",
+            "CDN_Standard_Tier_SA_Traffic",
+            "CDN_Standard_Tier_Uncategorized",
+            "CDN_Standard_Tier_Stream_EU_Traffic",
+            "CDN_Standard_Tier_Stream_NA_Traffic",
+            "CDN_Standard_Tier_Stream_APAC_Traffic",
+            "CDN_Standard_Tier_Stream_AF_Traffic",
+            "CDN_Standard_Tier_Stream_SA_Traffic",
+            "CDN_Standard_Tier_Stream_Uncategorized",
+            "CDN_Volume_Tier",
+            "CDN_Volume_Tier_Stream",
+            "CDN_Standard_Tier_Storage_EU_Traffic",
+            "CDN_Standard_Tier_Storage_NA_Traffic",
+            "CDN_Standard_Tier_Storage_APAC_Traffic",
+            "CDN_Standard_Tier_Storage_AF_Traffic",
+            "CDN_Standard_Tier_Storage_SA_Traffic",
+            "CDN_Standard_Tier_Storage_Uncategorized",
+            "CDN_Volume_Tier_Storage",
+            "CDN_WebSockets_ConsumptionBased",
+            "CDN_Standard_Tier_MagicContainers_EU_Traffic",
+            "CDN_Standard_Tier_MagicContainers_NA_Traffic",
+            "CDN_Standard_Tier_MagicContainers_APAC_Traffic",
+            "CDN_Standard_Tier_MagicContainers_AF_Traffic",
+            "CDN_Standard_Tier_MagicContainers_SA_Traffic",
+            "CDN_Standard_Tier_MagicContainers_Uncategorized",
+            "CDN_Volume_Tier_MagicContainers",
+            "CDN_Standard_Tier_Scripting_EU_Traffic",
+            "CDN_Standard_Tier_Scripting_NA_Traffic",
+            "CDN_Standard_Tier_Scripting_APAC_Traffic",
+            "CDN_Standard_Tier_Scripting_AF_Traffic",
+            "CDN_Standard_Tier_Scripting_SA_Traffic",
+            "CDN_Standard_Tier_Scripting_Uncategorized",
+            "CDN_Volume_Tier_Scripting",
+            "Storage_Standard_Tier",
+            "Storage_SSD_Tier",
+            "Storage_Standard_Tier_Stream",
+            "Storage_SSD_Tier_Stream",
+            "Transcribing",
+            "PremiumEncoding",
+            "DRM_Base",
+            "DRM_LicenseIssued",
+            "LiveEncoding_SD",
+            "LiveEncoding_HD",
+            "LiveEncoding_4K",
+            "Scripting_CDN_Requests",
+            "Scripting_CDN_CPU"
+          ],
+          "in": "path"
+        },
+        {
+          "name": "resourceId",
+          "flag": "resource-id",
+          "type": "integer",
+          "required": true,
+          "description": "The ID of the resource (pull zone, storage zone, video library, or edge script)",
+          "format": "int64",
+          "in": "path"
+        },
+        {
+          "name": "units",
+          "flag": "units",
+          "type": "integer",
+          "required": false,
+          "description": "Optional number of units to calculate estimated total cost",
+          "format": "int64",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "item",
+        "model": "PriceEstimationModel",
+        "enums": {
+          "PricingType": {
+            "values": [0, 1, 2],
+            "names": ["ListPrice", "UserOverride", "ResourceOverride"]
+          }
+        }
+      },
+      "view": [
+        "PricingType",
+        "PricePerUnit",
+        "UnitDescription",
+        "EstimatedCost"
+      ],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Show the price of a resource, and an estimate for a usage."
+      }
+    }
+  ]
+}

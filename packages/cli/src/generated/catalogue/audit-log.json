@@ -1,0 +1,99 @@
+{
+  "commands": [
+    {
+      "id": "audit-log.list",
+      "path": ["audit-log", "list"],
+      "operationId": "GetUserAuditLogEndpoint_GetUserAuditLog",
+      "http": {
+        "method": "GET",
+        "path": "/user/audit/{date}"
+      },
+      "summary": "List audit log entries for one day.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [
+        {
+          "name": "date",
+          "flag": "date",
+          "type": "string",
+          "required": true,
+          "format": "date-time",
+          "in": "path"
+        },
+        {
+          "name": "Product",
+          "flag": "product",
+          "type": "array",
+          "required": false,
+          "in": "query"
+        },
+        {
+          "name": "ResourceType",
+          "flag": "resource-type",
+          "type": "array",
+          "required": false,
+          "in": "query"
+        },
+        {
+          "name": "ResourceId",
+          "flag": "resource-id",
+          "type": "array",
+          "required": false,
+          "in": "query"
+        },
+        {
+          "name": "ActorId",
+          "flag": "actor-id",
+          "type": "array",
+          "required": false,
+          "in": "query"
+        },
+        {
+          "name": "Order",
+          "flag": "order",
+          "type": "string",
+          "required": false,
+          "enum": ["Ascending", "Descending"],
+          "enumNames": ["Ascending", "Descending"],
+          "in": "query"
+        },
+        {
+          "name": "ContinuationToken",
+          "flag": "continuation-token",
+          "type": "string",
+          "required": false,
+          "in": "query"
+        },
+        {
+          "name": "Limit",
+          "flag": "limit",
+          "type": "integer",
+          "required": false,
+          "format": "int32",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "item",
+        "model": "GetUserAuditLogResponse",
+        "enums": {}
+      },
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "List audit log entries for one day.",
+        "examples": [
+          [
+            "$0 audit-log list 2026-12-01 --limit 20",
+            "The first 20 entries of a day"
+          ]
+        ]
+      }
+    }
+  ]
+}

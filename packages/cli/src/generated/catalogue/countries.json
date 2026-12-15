@@ -1,0 +1,34 @@
+{
+  "commands": [
+    {
+      "id": "countries.list",
+      "path": ["countries", "list"],
+      "operationId": "CountriesPublic_GetCountryList",
+      "http": {
+        "method": "GET",
+        "path": "/country"
+      },
+      "summary": "List countries with their tax rates.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [],
+      "response": {
+        "shape": "list",
+        "model": "CountryModel",
+        "enums": {}
+      },
+      "view": ["IsoCode", "Name", "IsEU", "TaxRate"],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "List countries with their tax rates.",
+        "aliases": ["ls"]
+      }
+    }
+  ]
+}

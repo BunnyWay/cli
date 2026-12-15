@@ -4,6 +4,7 @@ import { CommandLineRejected, rootErrors, UnknownFlags } from "./failures.ts";
 import { readInvocation } from "./globals.ts";
 
 const unknown = new UnknownFlags({
+  command: "scripts list",
   flags: ["outptu"],
   known: ["output", "profile"],
 });
@@ -33,6 +34,7 @@ test("a rejected command line keeps the parser's sentence and points at the leaf
   const rejected = presentedBy(
     rootErrors(readInvocation(["scripts", "stats", "abc"])),
     new CommandLineRejected({
+      command: "scripts stats",
       message: "Invalid value for id: expected a number.",
     }),
   );
