@@ -61,6 +61,8 @@ export interface CommandMeta {
   /** Below `bunny`: `["dns", "zone", "check-availability"]`. */
   readonly path: ReadonlyArray<string>;
   readonly operationId: string;
+  /** The API it calls: `core`, `compute`, `magic-containers`, `database`. */
+  readonly api: "core" | "compute" | "magic-containers" | "database";
   readonly http: { readonly method: string; readonly path: string };
   readonly summary: string;
   readonly description?: string;

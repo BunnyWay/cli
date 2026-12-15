@@ -14,6 +14,8 @@ export interface HelpGroup {
 export interface HelpDoc {
   readonly usage: string;
   readonly describe?: string;
+  /** A group's subcommands, `[command after the usage, describe]`. */
+  readonly commands?: ReadonlyArray<readonly [string, string]>;
   readonly groups: ReadonlyArray<HelpGroup>;
   readonly examples?: ReadonlyArray<readonly [string, string]>;
   readonly epilogue?: string;
@@ -67,6 +69,26 @@ export const renderHelp = (doc: HelpDoc, width = helpWidth()): string => {
   ui.div({ text: doc.usage });
   if (doc.describe) ui.div({ text: doc.describe, padding: [1, 0, 0, 0] });
   ui.div();
+
+  if (doc.commands && doc.commands.length > 0) {
+    const prefix = doc.usage.replace(/ <command>.*$/, "");
+    const commands = doc.commands.map(
+      ([command, describe]) => [`${prefix} ${command}`, describe] as const,
+    );
+    const commandWidth =
+      columnWidth(
+        commands.map(([text]) => ({ text, indent: 0 })),
+        width,
+      ) + 4;
+    ui.div("Commands:");
+    for (const [command, describe] of commands) {
+      ui.div(
+        { text: command, padding: [0, 2, 0, 2], width: commandWidth },
+        { text: describe },
+      );
+    }
+    ui.div();
+  }
 
   const groups = doc.groups.filter((group) => group.rows.length > 0);
   // Once any flag has a short form, every long-only flag is indented to line up with `-x, --name`.

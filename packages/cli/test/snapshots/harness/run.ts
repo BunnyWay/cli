@@ -10,6 +10,11 @@ import { createFakeApi, type FakeApi } from "@bunny.net/scripting/testing";
 import chalk from "chalk";
 // The real library, captured before it is wrapped below. Imported directly, against the house rule for `src/`, because the harness stands in for it.
 import promptsImport from "prompts";
+import {
+  type Answer,
+  type Question as AskQuestion,
+  answerWith,
+} from "@/core/terminal/ask.ts";
 import { installGuard } from "./guard.ts";
 import {
   assertTemplatesMapped,
@@ -372,6 +377,15 @@ Object.defineProperty(snapshotPrompts, "_injected", {
 });
 mock.module("prompts", () => ({ default: snapshotPrompts }));
 
+/** The same scenario answers, for questions asked through `core/terminal/ask.ts`. */
+const answerFromScenario = async (question: AskQuestion): Promise<Answer> => {
+  const answers = await snapshotPrompts({
+    ...question,
+    name: "value",
+  } as unknown as Question);
+  return "value" in answers ? { answered: answers.value } : "cancelled";
+};
+
 /**
  * `Bun.spawn` for the length of a run: the command is resolved against the
  * sandbox's PATH and must be one of its stubs, or it does not start. The
@@ -472,6 +486,7 @@ export async function runInProcess(scenario: Scenario): Promise<ScenarioRun> {
     process.stdout.isTTY = scenario.terminal === true;
     process.exitCode = 0;
     session = prompts;
+    answerWith(answerFromScenario);
 
     // Fail closed: the CLI must look for its profile inside the sandbox only.
     const { getConfigCandidates } = await import("@/config/paths.ts");
@@ -565,6 +580,7 @@ export async function runInProcess(scenario: Scenario): Promise<ScenarioRun> {
     });
   } finally {
     session = undefined;
+    answerWith(undefined);
     // After a timeout the command may still be running: the guard stays on.
     if (!timedOut) removeGuard();
     process.stdout.write = saved.stdoutWrite;

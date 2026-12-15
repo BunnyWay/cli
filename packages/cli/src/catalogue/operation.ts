@@ -1,32 +1,36 @@
 import {
-  BunnyCore,
-  type BunnyCoreService,
-} from "@bunny.net/api-client-effect-core";
-import {
   type ApiFailure,
-  apiClient,
   type ClientFailure,
   type CredentialFailure,
   withApiFailures,
 } from "@bunny.net/effect-kit/api";
-import type { HttpClient } from "@effect/platform";
-import { Context, Data, Effect, Layer } from "effect";
-import {
-  type ApiCredential,
-  accountAccess,
-  BUNNY_API_URL,
-} from "@/core/effect/credential.ts";
+import { Data, Effect } from "effect";
+import { BUNNY_API_URL } from "@/core/effect/credential.ts";
+import { operations } from "@/generated/catalogue/operations.ts";
+import { type ApiName, Clients } from "./clients.ts";
+
+/** Where each API answers, for `--dry-run`. */
+const API_URLS: Readonly<Record<ApiName, string>> = {
+  core: BUNNY_API_URL,
+  compute: BUNNY_API_URL,
+  "magic-containers": `${BUNNY_API_URL}/mc`,
+  database: `${BUNNY_API_URL}/database`,
+};
+
 import { toValue } from "./enums.ts";
 import type { CommandMeta, FieldMeta } from "./types.ts";
 
-/** One generated client call; its input is assembled from the catalogue and checked by the client. */
-export type Operation = (
-  client: BunnyCoreService,
-  input: unknown,
-) => Effect.Effect<
-  { readonly status: number; readonly value: unknown },
-  ClientFailure
->;
+/** One generated client call, on the API it belongs to; its input is assembled from the catalogue and checked by the client. */
+export interface Operation {
+  readonly api: ApiName;
+  readonly run: (
+    client: any,
+    input: unknown,
+  ) => Effect.Effect<
+    { readonly status: number; readonly value: unknown },
+    ClientFailure
+  >;
+}
 
 export type Operations = Readonly<Record<string, Operation>>;
 
@@ -43,21 +47,6 @@ export class CatalogueInputError extends Data.TaggedError(
   readonly message: string;
   readonly hint?: string;
 }> {}
-
-/** The Core API client for this run, built when a command first calls it. */
-export class CoreClient extends Context.Tag("@bunny.net/cli/CoreClient")<
-  CoreClient,
-  Effect.Effect<BunnyCoreService, CredentialFailure>
->() {}
-
-export const coreClientLayer: Layer.Layer<
-  CoreClient,
-  never,
-  ApiCredential | HttpClient.HttpClient
-> = Layer.effect(
-  CoreClient,
-  apiClient(BunnyCore, accountAccess(BUNNY_API_URL)),
-);
 
 const coerce = (field: FieldMeta, value: unknown): unknown => {
   const named =
@@ -132,10 +121,7 @@ export const describeRequest = (
 ) => {
   const path = (input.path ?? {}) as Record<string, unknown>;
   const url = new URL(
-    meta.http.path.replace(/\{(\w+)\}/g, (_, name: string) =>
-      encodeURIComponent(String(path[name])),
-    ),
-    BUNNY_API_URL,
+    `${API_URLS[meta.api]}${meta.http.path.replace(/\{(\w+)\}/g, (_, name: string) => encodeURIComponent(String(path[name])))}`,
   );
   for (const [key, value] of Object.entries(
     (input.query ?? {}) as Record<string, unknown>,
@@ -153,24 +139,25 @@ export const describeRequest = (
 };
 
 /** Run one generated operation, its failures as the kit's. */
+/** Call one catalogue operation by id with its input as the client takes it: `{ path, query, body }`. Hand-written commands call the API this way too. */
 export const call = (
-  operations: Operations,
   id: string,
-  input: Record<string, unknown>,
+  input: Record<string, unknown> = {},
 ): Effect.Effect<
   unknown,
   ApiFailure | CredentialFailure | CatalogueInputError,
-  CoreClient
+  Clients
 > =>
   Effect.gen(function* () {
     const operation = operations[id];
     if (!operation) {
       return yield* new CatalogueInputError({
-        message: `No operation for "${id}".`,
-        hint: "Regenerate the catalogue.",
+        message: `No operation for "${id}". Name it in the overlay and regenerate.`,
       });
     }
-    const client = yield* yield* CoreClient;
-    const answer = yield* withApiFailures(operation(client, input));
+    const client = yield* Effect.flatMap(Clients, (clients) =>
+      clients.get(operation.api),
+    );
+    const answer = yield* withApiFailures(operation.run(client, input));
     return answer.value;
   });

@@ -1,0 +1,2236 @@
+{
+  "components": {
+    "schemas": {
+      "ActiveStatsV3Response": {
+        "description": "The account's databases: how many, how many are live, their total size.",
+        "properties": {
+          "ActiveDb": {
+            "description": "Running databases; idle (stopped) and suspended ones are not counted.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "TotalDb": {
+            "description": "Total number of DB",
+            "format": "int64",
+            "type": "integer"
+          },
+          "TotalDbSize": {
+            "description": "Total used storage for DBs",
+            "type": "string"
+          }
+        },
+        "required": ["ActiveDb", "TotalDb", "TotalDbSize"],
+        "type": "object"
+      },
+      "AuthorizationV3": {
+        "enum": ["full-access", "read-only"],
+        "type": "string"
+      },
+      "CDNServerTokenV3": {
+        "pattern": "(.*)-(.*)-(.*)",
+        "type": "string"
+      },
+      "ChartUnit": {
+        "enum": ["NoUnit", "milliseconds", "megabyte"],
+        "type": "string"
+      },
+      "ChartV3": {
+        "description": "A chart of hourly datapoints.",
+        "properties": {
+          "Data": {
+            "description": "`[timestamp, value]` pairs, one per hour.",
+            "items": {
+              "$ref": "#/components/schemas/Datapoint"
+            },
+            "type": "array"
+          },
+          "Unit": {
+            "$ref": "#/components/schemas/ChartUnit",
+            "description": "The unit of every datapoint's value."
+          }
+        },
+        "required": ["Unit", "Data"],
+        "type": "object"
+      },
+      "CountryV3": {
+        "description": "A country, by its ISO 3166-1 alpha-2 code.",
+        "properties": {
+          "Alpha2": {
+            "description": "The two-letter code (`DE`, `US`, …).",
+            "type": "string"
+          }
+        },
+        "required": ["Alpha2"],
+        "type": "object"
+      },
+      "CreateDatabaseV3Payload": {
+        "additionalProperties": false,
+        "description": "Request body for `POST /v3/databases`.",
+        "properties": {
+          "Name": {
+            "description": "A database name. Must be at most 16 characters.",
+            "type": "string"
+          },
+          "PrimaryRegions": {
+            "description": "The primary regions expected for the database. At least one.",
+            "items": {
+              "$ref": "#/components/schemas/PossibleRegion"
+            },
+            "type": "array"
+          },
+          "ReplicasRegions": {
+            "description": "The replica regions expected for the database.",
+            "items": {
+              "$ref": "#/components/schemas/PossibleRegion"
+            },
+            "type": "array"
+          },
+          "StorageRegion": {
+            "description": "The storage region of the data at rest; see `GET /v3/config`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "Name",
+          "StorageRegion",
+          "PrimaryRegions",
+          "ReplicasRegions"
+        ],
+        "type": "object"
+      },
+      "CreateDatabaseV3Response": {
+        "description": "The created database's id.",
+        "properties": {
+          "DbId": {
+            "$ref": "#/components/schemas/DatabaseId",
+            "description": "The created database id."
+          }
+        },
+        "required": ["DbId"],
+        "type": "object"
+      },
+      "DatabaseId": {
+        "description": "A database id: `db_` and a ULID.",
+        "type": "string"
+      },
+      "DatabaseV3": {
+        "description": "A database.",
+        "properties": {
+          "BlockReads": {
+            "description": "The status for reads from your database",
+            "type": "boolean"
+          },
+          "BlockWrites": {
+            "description": "The status for writes from your database",
+            "type": "boolean"
+          },
+          "CurrentSizeBytes": {
+            "description": "The current size Database in bytes",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "Id": {
+            "$ref": "#/components/schemas/DatabaseId",
+            "description": "The database unique ID."
+          },
+          "Name": {
+            "description": "Name of the database.",
+            "type": "string"
+          },
+          "PrimaryRegions": {
+            "description": "The regions a primary may be commissioned in.",
+            "items": {
+              "$ref": "#/components/schemas/PossibleRegion"
+            },
+            "type": "array"
+          },
+          "ReplicasRegions": {
+            "description": "The regions replicas may be commissioned in.",
+            "items": {
+              "$ref": "#/components/schemas/PossibleRegion"
+            },
+            "type": "array"
+          },
+          "SizeMaxBytes": {
+            "description": "The current size limit of the Database in bytes",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "StorageRegion": {
+            "description": "The current Storage Region used to store your databases.",
+            "type": "string"
+          },
+          "Url": {
+            "description": "Url of the database",
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "Name",
+          "Id",
+          "Url",
+          "BlockReads",
+          "BlockWrites",
+          "SizeMaxBytes",
+          "CurrentSizeBytes",
+          "StorageRegion",
+          "PrimaryRegions",
+          "ReplicasRegions"
+        ],
+        "type": "object"
+      },
+      "Datapoint": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "format": "date-time",
+            "type": "string"
+          },
+          {
+            "format": "double",
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "DeletedDatabaseV3Response": {
+        "description": "The id of the database deleted.",
+        "properties": {
+          "DbId": {
+            "$ref": "#/components/schemas/DatabaseId",
+            "description": "The id of the database deleted."
+          }
+        },
+        "required": ["DbId"],
+        "type": "object"
+      },
+      "GenerateTokenDatabaseV3Payload": {
+        "additionalProperties": false,
+        "properties": {
+          "Authorization": {
+            "$ref": "#/components/schemas/AuthorizationV3"
+          },
+          "ExpiresAt": {
+            "description": "When the token expires (RFC 3339); absent, it lasts until revoked.",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": ["Authorization"],
+        "type": "object"
+      },
+      "GenerateTokenDatabaseV3Response": {
+        "description": "The new token, and when it expires.",
+        "properties": {
+          "ExpiresAt": {
+            "description": "When the token expires (RFC 3339); null for a token that does not.",
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "Token": {
+            "description": "The generated JWT for the database.",
+            "type": "string"
+          }
+        },
+        "required": ["Token"],
+        "type": "object"
+      },
+      "LatencyChartV3": {
+        "description": "The latency charts, one per percentile.",
+        "properties": {
+          "Data": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LatencySeriesV3"
+            },
+            "description": "By percentile (`average`, `p50`, …, `p999`); the keys are not renamed.",
+            "type": "object"
+          },
+          "Unit": {
+            "$ref": "#/components/schemas/ChartUnit",
+            "description": "The unit of every datapoint's value."
+          }
+        },
+        "required": ["Unit", "Data"],
+        "type": "object"
+      },
+      "LatencySeriesV3": {
+        "description": "One percentile's datapoints.",
+        "properties": {
+          "Data": {
+            "description": "`[timestamp, value]` pairs, one per hour.",
+            "items": {
+              "$ref": "#/components/schemas/Datapoint"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["Data"],
+        "type": "object"
+      },
+      "LimitsV3Response": {
+        "description": "The account's database count against its limit.",
+        "properties": {
+          "CurrentDatabases": {
+            "description": "Current number of databases.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "MaxDatabases": {
+            "description": "Maximum number of databases.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": ["CurrentDatabases", "MaxDatabases"],
+        "type": "object"
+      },
+      "ListConfigV3Response": {
+        "description": "The regions available to the account.",
+        "properties": {
+          "PrimaryRegions": {
+            "description": "The regions a primary can be placed in.",
+            "items": {
+              "$ref": "#/components/schemas/RegionV3"
+            },
+            "type": "array"
+          },
+          "ReplicaRegions": {
+            "description": "The regions a replica can be placed in.",
+            "items": {
+              "$ref": "#/components/schemas/RegionV3"
+            },
+            "type": "array"
+          },
+          "StorageRegionAvailable": {
+            "description": "The storage regions available.",
+            "items": {
+              "$ref": "#/components/schemas/StorageRegionV3"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "StorageRegionAvailable",
+          "PrimaryRegions",
+          "ReplicaRegions"
+        ],
+        "type": "object"
+      },
+      "ListDatabaseV3Response": {
+        "description": "One page of databases, with its pagination metadata at the root.",
+        "properties": {
+          "CurrentPage": {
+            "description": "The page requested (1-based).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "HasMoreItems": {
+            "description": "Whether a later page exists.",
+            "type": "boolean"
+          },
+          "Items": {
+            "description": "The databases of this page.",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseV3"
+            },
+            "type": "array"
+          },
+          "TotalItems": {
+            "description": "Databases matching, over every page.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": ["Items", "CurrentPage", "TotalItems", "HasMoreItems"],
+        "type": "object"
+      },
+      "LiveMetricsDatabasesV3Payload": {
+        "additionalProperties": false,
+        "description": "The databases to ask about.",
+        "properties": {
+          "DbIds": {
+            "description": "One to 250 database ids.",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseId"
+            },
+            "type": "array"
+          }
+        },
+        "required": ["DbIds"],
+        "type": "object"
+      },
+      "LiveMetricsDatabasesV3Response": {
+        "description": "The live status of each database asked for.",
+        "properties": {
+          "LiveMetrics": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LiveStatusV3"
+            },
+            "description": "By id; ids not owned, not named by the key, or unreadable are absent.",
+            "type": "object"
+          }
+        },
+        "required": ["LiveMetrics"],
+        "type": "object"
+      },
+      "LiveStatusV3": {
+        "description": "Where a database is loaded right now.",
+        "oneOf": [
+          {
+            "description": "Loaded on a primary, and on its replicas.",
+            "properties": {
+              "Metadata": {
+                "properties": {
+                  "Main": {
+                    "$ref": "#/components/schemas/PossibleRegion",
+                    "description": "The primary's region."
+                  },
+                  "Replicas": {
+                    "description": "The replicas' regions the API knows.",
+                    "items": {
+                      "$ref": "#/components/schemas/PossibleRegion"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": ["Main", "Replicas"],
+                "type": "object"
+              },
+              "State": {
+                "const": "Live",
+                "type": "string"
+              }
+            },
+            "required": ["State", "Metadata"],
+            "type": "object"
+          },
+          {
+            "description": "Loaded on replicas only: no primary answers.",
+            "properties": {
+              "State": {
+                "const": "ReplicaOnly",
+                "type": "string"
+              }
+            },
+            "required": ["State"],
+            "type": "object"
+          },
+          {
+            "description": "Loaded nowhere, or the group's liveness could not be checked.",
+            "properties": {
+              "State": {
+                "const": "Offline",
+                "type": "string"
+              }
+            },
+            "required": ["State"],
+            "type": "object"
+          }
+        ]
+      },
+      "OptimalConfigV3Response": {
+        "description": "The regions to pick for a deployment close to the CDN server named.",
+        "properties": {
+          "PrimaryRegions": {
+            "description": "The primary regions to pick.",
+            "items": {
+              "$ref": "#/components/schemas/RegionV3"
+            },
+            "type": "array"
+          },
+          "ReplicaRegions": {
+            "description": "The replica regions to pick.",
+            "items": {
+              "$ref": "#/components/schemas/RegionV3"
+            },
+            "type": "array"
+          },
+          "StorageRegion": {
+            "$ref": "#/components/schemas/StorageRegionV3",
+            "description": "The storage region to pick."
+          }
+        },
+        "required": ["StorageRegion", "PrimaryRegions", "ReplicaRegions"],
+        "type": "object"
+      },
+      "OptimalSingleConfigV3Response": {
+        "description": "The single region to pick for a deployment close to the CDN server named.",
+        "properties": {
+          "Region": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegionV3"
+              },
+              {
+                "nullable": true,
+                "type": []
+              }
+            ],
+            "description": "The region to pick; null when none is available."
+          },
+          "StorageRegion": {
+            "$ref": "#/components/schemas/StorageRegionV3",
+            "description": "The storage region to pick."
+          }
+        },
+        "required": ["StorageRegion"],
+        "type": "object"
+      },
+      "PageLimit": {
+        "default": 50,
+        "maximum": 1000,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "PossibleRegion": {
+        "description": "Define a Region for Bunny.",
+        "enum": [
+          "AMS",
+          "ASB",
+          "AT",
+          "BE",
+          "BO",
+          "BR",
+          "BU",
+          "CA",
+          "CO",
+          "CZ",
+          "DE",
+          "DEN",
+          "DK",
+          "ES",
+          "FR",
+          "GA",
+          "GR",
+          "HK",
+          "HR",
+          "ID",
+          "IL",
+          "ISR",
+          "IT",
+          "JH",
+          "JP",
+          "LA",
+          "MI",
+          "MX",
+          "MY",
+          "NG",
+          "NY",
+          "PH",
+          "PL",
+          "SE",
+          "SG",
+          "SIL",
+          "SYD",
+          "TH",
+          "TR",
+          "TX",
+          "UK",
+          "WA"
+        ],
+        "type": "string"
+      },
+      "Problem": {
+        "description": "A problem details body (RFC 9457).",
+        "properties": {
+          "detail": {
+            "description": "What went wrong in this occurrence.",
+            "nullable": true,
+            "type": "string"
+          },
+          "details": {
+            "description": "Extension: structured detail the route attached."
+          },
+          "instance": {
+            "description": "The request path.",
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "description": "The HTTP status.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "description": "The status's reason phrase, else `Error`.",
+            "type": "string"
+          },
+          "type": {
+            "description": "The problem type: `about:blank`, the status says it all.",
+            "type": "string"
+          }
+        },
+        "required": ["type", "title", "status"],
+        "type": "object"
+      },
+      "ReadDatabaseV3Response": {
+        "description": "The database.",
+        "properties": {
+          "Db": {
+            "$ref": "#/components/schemas/DatabaseV3"
+          }
+        },
+        "required": ["Db"],
+        "type": "object"
+      },
+      "RegionGroups": {
+        "enum": ["EU", "NA", "SA", "AF", "ASIA", "OC"],
+        "type": "string"
+      },
+      "RegionV3": {
+        "description": "A region a database can be placed in.",
+        "properties": {
+          "Country": {
+            "$ref": "#/components/schemas/CountryV3",
+            "description": "The region's country."
+          },
+          "Group": {
+            "$ref": "#/components/schemas/RegionGroups",
+            "description": "The region group the region belongs to."
+          },
+          "Id": {
+            "$ref": "#/components/schemas/PossibleRegion",
+            "description": "The region's id."
+          },
+          "Latitude": {
+            "description": "The region's latitude, in degrees.",
+            "format": "double",
+            "type": "number"
+          },
+          "Longitude": {
+            "description": "The region's longitude, in degrees.",
+            "format": "double",
+            "type": "number"
+          },
+          "Name": {
+            "description": "The region's name.",
+            "type": "string"
+          }
+        },
+        "required": ["Id", "Name", "Latitude", "Longitude", "Group", "Country"],
+        "type": "object"
+      },
+      "StatsDatabaseV3Response": {
+        "description": "The database's hourly charts over the range: resources and latency.",
+        "properties": {
+          "DelegatedWriteRequests": {
+            "$ref": "#/components/schemas/ChartV3",
+            "description": "Write requests delegated to the primary."
+          },
+          "Latency": {
+            "$ref": "#/components/schemas/LatencyChartV3",
+            "description": "Query latency, by percentile."
+          },
+          "QueryCount": {
+            "$ref": "#/components/schemas/ChartV3",
+            "description": "Queries served."
+          },
+          "RowReadCount": {
+            "$ref": "#/components/schemas/ChartV3",
+            "description": "Rows read."
+          },
+          "RowWriteCount": {
+            "$ref": "#/components/schemas/ChartV3",
+            "description": "Rows written."
+          },
+          "Storage": {
+            "$ref": "#/components/schemas/ChartV3",
+            "description": "Storage used."
+          }
+        },
+        "required": [
+          "RowReadCount",
+          "RowWriteCount",
+          "DelegatedWriteRequests",
+          "Storage",
+          "Latency",
+          "QueryCount"
+        ],
+        "type": "object"
+      },
+      "StorageRegionV3": {
+        "description": "A storage region: where a database's data is saved at rest.",
+        "properties": {
+          "Group": {
+            "$ref": "#/components/schemas/RegionGroups",
+            "description": "The region group the region belongs to."
+          },
+          "Id": {
+            "description": "The region's id (`eu-west-1`), as `POST /v3/databases` takes it.",
+            "type": "string"
+          },
+          "Name": {
+            "description": "The region's name.",
+            "type": "string"
+          }
+        },
+        "required": ["Id", "Name", "Group"],
+        "type": "object"
+      },
+      "UpdateDatabaseV3Payload": {
+        "additionalProperties": false,
+        "properties": {
+          "PrimaryRegions": {
+            "description": "The primary regions expected for the Database",
+            "items": {
+              "$ref": "#/components/schemas/PossibleRegion"
+            },
+            "nullable": true,
+            "type": "array"
+          },
+          "ReplicasRegions": {
+            "description": "The replicas regions expected for the Database",
+            "items": {
+              "$ref": "#/components/schemas/PossibleRegion"
+            },
+            "nullable": true,
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateDatabaseV3Response": {
+        "description": "The database after the update.",
+        "properties": {
+          "Db": {
+            "$ref": "#/components/schemas/DatabaseV3",
+            "description": "The updated database."
+          }
+        },
+        "required": ["Db"],
+        "type": "object"
+      },
+      "UsageDatabaseV3Response": {
+        "description": "The database's usage over the range: rows read, rows written, average latency.",
+        "properties": {
+          "AvgLatencyMs": {
+            "description": "Average Latency this month",
+            "format": "double",
+            "type": "number"
+          },
+          "RowsRead": {
+            "description": "Rows read this month",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "RowsWritten": {
+            "description": "Rows written this month",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": ["RowsRead", "RowsWritten", "AvgLatencyMs"],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "AccessKey": {
+        "description": "The account API key, or an API key granted the permission an operation names as the scope of its `AccessKey` requirement (and under \"Permission\"). Permissions: `Database.Create`, `Database.Delete`, `Database.Read`, `Database.Statistics`, `Database.Update`.",
+        "in": "header",
+        "name": "AccessKey",
+        "type": "apiKey"
+      },
+      "Bearer": {
+        "description": "A JWT Token linked to your account.",
+        "in": "header",
+        "name": "Authorization",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "contact": {
+      "email": "support@bunny.net",
+      "name": "EdgeScripting Team",
+      "url": "https://bunny.net/"
+    },
+    "description": "",
+    "title": "Bunny Database Backend API",
+    "version": "1.0.1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v3/config": {
+      "get": {
+        "description": "List the configuration for the current environment\n\n### Permission\n\nNo permission grants it: the account API key or a JWT only.",
+        "operationId": "listConfigV3",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListConfigV3Response"
+                }
+              }
+            },
+            "description": "The regions available to the account."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), or an account the product is not enabled for."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key carrying permissions (the operation takes the account API key or a JWT only), or a subuser without the `SubuserManage` role."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": []
+          }
+        ],
+        "summary": "List",
+        "tags": ["Configuration"]
+      }
+    },
+    "/v3/config/limits": {
+      "get": {
+        "description": "Get current account limits and usage\n\n### Permission\n\nNo permission grants it: the account API key or a JWT only.",
+        "operationId": "getLimitsV3",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LimitsV3Response"
+                }
+              }
+            },
+            "description": "The account's database count against its limit."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), an account the product is not enabled for, or an account suspended or disabled."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key carrying permissions (the operation takes the account API key or a JWT only), or a subuser without the `SubuserManage` role."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed; the detail names no cause."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": []
+          }
+        ],
+        "summary": "Get Limits",
+        "tags": ["Configuration"]
+      }
+    },
+    "/v3/config/optimal": {
+      "get": {
+        "description": "Get the optimal configuration for setting up a database based on your location.\n\n### Permission\n\nNo permission grants it: the account API key or a JWT only.",
+        "operationId": "getOptimalConfigV3",
+        "parameters": [
+          {
+            "description": "The CDN server token, `<header>-<group zone>-<server id>`.",
+            "in": "query",
+            "name": "cdnServerToken",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CDNServerTokenV3",
+              "description": "The CDN server token, `<header>-<group zone>-<server id>`."
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptimalConfigV3Response"
+                }
+              }
+            },
+            "description": "The regions to pick for a deployment close to the CDN server named."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A `cdnServerToken` that is missing or does not parse (`<header>-<group zone>-<server id>`)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), or an account the product is not enabled for."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key carrying permissions (the operation takes the account API key or a JWT only), or a subuser without the `SubuserManage` role."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed, or no storage region is available for the CDN region named."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": []
+          }
+        ],
+        "summary": "Optimal",
+        "tags": ["Configuration"]
+      }
+    },
+    "/v3/config/optimal_single": {
+      "get": {
+        "description": "Get the optimal configuration for setting up a database based on your location for single region deployment\n\n### Permission\n\nNo permission grants it: the account API key or a JWT only.",
+        "operationId": "getOptimalSingleRegionConfigV3",
+        "parameters": [
+          {
+            "description": "The CDN server token, `<header>-<group zone>-<server id>`.",
+            "in": "query",
+            "name": "cdnServerToken",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CDNServerTokenV3",
+              "description": "The CDN server token, `<header>-<group zone>-<server id>`."
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptimalSingleConfigV3Response"
+                }
+              }
+            },
+            "description": "The single region to pick for a deployment close to the CDN server named."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A `cdnServerToken` that is missing or does not parse (`<header>-<group zone>-<server id>`)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), or an account the product is not enabled for."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key carrying permissions (the operation takes the account API key or a JWT only), or a subuser without the `SubuserManage` role."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed, or no storage region is available for the CDN region named."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": []
+          }
+        ],
+        "summary": "Optimal Single Region",
+        "tags": ["Configuration"]
+      }
+    },
+    "/v3/databases": {
+      "get": {
+        "description": "Lists the databases the account owns; a key granted named databases sees those only.\n\n### Permission\n\n`Database.Read` on the database collection.",
+        "operationId": "listDatabasesV3",
+        "parameters": [
+          {
+            "description": "Matches names containing it (literal, trimmed); blank is no filter.",
+            "in": "query",
+            "name": "search",
+            "schema": {
+              "description": "Matches names containing it (literal, trimmed); blank is no filter.",
+              "type": ["string", "null"]
+            },
+            "style": "form"
+          },
+          {
+            "description": "The page, 1-based.",
+            "in": "query",
+            "name": "page",
+            "required": true,
+            "schema": {
+              "description": "The page, 1-based.",
+              "format": "uint32",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "style": "form"
+          },
+          {
+            "description": "Items per page: 1 to 1000, clamped; 50 when absent.",
+            "in": "query",
+            "name": "perPage",
+            "schema": {
+              "$ref": "#/components/schemas/PageLimit",
+              "default": 50,
+              "description": "Items per page: 1 to 1000, clamped; 50 when absent."
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListDatabaseV3Response"
+                }
+              }
+            },
+            "description": "One page of databases, with its pagination metadata at the root."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A `page` missing or not a positive integer, or a `perPage` that is not an integer from 0 to 4294967295 (0 and values over 1000 are clamped, not refused)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), or an account the product is not enabled for."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key granted permissions, but not `Database.Read` on the database collection, or called from an address outside its allowlist; or a subuser without the `SubuserManage` role."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed, or the key is granted more than 1000 databases."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": ["Database.Read"]
+          }
+        ],
+        "summary": "List",
+        "tags": ["Database"],
+        "x-required-target": "the database collection"
+      },
+      "post": {
+        "description": "Create a new Database for a user\n\n### Permission\n\n`Database.Create` on the database collection.",
+        "operationId": "createDatabaseV3",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDatabaseV3Payload"
+              }
+            }
+          },
+          "description": "Request body for `POST /v3/databases`.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateDatabaseV3Response"
+                }
+              }
+            },
+            "description": "The created database's id."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A body that is not JSON, names an unknown key, or carries a value of the wrong type; an empty or invalid name; a storage or primary region the API does not offer."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), an account the product is not enabled for, or an account suspended or disabled."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account or the group is at its database limit; an API key granted permissions, but not `Database.Create` on the database collection, or called from an address outside its allowlist; or a subuser without the `SubuserManage` role."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A group with this database's name already exists."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed; the detail names no cause."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": ["Database.Create"]
+          }
+        ],
+        "summary": "Create",
+        "tags": ["Database"],
+        "x-required-target": "the database collection"
+      }
+    },
+    "/v3/databases/active_usage": {
+      "get": {
+        "description": "Get active stats for Databases.\n\nA database is active while it is deployed on the cluster. An idle database is\nstopped and is not active until its next request starts it again. Suspended\ndatabases are not active.\n\n### Permission\n\nNo permission grants it: the account API key or a JWT only.",
+        "operationId": "getActiveDatabasesUsageV3",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveStatsV3Response"
+                }
+              }
+            },
+            "description": "The account's databases: how many, how many are live, their total size."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), or an account the product is not enabled for."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key carrying permissions (the operation takes the account API key or a JWT only), or a subuser without the `SubuserManage` role."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed; the detail names no cause."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": []
+          }
+        ],
+        "summary": "Active stats",
+        "tags": ["Database"]
+      }
+    },
+    "/v3/databases/{db_id}": {
+      "delete": {
+        "description": "Delete a Database for a user.\n\n### Permission\n\n`Database.Delete` on the database `db_id` names.",
+        "operationId": "deleteDatabaseV3",
+        "parameters": [
+          {
+            "description": "The database's id.",
+            "in": "path",
+            "name": "db_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DatabaseId",
+              "description": "The database's id."
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedDatabaseV3Response"
+                }
+              }
+            },
+            "description": "The id of the database deleted."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A `db_id` that is not a database id (`db_` and a ULID)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), or an account the product is not enabled for."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key granted permissions, but not `Database.Delete` on the database `db_id` names, or called from an address outside its allowlist; or a subuser without the `SubuserManage` role."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No database with this id in the account."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed; the detail names no cause."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": ["Database.Delete"]
+          }
+        ],
+        "summary": "Delete Database",
+        "tags": ["Database"],
+        "x-required-target": "the database `db_id` names"
+      },
+      "get": {
+        "description": "Read a Database\n\n### Permission\n\n`Database.Read` on the database `db_id` names.",
+        "operationId": "getDatabaseV3",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "db_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DatabaseId"
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadDatabaseV3Response"
+                }
+              }
+            },
+            "description": "The database."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A `db_id` that is not a database id (`db_` and a ULID)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), or an account the product is not enabled for."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key granted permissions, but not `Database.Read` on the database `db_id` names, or called from an address outside its allowlist; or a subuser without the `SubuserManage` role."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No database with this id in the account."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed; the detail names no cause."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": ["Database.Read"]
+          }
+        ],
+        "summary": "Read",
+        "tags": ["Database"],
+        "x-required-target": "the database `db_id` names"
+      },
+      "patch": {
+        "description": "Update a Database for the user.\n\n### Permission\n\n`Database.Update` on the database `db_id` names.",
+        "operationId": "updateDatabaseV3",
+        "parameters": [
+          {
+            "description": "The database's id.",
+            "in": "path",
+            "name": "db_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DatabaseId",
+              "description": "The database's id."
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDatabaseV3Payload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateDatabaseV3Response"
+                }
+              }
+            },
+            "description": "The database after the update."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A `db_id` that is not a database id (`db_` and a ULID); a body that is not JSON, names an unknown key, or carries a value of the wrong type or format; or an empty `PrimaryRegions`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), an account the product is not enabled for, or an account suspended or disabled."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key granted permissions, but not `Database.Update` on the database `db_id` names, or called from an address outside its allowlist; or a subuser without the `SubuserManage` role."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No database with this id in the account."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A primary-region change is already in progress on this database."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed; the detail names no cause."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": ["Database.Update"]
+          }
+        ],
+        "summary": "Update",
+        "tags": ["Database"],
+        "x-required-target": "the database `db_id` names"
+      }
+    },
+    "/v3/databases/{db_id}/auth/generate": {
+      "put": {
+        "description": "Generate a new token for the whole Database\n\n### Permission\n\n`Database.Update` on the database `db_id` names.",
+        "operationId": "generateDatabaseTokenV3",
+        "parameters": [
+          {
+            "description": "The database id (`db_<ULID>`).",
+            "in": "path",
+            "name": "db_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DatabaseId",
+              "description": "The database id (`db_<ULID>`)."
+            },
+            "style": "simple"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateTokenDatabaseV3Payload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateTokenDatabaseV3Response"
+                }
+              }
+            },
+            "description": "The new token, and when it expires."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A `db_id` that is not a database id (`db_` and a ULID); or a body that is not JSON, misses `Authorization`, names an unknown key, or carries a value of the wrong type or format."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), an account the product is not enabled for, or an account suspended or disabled."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key granted permissions, but not `Database.Update` on the database `db_id` names, or called from an address outside its allowlist; or a subuser without the `SubuserManage` role."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No database with this id in the account."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed; the detail names no cause."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": ["Database.Update"]
+          }
+        ],
+        "summary": "Generate Token",
+        "tags": ["Database"],
+        "x-required-target": "the database `db_id` names"
+      }
+    },
+    "/v3/databases/{db_id}/auth/revoke": {
+      "post": {
+        "description": "Invalidates all authorization tokens for the specified group.\n\n### Permission\n\n`Database.Update` on the database `db_id` names.",
+        "operationId": "revokeDatabaseTokensV3",
+        "parameters": [
+          {
+            "description": "The database's id.",
+            "in": "path",
+            "name": "db_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DatabaseId",
+              "description": "The database's id."
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Every token of the database is revoked."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A `db_id` that is not a database id (`db_` and a ULID)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), an account the product is not enabled for, or an account suspended or disabled."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key granted permissions, but not `Database.Update` on the database `db_id` names, or called from an address outside its allowlist; or a subuser without the `SubuserManage` role."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No database with this id in the account."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed; the detail names no cause."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": ["Database.Update"]
+          }
+        ],
+        "summary": "Invalidate Tokens",
+        "tags": ["Database"],
+        "x-required-target": "the database `db_id` names"
+      }
+    },
+    "/v3/databases/{db_id}/statistics": {
+      "get": {
+        "description": "Get the associated stats for a Database.\n\nThe buckets are return by the starting hour.\n\n### Permission\n\n`Database.Statistics` on the database `db_id` names.",
+        "operationId": "getDatabaseStatisticsV3",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "description": "The database's id.",
+            "in": "path",
+            "name": "db_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DatabaseId",
+              "description": "The database's id."
+            },
+            "style": "simple"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsDatabaseV3Response"
+                }
+              }
+            },
+            "description": "The database's hourly charts over the range: resources and latency."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A `db_id` that is not a database id (`db_` and a ULID); `from` or `to` missing or not a date; `from` after `to`; or a range further back than the statistics reach, or longer than they keep (six months)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), or an account the product is not enabled for."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key granted permissions, but not `Database.Statistics` on the database `db_id` names, or called from an address outside its allowlist; or a subuser without the `SubuserManage` role."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No database with this id in the account."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed; the detail names no cause."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": ["Database.Statistics"]
+          }
+        ],
+        "summary": "Statistics",
+        "tags": ["Database"],
+        "x-required-target": "the database `db_id` names"
+      }
+    },
+    "/v3/databases/{db_id}/usage": {
+      "get": {
+        "description": "Get the aggregated usage for the time period for a Database.\n\n### Permission\n\n`Database.Statistics` on the database `db_id` names.",
+        "operationId": "getDatabaseUsageV3",
+        "parameters": [
+          {
+            "description": "The database id (`db_<ULID>`).",
+            "in": "path",
+            "name": "db_id",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DatabaseId",
+              "description": "The database id (`db_<ULID>`)."
+            },
+            "style": "simple"
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "style": "form"
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageDatabaseV3Response"
+                }
+              }
+            },
+            "description": "The database's usage over the range: rows read, rows written, average latency."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A `db_id` that is not a database id (`db_` and a ULID); `from` or `to` missing or not a date; `from` after `to`; or a range further back than the statistics reach, or longer than they keep (three years)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), or an account the product is not enabled for."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key granted permissions, but not `Database.Statistics` on the database `db_id` names, or called from an address outside its allowlist; or a subuser without the `SubuserManage` role."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No database with this id in the account."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed; the detail names no cause."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": ["Database.Statistics"]
+          }
+        ],
+        "summary": "Aggregated Usage",
+        "tags": ["Database"],
+        "x-required-target": "the database `db_id` names"
+      }
+    },
+    "/v3/live/live_db": {
+      "post": {
+        "description": "Where each database named in the body is loaded: on a primary (with the regions serving it), on replicas only, or nowhere. A database is left out when the account does not own it, when its group's metrics could not be read, or when the cluster names a primary region the API does not know; the databases of a group whose liveness could not be checked answer Offline. A key granted named databases sees those only.\n\n### Permission\n\n`Database.Read` on the database collection.",
+        "operationId": "getLiveDatabasesMetricsV3",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveMetricsDatabasesV3Payload"
+              }
+            }
+          },
+          "description": "The databases to ask about.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveMetricsDatabasesV3Response"
+                }
+              }
+            },
+            "description": "The live status of each database asked for."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A body that is not JSON, names an unknown key, or carries a value of the wrong type (an id that is not `db_` and a ULID); or `DbIds` empty or over 250 ids."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Credentials missing or not accepted (an unknown, expired or revoked key or token), or an account the product is not enabled for."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An API key granted permissions, but not `Database.Read` on the database collection, or called from an address outside its allowlist; or a subuser without the `SubuserManage` role."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account's request rate is over its limit; retry later."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server failed; the detail names no cause."
+          }
+        },
+        "security": [
+          {
+            "Bearer": []
+          },
+          {
+            "AccessKey": ["Database.Read"]
+          }
+        ],
+        "summary": "Live metrics of databases",
+        "tags": ["Live Metrics"],
+        "x-required-target": "the database collection"
+      }
+    }
+  },
+  "servers": [
+    {
+      "url": "https://api.bunny.net/database"
+    }
+  ],
+  "tags": [
+    {
+      "description": "\nA database of the account: created, read, updated and deleted here, with\nits usage and statistics, and the tokens its clients connect with. Where it\nis hosted, and its primary and replicas, are managed by Bunny.\n        ",
+      "name": "Database"
+    },
+    {
+      "description": "\nWhere databases are loaded right now: on a primary, on replicas only, or\nnowhere.\n        ",
+      "name": "Live Metrics"
+    },
+    {
+      "description": "\nGeneral requests to get the actual configuration of the Environment.\n        ",
+      "name": "Configuration"
+    }
+  ]
+}

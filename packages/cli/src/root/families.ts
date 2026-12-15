@@ -1,6 +1,7 @@
 import type { CommandModule } from "yargs";
 import { withCatalogue } from "@/catalogue/families.ts";
 import type { NativeLeaf } from "./native.ts";
+import type { Group } from "./tree.ts";
 
 /** A top-level command, known by name without importing it, so a run loads only the family it calls. */
 export interface Family {
@@ -9,9 +10,11 @@ export interface Family {
   readonly describe: string;
   /** Registered and runnable, but left out of help and the landing page. */
   readonly hidden?: true;
-  /** The family on yargs, bridged: every subcommand not in `native` runs here. */
-  readonly load: () => Promise<CommandModule>;
-  /** Subcommands, aliases included, that the Effect root parses and runs itself. */
+  /** The family's commands: a group, or one leaf for a top-level command such as `whoami`. */
+  readonly tree?: () => Promise<Group | NativeLeaf>;
+  /** Until a family moves: the family on yargs, bridged; every subcommand not in `native` runs here. */
+  readonly load?: () => Promise<CommandModule>;
+  /** Until a family moves: subcommands, aliases included, that the root runs itself. */
   readonly native?: Readonly<Record<string, () => Promise<NativeLeaf>>>;
 }
 
@@ -36,7 +39,7 @@ const handWritten: ReadonlyArray<Family> = [
   {
     command: "whoami",
     describe: "Show the currently authenticated account.",
-    load: () => import("@/commands/whoami.ts").then((m) => m.whoamiCommand),
+    tree: () => import("@/commands/whoami.ts").then((m) => m.whoamiLeaf),
   },
   {
     command: "db",

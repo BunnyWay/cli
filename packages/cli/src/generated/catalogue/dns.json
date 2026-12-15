@@ -4,6 +4,7 @@
       "id": "dns.zone.check-availability",
       "path": ["dns", "zone", "check-availability"],
       "operationId": "DnsZonePublic_CheckAvailability",
+      "api": "core",
       "http": {
         "method": "POST",
         "path": "/dnszone/checkavailability"

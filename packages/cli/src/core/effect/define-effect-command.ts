@@ -303,6 +303,13 @@ export interface EffectCommands<R, EL extends Tagged, Table> {
   >(
     def: StagedDefinition<A, Input, Result, EP, EU, EA, R, EL, Table>,
   ) => NativeCommand<A>;
+  /** A flow with no parser attached, for the Effect root to run under any parser. */
+  readonly nativeFlow: <A = NoArguments>() => <
+    Result,
+    E extends Tagged = never,
+  >(
+    def: FlowDefinition<A, Result, E, R, EL, Table>,
+  ) => NativeCommand<A>;
 }
 
 /** A failure already worded by its family's table, as the error `reportError` prints. */
@@ -662,6 +669,29 @@ export const effectCommands = <
                 yield* def.render(result, args);
                 if (def.after) yield* def.after(result, prepared, args);
               }
+              return def.exitCode?.(result) ?? 0;
+            }),
+            family.layer(args),
+            { ...family.errors, ...def.errors },
+            { verbose: args.verbose, json: args.output === "json" },
+          ),
+      }),
+
+    nativeFlow:
+      <A = NoArguments>() =>
+      <Result, E extends Tagged = never>(
+        def: FlowDefinition<A, Result, E, R, EL, Table>,
+      ): NativeCommand<A> => ({
+        command: def.command,
+        aliases: def.aliases,
+        describe: def.describe,
+        examples: def.examples,
+        epilogue: def.epilogue,
+        run: (args) =>
+          worded(
+            Effect.gen(function* () {
+              const result = yield* def.run(args);
+              if (args.output === "json") yield* print(def, result, written);
               return def.exitCode?.(result) ?? 0;
             }),
             family.layer(args),

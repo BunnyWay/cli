@@ -4,6 +4,7 @@
       "id": "regions.list",
       "path": ["regions", "list"],
       "operationId": "RegionPublic_Index",
+      "api": "core",
       "http": {
         "method": "GET",
         "path": "/region"

@@ -4,6 +4,7 @@
       "id": "pricing.show",
       "path": ["pricing", "show"],
       "operationId": "GetPriceEstimationEndpoint_GetPriceEstimation",
+      "api": "core",
       "http": {
         "method": "GET",
         "path": "/v1/pricing/{source}/{resourceId}"

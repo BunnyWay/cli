@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test";
 import { effectTest, runContract } from "@bunny.net/effect-kit/testing";
 import { Cause, Effect, Exit } from "effect";
-import promptsLibrary from "prompts";
+import { answerWith } from "@/core/terminal/ask.ts";
 import { livePrompt } from "./live.ts";
 import { type PromptSubject, promptContract } from "./prompt.contract.ts";
 import {
@@ -41,16 +41,31 @@ const scripted: Effect.Effect<PromptSubject> = Effect.sync(() => {
   };
 });
 
-/** The live prompt over `core/ui.ts`, answered through the library's own injection. */
-const live: Effect.Effect<PromptSubject> = Effect.succeed({
-  prompt: livePrompt,
-  answering: (answers) =>
-    Effect.sync(() => promptsLibrary.inject([...answers])),
+/** The live prompt, answered in order through the terminal's test seam. */
+const live: Effect.Effect<PromptSubject> = Effect.sync(() => {
+  const queue: unknown[] = [];
+  answerWith((question) => {
+    const next = queue.shift();
+    if (next === CANCEL) return Promise.resolve("cancelled");
+    if (question.type === "select" || question.type === "multiselect") {
+      const pick = (value: unknown) =>
+        question.choices.find((choice) => Object.is(choice.value, value))
+          ?.value ?? value;
+      return Promise.resolve({
+        answered: Array.isArray(next) ? next.map(pick) : pick(next),
+      });
+    }
+    return Promise.resolve({ answered: next });
+  });
+  return {
+    prompt: livePrompt,
+    answering: (answers) => Effect.sync(() => void queue.push(...answers)),
+  };
 });
 
 runContract(promptContract, {
   scripted,
-  "core/ui.ts with injected answers": live,
+  "the terminal, answered in order": live,
 });
 
 describe("scriptedPrompt", () => {

@@ -1,5 +1,5 @@
 /**
- * Generates the command catalogue from the Core API spec and the overlay.
+ * Generates the command catalogue from each API's spec and the overlay files in `catalogue/overlay/`.
  *
  *   bun packages/cli/scripts/generate-catalogue.ts           # write
  *   bun packages/cli/scripts/generate-catalogue.ts --check   # fail if the committed files are stale
@@ -8,17 +8,16 @@
  * root reads at startup, and `operations.ts`, which maps each command to its
  * typed client method so a renamed method fails `tsc`.
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import {
-  dx as dxByPath,
-  groups,
-  hidden,
-  commands as named,
-  pickSources,
-  secretFields,
-  views,
-} from "../catalogue/overlay.ts";
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { secretFields } from "../catalogue/overlay/shared.ts";
+import type { ApiName, Dx, Overlay } from "../catalogue/overlay/types.ts";
 import type {
   BodyMeta,
   CommandMeta,
@@ -34,13 +33,63 @@ import type {
 type Json = Record<string, any>;
 
 const ROOT = join(import.meta.dir, "..");
-const SPEC = join(ROOT, "../openapi-client/specs/core.json");
 const OUT = join(ROOT, "src/generated/catalogue");
-const CLIENT = "@bunny.net/api-client-effect-core";
 
-const spec: Json = JSON.parse(readFileSync(SPEC, "utf8"));
-const schemas: Json = spec.components.schemas;
+/** Each API: the spec its Effect client was generated from, the client, and the namespace operations.ts imports it as. */
+const APIS: Readonly<
+  Record<
+    ApiName,
+    {
+      readonly spec: string;
+      readonly client: string;
+      readonly ns: string;
+      readonly service: string;
+    }
+  >
+> = {
+  core: {
+    spec: "../openapi-client/specs/core.json",
+    client: "@bunny.net/api-client-effect-core",
+    ns: "Core",
+    service: "BunnyCoreService",
+  },
+  compute: {
+    spec: "../openapi-client/specs/compute.json",
+    client: "@bunny.net/api-client-effect-compute",
+    ns: "Compute",
+    service: "BunnyComputeService",
+  },
+  "magic-containers": {
+    spec: "catalogue/specs/magic-containers.json",
+    client: "@bunny.net/api-client-effect-magic-containers",
+    ns: "MagicContainers",
+    service: "BunnyMagicContainersService",
+  },
+  database: {
+    spec: "catalogue/specs/database.json",
+    client: "@bunny.net/api-client-effect-database",
+    ns: "Database",
+    service: "BunnyDatabaseService",
+  },
+};
+
+const OVERLAY_DIR = join(ROOT, "catalogue/overlay");
+const overlays: Array<Overlay & { file: string }> = [];
+for (const file of readdirSync(OVERLAY_DIR)
+  .filter(
+    (name) => name.endsWith(".ts") && !["types.ts", "shared.ts"].includes(name),
+  )
+  .sort()) {
+  const loaded = (await import(join(OVERLAY_DIR, file))).default as
+    | Overlay
+    | ReadonlyArray<Overlay>;
+  for (const overlay of Array.isArray(loaded) ? loaded : [loaded])
+    overlays.push({ ...overlay, file });
+}
+
 const problems: string[] = [];
+/** The API being processed; the schema helpers below read its components. */
+let schemas: Json = {};
 // Flags every command has, or a generated one adds: an API field may not take one.
 const RESERVED = new Set([
   "profile",
@@ -192,162 +241,220 @@ const modelFields = (model: string | undefined): Set<string> =>
 
 interface Generated {
   readonly meta: CommandMeta;
+  readonly api: ApiName;
   readonly method: string;
   readonly hasInput: boolean;
 }
 
 const generated: Generated[] = [];
-const sources: Array<PickSource & { method: string; hasInput: boolean }> = [];
-const operationIds = new Set<string>();
+const internals: Array<{
+  id: string;
+  api: ApiName;
+  method: string;
+  hasInput: boolean;
+}> = [];
+const sources: Array<
+  PickSource & { method: string; hasInput: boolean; api: ApiName }
+> = [];
 
-for (const [httpPath, item] of Object.entries<Json>(spec.paths)) {
-  for (const [verb, operation] of Object.entries<Json>(item)) {
-    if (!["get", "post", "put", "delete", "patch"].includes(verb)) continue;
-    const operationId: string = operation.operationId;
-    operationIds.add(operationId);
-    const tag: string = operation.tags?.[0] ?? "";
-    const response = responseOf(operation);
+for (const [api, config] of Object.entries(APIS) as Array<
+  [ApiName, (typeof APIS)[ApiName]]
+>) {
+  const mine = overlays.filter((overlay) => overlay.api === api);
+  if (mine.length === 0) continue;
+  const spec: Json = JSON.parse(readFileSync(join(ROOT, config.spec), "utf8"));
+  schemas = spec.components?.schemas ?? {};
+  const merge = <
+    K extends "groups" | "commands" | "calls" | "views" | "dx" | "pickSources",
+  >(
+    key: K,
+  ) => {
+    const merged: Record<string, unknown> = {};
+    for (const overlay of mine) {
+      for (const [name, value] of Object.entries(overlay[key] ?? {})) {
+        if (name in merged && key !== "groups" && key !== "views")
+          problems.push(
+            `${overlay.file}: ${key}.${name} is also set in another overlay file`,
+          );
+        merged[name] = value;
+      }
+    }
+    return merged as NonNullable<Overlay[K]>;
+  };
+  const groups = merge("groups");
+  const named = merge("commands");
+  const calls = merge("calls");
+  const views = merge("views");
+  const dxByPath = merge("dx") as Readonly<Record<string, Dx>>;
+  const pickSources = merge("pickSources");
+  const hidden = new Set(mine.flatMap((overlay) => overlay.hidden ?? []));
+  const operationIds = new Set<string>();
 
-    for (const [id, source] of Object.entries(pickSources)) {
-      if (source === operationId) {
-        sources.push({
-          id,
-          response,
+  for (const [httpPath, item] of Object.entries<Json>(spec.paths)) {
+    for (const [verb, operation] of Object.entries<Json>(item)) {
+      if (!["get", "post", "put", "delete", "patch"].includes(verb)) continue;
+      const operationId: string = operation.operationId;
+      operationIds.add(operationId);
+      const tag: string = operation.tags?.[0] ?? "";
+      const response = responseOf(operation);
+
+      for (const [id, source] of Object.entries(pickSources)) {
+        if (source === operationId) {
+          sources.push({
+            id,
+            api,
+            response,
+            method: methodOf(operationId),
+            hasInput: (operation.parameters ?? []).length > 0,
+          });
+        }
+      }
+      if (calls[operationId]) {
+        internals.push({
+          id: calls[operationId],
+          api,
           method: methodOf(operationId),
-          hasInput: (operation.parameters ?? []).length > 0,
+          hasInput:
+            (operation.parameters ?? []).length > 0 ||
+            Boolean(operation.requestBody),
         });
       }
-    }
-    if (hidden.has(operationId)) continue;
-    const name =
-      named[operationId] ??
-      (groups[tag]
-        ? `${groups[tag].name} ${kebab(operation.summary ?? operationId)}`
-        : undefined);
-    if (!name) continue;
+      if (hidden.has(operationId)) continue;
+      const name =
+        named[operationId] ??
+        (groups[tag]
+          ? `${groups[tag].name} ${kebab(operation.summary ?? operationId)}`
+          : undefined);
+      if (!name) continue;
 
-    const path = name.split(" ");
-    const params: ParamMeta[] = [];
-    for (const raw of operation.parameters ?? []) {
-      const meta = field(
-        raw.name,
-        { ...raw.schema, description: raw.description },
-        Boolean(raw.required),
+      const path = name.split(" ");
+      const params: ParamMeta[] = [];
+      for (const raw of operation.parameters ?? []) {
+        const meta = field(
+          raw.name,
+          { ...raw.schema, description: raw.description },
+          Boolean(raw.required),
+        );
+        if (!meta) {
+          problems.push(`${name}: parameter ${raw.name} is not a scalar`);
+          continue;
+        }
+        params.push({ ...meta, in: raw.in === "path" ? "path" : "query" });
+      }
+
+      let body: BodyMeta | undefined;
+      const bodySchema =
+        operation.requestBody?.content?.["application/json"]?.schema;
+      if (bodySchema) {
+        const resolved = deref(bodySchema);
+        const required = new Set<string>(resolved.required ?? []);
+        body = {
+          required: Boolean(operation.requestBody.required),
+          fields: Object.entries<Json>(resolved.properties ?? {}).flatMap(
+            ([key, raw]) => {
+              const meta = field(key, raw, required.has(key));
+              return meta ? [meta] : [];
+            },
+          ),
+        };
+      }
+
+      const known = modelFields(response.model);
+      const view = response.model ? views[response.model] : undefined;
+      for (const column of view ?? []) {
+        if (!known.has(column.split(".")[0] ?? "")) {
+          problems.push(
+            `views.${response.model}: ${column} is not a field of the model`,
+          );
+        }
+      }
+      const dx = dxByPath[name] ?? {};
+      for (const column of dx.columns ?? []) {
+        if (!known.has(column.split(".")[0] ?? ""))
+          problems.push(`dx["${name}"].columns: ${column} is not a field`);
+      }
+      for (const input of [
+        ...params.filter((p) => p.in !== "path"),
+        ...(body?.fields ?? []),
+      ]) {
+        if (RESERVED.has(input.flag))
+          problems.push(
+            `${name}: --${input.flag} is a flag the CLI owns; rename it in the generator`,
+          );
+      }
+      const inputs = new Set([
+        ...params.map((p) => p.name),
+        ...(body?.fields ?? []).map((f) => f.name),
+      ]);
+      for (const asked of [...(dx.ask ?? []), ...(dx.positional ?? [])]) {
+        if (!inputs.has(asked))
+          problems.push(`dx["${name}"].ask: ${asked} is not an input`);
+      }
+      for (const [param, pick] of Object.entries(dx.pick ?? {})) {
+        if (!params.some((p) => p.name === param && p.in === "path")) {
+          problems.push(`dx["${name}"].pick: ${param} is not a path parameter`);
+        }
+        if (!(pick.from in pickSources))
+          problems.push(`dx["${name}"].pick: no pick source ${pick.from}`);
+      }
+
+      generated.push({
+        api,
+        method: methodOf(operationId),
+        hasInput: params.length > 0 || body !== undefined,
+        meta: {
+          id: path.join("."),
+          path,
+          operationId,
+          api,
+          http: { method: verb.toUpperCase(), path: httpPath },
+          summary: dx.describe ?? sentence(operation.summary ?? name),
+          ...(operation.description
+            ? { description: String(operation.description).trim() }
+            : {}),
+          readOnly: verb === "get",
+          destructive: verb === "delete",
+          params,
+          ...(body ? { body } : {}),
+          response,
+          ...(view
+            ? {
+                view: view.filter(
+                  (f) => !secretFields.includes(f.split(".")[0] ?? ""),
+                ),
+              }
+            : {}),
+          secretFields: [...secretFields],
+          dx,
+        },
+      });
+    }
+  }
+
+  for (const operationId of [
+    ...Object.keys(named),
+    ...Object.keys(calls),
+    ...hidden,
+    ...Object.values(pickSources),
+  ]) {
+    if (!operationIds.has(operationId))
+      problems.push(
+        `overlay names ${operationId}, which the spec does not have`,
       );
-      if (!meta) {
-        problems.push(`${name}: parameter ${raw.name} is not a scalar`);
-        continue;
-      }
-      params.push({ ...meta, in: raw.in === "path" ? "path" : "query" });
-    }
-
-    let body: BodyMeta | undefined;
-    const bodySchema =
-      operation.requestBody?.content?.["application/json"]?.schema;
-    if (bodySchema) {
-      const resolved = deref(bodySchema);
-      const required = new Set<string>(resolved.required ?? []);
-      body = {
-        required: Boolean(operation.requestBody.required),
-        fields: Object.entries<Json>(resolved.properties ?? {}).flatMap(
-          ([key, raw]) => {
-            const meta = field(key, raw, required.has(key));
-            return meta ? [meta] : [];
-          },
-        ),
-      };
-    }
-
-    const known = modelFields(response.model);
-    const view = response.model ? views[response.model] : undefined;
-    for (const column of view ?? []) {
-      if (!known.has(column.split(".")[0] ?? "")) {
-        problems.push(
-          `views.${response.model}: ${column} is not a field of the model`,
-        );
-      }
-    }
-    const dx = dxByPath[name] ?? {};
-    for (const column of dx.columns ?? []) {
-      if (!known.has(column.split(".")[0] ?? ""))
-        problems.push(`dx["${name}"].columns: ${column} is not a field`);
-    }
-    for (const input of [
-      ...params.filter((p) => p.in !== "path"),
-      ...(body?.fields ?? []),
-    ]) {
-      if (RESERVED.has(input.flag))
-        problems.push(
-          `${name}: --${input.flag} is a flag the CLI owns; rename it in the generator`,
-        );
-    }
-    const inputs = new Set([
-      ...params.map((p) => p.name),
-      ...(body?.fields ?? []).map((f) => f.name),
-    ]);
-    for (const asked of [...(dx.ask ?? []), ...(dx.positional ?? [])]) {
-      if (!inputs.has(asked))
-        problems.push(`dx["${name}"].ask: ${asked} is not an input`);
-    }
-    for (const [param, pick] of Object.entries(dx.pick ?? {})) {
-      if (!params.some((p) => p.name === param && p.in === "path")) {
-        problems.push(`dx["${name}"].pick: ${param} is not a path parameter`);
-      }
-      if (!(pick.from in pickSources))
-        problems.push(`dx["${name}"].pick: no pick source ${pick.from}`);
-    }
-
-    generated.push({
-      method: methodOf(operationId),
-      hasInput: params.length > 0 || body !== undefined,
-      meta: {
-        id: path.join("."),
-        path,
-        operationId,
-        http: { method: verb.toUpperCase(), path: httpPath },
-        summary: dx.describe ?? sentence(operation.summary ?? name),
-        ...(operation.description
-          ? { description: String(operation.description).trim() }
-          : {}),
-        readOnly: verb === "get",
-        destructive: verb === "delete",
-        params,
-        ...(body ? { body } : {}),
-        response,
-        ...(view
-          ? {
-              view: view.filter(
-                (f) => !secretFields.includes(f.split(".")[0] ?? ""),
-              ),
-            }
-          : {}),
-        secretFields: [...secretFields],
-        dx,
-      },
-    });
+  }
+  for (const path of Object.keys(dxByPath)) {
+    if (!generated.some((g) => g.meta.path.join(" ") === path))
+      problems.push(`dx names "${path}", which is no command`);
   }
 }
-
-for (const operationId of [
-  ...Object.keys(named),
-  ...hidden,
-  ...Object.values(pickSources),
-]) {
-  if (!operationIds.has(operationId))
-    problems.push(`overlay names ${operationId}, which the spec does not have`);
-}
-for (const path of Object.keys(dxByPath)) {
-  if (!generated.some((g) => g.meta.path.join(" ") === path))
-    problems.push(`dx names "${path}", which is no command`);
-}
-const ids = new Map<string, string>();
+const commandIds = new Map<string, string>();
 for (const { meta } of generated) {
-  const seen = ids.get(meta.id);
+  const seen = commandIds.get(meta.id);
   if (seen)
     problems.push(
       `${meta.operationId} and ${seen} are both "${meta.path.join(" ")}"`,
     );
-  ids.set(meta.id, meta.operationId);
+  commandIds.set(meta.id, meta.operationId);
 }
 if (problems.length > 0) {
   console.error(problems.map((problem) => `  ${problem}`).join("\n"));
@@ -358,7 +465,9 @@ if (problems.length > 0) {
 
 const families = new Map<string, FamilyIndex & { commands: CommandMeta[] }>();
 const generatedFamilies = new Map(
-  Object.values(groups).map((g) => [g.name, g.description]),
+  overlays
+    .flatMap((overlay) => Object.values(overlay.groups ?? {}))
+    .map((g) => [g.name, g.description]),
 );
 for (const { meta } of generated.sort((a, b) =>
   a.meta.id.localeCompare(b.meta.id),
@@ -405,21 +514,47 @@ ${[...families.keys()].map((name) => `  ${JSON.stringify(name)}: () => import(".
 };
 `,
 );
-const call = ({ method, hasInput }: { method: string; hasInput: boolean }) =>
-  hasInput
-    ? `(client, input) => client.${method}(input as Core.${upperFirst(method)}Input)`
-    : `(client) => client.${method}()`;
+const call = ({
+  api,
+  method,
+  hasInput,
+}: {
+  api: ApiName;
+  method: string;
+  hasInput: boolean;
+}) => {
+  const { ns, service } = APIS[api];
+  return hasInput
+    ? `{ api: "${api}", run: (client: ${ns}.${service}, input) => client.${method}(input as ${ns}.${upperFirst(method)}Input) }`
+    : `{ api: "${api}", run: (client: ${ns}.${service}) => client.${method}() }`;
+};
+const used = new Set<ApiName>(
+  [...generated, ...sources, ...internals].map((entry) => entry.api),
+);
+const ids = new Set<string>();
+for (const entry of internals) {
+  if (generated.some((g) => g.meta.id === entry.id) || ids.has(entry.id))
+    problems.push(`calls: ${entry.id} is used twice`);
+  ids.add(entry.id);
+}
 files.set(
   "operations.ts",
-  `${banner}import type * as Core from "${CLIENT}";
+  `${banner}${[...used].map((api) => `import type * as ${APIS[api].ns} from "${APIS[api].client}";`).join("\n")}
 import type { Operations } from "@/catalogue/operation.ts";
 
 export const operations: Operations = {
-${generated.map((g) => `  ${JSON.stringify(g.meta.id)}: ${call(g)},`).join("\n")}
-${sources.map((s) => `  ${JSON.stringify(s.id)}: ${call(s)},`).join("\n")}
+${generated.map((g) => `  ${JSON.stringify(g.meta.id)}: ${call({ api: g.api, method: g.method, hasInput: g.hasInput })},`).join("\n")}
+${sources.map((source) => `  ${JSON.stringify(source.id)}: ${call(source)},`).join("\n")}
+${internals.map((entry) => `  ${JSON.stringify(entry.id)}: ${call(entry)},`).join("\n")}
 };
 `,
 );
+if (problems.length > 0) {
+  console.error(problems.map((problem) => `  ${problem}`).join("\n"));
+  throw new Error(
+    `The overlay does not fit the spec (${problems.length} problems).`,
+  );
+}
 
 // Written as biome formats it, so the check and the repository's lint agree on every byte.
 for (const [file, text] of files) {

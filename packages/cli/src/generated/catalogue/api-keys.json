@@ -4,6 +4,7 @@
       "id": "api-keys.list",
       "path": ["api-keys", "list"],
       "operationId": "ApiKeyPublic_GetApiKeysByAccountEndpoint",
+      "api": "core",
       "http": {
         "method": "GET",
         "path": "/apikey"

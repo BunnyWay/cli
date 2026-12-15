@@ -4,6 +4,7 @@
       "id": "billing.affiliate",
       "path": ["billing", "affiliate"],
       "operationId": "GetAffiliateDetailsEndpoint_AffiliateDetails",
+      "api": "core",
       "http": {
         "method": "GET",
         "path": "/billing/affiliate"
@@ -33,6 +34,7 @@
       "id": "billing.payment-requests",
       "path": ["billing", "payment-requests"],
       "operationId": "GetPaymentRequestsEndpoint_GetPaymentRequests",
+      "api": "core",
       "http": {
         "method": "GET",
         "path": "/billing/payment-requests"
@@ -62,6 +64,7 @@
       "id": "billing.show",
       "path": ["billing", "show"],
       "operationId": "GetBillingDetailsEndpoint_GetBillingDetails",
+      "api": "core",
       "http": {
         "method": "GET",
         "path": "/billing"
@@ -112,6 +115,7 @@
       "id": "billing.summary",
       "path": ["billing", "summary"],
       "operationId": "GetBillingSummaryEndpoint_GetSummaryEndpoint",
+      "api": "core",
       "http": {
         "method": "GET",
         "path": "/billing/summary"

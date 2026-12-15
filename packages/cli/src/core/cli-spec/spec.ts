@@ -7,6 +7,10 @@ export interface Help {
   readonly choices?: ReadonlyArray<string>;
   readonly default?: string | number | boolean;
   readonly required?: true;
+  /** A flag given more than once, or the last positional taking every word left, is a list. */
+  readonly array?: true;
+  /** Parsed but left out of help. */
+  readonly hidden?: true;
 }
 
 /** A flag or positional of one command, as plain data: every parser and the help are derived from it. */
@@ -64,6 +68,32 @@ export const flag = {
     names: names(name, options.alias),
     describe,
     type: "boolean",
+  }),
+};
+
+export const list = {
+  /** `--name a --name b` or `--name a,b`. */
+  flag: (
+    name: string,
+    describe: string,
+    options: FlagOptions = {},
+  ): Spec<ReadonlyArray<string> | undefined> => ({
+    kind: "flag",
+    names: names(name, options.alias),
+    describe,
+    type: "string",
+    array: true,
+  }),
+  /** Every positional word left; only the last positional may be one. */
+  positional: (
+    name: string,
+    describe: string,
+  ): Spec<ReadonlyArray<string> | undefined> => ({
+    kind: "positional",
+    names: [name],
+    describe,
+    type: "string",
+    array: true,
   }),
 };
 

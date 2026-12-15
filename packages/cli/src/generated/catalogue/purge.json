@@ -4,6 +4,7 @@
       "id": "purge.url",
       "path": ["purge", "url"],
       "operationId": "PurgePublic_IndexPost",
+      "api": "core",
       "http": {
         "method": "POST",
         "path": "/purge"

@@ -16,14 +16,13 @@ import { Output } from "@/core/effect/output.ts";
 import { Prompt, type PromptUnanswered } from "@/core/effect/prompt.ts";
 import { formatKeyValue, formatTable } from "@/core/format.ts";
 import type { GlobalArgs } from "@/core/types.ts";
-import { operations } from "@/generated/catalogue/operations.ts";
 import sources from "@/generated/catalogue/sources.json";
 import { type NativeLeaf, nativeLeaf } from "@/root/native.ts";
+import { clientsLayer } from "./clients.ts";
 import {
   buildInput,
   CatalogueInputError,
   call,
-  coreClientLayer,
   describeRequest,
   type Invocation,
 } from "./operation.ts";
@@ -40,7 +39,7 @@ import type { CommandMeta, FieldMeta, PickSource } from "./types.ts";
 /** Every generated command runs on this: the edge, and the Core API client built on first use. */
 const catalogue = effectCommands({
   layer: (args: GlobalArgs) =>
-    Layer.provideMerge(coreClientLayer, edgeLayer(args)),
+    Layer.provideMerge(clientsLayer, edgeLayer(args)),
   errors: {
     ...sharedErrors,
     CatalogueInputError: (failure: CatalogueInputError) => ({
@@ -181,7 +180,7 @@ const listFor = (fields: string | undefined) =>
 /** Pick a missing path parameter from a list command's rows, named by `Name` and `Id`. */
 const pickFrom = (source: PickSource, label: string) =>
   Effect.gen(function* () {
-    const value = yield* call(operations, source.id, {});
+    const value = yield* call(source.id, {});
     const rows = (
       source.response.shape === "page"
         ? ((value as { Items?: unknown[] })?.Items ?? [])
@@ -306,7 +305,7 @@ const program = (meta: CommandMeta) => (prepared: Prepared) =>
       })
     : Progress.step(meta.dx.spinner ?? `${meta.summary}`)(
         Effect.map(
-          call(operations, meta.id, prepared.input),
+          call(meta.id, prepared.input),
           (value): Result => ({
             kind: "done",
             value,
@@ -395,6 +394,7 @@ export const generatedLeaf = (meta: CommandMeta): NativeLeaf => {
     {
       command: command.command,
       describe: command.describe,
+      ...(meta.dx.aliases ? { aliases: meta.dx.aliases } : {}),
       ...(command.examples ? { examples: command.examples } : {}),
       positionals: specs.positionals,
       flags: specs.flags,

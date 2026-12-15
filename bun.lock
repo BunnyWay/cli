@@ -26,7 +26,10 @@
         "string-width": "^9.0.0",
       },
       "devDependencies": {
+        "@bunny.net/api-client-effect-compute": "^1.3.202611231408",
         "@bunny.net/api-client-effect-core": "^1.4.202611231408",
+        "@bunny.net/api-client-effect-database": "^1.0.202611301935",
+        "@bunny.net/api-client-effect-magic-containers": "^1.5.202611300846",
         "@bunny.net/api-client-effect-runtime": "^1.2.2",
         "@bunny.net/config": "workspace:*",
         "@bunny.net/database-client": "workspace:*",
@@ -484,6 +487,10 @@
     "@bunny.net/api-client-effect-compute": ["@bunny.net/api-client-effect-compute@1.3.202611231408", "", { "peerDependencies": { "@bunny.net/api-client-effect-runtime": "^1.2.2", "@effect/platform": "^0.97.1", "effect": "^3.22.5" } }, "sha512-fBAb+/wsnqm0f2/l7Mg+bFAHqJ0xa0hXmBHzPwWuDkMByWCe12CR1b6nOpHEptOFXEsFLO3FcrhVS8h2MrJ72Q=="],
 
     "@bunny.net/api-client-effect-core": ["@bunny.net/api-client-effect-core@1.4.202611231408", "", { "peerDependencies": { "@bunny.net/api-client-effect-runtime": "^1.2.2", "@effect/platform": "^0.97.1", "effect": "^3.22.5" } }, "sha512-7zL4D6cuTvoyP4bEJnQNi19jTd01nMzNUBl4VOdi/CK5ybRl0zjf5iejaZOuKrDnR+gZOmx829JJ5LMFgSu7PQ=="],
+
+    "@bunny.net/api-client-effect-database": ["@bunny.net/api-client-effect-database@1.0.202611301935", "", { "peerDependencies": { "@bunny.net/api-client-effect-runtime": "^1.3.0", "@effect/platform": "^0.97.1", "effect": "^3.22.5" } }, "sha512-UevFzg4kLgIF5DZKmzO6YcZNqD76CIp0M62/XbIS8xhKU/rnLF6bUWWgTWVd63OB+ItiSBlVoMZjg7jmRrJ9Eg=="],
+
+    "@bunny.net/api-client-effect-magic-containers": ["@bunny.net/api-client-effect-magic-containers@1.5.202611300846", "", { "peerDependencies": { "@bunny.net/api-client-effect-runtime": "^1.3.0", "@effect/platform": "^0.97.1", "effect": "^3.22.5" } }, "sha512-7Wh6D76gz76SRnlpqdfsDDg0x/UurmTLAGhfJBKG43BSnnId2Km0sytEEtuz6CzD2h0dEH7lOc4eYzotWQXkCQ=="],
 
     "@bunny.net/api-client-effect-runtime": ["@bunny.net/api-client-effect-runtime@1.2.2", "", { "peerDependencies": { "@effect/platform": "^0.97.1", "effect": "^3.22.5" } }, "sha512-JihJx+fPbNlcyjyO4dd1WvwC66EoD4T2aigy5cSht12cxgM1jFYo+idJ6h/NEzpVV7ibZdG+H1Fwi6/8D50GIw=="],
 

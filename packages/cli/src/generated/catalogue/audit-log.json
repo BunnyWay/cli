@@ -4,6 +4,7 @@
       "id": "audit-log.list",
       "path": ["audit-log", "list"],
       "operationId": "GetUserAuditLogEndpoint_GetUserAuditLog",
+      "api": "core",
       "http": {
         "method": "GET",
         "path": "/user/audit/{date}"

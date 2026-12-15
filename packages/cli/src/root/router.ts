@@ -12,17 +12,18 @@ function shell(family: Family): CommandModule {
     command: family.command,
     describe: family.hidden ? (false as never) : family.describe,
     builder: async (y) => {
-      const mod = await family.load();
+      const mod = await (family.load as NonNullable<Family["load"]>)();
       return typeof mod.builder === "function" ? mod.builder(y) : y;
     },
     handler: async (argv) => {
-      const mod = await family.load();
+      const mod = await (family.load as NonNullable<Family["load"]>)();
       await mod.handler(argv);
     },
   };
 }
 
 const topLevelNames = families.map(familyName);
+const bridged = families.filter((family) => family.load);
 
 // Runtime accessors that @types/yargs leaves out.
 interface ParserInternals {
@@ -85,7 +86,7 @@ export function legacyRouter(argv: ReadonlyArray<string>) {
       global: true,
     });
 
-  for (const family of families) {
+  for (const family of bridged) {
     instance = instance.command(shell(family));
   }
 

@@ -1,9 +1,9 @@
 import { Effect, Layer, Redacted } from "effect";
 import { logger } from "@/core/logger.ts";
-import { confirm, confirmTyped, isInteractive, prompts } from "@/core/ui.ts";
+import type { Answer, Question } from "@/core/terminal/ask.ts";
+import { isInteractive } from "@/core/ui.ts";
 import { Browser, browserLaunch } from "./browser.ts";
 import { Interactivity } from "./interactivity.ts";
-import { fromLegacy } from "./legacy.ts";
 import { Output } from "./output.ts";
 import {
   Prompt,
@@ -13,20 +13,32 @@ import {
   PromptUnanswered,
 } from "./prompt.ts";
 
-const ANSWER = "value";
+// Loaded on the first question, so a run that asks nothing never imports the prompt library.
+const ask = (question: Question): Promise<Answer> =>
+  import("@/core/terminal/ask.ts").then((m) => m.ask(question));
 
 const unanswered = (operation: PromptOperation, message: string) =>
   new PromptUnanswered({ operation, message });
 
-/** The choice the library answered with, by identity: nothing typed leaves the prompt unchecked. */
-const choiceFor = <T>(
-  choices: ReadonlyArray<PromptChoice<T>>,
-  answer: unknown,
-): PromptChoice<T> | undefined =>
-  choices.find((choice) => Object.is(choice.value, answer));
+/** The answer, or the prompt's failure: a cancel and nobody to ask both fail it, as the old prompts did. */
+const asked = <T>(
+  operation: PromptOperation,
+  question: Question,
+  read: (answered: unknown) => T | undefined,
+) =>
+  Effect.flatMap(
+    Effect.promise(() => ask(question)),
+    (answer): Effect.Effect<T, PromptUnanswered> => {
+      const value =
+        typeof answer === "object" ? read(answer.answered) : undefined;
+      return value === undefined
+        ? Effect.fail(unanswered(operation, question.message))
+        : Effect.succeed(value);
+    },
+  );
 
-const libraryChoices = <T>(choices: ReadonlyArray<PromptChoice<T>>) =>
-  choices.map((choice) => ({
+const choices = <T>(list: ReadonlyArray<PromptChoice<T>>) =>
+  list.map((choice) => ({
     title: choice.title,
     value: choice.value,
     ...(choice.description === undefined
@@ -35,125 +47,116 @@ const libraryChoices = <T>(choices: ReadonlyArray<PromptChoice<T>>) =>
     ...(choice.selected === undefined ? {} : { selected: choice.selected }),
   }));
 
-/** `Prompt` over `core/ui.ts`, unchanged: its refusal without a terminal and the line it writes stay. */
+const asBoolean = (value: unknown) =>
+  typeof value === "boolean" ? value : undefined;
+const asString = (value: unknown) =>
+  typeof value === "string" ? value : undefined;
+
+/** `Prompt` at the terminal, through `core/terminal/ask.ts`; tests answer the same questions there. */
 export const livePrompt: PromptService = {
   select: (question) =>
-    Effect.flatMap(
-      Effect.promise(() =>
-        prompts({
-          type: "select",
-          name: ANSWER,
-          message: question.message,
-          choices: libraryChoices(question.choices),
-          ...(question.initial === undefined
-            ? {}
-            : { initial: question.initial }),
-        }),
-      ),
-      (answers) => {
-        const choice = choiceFor(question.choices, answers[ANSWER]);
-        return choice === undefined
-          ? Effect.fail(unanswered("select", question.message))
-          : Effect.succeed(choice.value);
+    asked(
+      "select",
+      {
+        type: "select",
+        message: question.message,
+        choices: choices(question.choices),
+        ...(question.initial === undefined
+          ? {}
+          : { initial: question.initial }),
       },
+      (value) =>
+        question.choices.find((choice) => Object.is(choice.value, value))
+          ?.value,
     ),
   multiselect: (question) =>
-    Effect.flatMap(
-      Effect.promise(() =>
-        prompts({
-          type: "multiselect",
-          name: ANSWER,
-          message: question.message,
-          choices: libraryChoices(question.choices),
-          ...(question.hint === undefined ? {} : { hint: question.hint }),
-          ...(question.instructions === undefined
-            ? {}
-            : { instructions: question.instructions }),
-        }),
-      ),
-      (answers) => {
-        const picked: unknown = answers[ANSWER];
-        if (!Array.isArray(picked)) {
-          return Effect.fail(unanswered("multiselect", question.message));
-        }
-        return Effect.succeed(
-          picked.flatMap((answer: unknown) => {
-            const choice = choiceFor(question.choices, answer);
-            return choice === undefined ? [] : [choice.value];
-          }),
-        );
+    asked(
+      "multiselect",
+      {
+        type: "multiselect",
+        message: question.message,
+        choices: choices(question.choices),
       },
+      (value) =>
+        Array.isArray(value)
+          ? value.flatMap((picked) =>
+              question.choices
+                .filter((choice) => Object.is(choice.value, picked))
+                .map((choice) => choice.value),
+            )
+          : undefined,
     ),
   text: (question) =>
-    Effect.flatMap(
-      Effect.promise(() =>
-        prompts({
-          type: "text",
-          name: ANSWER,
-          message: question.message,
-          ...(question.initial === undefined
-            ? {}
-            : { initial: question.initial }),
-          ...(question.validate === undefined
-            ? {}
-            : { validate: question.validate }),
-        }),
-      ),
-      (answers) => {
-        const answer: unknown = answers[ANSWER];
-        return typeof answer === "string"
-          ? Effect.succeed(answer)
-          : Effect.fail(unanswered("text", question.message));
+    asked(
+      "text",
+      {
+        type: "text",
+        message: question.message,
+        ...(question.initial === undefined
+          ? {}
+          : { initial: question.initial }),
+        ...(question.validate === undefined
+          ? {}
+          : { validate: question.validate }),
       },
+      asString,
     ),
   password: (question) =>
-    Effect.flatMap(
-      Effect.promise(() =>
-        prompts({ type: "password", name: ANSWER, message: question.message }),
+    Effect.map(
+      asked(
+        "password",
+        { type: "password", message: question.message },
+        asString,
       ),
-      (answers) => {
-        const answer: unknown = answers[ANSWER];
-        return typeof answer === "string"
-          ? Effect.succeed(Redacted.make(answer))
-          : Effect.fail(unanswered("password", question.message));
-      },
+      Redacted.make,
     ),
   confirm: (question) =>
+    asked(
+      "confirm",
+      {
+        type: "confirm",
+        message: question.message,
+        initial: question.initial ?? false,
+      },
+      asBoolean,
+    ),
+  // A cancel is a no; only nobody there to answer fails a gate.
+  gate: (question) =>
     Effect.flatMap(
       Effect.promise(() =>
-        prompts({
+        ask({
           type: "confirm",
-          name: ANSWER,
           message: question.message,
           initial: question.initial ?? false,
         }),
       ),
-      (answers) => {
-        const answer: unknown = answers[ANSWER];
-        return typeof answer === "boolean"
-          ? Effect.succeed(answer)
-          : Effect.fail(unanswered("confirm", question.message));
-      },
+      (answer) =>
+        answer === "unanswerable"
+          ? Effect.fail(unanswered("gate", question.message))
+          : Effect.succeed(answer !== "cancelled" && answer.answered === true),
     ),
-  // `confirm` throws its own UserError when nobody can answer; that is the one failure of a gate.
-  gate: (question) =>
-    Effect.mapError(
-      fromLegacy(() =>
-        confirm(question.message, { initial: question.initial ?? false }),
-      ),
-      () => unanswered("gate", question.message),
-    ),
-  typedGate: (expected) =>
-    Effect.mapError(
-      fromLegacy(() => confirmTyped(expected)),
-      () => unanswered("typed-gate", `Type "${expected}" to confirm:`),
-    ),
+  typedGate: (expected) => {
+    const message = `Type "${expected}" to confirm:`;
+    return Effect.flatMap(
+      Effect.promise(() => ask({ type: "text", message })),
+      (answer) =>
+        answer === "unanswerable"
+          ? Effect.fail(unanswered("typed-gate", message))
+          : Effect.succeed(
+              answer !== "cancelled" && answer.answered === expected,
+            ),
+    );
+  },
   offer: (question) =>
-    Effect.promise(() =>
-      confirm(question.message, {
-        initial: question.initial ?? false,
-        optional: true,
-      }),
+    Effect.map(
+      Effect.promise(() =>
+        ask({
+          type: "confirm",
+          message: question.message,
+          initial: question.initial ?? false,
+        }),
+      ),
+      (answer) => typeof answer === "object" && answer.answered === true,
     ),
 };
 

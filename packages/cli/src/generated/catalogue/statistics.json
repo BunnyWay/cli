@@ -4,6 +4,7 @@
       "id": "statistics.optimizer",
       "path": ["statistics", "optimizer"],
       "operationId": "GetOptimizerStatisticsEndpoint_GetOptimizerStatistics",
+      "api": "core",
       "http": {
         "method": "GET",
         "path": "/pullzone/{pullZoneId}/optimizer/statistics"
@@ -74,6 +75,7 @@
       "id": "statistics.origin-shield",
       "path": ["statistics", "origin-shield"],
       "operationId": "GetOriginShieldConcurrencyStatisticsEndpoint_GetOriginShieldConcurrencyStatistics",
+      "api": "core",
       "http": {
         "method": "GET",
         "path": "/pullzone/{pullZoneId}/originshield/queuestatistics"
@@ -144,6 +146,7 @@
       "id": "statistics.safehop",
       "path": ["statistics", "safehop"],
       "operationId": "GetSafeHopStatisticsEndpoint_GetSafeHopStatistics",
+      "api": "core",
       "http": {
         "method": "GET",
         "path": "/pullzone/{pullZoneId}/safehop/statistics"
@@ -214,6 +217,7 @@
       "id": "statistics.show",
       "path": ["statistics", "show"],
       "operationId": "StatisticsPublic_GetStatistics",
+      "api": "core",
       "http": {
         "method": "GET",
         "path": "/statistics"

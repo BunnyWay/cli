@@ -4,6 +4,7 @@
       "id": "countries.list",
       "path": ["countries", "list"],
       "operationId": "CountriesPublic_GetCountryList",
+      "api": "core",
       "http": {
         "method": "GET",
         "path": "/country"
