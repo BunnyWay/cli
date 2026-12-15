@@ -1,40 +1,53 @@
-import { createCoreClient } from "@bunny.net/openapi-client";
+import { Effect } from "effect";
 import { type SiteContext, writeRemoteState } from "@/commands/sites/api.ts";
 import { selectSite } from "@/commands/sites/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
+import { coreClientFor, refuse } from "@/commands/sites/runtime.ts";
+import { positional } from "@/core/cli-spec/spec.ts";
 import { errorMessage } from "@/core/errors.ts";
 import {
   addHostname,
   type CoreClient,
-  createHostnamesCommands,
   fetchPullZoneHostnames,
-  type ResolvedPullZone,
+  normalizeHostname,
   setupHostname,
 } from "@/core/hostnames/index.ts";
 import { logger } from "@/core/logger.ts";
 import type { GlobalArgs } from "@/core/types.ts";
 
-// The hooks run in the same invocation as `resolve`, so the resolved site is cached here (a CLI process handles exactly one command).
-let resolvedSite: SiteContext | null = null;
+/** The `[site]` positional every `sites domains` command ends with. */
+export const domainSitePositional = positional.string(
+  "site",
+  "Site name or storage zone ID (uses the linked site if omitted)",
+);
 
-async function resolveSitePullZone(
-  args: GlobalArgs & Record<string, unknown>,
-): Promise<ResolvedPullZone> {
-  const config = resolveConfig(args.profile, args.apiKey, args.verbose);
-  const coreClient = createCoreClient(clientOptions(config, args.verbose));
-
-  // Only `remove` defines --force, so add/ssl/list keep the picker.
-  const { site } = await selectSite(coreClient, {
-    site: args.site as string | undefined,
-    link: false,
-    output: args.output,
-    force: args.force === true,
-  });
-  resolvedSite = site;
-
-  return { pullZoneId: site.state.pullZoneId, coreClient };
+export interface DomainTargetArgs {
+  site?: string;
 }
+
+/** The domain given, normalized; empty is refused before anything is asked. */
+export const domainGiven = (domain: string | undefined) => {
+  const hostname = normalizeHostname(domain ?? "");
+  return hostname ? Effect.succeed(hostname) : refuse("A domain is required.");
+};
+
+/** The site a `sites domains` command acts on. Only `remove` passes --force, so add/ssl/list keep the picker. */
+export const targetSite = (
+  args: GlobalArgs & DomainTargetArgs & { force?: boolean },
+) =>
+  Effect.gen(function* () {
+    const { coreClient } = yield* coreClientFor(args);
+    const { site } = yield* selectSite(coreClient, {
+      site: args.site,
+      link: false,
+      output: args.output,
+      force: args.force === true,
+    });
+    return { site, coreClient, pullZoneId: site.state.pullZoneId };
+  });
+
+/** Copy-paste hints keep the site the user targeted. */
+export const siteSuffix = (args: DomainTargetArgs) =>
+  args.site != null ? ` ${args.site}` : "";
 
 /** Persist the site's production domain in the remote state (best-effort; rolls back the in-memory value on failure so the recorded value always reflects a successful write). */
 export async function recordSiteDomain(
@@ -92,36 +105,3 @@ export async function setupSiteDomain(opts: {
 
   if (attached) await recordSiteDomain(site, domain);
 }
-
-/** The `domains` namespace + hidden `hostnames` alias, ready to spread into `sites`. */
-export const sitesDomainsCommands = createHostnamesCommands({
-  commandPath: "sites domains",
-  namespace: "domains",
-  describe: "Manage custom domains for a site.",
-  hiddenAliases: ["hostnames"],
-  targetPositional: {
-    name: "site",
-    describe: "Site name or storage zone ID (uses the linked site if omitted)",
-    type: "string",
-  },
-  resolve: resolveSitePullZone,
-  onAdded: async ({ hostname, args }) => {
-    // A wildcard is never a site's production URL.
-    if (hostname.startsWith("*.")) return;
-    // The first custom domain becomes the site's production URL.
-    if (resolvedSite && !resolvedSite.state.domain) {
-      await recordSiteDomain(resolvedSite, hostname);
-    }
-    // A domain on a site with nothing published serves the no-deploys page; say so instead of letting the first visit read as breakage.
-    if (args.output !== "json" && resolvedSite?.state.current === undefined) {
-      logger.dim(
-        "  Nothing is published yet, so this domain serves a 404: publish with `bunny sites deploy`.",
-      );
-    }
-  },
-  onRemoved: async ({ hostname }) => {
-    if (resolvedSite?.state.domain === hostname) {
-      await recordSiteDomain(resolvedSite, undefined);
-    }
-  },
-});

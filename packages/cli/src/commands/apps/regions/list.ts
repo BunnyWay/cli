@@ -1,51 +1,39 @@
-import { createMcClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { Output } from "@/core/effect/output.ts";
 import { formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
-import { fetchAllRegions } from "@/tools/apps/index.ts";
+import { toLeaf } from "@/root/native.ts";
+import { listRegions } from "../api.ts";
+import { apps } from "../shared.ts";
 
-const COMMAND = "list";
-const DESCRIPTION = "List available regions.";
-
-export const appsRegionsListCommand = defineCommand({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  aliases: ["ls"],
-
-  handler: async ({ profile, output, verbose, apiKey }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createMcClient(clientOptions(config, verbose));
-
-    const spin = spinner("Fetching regions...");
-    spin.start();
-
-    const regions = await fetchAllRegions(client);
-
-    spin.stop();
-
-    if (output === "json") {
-      logger.log(JSON.stringify(regions, null, 2));
-      return;
-    }
-
-    if (regions.length === 0) {
-      logger.info("No regions available.");
-      return;
-    }
-
-    const rows = regions.map((r) => [
-      r.id ?? "",
-      r.name ?? "",
-      r.group ?? "",
-      r.hasAnycastSupport ? "Yes" : "No",
-      r.hasCapacity ? "Yes" : "No",
-    ]);
-
-    logger.log(
-      formatTable(["ID", "Name", "Group", "Anycast", "Capacity"], rows, output),
-    );
-  },
-});
+export const appsRegionsListLeaf = toLeaf(
+  apps.native()({
+    command: "list",
+    aliases: ["ls"],
+    describe: "List available regions.",
+    prepare: () => Effect.succeed({}),
+    program: () => Progress.step("Fetching regions...")(listRegions()),
+    render: (regions, args) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        if (regions.length === 0)
+          return yield* output.info("No regions available.");
+        const rows = regions.map((r) => [
+          r.id ?? "",
+          r.name ?? "",
+          r.group ?? "",
+          r.hasAnycastSupport ? "Yes" : "No",
+          r.hasCapacity ? "Yes" : "No",
+        ]);
+        yield* output.log(
+          formatTable(
+            ["ID", "Name", "Group", "Anycast", "Capacity"],
+            rows,
+            args.output,
+          ),
+        );
+      }),
+    json: (regions) => regions,
+    errors: {},
+  }),
+);

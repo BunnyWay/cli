@@ -1,138 +1,128 @@
-import type { components } from "@bunny.net/openapi-client/generated/core.d.ts";
-import type { CoreClient, DnsZoneModel } from "@/commands/dns/api.ts";
-import { recordName, recordTypeLabel } from "@/commands/dns/record-types.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { prompts, spinner } from "@/core/ui.ts";
-
-type AddDnsRecordModel = components["schemas"]["AddDnsRecordModel"];
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect, Either } from "effect";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
+import type { OutputFormat } from "@/core/types.ts";
+import {
+  type AddDnsRecordModel,
+  addRecord,
+  type DnsZoneModel,
+} from "../api.ts";
+import { failureMessage, refuse } from "../effect.ts";
+import { recordName, recordTypeLabel } from "../record-types.ts";
 
 export interface RecordWriteFailure {
-  record: AddDnsRecordModel;
-  message: string;
+  readonly record: AddDnsRecordModel;
+  readonly message: string;
 }
+
 export interface WriteRecordsResult {
-  applied: AddDnsRecordModel[];
-  failures: RecordWriteFailure[];
+  readonly applied: ReadonlyArray<AddDnsRecordModel>;
+  readonly failures: ReadonlyArray<RecordWriteFailure>;
 }
 
-function describeRecord(r: AddDnsRecordModel): string {
-  const head = `${recordTypeLabel(r.Type)}  ${recordName(r.Name) || "@"}`;
-  const value = r.Value ? `  ${r.Value}` : "";
-  const priority = r.Priority != null ? `  (priority ${r.Priority})` : "";
+export const describeRecord = (record: AddDnsRecordModel): string => {
+  const head = `${recordTypeLabel(record.Type)}  ${recordName(record.Name) || "@"}`;
+  const value = record.Value ? `  ${record.Value}` : "";
+  const priority =
+    record.Priority != null ? `  (priority ${record.Priority})` : "";
   return `${head}${value}${priority}`;
-}
+};
 
-/**
- * Write records one at a time, recording each outcome. A failed record never
- * aborts the rest: callers get every success and every failure so one bad
- * record can't strand a migration half-applied.
- */
-export async function writeRecords(
-  client: CoreClient,
+/** Write records one at a time; a failed record never stops the rest, so a migration is never left half-applied silently. */
+export const writeRecords = (
   zone: DnsZoneModel,
-  records: AddDnsRecordModel[],
-): Promise<WriteRecordsResult> {
-  const applied: AddDnsRecordModel[] = [];
-  const failures: RecordWriteFailure[] = [];
-  for (const record of records) {
-    try {
-      await client.PUT("/dnszone/{zoneId}/records", {
-        params: { path: { zoneId: zone.Id as number } },
-        body: record,
-      });
-      applied.push(record);
-    } catch (err) {
-      failures.push({
-        record,
-        message: err instanceof Error ? err.message : String(err),
-      });
+  records: ReadonlyArray<AddDnsRecordModel>,
+) =>
+  Effect.gen(function* () {
+    const applied: AddDnsRecordModel[] = [];
+    const failures: RecordWriteFailure[] = [];
+    for (const record of records) {
+      const written = yield* Effect.either(
+        addRecord(zone.Id as number, record),
+      );
+      if (Either.isRight(written)) applied.push(record);
+      else failures.push({ record, message: failureMessage(written.left) });
     }
-  }
-  return { applied, failures };
-}
+    return { applied, failures } satisfies WriteRecordsResult;
+  });
+
+/** The document `--output json` prints for a batch write. */
+export const writeDocument = (result: WriteRecordsResult) => ({
+  applied: result.applied,
+  failures: result.failures.map((failure) => ({
+    record: failure.record,
+    error: failure.message,
+  })),
+});
+
+/** Nothing written though something was tried: exit non-zero. */
+export const allFailed = (result: WriteRecordsResult) =>
+  result.applied.length === 0 && result.failures.length > 0;
 
 /**
- * Let the user pick which records to write (text mode; all pre-selected),
- * write them, then report. json serializes the applied/failed split; partial
- * failures warn per record; a total failure throws.
+ * In plain text, let the person pick which records to write (all selected),
+ * write them, then report. A total failure refuses in text; under JSON the
+ * caller prints the document and exits 1.
  */
-export async function reviewAndApply(opts: {
-  client: CoreClient;
-  zone: DnsZoneModel;
-  records: AddDnsRecordModel[];
-  output: string;
-  selectMessage: string;
-  spinnerLabel: string;
-  successFor: (added: number) => string;
-  assumeYes?: boolean;
-}): Promise<void> {
-  const { client, zone, output } = opts;
-  const interactive = output === "text";
+export const reviewAndApply = (opts: {
+  readonly zone: DnsZoneModel;
+  readonly records: ReadonlyArray<AddDnsRecordModel>;
+  readonly output: OutputFormat;
+  readonly selectMessage: string;
+  readonly spinnerLabel: string;
+  readonly successFor: (added: number) => string;
+  readonly assumeYes?: boolean;
+}) =>
+  Effect.gen(function* () {
+    const out = yield* Output;
+    const interactive = opts.output === "text";
 
-  let chosen = opts.records;
-  if (interactive && !opts.assumeYes) {
-    const { picked } = await prompts({
-      type: "multiselect",
-      name: "picked",
-      message: opts.selectMessage,
-      choices: opts.records.map((r, i) => ({
-        title: describeRecord(r),
-        value: i,
-        selected: true,
-      })),
-      hint: "Space to toggle, A to toggle all, Enter to confirm",
-      instructions: false,
-    });
-    if (!picked || picked.length === 0) {
-      logger.info("Nothing selected.");
-      return;
+    let chosen = opts.records;
+    if (interactive && !opts.assumeYes) {
+      const prompt = yield* Prompt;
+      const picked = yield* prompt.multiselect({
+        message: opts.selectMessage,
+        choices: opts.records.map((record, i) => ({
+          title: describeRecord(record),
+          value: i,
+          selected: true,
+        })),
+        hint: "Space to toggle, A to toggle all, Enter to confirm",
+        instructions: false,
+      });
+      if (picked.length === 0) {
+        yield* out.info("Nothing selected.");
+        return { applied: [], failures: [] } satisfies WriteRecordsResult;
+      }
+      chosen = picked
+        .map((i) => opts.records[i])
+        .filter((record): record is AddDnsRecordModel => record != null);
     }
-    chosen = (picked as number[])
-      .map((i) => opts.records[i])
-      .filter((r): r is AddDnsRecordModel => r != null);
-  }
 
-  const spin = interactive ? spinner(opts.spinnerLabel) : null;
-  spin?.start();
-  let result: WriteRecordsResult;
-  try {
-    result = await writeRecords(client, zone, chosen);
-  } finally {
-    spin?.stop();
-  }
-  const { applied, failures } = result;
-  const allFailed = applied.length === 0 && failures.length > 0;
+    const write = writeRecords(opts.zone, chosen);
+    const result = yield* interactive
+      ? Progress.step(opts.spinnerLabel)(write)
+      : write;
 
-  if (output === "json") {
-    logger.log(
-      JSON.stringify(
-        {
-          applied,
-          failures: failures.map((f) => ({
-            record: f.record,
-            error: f.message,
-          })),
-        },
-        null,
-        2,
-      ),
-    );
-  } else {
-    if (applied.length > 0) logger.success(opts.successFor(applied.length));
-    if (failures.length > 0) {
-      logger.warn(`${failures.length} record(s) couldn't be added:`);
-      for (const f of failures) {
-        logger.warn(`  ${describeRecord(f.record)}: ${f.message}`);
+    if (opts.output !== "json") {
+      if (result.applied.length > 0)
+        yield* out.success(opts.successFor(result.applied.length));
+      if (result.failures.length > 0) {
+        yield* out.warn(
+          `${result.failures.length} record(s) couldn't be added:`,
+        );
+        for (const failure of result.failures)
+          yield* out.warn(
+            `  ${describeRecord(failure.record)}: ${failure.message}`,
+          );
+      }
+      if (allFailed(result)) {
+        return yield* refuse(
+          `None of the ${result.failures.length} record(s) could be added to ${opts.zone.Domain}.`,
+          result.failures[0]?.message,
+        );
       }
     }
-  }
-
-  // Exit nonzero (in both text and json) when nothing could be written.
-  if (allFailed) {
-    throw new UserError(
-      `None of the ${failures.length} record(s) could be added to ${zone.Domain}.`,
-      failures[0]?.message,
-    );
-  }
-}
+    return result;
+  });

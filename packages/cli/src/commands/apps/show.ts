@@ -1,105 +1,76 @@
-import { createMcClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
 import { formatKeyValue, formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
-import { resolveAppId } from "./config.ts";
+import { toLeaf } from "@/root/native.ts";
+import { getApp, getOverview } from "./api.ts";
 import { STATUS_LABELS } from "./constants.ts";
+import { apps, ID_DESCRIBE, linkedApp } from "./shared.ts";
 
-const COMMAND = "show";
-const DESCRIPTION = "Show app details.";
+export const appsShowLeaf = toLeaf(
+  apps.native<{ id?: string }>()({
+    command: "show",
+    describe: "Show app details.",
+    prepare: (args) => linkedApp(args.id),
+    program: (appId) =>
+      Progress.step("Fetching app...")(
+        Effect.all(
+          {
+            app: getApp(appId),
+            // The overview is extra: an app without one still shows.
+            overview: Effect.orElseSucceed(getOverview(appId), () => undefined),
+          },
+          { concurrency: 2 },
+        ),
+      ),
+    render: ({ app, overview }, args) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        const entries = [
+          { key: "ID", value: app.id },
+          { key: "Name", value: app.name },
+          { key: "Status", value: STATUS_LABELS[app.status] ?? app.status },
+          {
+            key: "Regions",
+            value: app.regionSettings.requiredRegionIds.join(", ") || "None",
+          },
+        ];
+        if (app.autoScaling) {
+          entries.push({
+            key: "Scaling",
+            value: `${app.autoScaling.min}–${app.autoScaling.max} instances`,
+          });
+        }
+        if (overview?.monthlyCost !== undefined) {
+          entries.push({
+            key: "Monthly Cost",
+            value: `$${overview.monthlyCost.toFixed(2)}`,
+          });
+        }
+        if (overview?.activeInstances) {
+          entries.push({
+            key: "Active Instances",
+            value: String(overview.activeInstances.indicator ?? 0),
+          });
+        }
+        yield* output.log(formatKeyValue(entries, args.output));
 
-interface ShowArgs {
-  id?: string;
-}
-
-export const appsShowCommand = defineCommand<ShowArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-
-  builder: (yargs) =>
-    yargs.option("id", {
-      type: "string",
-      describe: "App ID (overrides bunny.jsonc)",
-    }),
-
-  handler: async ({ id: rawId, profile, output, verbose, apiKey }) => {
-    const appId = resolveAppId(rawId);
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createMcClient(clientOptions(config, verbose));
-
-    const spin = spinner("Fetching app...");
-    spin.start();
-
-    const [appResult, overviewResult] = await Promise.all([
-      client.GET("/apps/{appId}", { params: { path: { appId } } }),
-      client.GET("/apps/{appId}/overview", { params: { path: { appId } } }),
-    ]);
-
-    spin.stop();
-
-    const app = appResult.data;
-    const overview = overviewResult.data;
-
-    if (!app) {
-      logger.error(`App ${appId} not found.`);
-      process.exit(1);
-    }
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ ...app, overview }, null, 2));
-      return;
-    }
-
-    const status = STATUS_LABELS[app.status] ?? app.status;
-
-    const entries = [
-      { key: "ID", value: app.id },
-      { key: "Name", value: app.name },
-      { key: "Status", value: status },
-      {
-        key: "Regions",
-        value: app.regionSettings.requiredRegionIds.join(", ") || "None",
-      },
-    ];
-
-    if (app.autoScaling) {
-      entries.push({
-        key: "Scaling",
-        value: `${app.autoScaling.min}–${app.autoScaling.max} instances`,
-      });
-    }
-
-    if (overview?.monthlyCost !== undefined) {
-      entries.push({
-        key: "Monthly Cost",
-        value: `$${overview.monthlyCost.toFixed(2)}`,
-      });
-    }
-
-    if (overview?.activeInstances) {
-      entries.push({
-        key: "Active Instances",
-        value: String(overview.activeInstances.indicator ?? 0),
-      });
-    }
-
-    logger.log(formatKeyValue(entries, output));
-
-    if (app.containerTemplates.length > 0) {
-      logger.log();
-      logger.info("Containers:");
-
-      const containerRows = app.containerTemplates.map((c) => {
-        const endpoint = c.endpoints?.[0]?.publicHost ?? "";
-        return [c.name, c.image, endpoint];
-      });
-
-      logger.log(
-        formatTable(["Name", "Image", "Endpoint"], containerRows, output),
-      );
-    }
-  },
-});
+        if (app.containerTemplates.length > 0) {
+          yield* output.log();
+          yield* output.info("Containers:");
+          const rows = app.containerTemplates.map((c) => [
+            c.name,
+            c.image,
+            c.endpoints?.[0]?.publicHost ?? "",
+          ]);
+          yield* output.log(
+            formatTable(["Name", "Image", "Endpoint"], rows, args.output),
+          );
+        }
+      }),
+    json: ({ app, overview }) => ({ ...app, overview }),
+    errors: {},
+  }),
+  { flags: { id: flag.string("id", ID_DESCRIBE) } },
+);

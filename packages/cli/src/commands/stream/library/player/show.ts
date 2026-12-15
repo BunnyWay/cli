@@ -1,32 +1,56 @@
-import { defineToolCommand } from "@/core/define-tool-command.ts";
-import { logger } from "@/core/logger.ts";
+import { Effect } from "effect";
+import { stream } from "@/commands/stream/effect.ts";
+import { positional } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
 import { streamPlayerGet } from "@/tools/stream/index.ts";
 import { resolveLibraryRef } from "../library-ref.ts";
+import { runTool, toolContextFor } from "../tool-run.ts";
 import { formatPlayerSettings } from "./render.ts";
 
-export const streamLibraryPlayerShowCommand = defineToolCommand({
-  tool: streamPlayerGet,
-  command: "show [library]",
-  describe: "Show a video library's player settings.",
-  examples: [
-    ["$0 stream libraries player show my-library", "Show player settings"],
-    ["$0 stream libraries player show", "Use the linked library"],
-    ["$0 stream libraries player show my-library --output json", "JSON output"],
-  ],
-  progress: "Fetching player settings...",
+interface PlayerShowArgs {
+  library?: string;
+}
 
-  builder: (yargs) =>
-    yargs.positional("library", {
-      type: "string",
-      describe: "Video library name or ID",
-    }),
+export const streamLibraryPlayerShowCommand =
+  stream.nativeFlow<PlayerShowArgs>()({
+    command: "show [library]",
+    describe: "Show a video library's player settings.",
+    examples: [
+      ["$0 stream libraries player show my-library", "Show player settings"],
+      ["$0 stream libraries player show", "Use the linked library"],
+      [
+        "$0 stream libraries player show my-library --output json",
+        "JSON output",
+      ],
+    ],
+    run: (args) =>
+      Effect.gen(function* () {
+        const ctx = yield* toolContextFor(args);
+        const lib = yield* resolveLibraryRef(ctx, args.library, {
+          output: args.output,
+        });
+        const player = yield* runTool(
+          "Fetching player settings...",
+          streamPlayerGet,
+          ctx,
+          { library: lib.id },
+        );
+        if (args.output !== "json") {
+          const out = yield* Output;
+          yield* out.log(formatPlayerSettings(player, args.output));
+        }
+        return player;
+      }),
+    json: (player) => player,
+    errors: {},
+  });
 
-  prepare: async ({ library, output }, ctx) => {
-    const lib = await resolveLibraryRef(ctx, library, { output });
-    return { input: { library: lib.id } };
+export const streamLibraryPlayerShowLeaf = toLeaf(
+  streamLibraryPlayerShowCommand,
+  {
+    positionals: {
+      library: positional.string("library", "Video library name or ID"),
+    },
   },
-
-  render: (player, { output }) => {
-    logger.log(formatPlayerSettings(player, output));
-  },
-});
+);

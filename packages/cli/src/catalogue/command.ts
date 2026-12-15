@@ -239,7 +239,7 @@ const prepare = (meta: CommandMeta) => (args: Args) =>
     const canAsk = yield* interactivity.canPrompt(args.output);
     if (canAsk && args["dry-run"] !== true) {
       for (const [param, pick] of Object.entries(meta.dx.pick ?? {})) {
-        const source = (sources as ReadonlyArray<PickSource>).find(
+        const source = (sources as unknown as ReadonlyArray<PickSource>).find(
           (entry) => entry.id === pick.from,
         );
         if (params[param] === undefined && source)

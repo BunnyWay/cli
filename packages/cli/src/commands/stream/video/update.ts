@@ -1,17 +1,27 @@
+import { Effect } from "effect";
 import {
   resolveVideoInteractive,
   streamLibraryContext,
 } from "@/commands/stream/context.ts";
+import {
+  canPrompt,
+  fromLegacy,
+  refuse,
+  spinning,
+  stream,
+} from "@/commands/stream/effect.ts";
 import {
   fetchVideo,
   type UpdateVideoModel,
   updateVideo,
   type VideoModel,
 } from "@/commands/stream/videos-api.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { isInteractive, prompts, withSpinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { libFlag, videoPositional } from "./specs.ts";
 
 interface VideoUpdateArgs {
   video?: string;
@@ -28,30 +38,26 @@ interface VideoUpdateArgs {
  * `--title` wins; otherwise an interactive run with no other field flags is
  * offered the current title to edit.
  */
-export async function nextVideoTitle(
+export const nextVideoTitle = (
   current: string,
   title: string | undefined,
   interactive: boolean,
-): Promise<string | undefined> {
-  const explicit = title?.trim();
-  if (explicit) return explicit;
-
-  if (!interactive) {
-    throw new UserError(
-      "Nothing to update.",
-      "Pass --title to set a new title.",
-    );
-  }
-
-  const { value } = await prompts({
-    type: "text",
-    name: "value",
-    message: "Title:",
-    initial: current,
+) =>
+  Effect.gen(function* () {
+    const explicit = title?.trim();
+    if (explicit) return explicit;
+    if (!interactive)
+      return yield* refuse(
+        "Nothing to update.",
+        "Pass --title to set a new title.",
+      );
+    const prompt = yield* Prompt;
+    // A blank answer is treated as "leave it alone", like a cancel.
+    const value = yield* prompt
+      .text({ message: "Title:", initial: current })
+      .pipe(Effect.orElseSucceed(() => ""));
+    return value.trim() || undefined;
   });
-  // A blank answer is treated as "leave it alone", like a cancel.
-  return (value as string | undefined)?.trim() || undefined;
-}
 
 /**
  * Parse a JSON array flag (`--chapters`, `--moments`).
@@ -123,7 +129,7 @@ function isNoOp(body: UpdateVideoModel, video: VideoModel): boolean {
   return keys.length === 1 && keys[0] === "title" && body.title === video.title;
 }
 
-export const streamVideoUpdateCommand = defineCommand<VideoUpdateArgs>({
+export const streamVideoUpdateCommand = stream.nativeFlow<VideoUpdateArgs>()({
   command: "update [video]",
   describe: "Update a video's title, collection, chapters, or moments.",
   examples: [
@@ -150,90 +156,76 @@ export const streamVideoUpdateCommand = defineCommand<VideoUpdateArgs>({
     ],
   ],
 
-  builder: (yargs) =>
-    yargs
-      .positional("video", {
-        type: "string",
-        describe: "Video GUID",
-      })
-      .option("lib", {
-        alias: "library",
-        type: "string",
-        describe: "Video library ID (defaults to the linked library)",
-      })
-      .option("title", {
-        type: "string",
-        describe: "New video title (prompts if no other field flag is given)",
-      })
-      .option("collection", {
-        type: "string",
-        describe:
-          "Collection ID to move the video to, from `bunny stream collections list` (empty string clears it)",
-      })
-      .option("chapters", {
-        type: "string",
-        describe:
-          'Chapters as a JSON array, e.g. \'[{"title":"Intro","start":0,"end":30}]\'',
-      })
-      .option("moments", {
-        type: "string",
-        describe:
-          'Moments as a JSON array, e.g. \'[{"label":"Demo","timestamp":42}]\'',
-      }),
+  run: (args) =>
+    Effect.gen(function* () {
+      const { video: ref, lib, profile, output, verbose, apiKey } = args;
+      // Parse the field flags before any network call so bad JSON costs nothing.
+      const body = yield* fromLegacy(() => videoUpdateBody(args));
 
-  handler: async (args) => {
-    const { video: ref, lib, profile, output, verbose, apiKey } = args;
-    // Parse the field flags before any network call so bad JSON costs nothing.
-    const body = videoUpdateBody(args);
+      const { client, libraryId } = yield* streamLibraryContext({
+        lib,
+        profile,
+        output,
+        verbose,
+        apiKey,
+        offerLink: true,
+      });
+      const video = yield* resolveVideoInteractive(client, libraryId, ref, {
+        output,
+      });
+      const out = yield* Output;
 
-    const { client, libraryId } = await streamLibraryContext({
-      lib,
-      profile,
-      output,
-      verbose,
-      apiKey,
-      offerLink: true,
-    });
+      // With no field flags at all, fall back to editing the title interactively.
+      if (Object.keys(body).length === 0) {
+        const wanted = yield* nextVideoTitle(
+          video.title,
+          args.title,
+          yield* canPrompt(output),
+        );
+        if (wanted === undefined) {
+          yield* out.log("Cancelled.");
+          return null;
+        }
+        body.title = wanted;
+      }
 
-    const video = await resolveVideoInteractive(client, libraryId, ref, {
-      output,
-    });
+      if (isNoOp(body, video)) {
+        if (output !== "json") yield* out.log("Title unchanged.");
+        return video;
+      }
 
-    // With no field flags at all, fall back to editing the title interactively.
-    if (Object.keys(body).length === 0) {
-      const wanted = await nextVideoTitle(
-        video.title,
-        args.title,
-        isInteractive(output),
+      yield* spinning("Updating video...", () =>
+        updateVideo(client, libraryId, video.guid, body),
       );
-      if (wanted === undefined) {
-        logger.log("Cancelled.");
-        return;
-      }
-      body.title = wanted;
-    }
+      const updated = yield* spinning("Reading video...", () =>
+        fetchVideo(client, libraryId, video.guid),
+      );
+      if (output !== "json") yield* out.success(`Updated ${updated.title}.`);
+      return updated;
+    }),
+  json: (video) => video,
+  errors: {},
+});
 
-    if (isNoOp(body, video)) {
-      if (output === "json") {
-        logger.log(JSON.stringify(video, null, 2));
-        return;
-      }
-      logger.log("Title unchanged.");
-      return;
-    }
-
-    await withSpinner("Updating video...", () =>
-      updateVideo(client, libraryId, video.guid, body),
-    );
-    const updated = await withSpinner("Reading video...", () =>
-      fetchVideo(client, libraryId, video.guid),
-    );
-
-    if (output === "json") {
-      logger.log(JSON.stringify(updated, null, 2));
-      return;
-    }
-
-    logger.success(`Updated ${updated.title}.`);
+export const streamVideoUpdateLeaf = toLeaf(streamVideoUpdateCommand, {
+  positionals: { video: videoPositional },
+  flags: {
+    lib: libFlag,
+    title: flag.string(
+      "title",
+      "New video title (prompts if no other field flag is given)",
+    ),
+    collection: flag.string(
+      "collection",
+      "Collection ID to move the video to, from `bunny stream collections list` (empty string clears it)",
+    ),
+    chapters: flag.string(
+      "chapters",
+      'Chapters as a JSON array, e.g. \'[{"title":"Intro","start":0,"end":30}]\'',
+    ),
+    moments: flag.string(
+      "moments",
+      'Moments as a JSON array, e.g. \'[{"label":"Demo","timestamp":42}]\'',
+    ),
   },
 });

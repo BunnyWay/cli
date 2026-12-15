@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
+import { terminal } from "@/commands/stream/test-layer.ts";
 import { resolveVideoInteractive } from "./context.ts";
-import { withoutTTY, withTTY } from "./test-tty.ts";
 import type { StreamClient } from "./videos-api.ts";
 
 function fakeStreamClient(paths: string[]): StreamClient {
@@ -17,15 +17,13 @@ test("no GUID errors instead of listing, unattended or under --force", async () 
   const paths: string[] = [];
   const client = fakeStreamClient(paths);
 
-  await withoutTTY(() =>
-    expect(resolveVideoInteractive(client, 4321, undefined)).rejects.toThrow(
-      "A video is required.",
-    ),
-  );
-  await withTTY(() =>
-    expect(
+  await expect(
+    terminal().run(resolveVideoInteractive(client, 4321, undefined)),
+  ).rejects.toThrow("A video is required.");
+  await expect(
+    terminal({ interactive: true }).run(
       resolveVideoInteractive(client, 4321, undefined, { force: true }),
-    ).rejects.toThrow("A video is required."),
-  );
+    ),
+  ).rejects.toThrow("A video is required.");
   expect(paths).toEqual([]);
 });

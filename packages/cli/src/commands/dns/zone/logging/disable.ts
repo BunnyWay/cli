@@ -1,65 +1,57 @@
-import { createCoreClient } from "@bunny.net/openapi-client";
-import { resolveZoneInteractive } from "@/commands/dns/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, spinner } from "@/core/ui.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
+import { updateZone } from "../../api.ts";
+import { confirmWrite } from "../../confirm.ts";
+import { dns } from "../../effect.ts";
+import { selectZone, zoneId } from "../../select.ts";
+import { DOMAIN_POSITIONAL, FORCE_FLAG } from "../../specs.ts";
 
 interface DisableArgs {
-  domain?: string;
-  force?: boolean;
+  readonly domain?: string;
+  readonly force?: boolean;
 }
 
-export const dnsZoneLoggingDisableCommand = defineCommand<DisableArgs>({
-  command: "disable [domain]",
-  describe: "Disable DNS query logging for a zone.",
-  examples: [
-    ["$0 dns zones logging disable example.com", "Stop collecting query logs"],
-    ["$0 dns zones logging disable example.com --force", "Skip confirmation"],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("domain", { type: "string", describe: "Domain or zone ID" })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        default: false,
-        describe: "Skip confirmation prompt",
+/** `bunny dns zones logging disable`: stop collecting query logs, after a confirmation. */
+export const loggingDisableLeaf = toLeaf(
+  dns.nativeFlow<DisableArgs>()({
+    command: "disable [domain]",
+    describe: "Disable DNS query logging for a zone.",
+    examples: [
+      [
+        "$0 dns zones logging disable example.com",
+        "Stop collecting query logs",
+      ],
+      ["$0 dns zones logging disable example.com --force", "Skip confirmation"],
+    ],
+    run: (args) =>
+      Effect.gen(function* () {
+        const zone = yield* selectZone(args.domain, {
+          output: args.output,
+          offerLink: true,
+        });
+        const output = yield* Output;
+        if (
+          !(yield* confirmWrite(
+            args,
+            `Disable DNS query logging for ${zone.Domain}?`,
+          ))
+        ) {
+          yield* output.log("Cancelled.");
+          return zone;
+        }
+        const data = yield* Progress.step("Disabling logging...")(
+          updateZone(zoneId(zone), { LoggingEnabled: false }),
+        );
+        if (args.output !== "json")
+          yield* output.success(
+            `DNS query logging disabled for ${zone.Domain}.`,
+          );
+        return data;
       }),
-
-  handler: async ({ domain, force, profile, output, verbose, apiKey }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createCoreClient(clientOptions(config, verbose));
-
-    const zone = await resolveZoneInteractive(client, domain, {
-      output,
-      offerLink: true,
-    });
-
-    const confirmed = await confirm(
-      `Disable DNS query logging for ${zone.Domain}?`,
-      { force },
-    );
-    if (!confirmed) {
-      logger.log("Cancelled.");
-      return;
-    }
-
-    const disableSpin = spinner("Disabling logging...");
-    disableSpin.start();
-    const { data } = await client.POST("/dnszone/{id}", {
-      params: { path: { id: zone.Id as number } },
-      body: { LoggingEnabled: false },
-    });
-    disableSpin.stop();
-
-    if (output === "json") {
-      logger.log(JSON.stringify(data, null, 2));
-      return;
-    }
-
-    logger.success(`DNS query logging disabled for ${zone.Domain}.`);
-  },
-});
+    json: (data) => data,
+    errors: {},
+  }),
+  { positionals: { domain: DOMAIN_POSITIONAL }, flags: { force: FORCE_FLAG } },
+);

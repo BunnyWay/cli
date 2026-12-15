@@ -1,11 +1,17 @@
+import { Effect } from "effect";
 import {
   resolveVideoInteractive,
   streamLibraryContext,
 } from "@/commands/stream/context.ts";
+import {
+  confirmUnlessForced,
+  spinning,
+  stream,
+} from "@/commands/stream/effect.ts";
 import { deleteVideo } from "@/commands/stream/videos-api.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, requireConfirmable, withSpinner } from "@/core/ui.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
+import { forceFlag, libFlag, videoPositional } from "./specs.ts";
 
 interface VideoDeleteArgs {
   video?: string;
@@ -13,7 +19,7 @@ interface VideoDeleteArgs {
   force?: boolean;
 }
 
-export const streamVideoDeleteCommand = defineCommand<VideoDeleteArgs>({
+export const streamVideoDeleteCommand = stream.nativeFlow<VideoDeleteArgs>()({
   command: "delete [video]",
   aliases: ["rm", "remove"],
   describe: "Delete a video from a Stream video library.",
@@ -26,79 +32,46 @@ export const streamVideoDeleteCommand = defineCommand<VideoDeleteArgs>({
       "A video in a specific library",
     ],
   ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("video", {
-        type: "string",
-        describe: "Video GUID",
-      })
-      .option("lib", {
-        alias: "library",
-        type: "string",
-        describe: "Video library ID (defaults to the linked library)",
-      })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        default: false,
-        describe: "Skip confirmation prompt",
-      }),
-
-  handler: async ({
-    video: ref,
-    lib,
-    force,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    // Destructive, so it never offers to link the directory to the library, and
-    // --force disables both pickers rather than silently deleting a picked video.
-    const { client, libraryId } = await streamLibraryContext({
-      lib,
-      profile,
-      output,
-      verbose,
-      apiKey,
-      force,
-    });
-
-    const video = await resolveVideoInteractive(client, libraryId, ref, {
-      output,
-      force,
-    });
-
-    requireConfirmable(output, {
-      force,
-      message: `Deleting "${video.title}" needs a confirmation prompt.`,
-      hint: "Re-run with --force to delete non-interactively.",
-    });
-    const confirmed = await confirm(
-      `Delete video ${video.title}? This cannot be undone.`,
-      { force },
-    );
-    if (!confirmed) {
-      logger.log("Cancelled.");
-      return;
-    }
-
-    await withSpinner("Deleting video...", () =>
-      deleteVideo(client, libraryId, video.guid),
-    );
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          { id: video.guid, title: video.title, removed: true },
-          null,
-          2,
-        ),
+  run: ({ video: ref, lib, force, profile, output, verbose, apiKey }) =>
+    Effect.gen(function* () {
+      // Destructive: no link offer, and --force disables both pickers rather than deleting a picked video.
+      const { client, libraryId } = yield* streamLibraryContext({
+        lib,
+        profile,
+        output,
+        verbose,
+        apiKey,
+        force,
+      });
+      const video = yield* resolveVideoInteractive(client, libraryId, ref, {
+        output,
+        force,
+      });
+      const confirmed = yield* confirmUnlessForced(
+        { force, output },
+        {
+          message: `Deleting "${video.title}" needs a confirmation prompt.`,
+          hint: "Re-run with --force to delete non-interactively.",
+        },
+        `Delete video ${video.title}? This cannot be undone.`,
       );
-      return;
-    }
+      const out = yield* Output;
+      if (!confirmed) {
+        yield* out.log("Cancelled.");
+        return null;
+      }
+      yield* spinning("Deleting video...", () =>
+        deleteVideo(client, libraryId, video.guid),
+      );
+      if (output !== "json")
+        yield* out.success(`Deleted video ${video.title}.`);
+      return { id: video.guid, title: video.title, removed: true };
+    }),
+  json: (result) => result,
+  errors: {},
+});
 
-    logger.success(`Deleted video ${video.title}.`);
-  },
+export const streamVideoDeleteLeaf = toLeaf(streamVideoDeleteCommand, {
+  positionals: { video: videoPositional },
+  flags: { lib: libFlag, force: forceFlag() },
 });

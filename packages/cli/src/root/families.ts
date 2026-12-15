@@ -18,23 +18,17 @@ export interface Family {
   readonly native?: Readonly<Record<string, () => Promise<NativeLeaf>>>;
 }
 
-const scriptsList = () =>
-  import("@/commands/scripts/list.cli.ts").then((m) => m.scriptsListLeaf);
-const scriptsStats = () =>
-  import("@/commands/scripts/stats.cli.ts").then((m) => m.scriptsStatsLeaf);
-
 const handWritten: ReadonlyArray<Family> = [
   {
     command: "login",
     describe: "Authenticate with bunny.net via the browser.",
-    load: () =>
-      import("@/commands/auth/login.ts").then((m) => m.authLoginCommand),
+    tree: () => import("@/commands/auth/login.ts").then((m) => m.authLoginLeaf),
   },
   {
     command: "logout",
     describe: "Remove a stored authentication profile.",
-    load: () =>
-      import("@/commands/auth/logout.ts").then((m) => m.authLogoutCommand),
+    tree: () =>
+      import("@/commands/auth/logout.ts").then((m) => m.authLogoutLeaf),
   },
   {
     command: "whoami",
@@ -44,94 +38,98 @@ const handWritten: ReadonlyArray<Family> = [
   {
     command: "db",
     describe: "Manage databases.",
-    load: () => import("@/commands/db/index.ts").then((m) => m.dbNamespace),
+    tree: () => import("@/commands/db/family.ts").then((m) => m.family),
   },
   {
     command: "dns",
     describe: "Manage DNS zones and records.",
-    load: () => import("@/commands/dns/index.ts").then((m) => m.dnsNamespace),
+    tree: () => import("@/commands/dns/family.ts").then((m) => m.family),
   },
   {
     command: "scripts",
     describe: "Manage Edge Scripts.",
-    load: () =>
-      import("@/commands/scripts/index.ts").then((m) => m.scriptsNamespace),
-    native: { list: scriptsList, ls: scriptsList, stats: scriptsStats },
+    tree: () => import("@/commands/scripts/family.ts").then((m) => m.family),
   },
   {
     command: "sandbox",
     describe: "Manage sandboxes.",
-    load: () =>
-      import("@/commands/sandbox/index.ts").then((m) => m.sandboxNamespace),
+    tree: () => import("@/commands/sandbox/family.ts").then((m) => m.family),
   },
   {
     command: "storage",
     describe: "Manage Storage zones and files.",
-    load: () =>
-      import("@/commands/storage/index.ts").then((m) => m.storageNamespace),
+    tree: () => import("@/commands/storage/family.ts").then((m) => m.family),
   },
   {
     command: "sites",
     describe: "Host static sites (preview).",
-    load: () =>
-      import("@/commands/sites/index.ts").then((m) => m.sitesNamespace),
+    tree: () => import("@/commands/sites/family.ts").then((m) => m.family),
   },
   {
     command: "stream",
     describe: "Manage Stream video libraries and videos (preview).",
-    load: () =>
-      import("@/commands/stream/index.ts").then((m) => m.streamNamespace),
+    tree: () => import("@/commands/stream/family.ts").then((m) => m.family),
   },
   {
     command: "apps",
     describe: "Deploy container apps (preview).",
-    load: () => import("@/commands/apps/index.ts").then((m) => m.appsNamespace),
+    tree: () => import("@/commands/apps/family.ts").then((m) => m.family),
   },
   {
     command: "config",
     describe: "Manage CLI configuration.",
-    load: () =>
-      import("@/commands/config/index.ts").then((m) => m.configNamespace),
+    tree: () => import("@/commands/config/family.ts").then((m) => m.family),
   },
   {
     command: "skills",
     describe: "Install agent skills for AI coding tools.",
-    load: () =>
-      import("@/commands/skills/index.ts").then((m) => m.skillsNamespace),
+    tree: () => import("@/commands/skills/family.ts").then((m) => m.family),
   },
   {
     command: "docs",
     describe: "Open bunny.net documentation in the browser.",
-    load: () => import("@/commands/docs.ts").then((m) => m.docsCommand),
+    tree: () => import("@/commands/docs.ts").then((m) => m.docsLeaf),
   },
   {
     command: "open",
     describe: "Open the bunny.net dashboard in the browser.",
-    load: () => import("@/commands/open.ts").then((m) => m.openCommand),
+    tree: () => import("@/commands/open.ts").then((m) => m.openLeaf),
   },
   {
     command: "api <method> [path]",
     describe: "Make a raw API request to bunny.net.",
-    load: () => import("@/commands/api.ts").then((m) => m.apiCommand),
+    tree: () => import("@/commands/api.ts").then((m) => m.apiLeaf),
+  },
+  {
+    command: "completion [shell]",
+    describe: "Generate shell completion script",
+    tree: () =>
+      import("@/commands/completion/family.ts").then((m) => m.completionLeaf),
+  },
+  {
+    command: "__complete [words..]",
+    describe: "Print the words that may follow, for shell completion.",
+    hidden: true,
+    tree: () =>
+      import("@/commands/completion/family.ts").then((m) => m.completeLeaf),
   },
   {
     command: "registry",
     describe: "Manage container registries.",
     hidden: true,
-    load: () =>
-      import("@/commands/registry/index.ts").then((m) => m.registryNamespace),
+    tree: () => import("@/commands/registry/family.ts").then((m) => m.family),
   },
   {
     command: "auth",
     describe: "Manage authentication.",
     hidden: true,
-    load: () => import("@/commands/auth/index.ts").then((m) => m.authNamespace),
+    tree: () => import("@/commands/auth/family.ts").then((m) => m.family),
   },
   {
     command: "pz",
     describe: "Manage pull zones.",
     hidden: true,
-    load: () => import("@/commands/pz/index.ts").then((m) => m.pzNamespace),
+    tree: () => import("@/commands/pz/family.ts").then((m) => m.family),
   },
 ];
 

@@ -1,51 +1,34 @@
-import { createMcClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { Output } from "@/core/effect/output.ts";
 import { formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
-import { fetchAllApps } from "@/tools/apps/index.ts";
+import { toLeaf } from "@/root/native.ts";
+import { listApps } from "./api.ts";
 import { STATUS_LABELS } from "./constants.ts";
+import { apps } from "./shared.ts";
 
-const COMMAND = "list";
-const DESCRIPTION = "List all apps.";
-
-export const appsListCommand = defineCommand({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  aliases: ["ls"],
-
-  handler: async ({ profile, output, verbose, apiKey }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createMcClient(clientOptions(config, verbose));
-
-    const spin = spinner("Fetching apps...");
-    spin.start();
-
-    const apps = await fetchAllApps(client);
-
-    spin.stop();
-
-    if (output === "json") {
-      logger.log(JSON.stringify(apps, null, 2));
-      return;
-    }
-
-    if (apps.length === 0) {
-      logger.info("No apps found.");
-      return;
-    }
-
-    const rows = apps.map((app) => [
-      app.id ?? "",
-      app.name ?? "",
-      STATUS_LABELS[(app.status as keyof typeof STATUS_LABELS) ?? "unknown"] ??
-        app.status ??
-        "",
-      app.displayEndpoint?.address ?? "",
-    ]);
-
-    logger.log(formatTable(["ID", "Name", "Status", "Endpoint"], rows, output));
-  },
-});
+export const appsListLeaf = toLeaf(
+  apps.native()({
+    command: "list",
+    aliases: ["ls"],
+    describe: "List all apps.",
+    prepare: () => Effect.succeed({}),
+    program: () => Progress.step("Fetching apps...")(listApps()),
+    render: (list, args) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        if (list.length === 0) return yield* output.info("No apps found.");
+        const rows = list.map((app) => [
+          app.id ?? "",
+          app.name ?? "",
+          (app.status && STATUS_LABELS[app.status]) ?? app.status ?? "",
+          app.displayEndpoint?.address ?? "",
+        ]);
+        yield* output.log(
+          formatTable(["ID", "Name", "Status", "Endpoint"], rows, args.output),
+        );
+      }),
+    json: (list) => list,
+    errors: {},
+  }),
+);

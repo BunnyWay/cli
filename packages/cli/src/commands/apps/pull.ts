@@ -1,23 +1,25 @@
 import { dirname } from "node:path";
 import { BunnyAppConfigSchema, BunnyConfigSchema } from "@bunny.net/config";
-import { createMcClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
 import { configPath, readBunnyConfig } from "@/core/bunny-config.ts";
 import { resolveRegistryEndpoint } from "@/core/bunny-registry.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Declined } from "@/core/effect/define-effect-command.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
 import { saveManifest } from "@/core/manifest.ts";
-import { confirm, spinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { getApp, listRegistries } from "./api.ts";
 import {
   apiToConfig,
   type BunnyAppConfig,
   configExists,
-  resolveAppId,
   saveConfig,
 } from "./config.ts";
 import { APP_MANIFEST, type AppManifest } from "./constants.ts";
-import { BUNNY_REGISTRY_ID, listRegistries } from "./docker.ts";
+import { BUNNY_REGISTRY_ID } from "./docker.ts";
+import { apps, confirmed, ID_DESCRIBE, linkedApp } from "./shared.ts";
 
 // Never write live env (often secrets) into a committed file; keep the local env block, sites, and build settings instead.
 function keepLocalIntent(remote: BunnyAppConfig, path: string): BunnyAppConfig {
@@ -46,101 +48,82 @@ function keepLocalIntent(remote: BunnyAppConfig, path: string): BunnyAppConfig {
   return remote;
 }
 
-const COMMAND = "pull";
-const DESCRIPTION = "Write the live app's settings to bunny.jsonc.";
-
-interface PullArgs {
-  id?: string;
-  force?: boolean;
-}
-
-export const appsPullCommand = defineCommand<PullArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-
-  builder: (yargs) =>
-    yargs
-      .option("id", {
-        type: "string",
-        describe: "App ID (overrides bunny.jsonc)",
-      })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        describe: "Overwrite bunny.jsonc without prompting",
+export const appsPullLeaf = toLeaf(
+  apps.native<{ id?: string; force?: boolean }>()({
+    command: "pull",
+    describe: "Write the live app's settings to bunny.jsonc.",
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const appId = yield* linkedApp(args.id);
+        if (yield* fromLegacy(() => configExists())) {
+          const yes = yield* confirmed(
+            args,
+            "bunny.jsonc already exists. Overwrite with remote config?",
+          );
+          if (!yes) return Declined;
+        }
+        return { appId, profile: args.profile };
       }),
+    program: ({ appId, profile }) =>
+      Effect.gen(function* () {
+        const { app, registries } = yield* Progress.step(
+          "Pulling app config...",
+        )(
+          Effect.all(
+            { app: getApp(appId), registries: listRegistries() },
+            { concurrency: 2 },
+          ),
+        );
+        return yield* fromLegacy(() => {
+          const registryHosts = Object.fromEntries(
+            registries.map((r) => [
+              String(r.id),
+              String(r.id) === BUNNY_REGISTRY_ID
+                ? resolveRegistryEndpoint().host
+                : (r.hostName ?? ""),
+            ]),
+          );
+          const target = configPath();
+          const toml = keepLocalIntent(
+            apiToConfig(app as never, registryHosts),
+            target,
+          );
+          saveConfig(toml, target);
 
-  handler: async ({ id: rawId, force, profile, output, verbose, apiKey }) => {
-    const appId = resolveAppId(rawId);
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createMcClient(clientOptions(config, verbose));
-
-    if (configExists() && !force) {
-      const confirmed = await confirm(
-        "bunny.jsonc already exists. Overwrite with remote config?",
-      );
-      if (!confirmed) {
-        logger.log("Pull cancelled.");
-        return;
-      }
-    }
-
-    const spin = spinner("Pulling app config...");
-    spin.start();
-
-    const [{ data: app }, registries] = await Promise.all([
-      client.GET("/apps/{appId}", { params: { path: { appId } } }),
-      listRegistries(client),
-    ]);
-
-    spin.stop();
-
-    if (!app) {
-      logger.error(`App ${appId} not found.`);
-      process.exit(1);
-    }
-
-    const registryHosts = Object.fromEntries(
-      registries.map((r) => [
-        String(r.id),
-        String(r.id) === BUNNY_REGISTRY_ID
-          ? resolveRegistryEndpoint().host
-          : (r.hostName ?? ""),
-      ]),
-    );
-    const target = configPath();
-    const toml = keepLocalIntent(apiToConfig(app, registryHosts), target);
-    saveConfig(toml, target);
-
-    // Mirror identity into `.bunny/app.json` so subsequent commands
-    // don't fall back to legacy `app.id`/`container.registry` reads from
-    // bunny.jsonc (those fields are stripped on the next save).
-    const manifestContainers: AppManifest["containers"] = {};
-    for (const ct of app.containerTemplates) {
-      manifestContainers[ct.name] = {
-        id: ct.id,
-        registry:
-          ct.imageRegistryId && ct.imageRegistryId !== "0"
-            ? ct.imageRegistryId
-            : undefined,
-      };
-    }
-    saveManifest<AppManifest>(
-      APP_MANIFEST,
-      {
-        id: appId,
-        profile: profile ?? "default",
-        containers: manifestContainers,
-      },
-      dirname(target),
-    );
-
-    if (output === "json") {
-      logger.log(JSON.stringify(toml, null, 2));
-      return;
-    }
-
-    logger.success("bunny.jsonc updated from remote.");
-    logger.dim(`Linked to ${appId} → .bunny/${APP_MANIFEST}`);
+          // Identity goes to `.bunny/app.json`, so later commands never read the legacy fields the next save strips.
+          const containers: AppManifest["containers"] = {};
+          for (const ct of app.containerTemplates) {
+            containers[ct.name] = {
+              id: ct.id,
+              registry:
+                ct.imageRegistryId && ct.imageRegistryId !== "0"
+                  ? ct.imageRegistryId
+                  : undefined,
+            };
+          }
+          saveManifest<AppManifest>(
+            APP_MANIFEST,
+            { id: appId, profile: profile ?? "default", containers },
+            dirname(target),
+          );
+          return { appId, toml };
+        });
+      }),
+    render: ({ appId }) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        yield* output.success("bunny.jsonc updated from remote.");
+        yield* output.dim(`Linked to ${appId} → .bunny/${APP_MANIFEST}`);
+      }),
+    json: ({ toml }) => toml,
+    errors: {},
+  }),
+  {
+    flags: {
+      id: flag.string("id", ID_DESCRIBE),
+      force: flag.boolean("force", "Overwrite bunny.jsonc without prompting", {
+        alias: "f",
+      }),
+    },
   },
-});
+);

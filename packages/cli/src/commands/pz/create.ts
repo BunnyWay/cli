@@ -1,60 +1,93 @@
-import { defineToolCommand } from "@/core/define-tool-command.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { resolveConfig } from "@/config/index.ts";
+import { positional } from "@/core/cli-spec/spec.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { examplesUrl } from "@/core/examples.ts";
-import { logger } from "@/core/logger.ts";
 import { saveManifest } from "@/core/manifest.ts";
-import { confirm } from "@/core/ui.ts";
+import { toolContext } from "@/core/tool-context.ts";
+import { toLeaf } from "@/root/native.ts";
 import { pullZonesCreate } from "@/tools/pullzones/index.ts";
+import { pz } from "./commands.ts";
 import { PULL_ZONE_MANIFEST, type PullZoneManifest } from "./constants.ts";
 
-export const pzCreateCommand = defineToolCommand({
-  tool: pullZonesCreate,
-  command: "create <name> <origin>",
-  describe: "Create a new pull zone.",
-  examples: [
-    ["$0 pz create my-zone https://origin.example.com", "Create a pull zone"],
-    [
-      "$0 pz create my-zone origin.example.com",
-      "https:// is prepended to a bare origin",
-    ],
-    [
-      "$0 pz create my-zone https://origin.example.com --output json",
-      "JSON output, with no link prompt",
-    ],
-  ],
-  progress: "Creating pull zone...",
+interface CreateArgs {
+  name?: string;
+  origin?: string;
+}
 
-  builder: (yargs) =>
-    yargs
-      .positional("name", {
-        type: "string",
-        describe: "Pull zone name",
-        demandOption: true,
-      })
-      .positional("origin", {
-        type: "string",
-        describe: "Origin URL (https:// is prepended if missing)",
-        demandOption: true,
+// The Effect client decodes the create answer as empty, so the pull zone comes back through the tool, as it did before.
+/** `bunny pz create <name> <origin>`: then an offer to link the directory. */
+export const pzCreateLeaf = toLeaf(
+  pz.native<CreateArgs>()({
+    command: "create <name> <origin>",
+    describe: "Create a new pull zone.",
+    examples: [
+      ["$0 pz create my-zone https://origin.example.com", "Create a pull zone"],
+      [
+        "$0 pz create my-zone origin.example.com",
+        "https:// is prepended to a bare origin",
+      ],
+      [
+        "$0 pz create my-zone https://origin.example.com --output json",
+        "JSON output, with no link prompt",
+      ],
+    ],
+    prepare: (args) =>
+      Effect.succeed({
+        name: args.name ?? "",
+        origin: args.origin ?? "",
+        config: resolveConfig(args.profile, args.apiKey, args.verbose),
+        verbose: args.verbose,
       }),
-
-  prepare: async ({ name, origin }) => ({ input: { name, origin } }),
-
-  // An awaited offer, so it lives here rather than in render; JSON callers get no prompt.
-  after: async (zone, { output }) => {
-    if (output === "json") return;
-    logger.success(`Pull zone "${zone.name}" created.`);
-    const link = await confirm(`Link this directory to "${zone.name}"?`, {
-      optional: true,
-    });
-    if (link) {
-      saveManifest<PullZoneManifest>(PULL_ZONE_MANIFEST, {
-        id: zone.id,
-        name: zone.name,
-      });
-      logger.success(`Linked to ${zone.name}.`);
-    }
-    logger.log();
-    logger.dim(`  Examples:  ${examplesUrl("cdn")}`);
+    program: ({ name, origin, config, verbose }) =>
+      Progress.step("Creating pull zone...")(
+        fromLegacy(() =>
+          pullZonesCreate.invoke(toolContext(config, { verbose }), {
+            name,
+            origin,
+          }),
+        ),
+      ),
+    render: (zone) =>
+      Effect.flatMap(Output, (output) =>
+        output.success(`Pull zone "${zone.name}" created.`),
+      ),
+    after: (zone) =>
+      Effect.gen(function* () {
+        const prompt = yield* Prompt;
+        const output = yield* Output;
+        if (
+          yield* prompt.offer({
+            message: `Link this directory to "${zone.name}"?`,
+          })
+        ) {
+          yield* Effect.sync(() =>
+            saveManifest<PullZoneManifest>(PULL_ZONE_MANIFEST, {
+              id: zone.id,
+              name: zone.name,
+            }),
+          );
+          yield* output.success(`Linked to ${zone.name}.`);
+        }
+        yield* output.log();
+        yield* output.dim(`  Examples:  ${examplesUrl("cdn")}`);
+      }),
+    json: (zone) => zone,
+    errors: {},
+  }),
+  {
+    positionals: {
+      name: { ...positional.string("name", "Pull zone name"), required: true },
+      origin: {
+        ...positional.string(
+          "origin",
+          "Origin URL (https:// is prepended if missing)",
+        ),
+        required: true,
+      },
+    },
   },
-
-  render: () => {},
-});
+);

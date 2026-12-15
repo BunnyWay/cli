@@ -1,17 +1,16 @@
-import { createCoreClient } from "@bunny.net/openapi-client";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
 import {
   fetchLibraries,
   toSafeVideoLibrary,
   type VideoLibraryModel,
 } from "@/commands/stream/api.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { fromLegacy, spinning, stream } from "@/commands/stream/effect.ts";
+import { Output } from "@/core/effect/output.ts";
 import { formatBytes, formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
 
-export const streamLibraryListCommand = defineCommand({
+export const streamLibraryListCommand = stream.nativeFlow()({
   command: "list",
   aliases: ["ls"],
   describe: "List all Stream video libraries.",
@@ -19,43 +18,36 @@ export const streamLibraryListCommand = defineCommand({
     ["$0 stream libraries list", "List all video libraries"],
     ["$0 stream libraries list --output json", "JSON output"],
   ],
+  run: ({ profile, output, verbose, apiKey }) =>
+    Effect.gen(function* () {
+      const libraries: VideoLibraryModel[] = yield* Progress.step(
+        "Fetching video libraries...",
+      )(fetchLibraries);
+      if (output === "json") return libraries;
 
-  handler: async ({ profile, output, verbose, apiKey }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createCoreClient(clientOptions(config, verbose));
-
-    const spin = spinner("Fetching video libraries...");
-    spin.start();
-    let libraries: VideoLibraryModel[];
-    try {
-      libraries = await fetchLibraries(client);
-    } finally {
-      spin.stop();
-    }
-
-    if (output === "json") {
-      logger.log(JSON.stringify(libraries.map(toSafeVideoLibrary), null, 2));
-      return;
-    }
-
-    if (libraries.length === 0) {
-      logger.info("No video libraries found.");
-      return;
-    }
-
-    logger.log(
-      formatTable(
-        ["ID", "Name", "Videos", "Storage", "Traffic", "Regions"],
-        libraries.map((lib) => [
-          String(lib.Id ?? ""),
-          lib.Name ?? "",
-          String(lib.VideoCount ?? 0),
-          formatBytes(lib.StorageUsage ?? 0),
-          formatBytes(lib.TrafficUsage ?? 0),
-          (lib.ReplicationRegions ?? []).join(", "),
-        ]),
-        output,
-      ),
-    );
-  },
+      const out = yield* Output;
+      if (libraries.length === 0) {
+        yield* out.info("No video libraries found.");
+        return libraries;
+      }
+      yield* out.log(
+        formatTable(
+          ["ID", "Name", "Videos", "Storage", "Traffic", "Regions"],
+          libraries.map((lib) => [
+            String(lib.Id ?? ""),
+            lib.Name ?? "",
+            String(lib.VideoCount ?? 0),
+            formatBytes(lib.StorageUsage ?? 0),
+            formatBytes(lib.TrafficUsage ?? 0),
+            (lib.ReplicationRegions ?? []).join(", "),
+          ]),
+          output,
+        ),
+      );
+      return libraries;
+    }),
+  json: (libraries) => libraries.map(toSafeVideoLibrary),
+  errors: {},
 });
+
+export const streamLibraryListLeaf = toLeaf(streamLibraryListCommand);

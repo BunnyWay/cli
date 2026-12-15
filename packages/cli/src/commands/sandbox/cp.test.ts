@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { rewriteCpCommand, sandboxCpMovedCommand } from "./cp.ts";
+import { rewriteCpCommand, sandboxCpMovedLeaf } from "./cp.ts";
 
 describe("the moved sandbox cp stub", () => {
   test("stays out of help", () => {
-    expect(sandboxCpMovedCommand.describe).toBe(false);
+    expect(sandboxCpMovedLeaf.hidden).toBe(true);
   });
 
   test("replays plain args against the new path", () => {

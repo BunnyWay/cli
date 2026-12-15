@@ -2,10 +2,10 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { logger } from "@/core/logger.ts";
+import { runLeaf } from "@/commands/stream/test-layer.ts";
 import {
   isEmptyVideoShell,
-  streamVideoUploadCommand,
+  streamVideoUploadLeaf,
   TUS_THRESHOLD_BYTES,
   uploadFileSize,
   uploadStrategy,
@@ -85,21 +85,18 @@ function stubFailedUpload(statusRead: Response): string[] {
 async function runUpload(): Promise<string[]> {
   const file = join(dir, "clip.mp4");
   await Bun.write(file, "video-bytes");
-  const errors = spyOn(logger, "error").mockImplementation(() => {});
-  try {
-    await expect(
-      streamVideoUploadCommand.handler({
-        file,
-        lib: "4321",
-        apiKey: "account-key",
-        profile: "default",
-        output: "text",
-      } as never),
-    ).rejects.toThrow("exit 1");
-    return errors.mock.calls.map(([msg]) => msg);
-  } finally {
-    errors.mockRestore();
-  }
+  const failure = await runLeaf(
+    streamVideoUploadLeaf,
+    [file, "--lib", "4321"],
+    {
+      apiKey: "account-key",
+    },
+  ).then(
+    () => undefined,
+    (error: Error) => error,
+  );
+  expect(failure).toBeDefined();
+  return [failure?.message ?? ""];
 }
 
 test("a failed upload deletes the video only after its status confirms an empty shell", async () => {

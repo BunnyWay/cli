@@ -1,5 +1,9 @@
+import { Effect } from "effect";
+import { fromLegacy, stream } from "@/commands/stream/effect.ts";
 import { nameArg } from "@/commands/stream/name-arg.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
+import { toLeaf } from "@/root/native.ts";
+import { libFlag } from "./flags.ts";
 import { runCollectionUpdate } from "./update.ts";
 
 interface CollectionRenameArgs {
@@ -11,28 +15,32 @@ interface CollectionRenameArgs {
 
 // Hidden: the old spelling of `collections update`, kept with its original arguments.
 export const streamCollectionRenameCommand =
-  defineCommand<CollectionRenameArgs>({
+  stream.nativeFlow<CollectionRenameArgs>()({
     command: "rename [collection] [new-name]",
     describe: "Rename a collection.",
-    hidden: true,
-
-    builder: (yargs) =>
-      yargs
-        .positional("collection", { type: "string", describe: "Collection ID" })
-        .positional("new-name", {
-          type: "string",
-          describe: "New collection name (or use --name)",
-        })
-        .option("lib", {
-          alias: "library",
-          type: "string",
-          describe: "Video library ID (defaults to the linked library)",
-        })
-        .option("name", {
-          type: "string",
-          describe: "New collection name",
-        }),
-
-    handler: ({ newName, name, ...args }) =>
-      runCollectionUpdate({ ...args, name: nameArg(newName, name) }),
+    run: ({ newName, name, ...args }) =>
+      Effect.flatMap(
+        fromLegacy(() => nameArg(newName, name)),
+        (resolved) => runCollectionUpdate({ ...args, name: resolved }),
+      ),
+    json: (collection) => collection,
+    errors: {},
   });
+
+export const streamCollectionRenameLeaf = toLeaf(
+  streamCollectionRenameCommand,
+  {
+    hidden: true,
+    positionals: {
+      collection: positional.string("collection", "Collection ID"),
+      newName: positional.string(
+        "new-name",
+        "New collection name (or use --name)",
+      ),
+    },
+    flags: {
+      lib: libFlag,
+      name: flag.string("name", "New collection name"),
+    },
+  },
+);

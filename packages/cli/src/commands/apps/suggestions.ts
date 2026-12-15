@@ -1,10 +1,9 @@
-import type { components } from "@bunny.net/openapi-client/generated/magic-containers.d.ts";
-import { prompts } from "@/core/ui.ts";
+import type {
+  EndpointRequest,
+  EnvironmentVariableSuggestion,
+} from "@bunny.net/api-client-effect-magic-containers";
+import { ask } from "./bridge.ts";
 import type { ContainerConfig } from "./config.ts";
-
-type EndpointRequest = components["schemas"]["EndpointRequest"];
-type EnvironmentVariableSuggestion =
-  components["schemas"]["EnvironmentVariableSuggestion"];
 
 /**
  * Prompt the user to accept/reject each suggested endpoint.
@@ -17,18 +16,13 @@ type EnvironmentVariableSuggestion =
  *   when the API doesn't return suggestions (e.g. `--no-push` runs).
  */
 export async function confirmEndpointSuggestions(
-  endpoints: EndpointRequest[],
+  endpoints: ReadonlyArray<EndpointRequest>,
 ): Promise<EndpointRequest[]> {
   const accepted: EndpointRequest[] = [];
   for (const ep of endpoints) {
     const label = describeEndpoint(ep);
-    const { value } = await prompts({
-      type: "confirm",
-      name: "value",
-      message: `Add suggested endpoint: ${label}?`,
-      initial: true,
-    });
-    if (value) accepted.push(ep);
+    if (await ask.confirm(`Add suggested endpoint: ${label}?`, true))
+      accepted.push(ep);
   }
   return accepted;
 }
@@ -107,7 +101,7 @@ function endpointContainerPorts(ep: EndpointRequest): number[] {
  * port are dropped silently - the user's choice stands.
  */
 export function filterNewEndpointSuggestions(
-  suggestions: EndpointRequest[],
+  suggestions: ReadonlyArray<EndpointRequest>,
   container: ContainerConfig,
 ): EndpointRequest[] {
   const configured = containerPortsInConfig(container);
@@ -123,7 +117,7 @@ export function filterNewEndpointSuggestions(
  * "configure now?" confirmation so a long list doesn't ambush users.
  */
 export async function promptSuggestedEnv(
-  suggestions: EnvironmentVariableSuggestion[],
+  suggestions: ReadonlyArray<EnvironmentVariableSuggestion>,
 ): Promise<Record<string, string>> {
   const env: Record<string, string> = {};
   const required = suggestions.filter((s) => s.required);
@@ -131,31 +125,24 @@ export async function promptSuggestedEnv(
 
   for (const item of required) {
     if (!item.name) continue;
-    const { value } = await prompts({
-      type: "text",
-      name: "value",
-      message: `${item.name}${item.description ? ` (${item.description})` : ""}:`,
-      initial: item.defaultValue ?? "",
-    });
+    const value = await ask.text(
+      `${item.name}${item.description ? ` (${item.description})` : ""}:`,
+      { initial: item.defaultValue ?? "" },
+    );
     if (value !== undefined && value !== "") env[item.name] = String(value);
   }
 
   if (optional.length > 0) {
-    const { value: confirm } = await prompts({
-      type: "confirm",
-      name: "value",
-      message: `Configure ${optional.length} optional env var${optional.length === 1 ? "" : "s"} now?`,
-      initial: false,
-    });
+    const confirm = await ask.confirm(
+      `Configure ${optional.length} optional env var${optional.length === 1 ? "" : "s"} now?`,
+    );
     if (confirm) {
       for (const item of optional) {
         if (!item.name) continue;
-        const { value } = await prompts({
-          type: "text",
-          name: "value",
-          message: `${item.name}${item.description ? ` (${item.description})` : ""}:`,
-          initial: item.defaultValue ?? "",
-        });
+        const value = await ask.text(
+          `${item.name}${item.description ? ` (${item.description})` : ""}:`,
+          { initial: item.defaultValue ?? "" },
+        );
         if (value !== undefined && value !== "") env[item.name] = String(value);
       }
     }
@@ -170,7 +157,7 @@ export async function promptSuggestedEnv(
  * already wrote into bunny.jsonc.
  */
 export function filterNewEnvSuggestions(
-  suggestions: EnvironmentVariableSuggestion[],
+  suggestions: ReadonlyArray<EnvironmentVariableSuggestion>,
   container: ContainerConfig,
 ): EnvironmentVariableSuggestion[] {
   const existing = new Set(Object.keys(container.env ?? {}));

@@ -1,9 +1,12 @@
-import { defineToolCommand } from "@/core/define-tool-command.ts";
+import { Effect } from "effect";
+import { resolveConfig } from "@/config/index.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
 import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
-import { isInteractive, prompts, spinner } from "@/core/ui.ts";
+import { toolContext } from "@/core/tool-context.ts";
+import type { GlobalArgs } from "@/core/types.ts";
+import { toLeaf } from "@/root/native.ts";
 import {
-  type AppSummary,
   appsConsole,
   appsList,
   appsPodsList,
@@ -14,9 +17,11 @@ import {
   type PodContainer,
 } from "@/tools/apps/index.ts";
 import type { ToolContext } from "@/tools/context.ts";
+import { ask, spinner, spinning, withLegacy } from "./bridge.ts";
 import { findLinkedAppId } from "./config.ts";
 import { assertTypeable, runConsoleCommand } from "./console-command.ts";
 import { runConsoleSession } from "./console-session.ts";
+import { apps, canPrompt } from "./shared.ts";
 
 /** Close codes that end a session normally; 1006 is included because exiting the shell can't be told apart from a network drop. */
 export function endedNormally(code: number): boolean {
@@ -25,7 +30,7 @@ export function endedNormally(code: number): boolean {
 
 interface ConsoleArgs {
   id?: string;
-  /** The command after a `--` separator, populated by yargs. */
+  /** The command after a `--` separator. */
   "--"?: string[];
   pod?: string;
   container?: string;
@@ -61,32 +66,25 @@ export async function resolveApp(
     );
   }
 
-  const spin = spinner("Fetching apps...");
-  spin.start();
-  let apps: AppSummary[];
-  try {
-    apps = await appsList.invoke(ctx, {});
-  } finally {
-    spin.stop();
-  }
+  const listed = await spinning("Fetching apps...", () =>
+    appsList.invoke(ctx, {}),
+  );
 
-  if (apps.length === 0) {
+  if (listed.length === 0) {
     throw new UserError(
       "No apps found on this account.",
       "Deploy one with `bunny apps deploy`.",
     );
   }
 
-  const { id } = await prompts({
-    type: "select",
-    name: "id",
-    message: "App:",
-    choices: apps.map((app) => ({
+  const id = await ask.select(
+    "App:",
+    listed.map((app) => ({
       title: app.name,
       description: [app.id, app.status].filter(Boolean).join(" · "),
       value: app.id,
     })),
-  });
+  );
   if (id === undefined) throw new UserError("An app is required.");
   logger.dim(`Tip: run \`bunny apps link ${id}\` to skip this next time.`);
   return id;
@@ -118,16 +116,14 @@ async function pickPod(
       pods.map((p) => p.name),
     );
 
-  const { name } = await prompts({
-    type: "select",
-    name: "name",
-    message: "Pod:",
-    choices: [...pods].sort(byReadiness).map((pod) => ({
+  const name = await ask.select(
+    "Pod:",
+    [...pods].sort(byReadiness).map((pod) => ({
       title: pod.name,
       description: [pod.region, pod.status].filter(Boolean).join(" · "),
       value: pod.name,
     })),
-  });
+  );
   if (name === undefined) throw new UserError("A pod is required.");
   return findPod(pods, appId, name);
 }
@@ -151,16 +147,14 @@ async function pickContainer(
     );
   }
 
-  const { id } = await prompts({
-    type: "select",
-    name: "id",
-    message: "Container:",
-    choices: pod.containers.map((container) => ({
+  const id = await ask.select(
+    "Container:",
+    pod.containers.map((container) => ({
       title: container.name,
       description: container.status,
       value: container.id,
     })),
-  });
+  );
   if (id === undefined) throw new UserError("A container is required.");
   return findContainer(pod, id);
 }
@@ -176,14 +170,9 @@ export async function resolveTarget(
     return { pod: args.pod, container: args.container };
   }
 
-  const spin = spinner("Fetching pods...");
-  spin.start();
-  let pods: Pod[];
-  try {
-    pods = await appsPodsList.invoke(ctx, { app: appId });
-  } finally {
-    spin.stop();
-  }
+  const pods = (await spinning("Fetching pods...", () =>
+    appsPodsList.invoke(ctx, { app: appId }),
+  )) as Pod[];
 
   const pod = args.pod
     ? findPod(pods, appId, args.pod)
@@ -199,7 +188,7 @@ async function runCommand(
   session: ConsoleSession,
   command: string[],
   json: boolean,
-): Promise<void> {
+): Promise<CommandRun> {
   const controller = new AbortController();
   const interrupt = () => controller.abort();
   process.once("SIGINT", interrupt);
@@ -222,128 +211,135 @@ async function runCommand(
     process.off("SIGINT", interrupt);
   }
 
-  if (json) {
-    logger.log(
-      JSON.stringify(
-        {
-          app: session.app,
-          pod: session.pod,
-          container: session.container,
-          command,
-          exitCode,
-          output,
-        },
-        null,
-        2,
-      ),
-    );
-  }
   process.exitCode = exitCode;
+  return {
+    app: session.app,
+    pod: session.pod,
+    container: session.container,
+    command,
+    exitCode,
+    output,
+  };
 }
 
-export const appsConsoleCommand = defineToolCommand({
-  tool: appsConsole,
-  command: "console",
-  describe:
-    "Open an interactive shell in a running container, or run one command with `-- <command>`.",
-  progress: "Starting console session...",
-  examples: [
-    ["$0 apps console", "Pick a pod and container, then open a shell"],
-    [
-      "$0 apps console --pod <pod> --container api",
-      "Open a shell in the api container of one pod",
+interface CommandRun {
+  readonly app: ConsoleSession["app"];
+  readonly pod: ConsoleSession["pod"];
+  readonly container: ConsoleSession["container"];
+  readonly command: string[];
+  readonly exitCode: number;
+  readonly output: string;
+}
+
+// Checked before any API call, so a piped run fails fast instead of starting a session nobody can type into.
+function checkTerminal(args: ConsoleArgs & GlobalArgs): void {
+  const command = args["--"];
+  if (command) {
+    assertTypeable(command);
+    return;
+  }
+  // Both ends must be a terminal: `apps console | tee log` would otherwise write escape codes into the log.
+  if (
+    args.output !== "json" &&
+    !(process.stdin.isTTY && process.stdout.isTTY)
+  ) {
+    throw new UserError(
+      "apps console needs an interactive terminal.",
+      "Run one command with `bunny apps console -- <command>`, or pass --output json to get the session URL for another client.",
+    );
+  }
+}
+
+async function openConsole(
+  args: ConsoleArgs & GlobalArgs,
+  interactive: boolean,
+): Promise<CommandRun | ConsoleSession | null> {
+  checkTerminal(args);
+  const ctx = toolContext(
+    resolveConfig(args.profile, args.apiKey, args.verbose),
+    {
+      verbose: args.verbose,
+    },
+  );
+  const app = await resolveApp(ctx, args.id, interactive);
+  const target = await resolveTarget(ctx, app, args, interactive);
+  const session = await spinning("Starting console session...", () =>
+    appsConsole.invoke(ctx, { app, ...target }),
+  );
+
+  const command = args["--"];
+  if (command && command.length > 0) {
+    return runCommand(session, command, args.output === "json");
+  }
+  if (args.output === "json") return session;
+
+  const spin = spinner("Connecting...");
+  let end: Awaited<ReturnType<typeof runConsoleSession>>;
+  try {
+    end = await runConsoleSession(session.url, session.token, {
+      onOpen: () => {
+        spin.stop();
+        logger.dim(
+          `Connected to ${session.container.name} in ${session.pod}. Press Ctrl-] to disconnect.`,
+        );
+      },
+    });
+  } finally {
+    spin.stop();
+  }
+
+  if (end.detached) logger.dim("\nDisconnected.");
+  else if (endedNormally(end.code)) {
+    logger.dim("Session ended.");
+  } else {
+    // Only error closes like 1008 fail; a dropped connection (1006) already counted as a normal end above.
+    throw new UserError(
+      `Session closed unexpectedly (${end.code}${end.reason ? `: ${end.reason}` : ""}).`,
+      "Run the command again to reconnect.",
+    );
+  }
+  return null;
+}
+
+export const appsConsoleLeaf = toLeaf(
+  apps.nativeFlow<ConsoleArgs>()({
+    command: "console",
+    describe:
+      "Open an interactive shell in a running container, or run one command with `-- <command>`.",
+    examples: [
+      ["$0 apps console", "Pick a pod and container, then open a shell"],
+      [
+        "$0 apps console --pod <pod> --container api",
+        "Open a shell in the api container of one pod",
+      ],
+      ["$0 apps console -- whoami", "Run one command and print its output"],
+      [
+        "$0 apps console --container api -- sh -c 'ls /app | head'",
+        "Run a pipeline through the container's shell",
+      ],
+      [
+        "$0 apps console --pod <pod> --container api --output json",
+        "Print the session's WebSocket URL instead of connecting",
+      ],
     ],
-    ["$0 apps console -- whoami", "Run one command and print its output"],
-    [
-      "$0 apps console --container api -- sh -c 'ls /app | head'",
-      "Run a pipeline through the container's shell",
-    ],
-    [
-      "$0 apps console --pod <pod> --container api --output json",
-      "Print the session's WebSocket URL instead of connecting",
-    ],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .parserConfiguration({ "populate--": true })
-      .option("id", {
-        type: "string",
-        describe: "App ID (defaults to the linked app; prompts when none)",
-      })
-      .option("pod", {
-        type: "string",
-        describe: "Pod (instance) name; prompts when left out",
-      })
-      .option("container", {
-        type: "string",
-        describe: "Container name or ID; prompts when left out",
-      }),
-
-  // Checked before any API call, so a piped run fails fast instead of starting a session nobody can type into.
-  preRun: async (args: ConsoleArgs & { output?: string }) => {
-    const command = args["--"];
-    if (command) {
-      assertTypeable(command);
-      return;
-    }
-    // Both ends must be a terminal: `apps console | tee log` would otherwise write escape codes into the log.
-    if (
-      args.output !== "json" &&
-      !(process.stdin.isTTY && process.stdout.isTTY)
-    ) {
-      throw new UserError(
-        "apps console needs an interactive terminal.",
-        "Run one command with `bunny apps console -- <command>`, or pass --output json to get the session URL for another client.",
-      );
-    }
+    run: (args) =>
+      Effect.flatMap(canPrompt(args.output), (interactive) =>
+        withLegacy(() => openConsole(args, interactive)),
+      ),
+    json: (result) => result,
+    errors: {},
+  }),
+  {
+    flags: {
+      id: flag.string(
+        "id",
+        "App ID (defaults to the linked app; prompts when none)",
+      ),
+      pod: flag.string("pod", "Pod (instance) name; prompts when left out"),
+      container: flag.string(
+        "container",
+        "Container name or ID; prompts when left out",
+      ),
+    },
   },
-
-  prepare: async (args: ConsoleArgs & { output?: string }, ctx) => {
-    const interactive = isInteractive(args.output);
-    const app = await resolveApp(ctx, args.id, interactive);
-    const target = await resolveTarget(ctx, app, args, interactive);
-    return { input: { app, ...target } };
-  },
-
-  after: async (session, args: ConsoleArgs & { output?: string }) => {
-    const command = args["--"];
-    if (command) {
-      await runCommand(session, command, args.output === "json");
-      return;
-    }
-    if (args.output === "json") return;
-
-    const spin = spinner("Connecting...");
-    spin.start();
-    let end: Awaited<ReturnType<typeof runConsoleSession>>;
-    try {
-      end = await runConsoleSession(session.url, session.token, {
-        onOpen: () => {
-          spin.stop();
-          logger.dim(
-            `Connected to ${session.container.name} in ${session.pod}. Press Ctrl-] to disconnect.`,
-          );
-        },
-      });
-    } finally {
-      spin.stop();
-    }
-
-    if (end.detached) logger.dim("\nDisconnected.");
-    else if (endedNormally(end.code)) {
-      logger.dim("Session ended.");
-    } else {
-      // Only error closes like 1008 fail; a dropped connection (1006) already counted as a normal end above.
-      throw new UserError(
-        `Session closed unexpectedly (${end.code}${end.reason ? `: ${end.reason}` : ""}).`,
-        "Run the command again to reconnect.",
-      );
-    }
-  },
-
-  // The session or command already printed; only a bare session prints itself as JSON.
-  emit: (_session, args: ConsoleArgs & { output?: string }) =>
-    Boolean(args["--"]) || args.output !== "json",
-  render: () => {},
-});
+);

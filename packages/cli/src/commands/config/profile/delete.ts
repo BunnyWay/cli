@@ -1,57 +1,58 @@
+import { Effect } from "effect";
+import {
+  authCommands,
+  CANCELLED,
+  cancelled,
+  exitUnlessDone,
+} from "@/commands/auth/shared.ts";
 import { deleteProfile, requireProfile } from "@/config/index.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, requireConfirmable } from "@/core/ui.ts";
+import { flag, positional, type Spec } from "@/core/cli-spec/spec.ts";
+import { gateUnlessForced, requireConfirmable } from "@/core/effect/confirm.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
 
-interface DeleteArgs {
-  name: string;
-  force: boolean;
-}
-
-export const profileDeleteCommand = defineCommand<DeleteArgs>({
-  command: "delete <name>",
-  aliases: ["rm"],
-  describe: "Delete a configuration profile.",
-  examples: [
-    ["$0 config profile delete staging", "Delete after confirmation"],
-    ["$0 config profile delete staging --force", "Skip the confirmation"],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("name", {
-        type: "string",
-        demandOption: true,
-        describe: "Profile name",
-      })
-      .option("force", {
-        type: "boolean",
-        default: false,
-        describe: "Skip confirmation",
+export const profileDeleteLeaf = toLeaf(
+  authCommands.nativeFlow<{ name: string; force?: boolean }>()({
+    command: "delete <name>",
+    aliases: ["rm"],
+    describe: "Delete a configuration profile.",
+    examples: [
+      ["$0 config profile delete staging", "Delete after confirmation"],
+      ["$0 config profile delete staging --force", "Skip the confirmation"],
+    ],
+    run: (args) =>
+      Effect.gen(function* () {
+        const { name, force } = args;
+        yield* fromLegacy(() => requireProfile(name));
+        yield* requireConfirmable(args, {
+          message: `Deleting profile "${name}" requires confirmation.`,
+          hint: "Re-run with --force to delete without a prompt.",
+        });
+        if (
+          !(yield* gateUnlessForced(
+            force,
+            `Delete profile "${name}" and its stored API key?`,
+          ))
+        )
+          return yield* cancelled("Cancelled.");
+        deleteProfile(name);
+        if (args.output !== "json")
+          yield* (yield* Output).success(`Profile "${name}" deleted.`);
+        return { profile: name, deleted: true };
       }),
-
-  preRun: async ({ name }) => requireProfile(name),
-
-  handler: async ({ name, force, output }) => {
-    requireConfirmable(output, {
-      force,
-      message: `Deleting profile "${name}" requires confirmation.`,
-      hint: "Re-run with --force to delete without a prompt.",
-    });
-    const ok = await confirm(
-      `Delete profile "${name}" and its stored API key?`,
-      { force },
-    );
-    if (!ok) {
-      logger.log("Cancelled.");
-      process.exit(1);
-    }
-
-    deleteProfile(name);
-    if (output === "json") {
-      logger.log(JSON.stringify({ profile: name, deleted: true }));
-      return;
-    }
-    logger.success(`Profile "${name}" deleted.`);
+    json: (result) => (result === CANCELLED ? { cancelled: true } : result),
+    jsonStyle: "compact",
+    exitCode: exitUnlessDone,
+    errors: {},
+  }),
+  {
+    positionals: {
+      name: {
+        ...positional.string("name", "Profile name"),
+        required: true,
+      } as Spec<string>,
+    },
+    flags: { force: flag.boolean("force", "Skip confirmation") },
   },
-});
+);

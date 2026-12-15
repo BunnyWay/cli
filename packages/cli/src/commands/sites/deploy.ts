@@ -1,22 +1,18 @@
 import { existsSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { createCoreClient } from "@bunny.net/openapi-client";
+import { Effect } from "effect";
 import type { StorageZone } from "@/commands/storage/files-api.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { flag, list, positional } from "@/core/cli-spec/spec.ts";
+import { gateUnlessForced, requireConfirmable } from "@/core/effect/confirm.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { collectEnv } from "@/core/env.ts";
 import { errorMessage, UserError } from "@/core/errors.ts";
 import { formatBytes } from "@/core/format.ts";
 import { normalizeHostname } from "@/core/hostnames/index.ts";
-import { logger } from "@/core/logger.ts";
-import {
-  confirm,
-  isInteractive,
-  prompts,
-  requireConfirmable,
-  withSpinner,
-} from "@/core/ui.ts";
+import type { GlobalArgs } from "@/core/types.ts";
+import { type NativeLeaf, toLeaf } from "@/root/native.ts";
 import {
   deleteDeployFiles,
   fetchSystemHostname,
@@ -55,22 +51,30 @@ import {
 } from "./deployments/prune.ts";
 import { setupSiteDomain } from "./domains/index.ts";
 import {
+  linkOption,
   type SiteSelectorArgs,
   selectSite,
-  siteLinkOption,
-  siteOptionBuilder,
+  siteOption,
 } from "./interactive.ts";
 import { createLinkedSite, promptSiteName } from "./provision.ts";
+import {
+  canPrompt,
+  coreClientFor,
+  refuse,
+  sites,
+  step,
+  withProgress,
+} from "./runtime.ts";
 import { collectFiles, hashFiles, uploadDeploy } from "./uploader.ts";
 
 interface DeployArgs extends SiteSelectorArgs {
   dir?: string;
   build?: string;
-  env?: string[];
-  "env-file"?: string;
+  env?: ReadonlyArray<string>;
+  envFile?: string;
   force?: boolean;
   spa?: boolean;
-  "deploy-id"?: string;
+  deployId?: string;
   keep?: number;
 }
 
@@ -214,8 +218,35 @@ export function resolveDeployDir(
   return resolve(root, configDir ?? autoDir ?? ".");
 }
 
+interface DeployDocument {
+  site: string;
+  id: string;
+  source?: DeployIdentity["source"];
+  files?: number;
+  bytes?: number;
+  unchanged: boolean;
+  live: boolean;
+  production: string | null;
+  keep: DeployRetention | null;
+  pruned?: string[];
+  pruneFailures?: PruneResult["failures"];
+}
+
+type DeployOutcome = DeployDocument | { cancelled: true };
+
+const pruneFields = (
+  keep: DeployRetention | undefined,
+  pruneResult: PruneResult | undefined,
+) =>
+  typeof keep === "number"
+    ? {
+        pruned: pruneResult?.pruned ?? [],
+        pruneFailures: pruneResult?.failures ?? [],
+      }
+    : {};
+
 // Deploy a directory: hash, skip if unchanged, upload to `deploys/{id}/`, record state, then publish it as the live site. Deploys are immutable under their own id, so `sites deployments publish` rolls back to any of them without re-uploading. `--build` runs the build first with `--env`/`--env-file` overrides.
-export const sitesDeployCommand = defineCommand<DeployArgs>({
+const sitesDeploy = sites.nativeFlow<DeployArgs>()({
   command: "deploy [dir]",
   describe: "Deploy a directory to a site.",
   examples: [
@@ -244,594 +275,660 @@ export const sitesDeployCommand = defineCommand<DeployArgs>({
       "Publish, then keep only the newest 3 deploys (this run only)",
     ],
   ],
-
-  builder: (yargs) =>
-    siteLinkOption(
-      siteOptionBuilder(
-        yargs.positional("dir", {
-          type: "string",
-          describe:
-            "Directory to deploy (defaults to `sites.dir` in bunny.jsonc, then the detected framework's output dir when building, then the current directory)",
-        }),
-      )
-        .option("build", {
-          type: "string",
-          describe:
-            "Run a build first. Pass a command, or use the bare flag to run `sites.build` from bunny.jsonc (else the detected framework's build)",
-        })
-        .option("env", {
-          type: "string",
-          array: true,
-          describe: "Build-time env override (KEY=VALUE, repeatable)",
-        })
-        .option("env-file", {
-          type: "string",
-          describe: "Read build-time env overrides from a dotenv-style file",
-        })
-        .option("force", {
-          type: "boolean",
-          default: false,
-          describe:
-            "Deploy even when the content is unchanged, and replace an existing --deploy-id's content without asking",
-        })
-        .option("deploy-id", {
-          type: "string",
-          describe:
-            "Identify this deploy yourself (e.g. a release or catalog ID) instead of using the git sha or content hash; used exactly as given",
-        })
-        .option("keep", {
-          type: "number",
-          describe:
-            "After publishing, keep only the newest N deploys for this run (live and previous are always kept); overrides sites.keep",
-        })
-        .option("spa", {
-          type: "boolean",
-          describe:
-            "Serve index.html for client-side routes (--no-spa serves the 404 page instead); overrides sites.spa and framework detection, and skips the prompt",
-        }),
-    ),
-
-  handler: async (args) => {
-    const { profile, output, verbose, apiKey } = args;
-    const flagKeep =
-      args.keep === undefined ? undefined : resolveKeepCount(args.keep);
-    const siteConfig = loadSiteConfig();
-    const root = siteConfig?.root ?? process.cwd();
-    const explicitDir = args.dir ?? siteConfig?.config.dir;
-
-    if (args.build === undefined && (args.env?.length || args["env-file"])) {
-      throw new UserError(
-        "--env/--env-file only apply to builds.",
-        "Add --build to run the build with these variables.",
+  run: (args) =>
+    Effect.gen(function* () {
+      const { output: format, verbose } = args;
+      const output = yield* Output;
+      const interactive = yield* canPrompt(format);
+      const flagKeep = yield* fromLegacy(() =>
+        args.keep === undefined ? undefined : resolveKeepCount(args.keep),
       );
-    }
+      const siteConfig = yield* fromLegacy(() => loadSiteConfig());
+      const root = siteConfig?.root ?? process.cwd();
+      const explicitDir = args.dir ?? siteConfig?.config.dir;
 
-    let requestedBuild: RequestedBuild | undefined;
-    if (args.build !== undefined) {
-      requestedBuild = await resolveRequestedBuild(
-        args.build,
-        siteConfig?.config.build,
+      if (args.build === undefined && (args.env?.length || args.envFile)) {
+        return yield* refuse(
+          "--env/--env-file only apply to builds.",
+          "Add --build to run the build with these variables.",
+        );
+      }
+
+      const build = args.build;
+      const requestedBuild: RequestedBuild | undefined =
+        build === undefined
+          ? undefined
+          : yield* fromLegacy(() =>
+              resolveRequestedBuild(build, siteConfig?.config.build, root),
+            );
+
+      const { coreClient } = yield* coreClientFor(args);
+
+      // No `force` here: deploy's --force only redeploys unchanged content, so the picker stays.
+      const { site, offerLink } = yield* selectSite(coreClient, {
+        site: args.site,
+        link: args.link,
+        output: format,
+        offerCreate: Effect.gen(function* () {
+          const name = yield* promptSiteName(undefined, true);
+          return yield* createLinkedSite({ coreClient, name });
+        }),
+      });
+      const { state, connection } = site;
+
+      // The site's first-ever deploy is the one moment we offer a custom domain; declining self-limits, since the list is never empty again.
+      const firstDeploy = state.deploys.length === 0;
+
+      let etag = site.etag;
+
+      // --keep applies to this run only; otherwise bunny.jsonc, then the site's recorded choice, decide what each deploy prunes.
+      const keep: DeployRetention | undefined =
+        flagKeep ?? siteConfig?.config.keep ?? state.keep;
+
+      const preset = yield* fromLegacy(() => detectFramework(root));
+
+      let autoDir: string | undefined;
+      if (requestedBuild) {
+        if (requestedBuild.label) {
+          yield* output.info(`Detected ${requestedBuild.label}.`);
+        }
+        // No dir given: target the detected framework's output dir, not the repo root the build ran in.
+        if (explicitDir === undefined) autoDir = requestedBuild.dir;
+        yield* fromLegacy(async () => {
+          const overrides = await collectEnv(
+            args.env ? [...args.env] : undefined,
+            args.envFile,
+          );
+          await runBuildCommand(requestedBuild.command, root, overrides);
+        });
+      } else if (interactive) {
+        // No --build: offer to run the configured build, else a detected one.
+        const configured = siteConfig?.config.build;
+        const auto = configured
+          ? { command: configured, label: "the configured build" }
+          : yield* fromLegacy(() => resolveAutoBuild(root));
+        if (auto) {
+          // Target the framework's output dir unless one was given (whether or not the build runs).
+          if (explicitDir === undefined && "dir" in auto) autoDir = auto.dir;
+          const message = configured
+            ? `Run ${auto.label} (\`${auto.command}\`) before deploying?`
+            : `Detected ${auto.label}. Run \`${auto.command}\` before deploying?`;
+          if (yield* (yield* Prompt).offer({ message, initial: true })) {
+            yield* fromLegacy(() => runBuildCommand(auto.command, root, {}));
+          }
+        }
+      }
+
+      const dir = resolveDeployDir(
+        args.dir,
+        siteConfig?.config.dir,
+        autoDir,
         root,
       );
-    }
-
-    const config = resolveConfig(profile, apiKey, verbose);
-    const options = clientOptions(config, verbose);
-    const coreClient = createCoreClient(options);
-
-    // No `force` here: deploy's --force only redeploys unchanged content, so the picker stays.
-    const { site, offerLink } = await selectSite(coreClient, {
-      site: args.site,
-      link: args.link,
-      output,
-      offerCreate: async () => {
-        const name = await promptSiteName(undefined, true);
-        return createLinkedSite({ coreClient, name });
-      },
-    });
-    const { state, connection } = site;
-
-    // The site's first-ever deploy is the one moment we offer a custom domain; declining self-limits, since the list is never empty again.
-    const firstDeploy = state.deploys.length === 0;
-
-    let etag = site.etag;
-
-    // --keep applies to this run only; otherwise bunny.jsonc, then the site's recorded choice, decide what each deploy prunes.
-    const keep: DeployRetention | undefined =
-      flagKeep ?? siteConfig?.config.keep ?? state.keep;
-
-    const preset = await detectFramework(root);
-
-    let autoDir: string | undefined;
-    if (requestedBuild) {
-      if (requestedBuild.label)
-        logger.info(`Detected ${requestedBuild.label}.`);
-      // No dir given: target the detected framework's output dir, not the repo root the build ran in.
-      if (explicitDir === undefined) autoDir = requestedBuild.dir;
-      const overrides = await collectEnv(args.env, args["env-file"]);
-      await runBuildCommand(requestedBuild.command, root, overrides);
-    } else if (isInteractive(output)) {
-      // No --build: offer to run the configured build, else a detected one.
-      const configured = siteConfig?.config.build;
-      const auto = configured
-        ? { command: configured, label: "the configured build" }
-        : await resolveAutoBuild(root);
-      if (auto) {
-        // Target the framework's output dir unless one was given (whether or not the build runs).
-        if (explicitDir === undefined && "dir" in auto) autoDir = auto.dir;
-        const prompt = configured
-          ? `Run ${auto.label} (\`${auto.command}\`) before deploying?`
-          : `Detected ${auto.label}. Run \`${auto.command}\` before deploying?`;
-        if (await confirm(prompt, { initial: true, optional: true })) {
-          await runBuildCommand(auto.command, root, {});
-        }
+      if (autoDir && explicitDir === undefined) {
+        yield* output.info(`Deploying detected output directory: ${autoDir}`);
       }
-    }
+      if (!existsSync(dir) || !statSync(dir).isDirectory()) {
+        return yield* refuse(`Directory not found: ${dir}`);
+      }
 
-    const dir = resolveDeployDir(
-      args.dir,
-      siteConfig?.config.dir,
-      autoDir,
-      root,
-    );
-    if (autoDir && explicitDir === undefined) {
-      logger.info(`Deploying detected output directory: ${autoDir}`);
-    }
-    if (!existsSync(dir) || !statSync(dir).isDirectory()) {
-      throw new UserError(`Directory not found: ${dir}`);
-    }
-
-    const files = await withSpinner("Hashing files...", () =>
-      hashFiles(collectFiles(dir)),
-    );
-    if (files.length === 0) {
-      throw new UserError(
-        `Nothing to deploy; ${dir} has no files.`,
-        "Dotfiles and node_modules are excluded.",
+      const files = yield* step("Hashing files...", () =>
+        hashFiles(collectFiles(dir)),
       );
-    }
-    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
-
-    let configuredSpa = args.spa ?? siteConfig?.config.spa;
-    const detectedPreset = configuredSpa === undefined ? preset : undefined;
-    // Saved so it is asked once; an undetected toolchain would otherwise 404 on refresh.
-    const paths = files.map((f) => f.path);
-    if (
-      configuredSpa === undefined &&
-      !detectedPreset?.spa &&
-      isInteractive(output) &&
-      looksLikeSpa(paths)
-    ) {
-      configuredSpa = await confirm(
-        "This looks like a single-page app. Serve index.html for client-side routes so deep links survive a refresh?",
-        { initial: true, optional: true },
-      );
-      const savedTo = saveSiteConfig({ spa: configuredSpa });
-      logger.dim(`  Saved sites.spa: ${configuredSpa} to ${savedTo}`);
-    }
-    const notFound = resolveNotFoundMode(paths, {
-      configured: configuredSpa,
-      detected: detectedPreset?.spa,
-    });
-    const notFoundNote =
-      notFound === "spa"
-        ? `Client-side routing: unknown paths serve index.html${detectedPreset ? ` (detected ${detectedPreset.label}; set sites.spa in bunny.jsonc to override)` : ""}.`
-        : notFound === "404"
-          ? "Not-found page: 404.html."
-          : undefined;
-
-    const customId = args["deploy-id"]?.trim();
-    // An explicitly supplied empty ID (e.g. --deploy-id "$UNSET_VAR" in CI) must error, not silently fall back to the derived ID.
-    if (customId !== undefined) {
-      const problem = deployIdError(customId);
-      if (problem) {
-        throw new UserError(
-          `Deploy ID "${customId}" ${problem}.`,
-          DEPLOY_ID_HINT,
+      if (files.length === 0) {
+        return yield* refuse(
+          `Nothing to deploy; ${dir} has no files.`,
+          "Dotfiles and node_modules are excluded.",
         );
       }
-    }
+      const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
 
-    const identity = await resolveDeployIdentity(dir, files, customId);
-    const target = resolveDeployTarget({
-      deploys: state.deploys,
-      identity,
-      customId,
-      force: args.force ?? false,
-      current: state.current,
-      previous: state.previous,
-    });
-
-    if (
-      target.conflict?.reason === "live" ||
-      target.conflict?.reason === "rollback"
-    ) {
-      const role =
-        target.conflict.reason === "live"
-          ? "the live production deploy"
-          : "the rollback target";
-      throw new UserError(
-        `Deploy ${target.deployId} is ${role} for ${state.name}, and this content differs from what it holds.`,
-        "Replacing it in place would rewrite files while they are being served. Deploy under a new --deploy-id, or publish another deploy first and re-run.",
-      );
-    }
-    if (target.conflict?.reason === "case") {
-      throw new UserError(
-        `Deploy ${target.conflict.record.id} already exists for ${state.name}, differing from "${customId}" only in case.`,
-        `Reuse that exact ID to redeploy it, or pick one that isn't a case variant.`,
-      );
-    }
-    if (target.conflict?.reason === "content") {
-      // Rolling back to the ID would serve the new files instead of the originals, so replacing is opt-in.
-      requireConfirmable(output, {
-        force: args.force,
-        message: `Deploy ${customId} already exists for ${state.name} with different content; replacing it needs a confirmation prompt.`,
-        hint: "Pick another ID, or re-run with --force to replace it non-interactively.",
-      });
-      const proceed = await confirm(
-        `Deploy ${customId} already exists for ${state.name} with different content. Replace it?`,
-        { force: args.force },
-      );
-      if (!proceed) {
-        logger.log("Cancelled.");
-        return;
-      }
-    }
-
-    const { deployId, skipUpload } = target;
-    const alreadyLive = state.current === deployId;
-
-    // The mode comes from config, not content, so it must still land when the bytes alias onto an existing record.
-    const aliased = skipUpload
-      ? state.deploys.find((d) => d.id === deployId)
-      : undefined;
-    if (aliased && aliased.notFound !== notFound) {
-      aliased.notFound = notFound;
-      etag = await writeRemoteState(connection, state, etag);
-    }
-
-    // The production URL prefers the custom domain; only fetch the system host when there is none.
-    const systemHost = state.domain
-      ? undefined
-      : await fetchSystemHostname(coreClient, state.pullZoneId);
-    const production = productionUrl(state, systemHost);
-
-    if (skipUpload && alreadyLive) {
-      const promoted = await withSpinner("Checking routing...", () =>
-        promoteDeploy({ coreClient, state, deployId }),
-      );
-      warnAfterPromote(promoted, deployId);
-
-      const pruneResult = await pruneWithKeep(connection, state, keep);
-
-      if (output === "json") {
-        logger.log(
-          JSON.stringify(
-            {
-              site: state.name,
-              id: deployId,
-              unchanged: true,
-              live: promoted.confirmed,
-              production: production ?? null,
-              keep: keep ?? null,
-              ...(typeof keep === "number" && {
-                pruned: pruneResult?.pruned ?? [],
-                pruneFailures: pruneResult?.failures ?? [],
-              }),
-            },
-            null,
-            2,
-          ),
-        );
-        return;
-      }
-      logger.info(
-        `No changes: deploy ${deployId} is already live. Use --force to redeploy.`,
-      );
-      if (production) logger.log(`  ${production}`);
-
-      etag = await reportOrAskPrune(pruneResult, keep, {
-        state,
-        connection,
-        etag,
-        output,
-      });
-
-      // The common repeat path after declining the first-deploy domain offer still gets the hint.
-      if (!state.domain) logger.dim(DOMAIN_HINT);
-      return;
-    }
-
-    if (!skipUpload) {
-      // Unless these exact bytes are already recorded under the ID, the upload starts from an empty prefix: emptying first is what keeps a replaced deploy free of files the new content dropped, and also clears half-written leftovers from an interrupted earlier run.
-      const existing = state.deploys.find((d) => d.id === deployId);
-      if (existing && existing.contentHash !== identity.contentHash) {
-        // Revalidate on fresh state right before anything destructive: the confirmation window is long enough for a concurrent publish to have made this ID live.
-        const fresh = await rereadRemoteState(
-          connection,
-          "Retry the deploy; nothing was replaced.",
-        );
-        const blocker = deleteBlocker(fresh.state, deployId);
-        if (blocker) {
-          throw new UserError(
-            `Deploy ${deployId} became ${blocker} for ${state.name} while this deploy was being prepared.`,
-            "Publish another deploy first and re-run, or deploy under a new --deploy-id.",
-          );
-        }
-        // Drop the record before deleting its files, so no record ever vouches for a prefix mid-rewrite (a concurrent publish re-reads state and refuses an ID without one), and a crashed replacement re-runs as a fresh upload.
-        state.deploys = state.deploys.filter((d) => d.id !== deployId);
-        etag = await writeRemoteState(connection, state, etag, {
-          removedIds: [deployId],
+      let configuredSpa = args.spa ?? siteConfig?.config.spa;
+      const detectedPreset = configuredSpa === undefined ? preset : undefined;
+      // Saved so it is asked once; an undetected toolchain would otherwise 404 on refresh.
+      const paths = files.map((f) => f.path);
+      if (
+        configuredSpa === undefined &&
+        !detectedPreset?.spa &&
+        interactive &&
+        looksLikeSpa(paths)
+      ) {
+        const spa = yield* (yield* Prompt).offer({
+          message:
+            "This looks like a single-page app. Serve index.html for client-side routes so deep links survive a refresh?",
+          initial: true,
         });
+        configuredSpa = spa;
+        const savedTo = yield* fromLegacy(() => saveSiteConfig({ spa }));
+        yield* output.dim(`  Saved sites.spa: ${spa} to ${savedTo}`);
       }
-      if (existing?.contentHash !== identity.contentHash) {
-        await deleteDeployFiles(connection, deployId);
-      }
-
-      await withSpinner(`Uploading ${files.length} files...`, (spin) =>
-        uploadDeploy(connection, deployId, files, {
-          onFileUploaded: (done, total) => {
-            spin.text = `Uploading ${done}/${total} files (${formatBytes(totalBytes)} total)...`;
-          },
+      const notFound = yield* fromLegacy(() =>
+        resolveNotFoundMode(paths, {
+          configured: configuredSpa,
+          detected: detectedPreset?.spa,
         }),
       );
+      const notFoundNote =
+        notFound === "spa"
+          ? `Client-side routing: unknown paths serve index.html${detectedPreset ? ` (detected ${detectedPreset.label}; set sites.spa in bunny.jsonc to override)` : ""}.`
+          : notFound === "404"
+            ? "Not-found page: 404.html."
+            : undefined;
 
-      // Record the deploy. A re-deployed ID keeps its slot but gets fresh metadata; the purge on promote drops the old bytes from cache.
-      const record: DeployRecord = {
-        id: deployId,
-        createdAt: new Date().toISOString(),
-        notFound,
-        source: identity.source,
-        gitSha: identity.gitSha,
-        dirty: identity.dirty,
-        contentHash: identity.contentHash,
-        files: files.length,
-        bytes: totalBytes,
-      };
-      state.deploys = [
-        record,
-        ...state.deploys.filter((d) => d.id !== deployId),
-      ];
-      etag = await writeRemoteState(connection, state, etag);
-    }
+      const customId = args.deployId?.trim();
+      // An explicitly supplied empty ID (e.g. --deploy-id "$UNSET_VAR" in CI) must error, not silently fall back to the derived ID.
+      if (customId !== undefined) {
+        const problem = deployIdError(customId);
+        if (problem) {
+          return yield* refuse(
+            `Deploy ID "${customId}" ${problem}.`,
+            DEPLOY_ID_HINT,
+          );
+        }
+      }
 
-    const promoted = await withSpinner(
-      "Publishing to production...",
-      async () => {
+      const identity = yield* fromLegacy(() =>
+        resolveDeployIdentity(dir, files, customId),
+      );
+      const target = resolveDeployTarget({
+        deploys: state.deploys,
+        identity,
+        customId,
+        force: args.force ?? false,
+        current: state.current,
+        previous: state.previous,
+      });
+
+      if (
+        target.conflict?.reason === "live" ||
+        target.conflict?.reason === "rollback"
+      ) {
+        const role =
+          target.conflict.reason === "live"
+            ? "the live production deploy"
+            : "the rollback target";
+        return yield* refuse(
+          `Deploy ${target.deployId} is ${role} for ${state.name}, and this content differs from what it holds.`,
+          "Replacing it in place would rewrite files while they are being served. Deploy under a new --deploy-id, or publish another deploy first and re-run.",
+        );
+      }
+      if (target.conflict?.reason === "case") {
+        return yield* refuse(
+          `Deploy ${target.conflict.record.id} already exists for ${state.name}, differing from "${customId}" only in case.`,
+          `Reuse that exact ID to redeploy it, or pick one that isn't a case variant.`,
+        );
+      }
+      if (target.conflict?.reason === "content") {
+        // Rolling back to the ID would serve the new files instead of the originals, so replacing is opt-in.
+        yield* requireConfirmable(args, {
+          message: `Deploy ${customId} already exists for ${state.name} with different content; replacing it needs a confirmation prompt.`,
+          hint: "Pick another ID, or re-run with --force to replace it non-interactively.",
+        });
+        const proceed = yield* gateUnlessForced(
+          args.force,
+          `Deploy ${customId} already exists for ${state.name} with different content. Replace it?`,
+        );
+        if (!proceed) {
+          yield* output.log("Cancelled.");
+          return { cancelled: true } as DeployOutcome;
+        }
+      }
+
+      const { deployId, skipUpload } = target;
+      const alreadyLive = state.current === deployId;
+
+      // The mode comes from config, not content, so it must still land when the bytes alias onto an existing record.
+      const aliased = skipUpload
+        ? state.deploys.find((d) => d.id === deployId)
+        : undefined;
+      if (aliased && aliased.notFound !== notFound) {
+        aliased.notFound = notFound;
+        const written = etag;
+        etag = yield* fromLegacy(() =>
+          writeRemoteState(connection, state, written),
+        );
+      }
+
+      // The production URL prefers the custom domain; only fetch the system host when there is none.
+      const systemHost = state.domain
+        ? undefined
+        : yield* fromLegacy(() =>
+            fetchSystemHostname(coreClient, state.pullZoneId),
+          );
+      const production = productionUrl(state, systemHost);
+
+      if (skipUpload && alreadyLive) {
+        const promoted = yield* step("Checking routing...", () =>
+          promoteDeploy({ coreClient, state, deployId }),
+        );
+        warnAfterPromote(promoted, deployId);
+
+        const pruneResult = yield* pruneWithKeep(connection, state, keep);
+
+        const document: DeployDocument = {
+          site: state.name,
+          id: deployId,
+          unchanged: true,
+          live: promoted.confirmed,
+          production: production ?? null,
+          keep: keep ?? null,
+          ...pruneFields(keep, pruneResult),
+        };
+        if (format === "json") return document as DeployOutcome;
+
+        yield* output.info(
+          `No changes: deploy ${deployId} is already live. Use --force to redeploy.`,
+        );
+        if (production) yield* output.log(`  ${production}`);
+
+        etag = yield* reportOrAskPrune(pruneResult, keep, {
+          state,
+          connection,
+          etag,
+          interactive,
+        });
+
+        // The common repeat path after declining the first-deploy domain offer still gets the hint.
+        if (!state.domain) yield* output.dim(DOMAIN_HINT);
+        return document as DeployOutcome;
+      }
+
+      if (!skipUpload) {
+        // Unless these exact bytes are already recorded under the ID, the upload starts from an empty prefix: emptying first is what keeps a replaced deploy free of files the new content dropped, and also clears half-written leftovers from an interrupted earlier run.
+        const existing = state.deploys.find((d) => d.id === deployId);
+        if (existing && existing.contentHash !== identity.contentHash) {
+          // Revalidate on fresh state right before anything destructive: the confirmation window is long enough for a concurrent publish to have made this ID live.
+          const fresh = yield* fromLegacy(() =>
+            rereadRemoteState(
+              connection,
+              "Retry the deploy; nothing was replaced.",
+            ),
+          );
+          const blocker = deleteBlocker(fresh.state, deployId);
+          if (blocker) {
+            return yield* refuse(
+              `Deploy ${deployId} became ${blocker} for ${state.name} while this deploy was being prepared.`,
+              "Publish another deploy first and re-run, or deploy under a new --deploy-id.",
+            );
+          }
+          // Drop the record before deleting its files, so no record ever vouches for a prefix mid-rewrite (a concurrent publish re-reads state and refuses an ID without one), and a crashed replacement re-runs as a fresh upload.
+          state.deploys = state.deploys.filter((d) => d.id !== deployId);
+          const written = etag;
+          etag = yield* fromLegacy(() =>
+            writeRemoteState(connection, state, written, {
+              removedIds: [deployId],
+            }),
+          );
+        }
+        if (existing?.contentHash !== identity.contentHash) {
+          yield* fromLegacy(() => deleteDeployFiles(connection, deployId));
+        }
+
+        yield* withProgress(`Uploading ${files.length} files...`, (relabel) =>
+          uploadDeploy(connection, deployId, files, {
+            onFileUploaded: (done, total) => {
+              relabel(
+                `Uploading ${done}/${total} files (${formatBytes(totalBytes)} total)...`,
+              );
+            },
+          }),
+        );
+
+        // Record the deploy. A re-deployed ID keeps its slot but gets fresh metadata; the purge on promote drops the old bytes from cache.
+        const record: DeployRecord = {
+          id: deployId,
+          createdAt: new Date().toISOString(),
+          notFound,
+          source: identity.source,
+          gitSha: identity.gitSha,
+          dirty: identity.dirty,
+          contentHash: identity.contentHash,
+          files: files.length,
+          bytes: totalBytes,
+        };
+        state.deploys = [
+          record,
+          ...state.deploys.filter((d) => d.id !== deployId),
+        ];
+        const written = etag;
+        etag = yield* fromLegacy(() =>
+          writeRemoteState(connection, state, written),
+        );
+      }
+
+      const promoted = yield* step("Publishing to production...", async () => {
         const result = await promoteDeploy({ coreClient, state, deployId });
         markCurrent(state, deployId);
         etag = await writeRemoteState(connection, state, etag, {
           promotedTo: deployId,
         });
         return result;
-      },
-    );
-    warnAfterPromote(promoted, deployId);
+      });
+      warnAfterPromote(promoted, deployId);
 
-    const pruneResult = await pruneWithKeep(connection, state, keep);
+      const pruneResult = yield* pruneWithKeep(connection, state, keep);
 
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          {
-            site: state.name,
-            id: deployId,
-            source: identity.source,
-            files: files.length,
-            bytes: totalBytes,
-            unchanged: skipUpload,
-            live: promoted.confirmed,
-            production: production ?? null,
-            keep: keep ?? null,
-            ...(typeof keep === "number" && {
-              pruned: pruneResult?.pruned ?? [],
-              pruneFailures: pruneResult?.failures ?? [],
+      const document: DeployDocument = {
+        site: state.name,
+        id: deployId,
+        source: identity.source,
+        files: files.length,
+        bytes: totalBytes,
+        unchanged: skipUpload,
+        live: promoted.confirmed,
+        production: production ?? null,
+        keep: keep ?? null,
+        ...pruneFields(keep, pruneResult),
+      };
+      if (format === "json") return document as DeployOutcome;
+
+      if (skipUpload) {
+        yield* output.success(
+          promoted.confirmed
+            ? `Deploy ${deployId} is now live.`
+            : `Published deploy ${deployId}.`,
+        );
+      } else {
+        yield* output.success(
+          `Deployed ${deployId} (${files.length} files, ${formatBytes(totalBytes)}).`,
+        );
+      }
+      if (production) yield* output.info(`Production: ${production}`);
+      if (notFoundNote) yield* output.info(notFoundNote);
+
+      etag = yield* reportOrAskPrune(pruneResult, keep, {
+        state,
+        connection,
+        etag,
+        interactive,
+      });
+
+      // Domainless sites: the first deploy offers a custom production domain, later ones just hint.
+      if (!state.domain) {
+        yield* output.log();
+        let handled = false;
+        if (firstDeploy && interactive) {
+          const value = yield* Effect.orElseSucceed(
+            (yield* Prompt).text({
+              message:
+                "Custom domain for this site's production URL (leave blank to skip):",
             }),
-          },
-          null,
-          2,
-        ),
-      );
-      return;
-    }
-
-    if (skipUpload) {
-      logger.success(
-        promoted.confirmed
-          ? `Deploy ${deployId} is now live.`
-          : `Published deploy ${deployId}.`,
-      );
-    } else {
-      logger.success(
-        `Deployed ${deployId} (${files.length} files, ${formatBytes(totalBytes)}).`,
-      );
-    }
-    if (production) logger.info(`Production: ${production}`);
-    if (notFoundNote) logger.info(notFoundNote);
-
-    etag = await reportOrAskPrune(pruneResult, keep, {
-      state,
-      connection,
-      etag,
-      output,
-    });
-
-    // Domainless sites: the first deploy offers a custom production domain, later ones just hint.
-    if (!state.domain) {
-      logger.log();
-      let handled = false;
-      if (firstDeploy && isInteractive(output)) {
-        const { value } = await prompts({
-          type: "text",
-          name: "value",
-          message:
-            "Custom domain for this site's production URL (leave blank to skip):",
-        });
-        const domain = normalizeHostname(value ?? "") || undefined;
-        if (domain) {
-          handled = true;
-          // The domain flow writes state, so it needs the etag from this deploy's writes, not the stale read.
-          site.etag = etag;
-          try {
-            await setupSiteDomain({
-              coreClient,
-              site,
-              domain,
-              interactive: true,
-              verbose,
-            });
-          } catch (err) {
-            logger.warn(
-              `Couldn't finish setting up ${domain}: ${errorMessage(err)}`,
+            () => "",
+          );
+          const domain = normalizeHostname(value) || undefined;
+          if (domain) {
+            handled = true;
+            // The domain flow writes state, so it needs the etag from this deploy's writes, not the stale read.
+            site.etag = etag;
+            const failed = yield* Effect.promise(() =>
+              setupSiteDomain({
+                coreClient,
+                site,
+                domain,
+                interactive: true,
+                verbose,
+              }).then(
+                () => undefined,
+                (err: unknown) => errorMessage(err),
+              ),
             );
-            logger.dim(
-              `  Retry later: bunny sites domains add ${domain} ${state.name}`,
-            );
+            if (failed !== undefined) {
+              yield* output.warn(
+                `Couldn't finish setting up ${domain}: ${failed}`,
+              );
+              yield* output.dim(
+                `  Retry later: bunny sites domains add ${domain} ${state.name}`,
+              );
+            }
           }
         }
+        if (!handled) yield* output.dim(DOMAIN_HINT);
       }
-      if (!handled) logger.dim(DOMAIN_HINT);
-    }
 
-    await offerLink();
+      yield* offerLink;
+      return document as DeployOutcome;
+    }),
+  json: (result) => ("cancelled" in result ? undefined : result),
+  errors: {},
+});
+
+const deployLeaf = toLeaf(sitesDeploy, {
+  positionals: {
+    dir: positional.string(
+      "dir",
+      "Directory to deploy (defaults to `sites.dir` in bunny.jsonc, then the detected framework's output dir when building, then the current directory)",
+    ),
+  },
+  flags: {
+    site: siteOption,
+    link: linkOption,
+    build: flag.string(
+      "build",
+      "Run a build first. Pass a command, or use the bare flag to run `sites.build` from bunny.jsonc (else the detected framework's build)",
+    ),
+    env: list.flag("env", "Build-time env override (KEY=VALUE, repeatable)"),
+    envFile: flag.string(
+      "env-file",
+      "Read build-time env overrides from a dotenv-style file",
+    ),
+    force: flag.boolean(
+      "force",
+      "Deploy even when the content is unchanged, and replace an existing --deploy-id's content without asking",
+    ),
+    deployId: flag.string(
+      "deploy-id",
+      "Identify this deploy yourself (e.g. a release or catalog ID) instead of using the git sha or content hash; used exactly as given",
+    ),
+    keep: flag.number(
+      "keep",
+      "After publishing, keep only the newest N deploys for this run (live and previous are always kept); overrides sites.keep",
+    ),
+    spa: flag.boolean(
+      "spa",
+      "Serve index.html for client-side routes (--no-spa serves the 404 page instead); overrides sites.spa and framework detection, and skips the prompt",
+    ),
   },
 });
 
-async function pruneWithKeep(
+/** The words of a deploy command line with `--env` taken out whole (a value may hold commas) and a bare `--build` given an empty value. */
+export function deployWords(args: ReadonlyArray<string>): {
+  words: string[];
+  env: string[];
+} {
+  const words: string[] = [];
+  const env: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const word = args[i] ?? "";
+    if (word === "--") {
+      words.push(...args.slice(i));
+      break;
+    }
+    if (word.startsWith("--env=")) {
+      env.push(word.slice("--env=".length));
+      continue;
+    }
+    if (word === "--env") {
+      const value = args[i + 1];
+      if (value !== undefined) {
+        env.push(value);
+        i++;
+        continue;
+      }
+    }
+    if (word === "--build") {
+      const next = args[i + 1];
+      if (next === undefined || (next.startsWith("-") && next !== "-")) {
+        words.push("--build=");
+        continue;
+      }
+    }
+    words.push(word);
+  }
+  return { words, env };
+}
+
+/** `bunny sites deploy`: the bare `--build` and comma-safe `--env` are read here, the rest by the leaf's own parser. */
+export const sitesDeployLeaf: NativeLeaf = {
+  ...deployLeaf,
+  run: (path, args, globals) => {
+    const { words, env } = deployWords(args);
+    // Globals are spread under the parsed values, so `env` reaches the handler when the parser saw no `--env` itself.
+    const withEnv = (
+      env.length > 0 ? { ...globals, env } : globals
+    ) as GlobalArgs;
+    return deployLeaf.run(path, words, withEnv);
+  },
+};
+
+const pruneWithKeep = (
   connection: StorageZone,
   state: RemoteSiteState,
   keep: DeployRetention | undefined,
-): Promise<PruneResult | undefined> {
-  if (typeof keep !== "number") return undefined;
+) => {
+  if (typeof keep !== "number") return Effect.succeed(undefined);
   const victims = pruneVictims(
     state.deploys,
     keep,
     state.current,
     state.previous,
   );
-
-  if (victims.length === 0) return undefined;
-
+  if (victims.length === 0) return Effect.succeed(undefined);
   return safePrune(connection, victims, keep);
-}
+};
 
 // Returns the state etag, which moves when the site records its retention choice.
-async function reportOrAskPrune(
+const reportOrAskPrune = (
   pruneResult: PruneResult | undefined,
   keep: DeployRetention | undefined,
   opts: {
     state: RemoteSiteState;
     connection: StorageZone;
     etag: string;
-    output: string | undefined;
+    interactive: boolean;
   },
-): Promise<string> {
-  if (pruneResult) reportPrune(pruneResult);
-  if (keep === undefined) return askAutoPrune(opts);
-  warnStorage(opts.state, keep, pruneResult?.pruned ?? []);
-  return opts.etag;
-}
+) =>
+  Effect.gen(function* () {
+    if (pruneResult) yield* reportPrune(pruneResult);
+    if (keep === undefined) return yield* askAutoPrune(opts);
+    yield* warnStorage(opts.state, keep, pruneResult?.pruned ?? []);
+    return opts.etag;
+  });
 
 // Every deploy, pruned or not, says that deploys are full copies billed as storage.
-function warnStorage(
+const warnStorage = (
   state: RemoteSiteState,
   keep: DeployRetention | undefined,
   pruned: string[],
-): void {
-  const stored = state.deploys.filter((d) => !pruned.includes(d.id));
-  const bytes = stored.reduce((sum, d) => sum + d.bytes, 0);
-  const summary = `Each deploy uploads to a new folder in storage you're billed for; ${stored.length} stored for ${state.name} (${formatBytes(bytes)}).`;
-  if (typeof keep === "number") {
-    const kept =
-      keep === AUTO_PRUNE_KEEP
-        ? "the live and previous deploys"
-        : `the newest ${keep} (plus live and previous)`;
-    logger.dim(
-      `${summary} Older ones are pruned after each deploy, keeping ${kept}.`,
+) =>
+  Effect.gen(function* () {
+    const output = yield* Output;
+    const stored = state.deploys.filter((d) => !pruned.includes(d.id));
+    const bytes = stored.reduce((sum, d) => sum + d.bytes, 0);
+    const summary = `Each deploy uploads to a new folder in storage you're billed for; ${stored.length} stored for ${state.name} (${formatBytes(bytes)}).`;
+    if (typeof keep === "number") {
+      const kept =
+        keep === AUTO_PRUNE_KEEP
+          ? "the live and previous deploys"
+          : `the newest ${keep} (plus live and previous)`;
+      yield* output.dim(
+        `${summary} Older ones are pruned after each deploy, keeping ${kept}.`,
+      );
+      return;
+    }
+    yield* output.log();
+    yield* output.warn(
+      keep === "all"
+        ? `${summary} sites.keep is "all", so nothing is pruned and storage grows with every deploy.`
+        : `${summary} Nothing is pruned yet, so storage grows with every deploy.`,
     );
-    return;
-  }
-  logger.log();
-  logger.warn(
-    keep === "all"
-      ? `${summary} sites.keep is "all", so nothing is pruned and storage grows with every deploy.`
-      : `${summary} Nothing is pruned yet, so storage grows with every deploy.`,
-  );
-}
+  });
 
-async function safePrune(
+const safePrune = (
   connection: StorageZone,
   victims: DeployRecord[],
   keep: number,
-): Promise<PruneResult> {
-  try {
-    return await withSpinner("Pruning old deploys...", (spin) =>
-      pruneDeploys(connection, victims, keep, (text) => {
-        spin.text = text;
-      }),
-    );
-  } catch (err) {
-    if (err instanceof PruneStateWriteError) throw err;
-    return {
-      pruned: [],
-      kept: [],
-      failures: victims.map((v) => ({ id: v.id, error: errorMessage(err) })),
-    };
-  }
-}
+) =>
+  withProgress(
+    "Pruning old deploys...",
+    async (relabel): Promise<PruneResult> => {
+      try {
+        return await pruneDeploys(connection, victims, keep, relabel);
+      } catch (err) {
+        if (err instanceof PruneStateWriteError) throw err;
+        return {
+          pruned: [],
+          kept: [],
+          failures: victims.map((v) => ({
+            id: v.id,
+            error: errorMessage(err),
+          })),
+        };
+      }
+    },
+  );
 
-function reportPrune({ pruned, failures }: PruneResult): void {
-  if (pruned.length > 0) {
-    logger.info(`Pruned ${pruned.length} old deploy(s): ${pruned.join(", ")}.`);
-  }
-  for (const failure of failures) {
-    logger.warn(`Couldn't prune ${failure.id}: ${failure.error}`);
-  }
-}
+const reportPrune = ({ pruned, failures }: PruneResult) =>
+  Effect.gen(function* () {
+    const output = yield* Output;
+    if (pruned.length > 0) {
+      yield* output.info(
+        `Pruned ${pruned.length} old deploy(s): ${pruned.join(", ")}.`,
+      );
+    }
+    for (const failure of failures) {
+      yield* output.warn(`Couldn't prune ${failure.id}: ${failure.error}`);
+    }
+  });
 
 // Sites from before auto-prune choose once: an interactive deploy asks and records the answer; anything else prunes nothing and says how to choose.
-async function askAutoPrune(opts: {
+const askAutoPrune = (opts: {
   state: RemoteSiteState;
   connection: StorageZone;
   etag: string;
-  output: string | undefined;
-}): Promise<string> {
-  const { state, connection } = opts;
-  warnStorage(state, undefined, []);
-  const victims = pruneVictims(
-    state.deploys,
-    AUTO_PRUNE_KEEP,
-    state.current,
-    state.previous,
-  );
-
-  if (!isInteractive(opts.output)) {
-    logger.dim(
-      `  Deploys now prune automatically to the live and previous ones, but ${state.name} needs to opt in first: run bunny sites deploy in a terminal once, or set sites.keep in bunny.jsonc (0 keeps live and previous, "all" keeps everything).`,
+  interactive: boolean;
+}) =>
+  Effect.gen(function* () {
+    const { state, connection } = opts;
+    const output = yield* Output;
+    yield* warnStorage(state, undefined, []);
+    const victims = pruneVictims(
+      state.deploys,
+      AUTO_PRUNE_KEEP,
+      state.current,
+      state.previous,
     );
-    return opts.etag;
-  }
 
-  const bytes = victims.reduce((sum, d) => sum + d.bytes, 0);
-  const proceed = await confirm(
-    victims.length === 0
-      ? `Deploys now prune automatically, keeping only the live and previous ones. Turn this on for ${state.name}?`
-      : `Deploys now prune automatically, keeping only the live and previous ones. Delete ${victims.length} older deploy(s) (${formatBytes(bytes)}) now and after every deploy?`,
-    { optional: true },
-  );
+    if (!opts.interactive) {
+      yield* output.dim(
+        `  Deploys now prune automatically to the live and previous ones, but ${state.name} needs to opt in first: run bunny sites deploy in a terminal once, or set sites.keep in bunny.jsonc (0 keeps live and previous, "all" keeps everything).`,
+      );
+      return opts.etag;
+    }
 
-  state.keep = proceed ? AUTO_PRUNE_KEEP : "all";
-  const etag = await writeRemoteState(connection, state, opts.etag);
+    const bytes = victims.reduce((sum, d) => sum + d.bytes, 0);
+    const proceed = yield* (yield* Prompt).offer({
+      message:
+        victims.length === 0
+          ? `Deploys now prune automatically, keeping only the live and previous ones. Turn this on for ${state.name}?`
+          : `Deploys now prune automatically, keeping only the live and previous ones. Delete ${victims.length} older deploy(s) (${formatBytes(bytes)}) now and after every deploy?`,
+    });
 
-  if (!proceed) {
-    logger.dim(
-      `  Keeping every deploy for ${state.name}. Set sites.keep in bunny.jsonc to change this, or prune by hand with bunny sites deployments prune.`,
+    state.keep = proceed ? AUTO_PRUNE_KEEP : "all";
+    const etag = yield* fromLegacy(() =>
+      writeRemoteState(connection, state, opts.etag),
     );
+
+    if (!proceed) {
+      yield* output.dim(
+        `  Keeping every deploy for ${state.name}. Set sites.keep in bunny.jsonc to change this, or prune by hand with bunny sites deployments prune.`,
+      );
+      return etag;
+    }
+
+    if (victims.length > 0) {
+      yield* reportPrune(
+        yield* safePrune(connection, victims, AUTO_PRUNE_KEEP),
+      );
+    }
     return etag;
-  }
-
-  if (victims.length > 0) {
-    reportPrune(await safePrune(connection, victims, AUTO_PRUNE_KEEP));
-  }
-  return etag;
-}
+  });

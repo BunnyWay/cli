@@ -1,10 +1,12 @@
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { loadManifest } from "@/core/manifest.ts";
-import { prompts, spinner } from "@/core/ui.ts";
+import { refuse } from "../effect.ts";
 import {
-  type ComputeClient,
   createDnsScript,
+  type EdgeScript,
   fetchDnsScript,
   fetchDnsScripts,
   publishScript,
@@ -17,135 +19,118 @@ import {
   dnsScriptStarter,
 } from "./constants.ts";
 
-/**
- * Resolve a DNS script ID from an explicit value, the linked manifest, or a
- * picker over the account's DNS scripts.
- *
- * Resolution order: explicit `id` -> `.bunny/dns-script.json` -> prompt.
- * Throws when none is available (non-interactive with nothing linked).
- */
-export async function resolveDnsScriptId(
-  client: ComputeClient,
-  id: number | undefined,
-  action: string,
-  interactive: boolean,
-): Promise<number> {
-  if (id !== undefined) {
-    if (!Number.isFinite(id)) {
-      throw new UserError("DNS script ID must be a number.");
-    }
-    await fetchDnsScript(client, id);
-    return id;
-  }
+/** The directory's linked DNS script, if any. */
+export const linkedScript = Effect.sync(() =>
+  loadManifest<DnsScriptManifest>(DNS_SCRIPT_MANIFEST),
+);
 
-  const manifest = loadManifest<DnsScriptManifest>(DNS_SCRIPT_MANIFEST);
-  if (manifest.id) {
-    // Validate the linked ID; a stale or hand-edited manifest can point at a non-DNS script.
-    const script = await fetchDnsScript(client, manifest.id);
-    logger.dim(`Using linked DNS script ${script.Name ?? manifest.id}.`);
-    return manifest.id;
-  }
-
-  if (!interactive) {
-    throw new UserError(
-      "No DNS script ID provided and none linked.",
-      "Pass an ID, or link this directory with `bunny dns scripts link`.",
-    );
-  }
-
-  const spin = spinner("Fetching DNS scripts...");
-  spin.start();
-  let scripts: Awaited<ReturnType<typeof fetchDnsScripts>>;
-  try {
-    scripts = await fetchDnsScripts(client);
-  } finally {
-    spin.stop();
-  }
-
+/** The account's DNS scripts, refused when there are none. */
+export const someDnsScripts = Effect.gen(function* () {
+  const scripts = yield* Progress.step("Fetching DNS scripts...")(
+    fetchDnsScripts,
+  );
   if (scripts.length === 0) {
-    throw new UserError(
+    return yield* refuse(
       "No DNS scripts found.",
       "Create one with `bunny dns scripts create`.",
     );
   }
+  return scripts;
+});
 
-  const { value } = await prompts({
-    type: "select",
-    name: "value",
-    message: `DNS script to ${action}:`,
-    choices: scripts.map((s) => ({
-      title: `${s.Name ?? "(unnamed)"} (${s.Id})`,
-      value: s.Id,
-    })),
+export const scriptChoice = (script: EdgeScript) =>
+  `${script.Name ?? "(unnamed)"} (${script.Id})`;
+
+/** A DNS script ID: the one given, else the linked one, else picked; each checked to be a DNS script. */
+export const resolveDnsScriptId = (
+  id: number | undefined,
+  action: string,
+  interactive: boolean,
+) =>
+  Effect.gen(function* () {
+    if (id !== undefined) {
+      if (!Number.isFinite(id))
+        return yield* refuse("DNS script ID must be a number.");
+      yield* fetchDnsScript(id);
+      return id;
+    }
+    const manifest = yield* linkedScript;
+    if (manifest.id) {
+      // A stale or hand-edited manifest can point at a non-DNS script.
+      const script = yield* fetchDnsScript(manifest.id);
+      const output = yield* Output;
+      yield* output.dim(
+        `Using linked DNS script ${script.Name ?? manifest.id}.`,
+      );
+      return manifest.id;
+    }
+    if (!interactive) {
+      return yield* refuse(
+        "No DNS script ID provided and none linked.",
+        "Pass an ID, or link this directory with `bunny dns scripts link`.",
+      );
+    }
+    const scripts = yield* someDnsScripts;
+    const prompt = yield* Prompt;
+    return yield* prompt.select({
+      message: `DNS script to ${action}:`,
+      choices: scripts
+        .filter((script) => script.Id != null)
+        .map((script) => ({
+          title: scriptChoice(script),
+          value: script.Id as number,
+        })),
+    });
   });
-  if (value === undefined) throw new UserError("A DNS script is required.");
-  return value;
-}
 
 const CREATE_NEW = -1;
 
 /**
- * Pick an existing DNS script, or create a new one seeded with starter code so
- * the record it backs is never dead. Returns the chosen script's id and name.
- *
- * Used by `dns records add` when the user opts for a script-computed answer.
- * A newly created script is uploaded and published with a `handleQuery` that
- * returns `starterKind` (an A record when omitted).
+ * Pick a DNS script, or create one seeded with starter code so the record it
+ * backs is never dead: uploaded and published, answering with `starterKind`.
  */
-export async function pickOrCreateDnsScript(
-  client: ComputeClient,
+export const pickOrCreateDnsScript = (
   opts: { starterKind?: AnswerKind; defaultName?: string } = {},
-): Promise<{ id: number; name: string }> {
-  const spin = spinner("Fetching DNS scripts...");
-  spin.start();
-  let scripts: Awaited<ReturnType<typeof fetchDnsScripts>>;
-  try {
-    scripts = await fetchDnsScripts(client);
-  } finally {
-    spin.stop();
-  }
-
-  const { value } = await prompts({
-    type: "select",
-    name: "value",
-    message: "DNS script:",
-    choices: [
-      ...scripts
-        .filter((s) => s.Id != null)
-        .map((s) => ({
-          title: `${s.Name ?? "(unnamed)"} (${s.Id})`,
-          value: s.Id as number,
-        })),
-      { title: "+ Create a new DNS script", value: CREATE_NEW },
-    ],
+) =>
+  Effect.gen(function* () {
+    const scripts = yield* Progress.step("Fetching DNS scripts...")(
+      fetchDnsScripts,
+    );
+    const prompt = yield* Prompt;
+    const value = yield* prompt.select({
+      message: "DNS script:",
+      choices: [
+        ...scripts
+          .filter((script) => script.Id != null)
+          .map((script) => ({
+            title: scriptChoice(script),
+            value: script.Id as number,
+          })),
+        { title: "+ Create a new DNS script", value: CREATE_NEW },
+      ],
+    });
+    if (value !== CREATE_NEW) {
+      const found = scripts.find((script) => script.Id === value);
+      return { id: value, name: found?.Name ?? String(value) };
+    }
+    const name = yield* prompt.text({
+      message: "New script name:",
+      initial: opts.defaultName ?? "dns-script",
+      validate: (typed) =>
+        typed.trim() === "" ? "A script name is required." : true,
+    });
+    const created = yield* Progress.step(`Creating DNS script "${name}"...`)(
+      Effect.gen(function* () {
+        const made = yield* createDnsScript(name);
+        yield* uploadCode(made.id, dnsScriptStarter(opts.starterKind));
+        yield* publishScript(made.id);
+        return made;
+      }),
+    );
+    const output = yield* Output;
+    yield* output.success(
+      `Created DNS script "${created.name}" (${created.id}).`,
+    );
+    yield* output.dim(`  Edit locally: bunny dns scripts link ${created.id}`);
+    return created;
   });
-  if (value === undefined) throw new UserError("A DNS script is required.");
-
-  if (value !== CREATE_NEW) {
-    const found = scripts.find((s) => s.Id === value);
-    return { id: value, name: found?.Name ?? String(value) };
-  }
-
-  const { name } = await prompts({
-    type: "text",
-    name: "name",
-    message: "New script name:",
-    initial: opts.defaultName ?? "dns-script",
-  });
-  if (!name) throw new UserError("A script name is required.");
-
-  const createSpin = spinner(`Creating DNS script "${name}"...`);
-  createSpin.start();
-  let created: { id: number; name: string };
-  try {
-    created = await createDnsScript(client, name);
-    await uploadCode(client, created.id, dnsScriptStarter(opts.starterKind));
-    await publishScript(client, created.id);
-  } finally {
-    createSpin.stop();
-  }
-
-  logger.success(`Created DNS script "${created.name}" (${created.id}).`);
-  logger.dim(`  Edit locally: bunny dns scripts link ${created.id}`);
-  return created;
-}

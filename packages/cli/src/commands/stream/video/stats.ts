@@ -1,7 +1,9 @@
+import { Effect } from "effect";
 import {
   resolveVideoInteractive,
   streamLibraryContext,
 } from "@/commands/stream/context.ts";
+import { fromLegacy, spinning, stream } from "@/commands/stream/effect.ts";
 import {
   fetchVideoHeatmap,
   fetchVideoPlayData,
@@ -10,12 +12,13 @@ import {
   type VideoStatisticsModel,
   videoStatusLabel,
 } from "@/commands/stream/videos-api.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
 import { UserError } from "@/core/errors.ts";
 import { formatKeyValue, formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
 import type { OutputFormat } from "@/core/types.ts";
-import { withSpinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { libFlag, videoPositional } from "./specs.ts";
 
 interface StatsArgs {
   video?: string;
@@ -58,32 +61,33 @@ function topCountries(
     .map(([country, value]) => [country, String(value)]);
 }
 
-function renderStats(stats: VideoStatisticsModel, output: OutputFormat) {
-  logger.log(
-    formatKeyValue(
-      [
-        { key: "Views", value: String(total(stats.viewsChart)) },
-        {
-          key: "Watch time",
-          value: formatDuration(total(stats.watchTimeChart)),
-        },
-        {
-          key: "Countries",
-          value: String(Object.keys(stats.countryViewCounts ?? {}).length),
-        },
-      ],
-      output,
-    ),
-  );
+const renderStats = (stats: VideoStatisticsModel, output: OutputFormat) =>
+  Effect.gen(function* () {
+    const out = yield* Output;
+    yield* out.log(
+      formatKeyValue(
+        [
+          { key: "Views", value: String(total(stats.viewsChart)) },
+          {
+            key: "Watch time",
+            value: formatDuration(total(stats.watchTimeChart)),
+          },
+          {
+            key: "Countries",
+            value: String(Object.keys(stats.countryViewCounts ?? {}).length),
+          },
+        ],
+        output,
+      ),
+    );
+    const countries = topCountries(stats.countryViewCounts);
+    if (countries.length > 0) {
+      yield* out.log("");
+      yield* out.log(formatTable(["Country", "Views"], countries, output));
+    }
+  });
 
-  const countries = topCountries(stats.countryViewCounts);
-  if (countries.length > 0) {
-    logger.log("");
-    logger.log(formatTable(["Country", "Views"], countries, output));
-  }
-}
-
-export const streamVideoStatsCommand = defineCommand<StatsArgs>({
+export const streamVideoStatsCommand = stream.nativeFlow<StatsArgs>()({
   command: "stats [video]",
   describe:
     "Show view statistics, the watch heatmap, or play data for a video.",
@@ -108,125 +112,112 @@ export const streamVideoStatsCommand = defineCommand<StatsArgs>({
     ],
   ],
 
-  builder: (yargs) =>
-    yargs
-      .positional("video", { type: "string", describe: "Video GUID" })
-      .option("lib", {
-        alias: "library",
-        type: "string",
-        describe: "Video library ID (defaults to the linked library)",
-      })
-      .option("heatmap", {
-        type: "boolean",
-        describe: "Show the watch heatmap instead of the statistics",
-      })
-      .option("play-data", {
-        type: "boolean",
-        describe: "Show playback data instead of the statistics",
-      })
-      .option("from", {
-        type: "string",
-        describe: "Start of the range (UTC date-time); defaults to 30 days ago",
-      })
-      .option("to", {
-        type: "string",
-        describe: "End of the range (UTC date-time); defaults to now",
-      })
-      .option("hourly", {
-        type: "boolean",
-        describe: "Report hourly instead of daily buckets",
-      }),
+  run: (args) =>
+    Effect.gen(function* () {
+      const { video: ref, lib, profile, output, verbose, apiKey } = args;
+      const view = yield* fromLegacy(() => statsView(args));
 
-  handler: async (args) => {
-    const { video: ref, lib, profile, output, verbose, apiKey } = args;
-    const view = statsView(args);
+      const { client, libraryId } = yield* streamLibraryContext({
+        lib,
+        profile,
+        output,
+        verbose,
+        apiKey,
+        offerLink: true,
+      });
+      const video = yield* resolveVideoInteractive(client, libraryId, ref, {
+        output,
+      });
+      const out = yield* Output;
 
-    const { client, libraryId } = await streamLibraryContext({
-      lib,
-      profile,
-      output,
-      verbose,
-      apiKey,
-      offerLink: true,
-    });
-
-    const video = await resolveVideoInteractive(client, libraryId, ref, {
-      output,
-    });
-
-    if (view === "heatmap") {
-      const heatmap = await withSpinner("Fetching heatmap...", () =>
-        fetchVideoHeatmap(client, libraryId, video.guid),
-      );
-      if (output === "json") {
-        logger.log(JSON.stringify(heatmap, null, 2));
-        return;
+      if (view === "heatmap") {
+        const heatmap = yield* spinning("Fetching heatmap...", () =>
+          fetchVideoHeatmap(client, libraryId, video.guid),
+        );
+        if (output === "json") return heatmap as unknown;
+        const points = Object.entries(heatmap.heatmap ?? {});
+        if (points.length === 0) {
+          yield* out.info("No heatmap data yet for this video.");
+          return heatmap;
+        }
+        yield* out.log(
+          formatTable(
+            ["Segment", "Intensity"],
+            points.map(([segment, value]) => [segment, String(value)]),
+            output,
+          ),
+        );
+        yield* out.dim(
+          "Intensity is relative: 100 is the most-watched segment.",
+        );
+        return heatmap;
       }
-      const points = Object.entries(heatmap.heatmap ?? {});
-      if (points.length === 0) {
-        logger.info("No heatmap data yet for this video.");
-        return;
+
+      if (view === "play-data") {
+        const play = yield* spinning("Fetching play data...", () =>
+          fetchVideoPlayData(client, libraryId, video.guid),
+        );
+        if (output === "json") return play;
+        yield* out.log(
+          formatKeyValue(
+            [
+              { key: "Library", value: play.libraryName ?? "—" },
+              { key: "Playlist URL", value: play.videoPlaylistUrl ?? "—" },
+              { key: "Fallback URL", value: play.fallbackUrl ?? "—" },
+              { key: "Original URL", value: play.originalUrl ?? "—" },
+              { key: "Thumbnail URL", value: play.thumbnailUrl ?? "—" },
+              { key: "Preview URL", value: play.previewUrl ?? "—" },
+              { key: "Captions path", value: play.captionsPath ?? "—" },
+              {
+                key: "Token auth",
+                value: play.tokenAuthEnabled ? "Enabled" : "Disabled",
+              },
+              { key: "DRM", value: play.enableDRM ? "Enabled" : "Disabled" },
+              {
+                key: "Video status",
+                value: videoStatusLabel(play.video?.status),
+              },
+            ],
+            output,
+          ),
+        );
+        return play;
       }
-      logger.log(
-        formatTable(
-          ["Segment", "Intensity"],
-          points.map(([segment, value]) => [segment, String(value)]),
-          output,
-        ),
+
+      const stats = yield* spinning("Fetching statistics...", () =>
+        fetchVideoStatistics(client, libraryId, {
+          videoGuid: video.guid,
+          dateFrom: args.from,
+          dateTo: args.to,
+          hourly: args.hourly,
+        }),
       );
-      logger.dim("Intensity is relative: 100 is the most-watched segment.");
-      return;
-    }
+      if (output === "json") return stats;
+      yield* out.log(`${video.title} (${video.guid})`);
+      yield* renderStats(stats, output);
+      return stats;
+    }),
+  json: (document: unknown) => document,
+  errors: {},
+});
 
-    if (view === "play-data") {
-      const play = await withSpinner("Fetching play data...", () =>
-        fetchVideoPlayData(client, libraryId, video.guid),
-      );
-      if (output === "json") {
-        logger.log(JSON.stringify(play, null, 2));
-        return;
-      }
-      logger.log(
-        formatKeyValue(
-          [
-            { key: "Library", value: play.libraryName ?? "—" },
-            { key: "Playlist URL", value: play.videoPlaylistUrl ?? "—" },
-            { key: "Fallback URL", value: play.fallbackUrl ?? "—" },
-            { key: "Original URL", value: play.originalUrl ?? "—" },
-            { key: "Thumbnail URL", value: play.thumbnailUrl ?? "—" },
-            { key: "Preview URL", value: play.previewUrl ?? "—" },
-            { key: "Captions path", value: play.captionsPath ?? "—" },
-            {
-              key: "Token auth",
-              value: play.tokenAuthEnabled ? "Enabled" : "Disabled",
-            },
-            { key: "DRM", value: play.enableDRM ? "Enabled" : "Disabled" },
-            {
-              key: "Video status",
-              value: videoStatusLabel(play.video?.status),
-            },
-          ],
-          output,
-        ),
-      );
-      return;
-    }
-
-    const stats = await withSpinner("Fetching statistics...", () =>
-      fetchVideoStatistics(client, libraryId, {
-        videoGuid: video.guid,
-        dateFrom: args.from,
-        dateTo: args.to,
-        hourly: args.hourly,
-      }),
-    );
-
-    if (output === "json") {
-      logger.log(JSON.stringify(stats, null, 2));
-      return;
-    }
-
-    logger.log(`${video.title} (${video.guid})`);
-    renderStats(stats, output);
+export const streamVideoStatsLeaf = toLeaf(streamVideoStatsCommand, {
+  positionals: { video: videoPositional },
+  flags: {
+    lib: libFlag,
+    heatmap: flag.boolean(
+      "heatmap",
+      "Show the watch heatmap instead of the statistics",
+    ),
+    playData: flag.boolean(
+      "play-data",
+      "Show playback data instead of the statistics",
+    ),
+    from: flag.string(
+      "from",
+      "Start of the range (UTC date-time); defaults to 30 days ago",
+    ),
+    to: flag.string("to", "End of the range (UTC date-time); defaults to now"),
+    hourly: flag.boolean("hourly", "Report hourly instead of daily buckets"),
   },
 });

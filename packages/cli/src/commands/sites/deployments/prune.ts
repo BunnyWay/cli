@@ -1,4 +1,4 @@
-import { createCoreClient } from "@bunny.net/openapi-client";
+import { Effect } from "effect";
 import {
   deleteDeployFiles,
   rereadRemoteState,
@@ -14,22 +14,27 @@ import {
 import {
   type SiteSelectorArgs,
   selectSite,
-  sitePositionalBuilder,
+  sitePositional,
 } from "@/commands/sites/interactive.ts";
+import {
+  coreClientFor,
+  sites,
+  withProgress,
+} from "@/commands/sites/runtime.ts";
 import type { StorageZone } from "@/commands/storage/files-api.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { gateUnlessForced, requireConfirmable } from "@/core/effect/confirm.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
 import { errorMessage, UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, requireConfirmable, withSpinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
 
 interface PruneArgs extends SiteSelectorArgs {
   keep?: number;
   force?: boolean;
 }
 
-// yargs hands us NaN for `--keep abc`, which passes pruneVictims' `Math.max(0, keep)` untouched and marks every deploy but current/previous for deletion; the same goes for a negative count.
+// A fractional or negative `--keep` would slip through pruneVictims' `Math.max(0, keep)` and mark the wrong deploys for deletion.
 export function resolveKeepCount(keep: number): number {
   if (!Number.isInteger(keep) || keep < 0) {
     throw new UserError(
@@ -112,120 +117,116 @@ export async function pruneDeploys(
   return { pruned: [...pruned], kept, failures };
 }
 
-export const sitesDeploymentsPruneCommand = defineCommand<PruneArgs>({
-  command: "prune [site]",
-  describe: "Delete old deploys, keeping the most recent ones.",
-  examples: [
-    [
-      "$0 sites deployments prune",
-      "Prune to sites.keep or the site's saved setting (default: live and previous)",
+type PruneOutcome =
+  | {
+      site: string;
+      pruned: string[];
+      kept?: string[];
+      failures?: PruneResult["failures"];
+    }
+  | { cancelled: true };
+
+export const sitesDeploymentsPruneLeaf = toLeaf(
+  sites.nativeFlow<PruneArgs>()({
+    command: "prune [site]",
+    describe: "Delete old deploys, keeping the most recent ones.",
+    examples: [
+      [
+        "$0 sites deployments prune",
+        "Prune to sites.keep or the site's saved setting (default: live and previous)",
+      ],
+      ["$0 sites deployments prune --keep 10", "Keep the 10 newest deploys"],
+      ["$0 sites deployments prune my-site", "Prune a specific site"],
+      ["$0 sites deployments prune --force", "Skip confirmation"],
     ],
-    ["$0 sites deployments prune --keep 10", "Keep the 10 newest deploys"],
-    ["$0 sites deployments prune my-site", "Prune a specific site"],
-    ["$0 sites deployments prune --force", "Skip confirmation"],
-  ],
+    run: (args) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        const flagKeep = yield* fromLegacy(() =>
+          args.keep === undefined ? undefined : resolveKeepCount(args.keep),
+        );
+        const { coreClient } = yield* coreClientFor(args);
+        const { site } = yield* selectSite(coreClient, {
+          site: args.site,
+          link: false,
+          output: args.output,
+          force: args.force,
+        });
+        const { state, connection } = site;
 
-  builder: (yargs) =>
-    sitePositionalBuilder(yargs)
-      .option("keep", {
-        type: "number",
-        describe:
-          "Number of recent deploys to keep (current and previous are always kept); defaults to sites.keep, then the site's saved setting",
-      })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        describe: "Skip the confirmation prompt",
+        // An explicit prune of a keep-everything site falls back to live and previous; the confirmation lists what goes.
+        const saved =
+          (yield* fromLegacy(() => loadSiteConfig()))?.config.keep ??
+          state.keep;
+        const keep =
+          flagKeep ?? (typeof saved === "number" ? saved : AUTO_PRUNE_KEEP);
+
+        const victims = pruneVictims(
+          state.deploys,
+          keep,
+          state.current,
+          state.previous,
+        );
+
+        if (victims.length === 0) {
+          if (args.output !== "json") yield* output.info("Nothing to prune.");
+          return { site: state.name, pruned: [] } as PruneOutcome;
+        }
+
+        yield* requireConfirmable(args, {
+          message: `Pruning ${victims.length} deploy(s) needs a confirmation prompt.`,
+          hint: "Re-run with --force to prune non-interactively.",
+        });
+        const proceed = yield* gateUnlessForced(
+          args.force,
+          `Delete ${victims.length} old deploy(s) from ${state.name} (${victims
+            .map((v) => v.id)
+            .join(", ")})?`,
+        );
+        if (!proceed) {
+          yield* output.log("Cancelled.");
+          return { cancelled: true } as PruneOutcome;
+        }
+
+        const { pruned, kept, failures } = yield* withProgress(
+          "Pruning deploys...",
+          (relabel) => pruneDeploys(connection, victims, keep, relabel),
+        );
+
+        if (args.output !== "json") {
+          if (pruned.length > 0) {
+            yield* output.success(
+              `Pruned ${pruned.length} deploy(s): ${pruned.join(", ")}.`,
+            );
+          }
+          if (kept.length > 0) {
+            yield* output.info(
+              `Kept ${kept.join(", ")}: no longer prunable after a concurrent change.`,
+            );
+          }
+          for (const failure of failures) {
+            yield* output.warn(
+              `Couldn't prune ${failure.id}: ${failure.error}`,
+            );
+          }
+        }
+        return { site: state.name, pruned, kept, failures } as PruneOutcome;
       }),
-
-  handler: async (args) => {
-    const { profile, output, verbose, apiKey } = args;
-    const flagKeep =
-      args.keep === undefined ? undefined : resolveKeepCount(args.keep);
-
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createCoreClient(clientOptions(config, verbose));
-
-    const { site } = await selectSite(client, {
-      site: args.site,
-      link: false,
-      output,
-      force: args.force,
-    });
-    const { state, connection } = site;
-
-    // An explicit prune of a keep-everything site falls back to live and previous; the confirmation lists what goes.
-    const saved = loadSiteConfig()?.config.keep ?? state.keep;
-    const keep =
-      flagKeep ?? (typeof saved === "number" ? saved : AUTO_PRUNE_KEEP);
-
-    const victims = pruneVictims(
-      state.deploys,
-      keep,
-      state.current,
-      state.previous,
-    );
-
-    if (victims.length === 0) {
-      if (output === "json") {
-        logger.log(JSON.stringify({ site: state.name, pruned: [] }, null, 2));
-        return;
-      }
-      logger.info("Nothing to prune.");
-      return;
-    }
-
-    requireConfirmable(output, {
-      force: args.force,
-      message: `Pruning ${victims.length} deploy(s) needs a confirmation prompt.`,
-      hint: "Re-run with --force to prune non-interactively.",
-    });
-    const proceed = await confirm(
-      `Delete ${victims.length} old deploy(s) from ${state.name} (${victims
-        .map((v) => v.id)
-        .join(", ")})?`,
-      { force: args.force },
-    );
-    if (!proceed) {
-      logger.log("Cancelled.");
-      return;
-    }
-
-    const { pruned, kept, failures } = await withSpinner(
-      "Pruning deploys...",
-      (spin) =>
-        pruneDeploys(connection, victims, keep, (text) => {
-          spin.text = text;
-        }),
-    );
-
-    const prunedIds = pruned;
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          { site: state.name, pruned: prunedIds, kept, failures },
-          null,
-          2,
-        ),
-      );
-      if (failures.length > 0) process.exit(1);
-      return;
-    }
-
-    if (prunedIds.length > 0) {
-      logger.success(
-        `Pruned ${prunedIds.length} deploy(s): ${prunedIds.join(", ")}.`,
-      );
-    }
-    if (kept.length > 0) {
-      logger.info(
-        `Kept ${kept.join(", ")}: no longer prunable after a concurrent change.`,
-      );
-    }
-    for (const failure of failures) {
-      logger.warn(`Couldn't prune ${failure.id}: ${failure.error}`);
-    }
-    if (failures.length > 0) process.exit(1);
+    json: (result) => ("cancelled" in result ? undefined : result),
+    exitCode: (result) =>
+      "failures" in result && (result.failures?.length ?? 0) > 0 ? 1 : 0,
+    errors: {},
+  }),
+  {
+    positionals: { site: sitePositional },
+    flags: {
+      keep: flag.number(
+        "keep",
+        "Number of recent deploys to keep (current and previous are always kept); defaults to sites.keep, then the site's saved setting",
+      ),
+      force: flag.boolean("force", "Skip the confirmation prompt", {
+        alias: "f",
+      }),
+    },
   },
-});
+);

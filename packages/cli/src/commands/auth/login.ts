@@ -1,21 +1,30 @@
 import { randomBytes } from "node:crypto";
+import { Progress } from "@bunny.net/effect-kit";
 import { createCoreClient } from "@bunny.net/openapi-client";
-import { hintShellCompletion } from "@/commands/completion/hint.ts";
+import { Effect, Redacted } from "effect";
+import {
+  authCommands,
+  CANCELLED,
+  cancelled,
+  exitUnlessDone,
+  refuse,
+} from "@/commands/auth/shared.ts";
+import { shellCompletionHint } from "@/commands/completion/hint.ts";
 import { offerGlobalSkillInstall } from "@/commands/skills/offer.ts";
 import { profileExists, resolveConfig, setProfile } from "@/config/index.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
 import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { Browser } from "@/core/effect/browser.ts";
+import { requireConfirmable } from "@/core/effect/confirm.ts";
+import { Interactivity } from "@/core/effect/interactivity.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { UserError } from "@/core/errors.ts";
 import { detectHeadless } from "@/core/headless.ts";
 import { logger } from "@/core/logger.ts";
-import {
-  confirm,
-  isInteractive,
-  openBrowser,
-  prompts,
-  readPassword,
-  spinner,
-} from "@/core/ui.ts";
+import type { OutputFormat } from "@/core/types.ts";
+import { toLeaf } from "@/root/native.ts";
 import mascotSvg from "./mascot.svg" with { type: "text" };
 
 const DASHBOARD_URL =
@@ -55,15 +64,10 @@ const SUCCESS_HTML = `<!doctype html>
 </body>
 </html>`;
 
-/** Loopback browser flow; `tunnel` prints the SSH forward the callback needs to be reachable from another machine. */
-async function browserLogin(opts: { tunnel: boolean }): Promise<string> {
+/** The loopback server that receives the browser's callback, and the URL that starts the flow. */
+function startCallbackServer() {
   const state = randomBytes(16).toString("hex");
-
-  const {
-    promise: apiKeyPromise,
-    resolve,
-    reject,
-  } = Promise.withResolvers<string>();
+  const received = Promise.withResolvers<string>();
 
   // The callback URL carries the API key in a query string, so every
   // response here sets Cache-Control: no-store to keep the browser from
@@ -76,10 +80,7 @@ async function browserLogin(opts: { tunnel: boolean }): Promise<string> {
     fetch(req) {
       const url = new URL(req.url);
       if (url.pathname !== "/callback") {
-        return new Response("Not found", {
-          status: 404,
-          headers: NO_STORE,
-        });
+        return new Response("Not found", { status: 404, headers: NO_STORE });
       }
       if (req.method !== "GET") {
         return new Response("Method Not Allowed", {
@@ -99,14 +100,14 @@ async function browserLogin(opts: { tunnel: boolean }): Promise<string> {
       }
 
       if (!apiKey) {
-        reject(new Error("No apiKey in callback"));
+        received.reject(new Error("No apiKey in callback"));
         return new Response("Missing API key.", {
           status: 400,
           headers: NO_STORE,
         });
       }
 
-      resolve(apiKey);
+      received.resolve(apiKey);
       return new Response(SUCCESS_HTML, {
         headers: { ...NO_STORE, "Content-Type": "text/html" },
       });
@@ -115,194 +116,218 @@ async function browserLogin(opts: { tunnel: boolean }): Promise<string> {
 
   const callbackUrl = `http://127.0.0.1:${server.port}/callback?state=${state}`;
   const authUrl = `${DASHBOARD_URL}/auth/login?source=cli&domain=localhost&callbackUrl=${encodeURIComponent(callbackUrl)}`;
+  return { server, authUrl, received: received.promise };
+}
 
-  if (opts.tunnel) {
-    logger.log();
-    logger.dim(
-      `Forward the callback port from your own machine first:\n  ssh -L ${server.port}:127.0.0.1:${server.port} <user>@<this-host>`,
-    );
-    logger.log();
-    logger.dim(`Then open:\n  ${authUrl}`);
-    logger.log();
-  } else {
-    logger.info("Opening browser to authenticate...");
-    logger.log();
-    logger.dim(`If the browser doesn't open, visit:\n  ${authUrl}`);
-    logger.log();
-    openBrowser(authUrl);
-  }
-
-  logger.info("Waiting for authentication...");
-
+/** Wait for the callback, or fail after the timeout. */
+async function awaitCallback(received: Promise<string>): Promise<string> {
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, rej) => {
+  const timeout = new Promise<never>((_, reject) => {
     timeoutId = setTimeout(
-      () => rej(new Error("Authentication timed out after 5 minutes")),
+      () => reject(new Error("Authentication timed out after 5 minutes")),
       AUTH_TIMEOUT_MS,
     );
   });
-
   try {
-    return await Promise.race([apiKeyPromise, timeout]);
-  } catch (err: any) {
-    throw new UserError(`Authentication failed: ${err.message}`);
+    return await Promise.race([received, timeout]);
+  } catch (err) {
+    throw new UserError(
+      `Authentication failed: ${err instanceof Error ? err.message : err}`,
+    );
   } finally {
     clearTimeout(timeoutId);
-    // Graceful stop: the success page is still flushing to the browser.
-    server.stop();
-    setTimeout(() => server.stop(true), 1000).unref?.();
   }
 }
+
+/** Loopback browser flow; `tunnel` prints the SSH forward the callback needs to be reachable from another machine. */
+const browserLogin = (opts: { tunnel: boolean }) =>
+  Effect.acquireUseRelease(
+    Effect.sync(startCallbackServer),
+    ({ server, authUrl, received }) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        if (opts.tunnel) {
+          yield* output.log();
+          yield* output.dim(
+            `Forward the callback port from your own machine first:\n  ssh -L ${server.port}:127.0.0.1:${server.port} <user>@<this-host>`,
+          );
+          yield* output.log();
+          yield* output.dim(`Then open:\n  ${authUrl}`);
+          yield* output.log();
+        } else {
+          yield* output.info("Opening browser to authenticate...");
+          yield* output.log();
+          yield* output.dim(
+            `If the browser doesn't open, visit:\n  ${authUrl}`,
+          );
+          yield* output.log();
+          yield* (yield* Browser).open(authUrl);
+        }
+        yield* output.info("Waiting for authentication...");
+        return yield* fromLegacy(() => awaitCallback(received));
+      }),
+    ({ server }) =>
+      Effect.sync(() => {
+        // Graceful stop: the success page is still flushing to the browser.
+        server.stop();
+        setTimeout(() => server.stop(true), 1000).unref?.();
+      }),
+  );
 
 /** Masked prompt for an API key pasted from the dashboard. */
-async function pasteApiKey(): Promise<string> {
-  logger.log();
-  logger.dim(KEY_HINT);
-  logger.log();
-
-  const key = (await readPassword("API key:")).trim();
-  if (!key) throw new UserError("No API key entered.");
+const pasteApiKey = Effect.gen(function* () {
+  const output = yield* Output;
+  yield* output.log();
+  yield* output.dim(KEY_HINT);
+  yield* output.log();
+  const key = Redacted.value(
+    yield* (yield* Prompt).password({ message: "API key:" }),
+  ).trim();
+  if (!key) return yield* refuse("No API key entered.");
   return key;
-}
-
-/** Ask how to authenticate when no usable browser is available. */
-async function promptHeadlessMethod(): Promise<"paste" | "browser"> {
-  const { method } = await prompts({
-    type: "select",
-    name: "method",
-    message: "How would you like to authenticate?",
-    choices: [
-      {
-        title: "Paste an API key",
-        value: "paste",
-        description: "Create one in the dashboard and paste it here",
-      },
-      {
-        title: "Print the login URL instead",
-        value: "browser",
-        description: "Needs an SSH port forward to reach this machine",
-      },
-    ],
-  });
-
-  if (!method) throw new UserError("Login cancelled.");
-  return method;
-}
+});
 
 /** Obtain an API key by whichever route this environment can actually support. */
-async function acquireApiKey(output: string): Promise<string> {
-  const headless = detectHeadless();
-  if (!headless) return browserLogin({ tunnel: false });
+const acquireApiKey = (format: OutputFormat) =>
+  Effect.gen(function* () {
+    const headless = detectHeadless();
+    if (!headless) return yield* browserLogin({ tunnel: false });
 
-  logger.warn(headless.message);
+    yield* (yield* Output).warn(headless.message);
 
-  if (!isInteractive(output)) {
-    throw new UserError(
-      "Cannot open a browser to log in, and there is no terminal to prompt on.",
-      `Pass --api-key <key> or set BUNNYNET_API_KEY instead.\n${KEY_HINT}`,
+    if (!(yield* (yield* Interactivity).canPrompt(format))) {
+      return yield* refuse(
+        "Cannot open a browser to log in, and there is no terminal to prompt on.",
+        `Pass --api-key <key> or set BUNNYNET_API_KEY instead.\n${KEY_HINT}`,
+      );
+    }
+
+    const method = yield* Effect.catchTag(
+      (yield* Prompt).select({
+        message: "How would you like to authenticate?",
+        choices: [
+          {
+            title: "Paste an API key",
+            value: "paste" as const,
+            description: "Create one in the dashboard and paste it here",
+          },
+          {
+            title: "Print the login URL instead",
+            value: "browser" as const,
+            description: "Needs an SSH port forward to reach this machine",
+          },
+        ],
+      }),
+      "PromptUnanswered",
+      () => refuse("Login cancelled."),
     );
-  }
-
-  const method = await promptHeadlessMethod();
-  return method === "paste" ? pasteApiKey() : browserLogin({ tunnel: true });
-}
+    return method === "paste"
+      ? yield* pasteApiKey
+      : yield* browserLogin({ tunnel: true });
+  });
 
 /** Check a key against `/user` and return the account holder's name; a 401 is fatal so a mistyped key never lands in the config. */
-async function verifyApiKey(
-  apiKey: string,
-  verbose: boolean,
-): Promise<string | null> {
-  const config = resolveConfig("", apiKey, verbose);
-  const client = createCoreClient(clientOptions(config, verbose));
+const verifyApiKey = (apiKey: string, verbose: boolean) =>
+  Progress.step("Verifying credentials...")(
+    fromLegacy(async (): Promise<string | null> => {
+      const config = resolveConfig("", apiKey, verbose);
+      const client = createCoreClient(clientOptions(config, verbose));
+      try {
+        const { data } = await client.GET("/user");
+        return data
+          ? [data.FirstName, data.LastName].filter(Boolean).join(" ")
+          : null;
+      } catch (err: any) {
+        if (err?.status === 401) {
+          throw new UserError(
+            "That API key was rejected by bunny.net.",
+            KEY_HINT,
+          );
+        }
+        logger.debug(`Could not verify the API key: ${err?.message}`, verbose);
+        return null;
+      }
+    }),
+  );
 
-  const spin = spinner("Verifying credentials...");
-  spin.start();
-  try {
-    const { data } = await client.GET("/user");
-    return data
-      ? [data.FirstName, data.LastName].filter(Boolean).join(" ")
-      : null;
-  } catch (err: any) {
-    if (err?.status === 401) {
-      throw new UserError("That API key was rejected by bunny.net.", KEY_HINT);
-    }
-    logger.debug(`Could not verify the API key: ${err?.message}`, verbose);
-    return null;
-  } finally {
-    spin.stop();
-  }
+interface LoginArgs {
+  force?: boolean;
+  installSkill?: boolean;
 }
 
-export const authLoginCommand = defineCommand<{
-  force: boolean;
-  installSkill?: boolean;
-}>({
-  command: "login",
-  describe: "Authenticate with bunny.net via the browser.",
+interface LoginResult {
+  readonly authenticated: boolean;
+  readonly profile: string;
+  readonly name: string | null;
+}
 
-  examples: [
-    ["$0 login", "Log in through the browser"],
-    [
-      "$0 login --api-key $BUNNYNET_API_KEY",
-      "Log in without a browser, for remote or headless machines",
+export const authLoginLeaf = toLeaf(
+  authCommands.nativeFlow<LoginArgs>()({
+    command: "login",
+    describe: "Authenticate with bunny.net via the browser.",
+    examples: [
+      ["$0 login", "Log in through the browser"],
+      [
+        "$0 login --api-key $BUNNYNET_API_KEY",
+        "Log in without a browser, for remote or headless machines",
+      ],
     ],
-  ],
+    run: (args) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        const { profile } = args;
+        if (profileExists(profile)) {
+          yield* output.warn(
+            `Profile "${profile}" already exists and will be overwritten.`,
+          );
+          yield* requireConfirmable(args, {
+            message: `Overwriting profile "${profile}" requires confirmation.`,
+            hint: "Re-run with --force to overwrite it.",
+          });
+          if (
+            !args.force &&
+            !(yield* (yield* Prompt).gate({ message: "Continue?" }))
+          )
+            return yield* cancelled("Login cancelled.");
+        }
 
-  builder: (yargs) =>
-    yargs
-      .option("force", {
-        type: "boolean",
-        default: false,
-        describe: "Overwrite existing profile without confirmation",
-      })
-      .option("install-skill", {
-        type: "boolean",
-        describe:
-          "Install the agent skill after login without prompting (--no-install-skill skips the offer)",
+        const apiKey =
+          args.apiKey?.trim() || (yield* acquireApiKey(args.output));
+        const name = yield* verifyApiKey(apiKey, args.verbose);
+        setProfile(profile, apiKey);
+
+        if (args.output !== "json") {
+          yield* output.log();
+          yield* output.success(
+            name
+              ? `Welcome, ${name}! 🐰`
+              : `Authenticated! Profile "${profile}" saved. 🐇`,
+          );
+          yield* output.log();
+          yield* output.dim(
+            "You can now use the CLI to manage edge scripts, databases, apps, and storage.",
+          );
+        }
+
+        yield* offerGlobalSkillInstall(args.output, args.installSkill);
+        const hint = shellCompletionHint(args.output);
+        if (hint) yield* output.dim(hint);
+        return { authenticated: true, profile, name } satisfies LoginResult;
       }),
-
-  handler: async ({
-    profile,
-    force,
-    verbose,
-    output,
-    installSkill,
-    apiKey: apiKeyFlag,
-  }) => {
-    if (profileExists(profile)) {
-      logger.warn(
-        `Profile "${profile}" already exists and will be overwritten.`,
-      );
-      const ok = await confirm("Continue?", { force });
-      if (!ok) {
-        logger.log("Login cancelled.");
-        process.exit(1);
-      }
-    }
-
-    const apiKey = apiKeyFlag?.trim() || (await acquireApiKey(output));
-    const name = await verifyApiKey(apiKey, verbose);
-
-    setProfile(profile, apiKey);
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify({ authenticated: true, profile, name }, null, 2),
-      );
-    } else {
-      logger.log();
-      logger.success(
-        name
-          ? `Welcome, ${name}! 🐰`
-          : `Authenticated! Profile "${profile}" saved. 🐇`,
-      );
-      logger.log();
-      logger.dim(
-        "You can now use the CLI to manage edge scripts, databases, apps, and storage.",
-      );
-    }
-
-    await offerGlobalSkillInstall(output, installSkill);
-    hintShellCompletion(output);
+    json: (result) => (result === CANCELLED ? { cancelled: true } : result),
+    exitCode: exitUnlessDone,
+    errors: {},
+  }),
+  {
+    flags: {
+      force: flag.boolean(
+        "force",
+        "Overwrite existing profile without confirmation",
+      ),
+      installSkill: flag.boolean(
+        "install-skill",
+        "Install the agent skill after login without prompting (--no-install-skill skips the offer)",
+      ),
+    },
   },
-});
+);

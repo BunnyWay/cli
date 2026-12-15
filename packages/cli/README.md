@@ -607,13 +607,15 @@ Positional value ordering for `record add` follows the record type: `A`/`AAAA`/`
 | `--anonymize-ip`, `--anonymization`                                                                 | `zone logging enable`                                                         | Anonymize client IPs in logs (`onedigit` \| `drop`)                  |
 | `--force`                                                                                           | `record remove`, `zone delete`, `zone dnssec disable`, `zone logging disable` | Skip the confirmation prompt                                         |
 
+A confirmation needs someone to answer it: with `--output json` or without a terminal, these commands refuse unless `--force` is passed.
+
 ### `bunny storage`
 
 Manage Edge Storage through two resource groups: **`bunny storage zones`** (the zone itself: create, list, inspect, update, delete; alias `zone`, plus hidden `bucket`/`buckets`) and **`bunny storage files`** (the files within a zone; alias `file`). Zone management uses the account API key; file operations use the zone's own password and a region-specific host, both resolved automatically from the zone. `zones` commands take the zone as an optional `[zone]` positional; `files` commands take it as the `--zone`/`-z` flag (their positional is the file path). Either accepts the zone name or its numeric ID. When the zone is omitted it resolves from the directory's linked zone (`bunny storage link`, stored in `.bunny/storage.json`), then an interactive picker, which offers to link the directory to the picked zone (except on destructive commands). Non-interactive runs (`--output json`, no TTY, or `--force`) error instead of prompting; pass a zone or link the directory.
 
 A storage zone only holds files; a **pull zone** is what serves them on the web. `zones create` offers to create one (origin set to the new storage zone) and then to add a custom domain, or pass `--pull-zone`/`--domain` to do it non-interactively. Custom domains live on the pull zone and are managed with `bunny storage zones domains`.
 
-The tier (`--tier hdd|ssd`, Standard or Edge), the main region, and S3 compatibility (`--s3`) are all fixed at creation, so `zones create` prompts for each of them when the flag is omitted. Edge (SSD) zones are always primaried in `DE`, so `--tier ssd` rejects any other `--region` rather than letting the API rewrite it silently; replication regions are unaffected. `zones list` reports the tier and S3 support per zone, and `zones show` reports both plus the S3 endpoint when it's enabled.
+The tier (`--tier hdd|ssd`, Standard or Edge), the main region, and S3 compatibility (`--s3`) are all fixed at creation, so `zones create` prompts for each of them when the flag is omitted. Edge (SSD) zones are always primaried in `DE`, so `--tier ssd` rejects any other `--region` rather than letting the API rewrite it silently; replication regions are unaffected. `zones list` reports the tier (`Standard`/`Edge`) and S3 support (`StorageZoneType`) per zone; its JSON holds the listed fields only, never the passwords (`--fields` names others), and `zones show` reports both plus the S3 endpoint when it's enabled.
 
 After creating a zone, `create` offers to link the directory to it (`--link`/`--no-link`), to print connection details (`--connection http|ftp|s3`, optionally as a client config with `--format`), and to save those details to `.env` (`--save-env`). Credentials are shown in full there because they were explicitly asked for; `zones credentials` masks them by default.
 
@@ -633,13 +635,18 @@ bunny storage zones show my-zone
 bunny storage zones update my-zone                     # interactive: edit settings, pre-filled with current values
 bunny storage zones update my-zone --custom-404-path /404.html
 bunny storage zones delete my-zone                     # confirms twice (yes/no, then type the zone name)
+bunny storage zones list --search assets               # also --page, --per-page, --include-deleted, --fields, --full
+bunny storage zones reset-password 12345               # by ID; confirms (--force to skip), --dry-run prints the request
+bunny storage zones reset-read-only-password 12345
+bunny storage zones statistics 12345 --date-from 2026-12-01
 
 # Link the working directory to a zone so commands can omit it
 bunny storage link my-zone
 bunny storage unlink
 
-# List the available storage regions
+# List the available storage regions (read live from the API)
 bunny storage regions
+bunny storage regions --tier ssd --s3
 
 # Connection credentials: HTTP API, FTP, or S3 (one zone password, shaped per protocol)
 bunny storage zones credentials my-zone                # pick a connection type, secret masked
@@ -1275,6 +1282,9 @@ bunny stream libraries credentials my-library --show-secret --read-only   # reve
 bunny stream libraries credentials my-library --rotate   # reset the API key (confirms first), then show the new one
 bunny stream libraries credentials my-library --save-env   # write BUNNY_STREAM_LIBRARY_ID, BUNNY_STREAM_API_KEY and BUNNY_STREAM_CDN_HOSTNAME to .env
 bunny stream regions                               # region codes: DE is the fixed main region, LA, NY the suggested replicas
+bunny stream libraries languages                     # languages Stream can transcribe and translate
+bunny stream libraries transcription-stats 12345 --date-from 2026-12-01   # seconds transcribed (by library ID)
+bunny stream libraries drm-stats 12345               # DRM licenses issued, last 14 days by default
 
 # Player and security settings (per library)
 bunny stream libraries player show my-library
@@ -1573,7 +1583,7 @@ bunny sandbox list
 bunny sandbox ls          # alias
 ```
 
-Columns: Name, App ID, SSH.
+Columns: Name, App ID, SSH. `--output json` prints each record without its SSH token.
 
 #### `bunny sandbox delete`
 
@@ -1619,6 +1629,8 @@ bunny sandbox exec my-sandbox --timeout 30 -- bun run build
 | `--env`      |       | Environment variable as `KEY=VALUE` (repeatable)                |              |
 | `--env-file` |       | Load environment variables from a dotenv file                   |              |
 | `--timeout`  |       | Close the SSH connection and exit `124` after this many seconds |              |
+
+Everything from the first word after the sandbox name that is not one of the flags above goes to the remote command, its own flags included; put exec's flags before the command.
 
 Variables passed here apply only to that single command and are **not** persisted. For persistent variables, use [`bunny sandbox env`](#bunny-sandbox-env).
 
@@ -1833,10 +1845,11 @@ The method is case-insensitive (`get` and `GET` both work). Paths are relative t
 
 ### `bunny completion`
 
-Generate a shell completion script. Add the output to your shell profile to enable tab completion:
+Generate a shell completion script for bash, zsh or fish (defaults to `$SHELL`). It completes commands, subcommands and flags. Add the output to your shell profile to enable tab completion:
 
 ```bash
 bunny completion >> ~/.zshrc # zsh; use ~/.bashrc for bash
+bunny completion bash >> ~/.bashrc # name the shell explicitly
 ```
 
 Fish loads completion files from its own directory:

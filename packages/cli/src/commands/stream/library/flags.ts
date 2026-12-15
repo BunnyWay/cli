@@ -1,5 +1,5 @@
-import type { Argv } from "yargs";
 import type { VideoLibraryUpdateModel } from "@/commands/stream/api.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
 import { UserError } from "@/core/errors.ts";
 
 /**
@@ -240,70 +240,65 @@ export function librarySettingsWarnings(
   return warnings;
 }
 
-/** Register the shared encoding/transcribing flags on a command's builder. */
-export function withLibrarySettingsOptions(yargs: Argv): Argv {
-  return yargs
-    .option("encoding-tier", {
-      type: "string",
-      choices: ENCODING_TIER_CHOICES,
-      describe: "Encoding tier; premium adds JIT encoding and extra codecs",
-    })
-    .option("jit", {
-      type: "boolean",
-      describe: "Enable just-in-time encoding (--no-jit disables it)",
-    })
-    .option("codecs", {
-      type: "string",
-      describe: `Output codecs, comma-separated: ${CODEC_CHOICES.join(", ")} (vp9, hevc, av1 need premium)`,
-    })
-    .option("resolutions", {
-      type: "string",
-      describe: `Enabled resolutions, comma-separated: ${RESOLUTION_CHOICES.join(", ")}`,
-    })
-    .option("transcribing", {
-      type: "boolean",
-      describe:
-        "Enable automatic transcribing (--no-transcribing disables it); billed per use",
-    })
-    .option("transcribing-languages", {
-      type: "string",
-      describe:
-        "Caption languages to transcribe to, comma-separated (e.g. en,de)",
-    })
-    .option("transcribing-title", {
-      type: "boolean",
-      describe: "Generate the video title from the transcript",
-    })
-    .option("transcribing-description", {
-      type: "boolean",
-      describe: "Generate the video description from the transcript",
-    })
-    .option("transcribing-chapters", {
-      type: "boolean",
-      describe: "Generate chapters from the transcript",
-    })
-    .option("transcribing-moments", {
-      type: "boolean",
-      describe: "Generate moments from the transcript",
-    })
-    .option("mp4-fallback", {
-      type: "boolean",
-      describe:
-        "Also encode MP4 files (up to 1080p) for players without HLS; adds storage",
-    })
-    .option("early-play", {
-      type: "boolean",
-      describe:
-        "Play from the original file before encoding finishes (needs --keep-original; exposes originals)",
-    })
-    .option("keep-original", {
-      type: "boolean",
-      describe:
-        "Store the uploaded original next to the encoded files; adds storage",
-    })
-    .option("multi-audio", {
-      type: "boolean",
-      describe:
-        "Encode every audio track separately and offer them in the player",
-    });
-}
+/** The shared encoding/transcribing flags, keyed as the handler reads them. */
+export const LIBRARY_SETTINGS_FLAGS = {
+  encodingTier: {
+    ...flag.string(
+      "encoding-tier",
+      "Encoding tier; premium adds JIT encoding and extra codecs",
+    ),
+    choices: ENCODING_TIER_CHOICES,
+  },
+  jit: flag.boolean(
+    "jit",
+    "Enable just-in-time encoding (--no-jit disables it)",
+  ),
+  codecs: flag.string(
+    "codecs",
+    `Output codecs, comma-separated: ${CODEC_CHOICES.join(", ")} (vp9, hevc, av1 need premium)`,
+  ),
+  resolutions: flag.string(
+    "resolutions",
+    `Enabled resolutions, comma-separated: ${RESOLUTION_CHOICES.join(", ")}`,
+  ),
+  transcribing: flag.boolean(
+    "transcribing",
+    "Enable automatic transcribing (--no-transcribing disables it); billed per use",
+  ),
+  transcribingLanguages: flag.string(
+    "transcribing-languages",
+    "Caption languages to transcribe to, comma-separated (e.g. en,de)",
+  ),
+  transcribingTitle: flag.boolean(
+    "transcribing-title",
+    "Generate the video title from the transcript",
+  ),
+  transcribingDescription: flag.boolean(
+    "transcribing-description",
+    "Generate the video description from the transcript",
+  ),
+  transcribingChapters: flag.boolean(
+    "transcribing-chapters",
+    "Generate chapters from the transcript",
+  ),
+  transcribingMoments: flag.boolean(
+    "transcribing-moments",
+    "Generate moments from the transcript",
+  ),
+  mp4Fallback: flag.boolean(
+    "mp4-fallback",
+    "Also encode MP4 files (up to 1080p) for players without HLS; adds storage",
+  ),
+  earlyPlay: flag.boolean(
+    "early-play",
+    "Play from the original file before encoding finishes (needs --keep-original; exposes originals)",
+  ),
+  keepOriginal: flag.boolean(
+    "keep-original",
+    "Store the uploaded original next to the encoded files; adds storage",
+  ),
+  multiAudio: flag.boolean(
+    "multi-audio",
+    "Encode every audio track separately and offer them in the player",
+  ),
+};

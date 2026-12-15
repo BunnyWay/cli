@@ -1,76 +1,51 @@
-import { createMcClient } from "@bunny.net/openapi-client";
-import { resolveAppId } from "@/commands/apps/config.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, spinner } from "@/core/ui.ts";
-
-const COMMAND = "remove <endpoint-id>";
-const DESCRIPTION = "Remove an endpoint.";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
+import { Declined } from "@/core/effect/define-effect-command.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
+import { removeEndpoint } from "../api.ts";
+import { apps, confirmed, ID_DESCRIBE, linkedApp } from "../shared.ts";
 
 interface RemoveArgs {
-  "endpoint-id": string;
+  endpointId?: string;
   id?: string;
   force?: boolean;
 }
 
-export const appsEndpointsRemoveCommand = defineCommand<RemoveArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-
-  builder: (yargs) =>
-    yargs
-      .positional("endpoint-id", {
-        type: "string",
-        describe: "Endpoint ID",
-        demandOption: true,
-      })
-      .option("id", {
-        type: "string",
-        describe: "App ID (overrides bunny.jsonc)",
-      })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        describe: "Skip confirmation prompt",
+export const appsEndpointsRemoveLeaf = toLeaf(
+  apps.native<RemoveArgs>()({
+    command: "remove <endpoint-id>",
+    describe: "Remove an endpoint.",
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const appId = yield* linkedApp(args.id);
+        const yes = yield* confirmed(args, "Remove this endpoint?");
+        return yes ? { appId, endpointId: args.endpointId ?? "" } : Declined;
       }),
-
-  handler: async ({
-    "endpoint-id": endpointId,
-    id: rawId,
-    force,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const appId = resolveAppId(rawId);
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createMcClient(clientOptions(config, verbose));
-
-    if (!force) {
-      const confirmed = await confirm("Remove this endpoint?");
-      if (!confirmed) {
-        logger.log("Remove cancelled.");
-        return;
-      }
-    }
-
-    const spin = spinner("Removing endpoint...");
-    spin.start();
-
-    await client.DELETE("/apps/{appId}/endpoints/{endpointId}", {
-      params: { path: { appId, endpointId } },
-    });
-
-    spin.stop();
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ endpointId, removed: true }));
-      return;
-    }
-
-    logger.success("Endpoint removed.");
+    program: ({ appId, endpointId }) =>
+      Effect.as(
+        Progress.step("Removing endpoint...")(
+          removeEndpoint(appId, endpointId),
+        ),
+        endpointId,
+      ),
+    render: () =>
+      Effect.flatMap(Output, (output) => output.success("Endpoint removed.")),
+    json: (endpointId) => ({ endpointId, removed: true }),
+    jsonStyle: "compact",
+    errors: {},
+  }),
+  {
+    positionals: {
+      endpointId: {
+        ...positional.string("endpoint-id", "Endpoint ID"),
+        required: true,
+      },
+    },
+    flags: {
+      id: flag.string("id", ID_DESCRIBE),
+      force: flag.boolean("force", "Skip confirmation prompt", { alias: "f" }),
+    },
   },
-});
+);

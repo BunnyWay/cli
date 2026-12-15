@@ -1,13 +1,11 @@
-import { describe, expect, mock, test } from "bun:test";
-import type { DnsDiscoveredRecord } from "@/commands/dns/api.ts";
+import { describe, expect, test } from "bun:test";
 import { RECORD_TYPES } from "@/core/dns-record-types.ts";
+import type { DnsDiscoveredRecord, DnsZoneModel } from "../api.ts";
+import { importableRecords } from "./scan-records.ts";
 
 let discovered: DnsDiscoveredRecord[] = [];
-mock.module("../api.ts", () => ({
-  scanZoneRecords: async () => discovered,
-}));
-
-const { discoverImportableRecords } = await import("./scan-records.ts");
+const discoverImportableRecords = async (_: unknown, zone: DnsZoneModel) =>
+  importableRecords(zone, discovered);
 
 const SOA = 16;
 const zone = {

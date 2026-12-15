@@ -1,7 +1,8 @@
-import { createDbClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
 import { UserError } from "@/core/errors.ts";
 import {
   formatBytes,
@@ -9,17 +10,13 @@ import {
   formatKeyValue,
   progressBar,
 } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { databaseIdPositional, db, withChoices } from "./commands.ts";
 import { ARG_DATABASE_ID } from "./constants.ts";
+import { dbClient } from "./credentials.ts";
 import { resolveDbId } from "./resolve-db.ts";
 
-const COMMAND = `usage [${ARG_DATABASE_ID}]`;
-const DESCRIPTION = "Show usage statistics for a database.";
-
-const ARG_FROM = "from";
-const ARG_TO = "to";
-const ARG_PERIOD = "period";
+const PERIODS = ["24h", "7d", "30d", "this-month"] as const;
 
 /**
  * Parse a period shorthand into a `from` Date.
@@ -56,208 +53,171 @@ function formatNumber(n: number): string {
 }
 
 interface UsageArgs {
-  [ARG_DATABASE_ID]?: string;
-  [ARG_FROM]?: string;
-  [ARG_TO]?: string;
-  [ARG_PERIOD]?: string;
+  readonly databaseId?: string;
+  readonly from?: string;
+  readonly to?: string;
+  readonly period?: string;
 }
 
-/**
- * Display usage statistics for a database.
- *
- * Shows rows read, rows written, query count, average latency, and storage
- * utilisation (with a visual progress bar) over a configurable time range.
- *
- * Time range can be specified via `--period` shorthands (`24h`, `7d`, `30d`,
- * `this-month`) or explicit `--from` / `--to` ISO dates. Defaults to
- * `this-month`.
- *
- * @example
- * ```bash
- * # Current month (default)
- * bunny db usage
- *
- * # Last 7 days for a specific database
- * bunny db usage db_01KCHBG8C5KSFGG0VRNFQ7EK7X --period 7d
- *
- * # Custom date range
- * bunny db usage --from 2026-01-01 --to 2026-01-31
- *
- * # JSON output for scripting
- * bunny db usage --output json
- * ```
- */
-export const dbUsageCommand = defineCommand<UsageArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 db usage", "Current month usage"],
-    ["$0 db usage --period 7d", "Last 7 days"],
-    ["$0 db usage --from 2026-01-01 --to 2026-01-31", "Custom date range"],
-    ["$0 db usage --output json", "JSON output for scripting"],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional(ARG_DATABASE_ID, {
-        type: "string",
-        describe:
-          "Database ID (db_<ulid>). Auto-detected from BUNNY_DATABASE_URL in .env if omitted.",
-      })
-      .option(ARG_FROM, {
-        type: "string",
-        describe: "Start date (ISO date or date-time)",
-      })
-      .option(ARG_TO, {
-        type: "string",
-        describe: "End date (ISO date or date-time)",
-      })
-      .option(ARG_PERIOD, {
-        type: "string",
-        choices: ["24h", "7d", "30d", "this-month"] as const,
-        describe: "Time range shorthand (default: this-month)",
-      }),
-
-  handler: async ({
-    [ARG_DATABASE_ID]: databaseIdArg,
-    from: fromArg,
-    to: toArg,
-    period,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createDbClient(clientOptions(config, verbose));
-
-    // Resolve time range
-    const now = new Date();
-    let fromDate: Date;
-    let toDate: Date;
-
-    if (fromArg) {
-      fromDate = new Date(fromArg);
-      if (Number.isNaN(fromDate.getTime())) {
-        throw new UserError(`Invalid --from date: "${fromArg}"`);
-      }
-      toDate = toArg ? new Date(toArg) : now;
-      if (Number.isNaN(toDate.getTime())) {
-        throw new UserError(`Invalid --to date: "${toArg}"`);
-      }
-    } else {
-      fromDate = parsePeriod(period ?? "this-month");
-      toDate = now;
+/** The time range the flags ask for: `--from`/`--to`, else `--period` (default this month). */
+function timeRange(args: UsageArgs): { fromDate: Date; toDate: Date } {
+  const now = new Date();
+  if (args.from) {
+    const fromDate = new Date(args.from);
+    if (Number.isNaN(fromDate.getTime())) {
+      throw new UserError(`Invalid --from date: "${args.from}"`);
     }
+    const toDate = args.to ? new Date(args.to) : now;
+    if (Number.isNaN(toDate.getTime())) {
+      throw new UserError(`Invalid --to date: "${args.to}"`);
+    }
+    return { fromDate, toDate };
+  }
+  return { fromDate: parsePeriod(args.period ?? "this-month"), toDate: now };
+}
 
-    const { id: databaseId, source } = await resolveDbId(client, databaseIdArg);
+/** `bunny db usage`: rows read and written, queries, latency and storage over a time range. */
+export const dbUsageLeaf = toLeaf(
+  db.native<UsageArgs>()({
+    command: `usage [${ARG_DATABASE_ID}]`,
+    describe: "Show usage statistics for a database.",
+    examples: [
+      ["$0 db usage", "Current month usage"],
+      ["$0 db usage --period 7d", "Last 7 days"],
+      ["$0 db usage --from 2026-01-01 --to 2026-01-31", "Custom date range"],
+      ["$0 db usage --output json", "JSON output for scripting"],
+    ],
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const client = yield* dbClient(args);
+        const range = yield* fromLegacy(() => timeRange(args));
+        const resolved = yield* resolveDbId(client, args.databaseId);
+        return { client, resolved, ...range };
+      }),
+    program: ({ client, resolved, fromDate, toDate }) =>
+      Progress.step("Fetching usage data...")(
+        fromLegacy(async () => {
+          const databaseId = resolved.id;
+          const [statsResult, dbResult] = await Promise.all([
+            client.GET("/v2/databases/{db_id}/statistics", {
+              params: {
+                path: { db_id: databaseId },
+                query: {
+                  from: fromDate.toISOString(),
+                  to: toDate.toISOString(),
+                },
+              },
+            }),
+            client.GET("/v2/databases/{db_id}", {
+              params: { path: { db_id: databaseId } },
+            }),
+          ]);
+          const stats = statsResult.data;
+          if (!stats) throw new UserError("Could not fetch usage statistics.");
 
-    // Fetch statistics and database details in parallel
-    const spin = spinner("Fetching usage data...");
-    spin.start();
+          const latencyPoints = Object.values(
+            stats.latency.data as Record<
+              string,
+              { data: (string | number)[][] }
+            >,
+          )
+            .flatMap((region) => region.data)
+            .filter((point) => Number(point[1]) > 0);
+          const avgLatency =
+            latencyPoints.length > 0
+              ? latencyPoints.reduce(
+                  (sum, point) => sum + Number(point[1]),
+                  0,
+                ) / latencyPoints.length
+              : 0;
 
-    const [statsResult, dbResult] = await Promise.all([
-      client.GET("/v2/databases/{db_id}/statistics", {
-        params: {
-          path: { db_id: databaseId },
-          query: {
-            from: fromDate.toISOString(),
-            to: toDate.toISOString(),
-          },
+          const database = dbResult.data?.db;
+          return {
+            databaseId,
+            source: resolved.source,
+            name: database?.name,
+            fromDate,
+            toDate,
+            rowsRead: sumDatapoints(stats.row_read_count.data),
+            rowsWritten: sumDatapoints(stats.row_write_count.data),
+            queries: sumDatapoints(stats.query_count.data),
+            avgLatency,
+            sizeBytes: database?.current_size_bytes ?? 0,
+            maxBytes: database?.size_max_bytes ?? 0,
+          };
+        }),
+      ),
+    render: (usage, { output }) =>
+      Effect.gen(function* () {
+        const sizeFraction =
+          usage.maxBytes > 0 ? usage.sizeBytes / usage.maxBytes : 0;
+        const sizePercent = Math.round(sizeFraction * 100);
+        const currentSize = formatBytes(usage.sizeBytes);
+        const maxSize = formatBytes(usage.maxBytes);
+        const label = usage.name
+          ? `${usage.name} (${usage.databaseId})`
+          : usage.databaseId;
+
+        const out = yield* Output;
+        yield* out.info(`Usage for ${label}`);
+        yield* out.dim(
+          `  ${formatDate(usage.fromDate)} – ${formatDate(usage.toDate)}`,
+        );
+        if (usage.source === "env") yield* out.dim("  Resolved from .env");
+        else if (usage.source === "manifest")
+          yield* out.dim("  Resolved from .bunny/database.json");
+        yield* out.log();
+        yield* out.log(
+          formatKeyValue(
+            [
+              { key: "Rows read", value: formatNumber(usage.rowsRead) },
+              { key: "Rows written", value: formatNumber(usage.rowsWritten) },
+              { key: "Queries", value: formatNumber(usage.queries) },
+              { key: "Avg latency", value: `${usage.avgLatency.toFixed(1)}ms` },
+              {
+                key: "Storage",
+                value:
+                  output === "text"
+                    ? `${currentSize} / ${maxSize}  ${progressBar(sizeFraction)}  ${sizePercent}%`
+                    : `${currentSize} / ${maxSize} (${sizePercent}%)`,
+              },
+            ],
+            output,
+          ),
+        );
+      }),
+    json: (usage) => {
+      const sizeFraction =
+        usage.maxBytes > 0 ? usage.sizeBytes / usage.maxBytes : 0;
+      return {
+        db_id: usage.databaseId,
+        name: usage.name ?? null,
+        from: usage.fromDate.toISOString(),
+        to: usage.toDate.toISOString(),
+        rows_read: usage.rowsRead,
+        rows_written: usage.rowsWritten,
+        queries: usage.queries,
+        avg_latency_ms: Math.round(usage.avgLatency * 100) / 100,
+        storage: {
+          current: usage.sizeBytes,
+          max: usage.maxBytes,
+          current_formatted: formatBytes(usage.sizeBytes),
+          max_formatted: formatBytes(usage.maxBytes),
+          percent: Math.round(sizeFraction * 100),
         },
-      }),
-      client.GET("/v2/databases/{db_id}", {
-        params: { path: { db_id: databaseId } },
-      }),
-    ]);
-
-    spin.stop();
-
-    const stats = statsResult.data;
-    const db = dbResult.data?.db;
-
-    if (!stats) {
-      throw new UserError("Could not fetch usage statistics.");
-    }
-
-    // Sum time-series datapoints into totals
-    const rowsRead = sumDatapoints(stats.row_read_count.data);
-    const rowsWritten = sumDatapoints(stats.row_write_count.data);
-    const queries = sumDatapoints(stats.query_count.data);
-
-    // Compute average latency across all regions
-    const latencyEntries = Object.values(stats.latency.data);
-    let avgLatency = 0;
-    if (latencyEntries.length > 0) {
-      const allLatencyPoints = latencyEntries.flatMap((r) => r.data);
-      const nonZero = allLatencyPoints.filter((point) => Number(point[1]) > 0);
-      if (nonZero.length > 0) {
-        avgLatency =
-          nonZero.reduce((sum, point) => sum + Number(point[1]), 0) /
-          nonZero.length;
-      }
-    }
-
-    const sizeBytes = db?.current_size_bytes ?? 0;
-    const maxBytes = db?.size_max_bytes ?? 0;
-    const sizeFraction = maxBytes > 0 ? sizeBytes / maxBytes : 0;
-    const sizePercent = Math.round(sizeFraction * 100);
-    const currentSize = formatBytes(sizeBytes);
-    const maxSize = formatBytes(maxBytes);
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          {
-            db_id: databaseId,
-            name: db?.name ?? null,
-            from: fromDate.toISOString(),
-            to: toDate.toISOString(),
-            rows_read: rowsRead,
-            rows_written: rowsWritten,
-            queries,
-            avg_latency_ms: Math.round(avgLatency * 100) / 100,
-            storage: {
-              current: sizeBytes,
-              max: maxBytes,
-              current_formatted: currentSize,
-              max_formatted: maxSize,
-              percent: sizePercent,
-            },
-          },
-          null,
-          2,
-        ),
-      );
-      return;
-    }
-
-    const label = db?.name ? `${db.name} (${databaseId})` : databaseId;
-    const range = `${formatDate(fromDate)} – ${formatDate(toDate)}`;
-    const storagePlain = `${currentSize} / ${maxSize} (${sizePercent}%)`;
-
-    const entries = [
-      { key: "Rows read", value: formatNumber(rowsRead) },
-      { key: "Rows written", value: formatNumber(rowsWritten) },
-      { key: "Queries", value: formatNumber(queries) },
-      { key: "Avg latency", value: `${avgLatency.toFixed(1)}ms` },
-      {
-        key: "Storage",
-        value:
-          output === "text"
-            ? `${currentSize} / ${maxSize}  ${progressBar(sizeFraction)}  ${sizePercent}%`
-            : storagePlain,
-      },
-    ];
-
-    logger.info(`Usage for ${label}`);
-    logger.dim(`  ${range}`);
-    if (source === "env") {
-      logger.dim("  Resolved from .env");
-    } else if (source === "manifest") {
-      logger.dim("  Resolved from .bunny/database.json");
-    }
-    logger.log();
-    logger.log(formatKeyValue(entries, output));
+      };
+    },
+    errors: {},
+  }),
+  {
+    positionals: { databaseId: databaseIdPositional },
+    flags: {
+      from: flag.string("from", "Start date (ISO date or date-time)"),
+      to: flag.string("to", "End date (ISO date or date-time)"),
+      period: withChoices(
+        flag.string("period", "Time range shorthand (default: this-month)"),
+        PERIODS,
+      ),
+    },
   },
-});
+);

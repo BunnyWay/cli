@@ -1,17 +1,20 @@
 import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
+import type {
+  ContainerConfigSuggestions,
+  ContainerRegistry,
+  ContainerRegistryRequest,
+} from "@bunny.net/api-client-effect-magic-containers";
 import { parseImageRef } from "@bunny.net/config";
-import type { createMcClient } from "@bunny.net/openapi-client";
-import { UNAUTHORIZED_MESSAGE } from "@bunny.net/openapi-client";
-import type { components } from "@bunny.net/openapi-client/generated/magic-containers.d.ts";
 import { resolveRegistryEndpoint } from "@/core/bunny-registry.ts";
 import { dockerLogin, imageHostname } from "@/core/docker.ts";
-import { ApiError, UserError } from "@/core/errors.ts";
+import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
-import { prompts, spinner } from "@/core/ui.ts";
-import { type RegistryTarget, registryTarget } from "@/tools/apps/index.ts";
+import { registryTarget } from "@/tools/apps/index.ts";
+import { ask, rejectedStatus, spinning } from "./bridge.ts";
 import { GENERATED_HEADER, GITHUB_HINT } from "./dockerfile/project.ts";
+import type { McApi } from "./mc.ts";
 
 export {
   dockerLogin,
@@ -20,10 +23,14 @@ export {
   pushImage,
 } from "@/core/docker.ts";
 
-export type McClient = ReturnType<typeof createMcClient>;
-export type ContainerRegistry = components["schemas"]["ContainerRegistry"];
-export type ConfigSuggestions =
-  components["schemas"]["ContainerConfigSuggestions"];
+export type { McApi } from "./mc.ts";
+export type { ContainerRegistry };
+export type ConfigSuggestions = ContainerConfigSuggestions;
+
+/** The registry type, and the host an OCI registry needs. */
+type RegistryTarget = Partial<
+  Pick<ContainerRegistryRequest, "type" | "hostName">
+>;
 
 /**
  * Get a short git SHA for tagging images.
@@ -438,12 +445,10 @@ export async function ghEnsureWritePackagesScope(): Promise<void> {
     "Your GitHub CLI token is missing the `write:packages` scope, which ghcr.io requires for pushes.",
   );
 
-  const { value } = await prompts({
-    type: "confirm",
-    name: "value",
-    message: "Run `gh auth refresh -h github.com -s write:packages` to add it?",
-    initial: true,
-  });
+  const value = await ask.confirm(
+    "Run `gh auth refresh -h github.com -s write:packages` to add it?",
+    true,
+  );
 
   if (!value) {
     throw new UserError(
@@ -534,12 +539,10 @@ export async function ensureRegistryLogin(
     logger.warn(
       `Docker is logged in to ${hostname} as ${current}, but this registry pushes as ${expectedUser}.`,
     );
-    const { value } = await prompts({
-      type: "confirm",
-      name: "value",
-      message: `Log in to ${hostname} as ${expectedUser}? This replaces the ${current} login.`,
-      initial: true,
-    });
+    const value = await ask.confirm(
+      `Log in to ${hostname} as ${expectedUser}? This replaces the ${current} login.`,
+      true,
+    );
     if (!value) {
       throw new UserError(
         `${current} can't push to ${expectedUser}'s namespace on ${hostname}.`,
@@ -558,52 +561,29 @@ export async function ensureRegistryLogin(
       ? await ghLogin()
       : null;
   if (ghUser && sameUser(ghUser)) {
-    const { value } = await prompts({
-      type: "confirm",
-      name: "value",
-      message: `Use the GitHub CLI (\`gh\`) to log in to ghcr.io as ${ghUser}?`,
-      initial: true,
-    });
+    const value = await ask.confirm(
+      `Use the GitHub CLI (\`gh\`) to log in to ghcr.io as ${ghUser}?`,
+      true,
+    );
     if (value) {
-      const spin = spinner("Logging in via gh...");
-      spin.start();
-      try {
-        await ghDockerLogin(hostname);
-        spin.stop();
-        logger.success(`Logged in to ${hostname}.`);
-        return;
-      } catch (err) {
-        spin.stop();
-        throw err;
-      }
+      await spinning("Logging in via gh...", () => ghDockerLogin(hostname));
+      logger.success(`Logged in to ${hostname}.`);
+      return;
     }
   }
 
-  const { value: username } = await prompts({
-    type: "text",
-    name: "value",
-    message: `Username for ${hostname}:`,
-    initial: expectedUser ?? undefined,
+  const username = await ask.text(`Username for ${hostname}:`, {
+    ...(expectedUser ? { initial: expectedUser } : {}),
   });
   if (!username) throw new UserError(`Login to ${hostname} required.`);
 
-  const { value: password } = await prompts({
-    type: "password",
-    name: "value",
-    message: `Password/Token for ${hostname}:`,
-  });
+  const password = await ask.password(`Password/Token for ${hostname}:`);
   if (!password) throw new UserError(`Login to ${hostname} required.`);
 
-  const spin = spinner(`Logging in to ${hostname}...`);
-  spin.start();
-  try {
-    await dockerLogin(hostname, username, password);
-    spin.stop();
-    logger.success(`Logged in to ${hostname}.`);
-  } catch (err) {
-    spin.stop();
-    throw err;
-  }
+  await spinning(`Logging in to ${hostname}...`, () =>
+    dockerLogin(hostname, username, password),
+  );
+  logger.success(`Logged in to ${hostname}.`);
 }
 
 /**
@@ -663,10 +643,9 @@ export interface ResolvedRegistry {
  * Fetch all registries on the account.
  */
 export async function listRegistries(
-  client: McClient,
-): Promise<ContainerRegistry[]> {
-  const { data } = await client.GET("/registries");
-  return data?.items ?? [];
+  client: McApi,
+): Promise<ReadonlyArray<ContainerRegistry>> {
+  return client.listRegistries();
 }
 
 /**
@@ -678,16 +657,14 @@ export async function listRegistries(
  * scanning the full list.
  */
 export async function getRegistry(
-  client: McClient,
+  client: McApi,
   registryId: string,
 ): Promise<ContainerRegistry | undefined> {
   try {
-    const { data } = await client.GET("/registries/{registryId}", {
-      params: { path: { registryId: Number(registryId) } },
-    });
+    const data = await client.getRegistry(Number(registryId));
     if (data) return data;
   } catch (err) {
-    if (!(err instanceof ApiError) || err.status !== 404) throw err;
+    if (rejectedStatus(err) !== 404) throw err;
   }
   const registries = await listRegistries(client);
   return registries.find((r) => String(r.id) === registryId);
@@ -695,7 +672,7 @@ export async function getRegistry(
 
 /** Registry for `hostname`, preferring the one whose username owns `namespace`. */
 export function findRegistryByHostname(
-  registries: ContainerRegistry[],
+  registries: ReadonlyArray<ContainerRegistry>,
   hostname: string,
   namespace?: string,
 ): ContainerRegistry | undefined {
@@ -713,49 +690,29 @@ export function findRegistryByHostname(
 
 /** Prompt for credentials, add the registry, and return them so the caller can `docker login`. */
 export async function createRegistry(
-  client: McClient,
+  client: McApi,
   opts: {
     displayName?: string;
     target?: RegistryTarget;
   } = {},
 ): Promise<ResolvedRegistry | null> {
-  let displayName = opts.displayName;
-  if (!displayName) {
-    const { value } = await prompts({
-      type: "text",
-      name: "value",
-      message: "Registry display name:",
-    });
-    displayName = value;
-  }
+  const displayName =
+    opts.displayName || (await ask.text("Registry display name:"));
   if (!displayName) return null;
 
-  const { value: userName } = await prompts({
-    type: "text",
-    name: "value",
-    message: "Username:",
-  });
+  const userName = await ask.text("Username:");
   if (!userName) return null;
 
-  const { value: password } = await prompts({
-    type: "password",
-    name: "value",
-    message: "Password/Token:",
-  });
+  const password = await ask.password("Password/Token:");
   if (!password) return null;
 
-  const addSpin = spinner("Adding registry...");
-  addSpin.start();
-
-  const { data: result } = await client.POST("/registries", {
-    body: {
+  const result = await spinning("Adding registry...", () =>
+    client.addRegistry({
       displayName,
       ...opts.target,
       passwordCredentials: { userName, password },
-    },
-  });
-
-  addSpin.stop();
+    }),
+  );
 
   if (result?.status !== "saved" || !result.id) {
     logger.error(`Failed to add registry: ${result?.error ?? "unknown error"}`);
@@ -771,7 +728,7 @@ export async function createRegistry(
 }
 
 export function findBunnyRegistry(
-  registries: ContainerRegistry[],
+  registries: ReadonlyArray<ContainerRegistry>,
 ): ContainerRegistry | undefined {
   return registries.find(
     (r) => r.isPlatformManaged && String(r.id) === BUNNY_REGISTRY_ID,
@@ -783,12 +740,11 @@ export function findBunnyRegistry(
  * Returns the registry ID, or null if cancelled.
  */
 export async function promptRegistry(
-  client: McClient,
+  client: McApi,
 ): Promise<ResolvedRegistry | null> {
-  const regSpin = spinner("Fetching registries...");
-  regSpin.start();
-  const registries = await listRegistries(client);
-  regSpin.stop();
+  const registries = await spinning("Fetching registries...", () =>
+    listRegistries(client),
+  );
 
   const bunny = findBunnyRegistry(registries);
   const bunnyHost = resolveRegistryEndpoint().host;
@@ -816,12 +772,7 @@ export async function promptRegistry(
     { title: "Add another OCI registry", value: ADD_OCI_REGISTRY },
   ];
 
-  const { value: choice } = await prompts({
-    type: "select",
-    name: "value",
-    message: "Container registry:",
-    choices,
-  });
+  const choice = await ask.select("Container registry:", choices);
 
   if (choice === undefined) return null;
   if (choice === BUNNY_REGISTRY_ID) {
@@ -840,11 +791,9 @@ export async function promptRegistry(
     });
   }
   if (choice === ADD_OCI_REGISTRY) {
-    const { value: server } = await prompts({
-      type: "text",
-      name: "value",
-      message: "Registry server (e.g. registry.example.com):",
-    });
+    const server = await ask.text(
+      "Registry server (e.g. registry.example.com):",
+    );
     if (!server?.trim()) return null;
 
     return createRegistry(client, {
@@ -864,11 +813,8 @@ async function withRegistryAuth<T>(
   try {
     return await fn();
   } catch (err) {
-    if (
-      err instanceof ApiError &&
-      err.status === 401 &&
-      err.message !== UNAUTHORIZED_MESSAGE
-    ) {
+    // The account key already listed the registries, so a 401 here is the registry refusing its stored credentials.
+    if (rejectedStatus(err) === 401) {
       throw new UserError(
         `${registry.hostName} rejected the credentials stored on "${registry.displayName}".`,
         `Update them with \`bunny apps registries update ${registry.id}\`.`,
@@ -879,12 +825,11 @@ async function withRegistryAuth<T>(
 }
 
 export async function promptRegistryImage(
-  client: McClient,
+  client: McApi,
 ): Promise<{ imageRef: string; registry: ResolvedRegistry } | null> {
-  const regSpin = spinner("Fetching registries...");
-  regSpin.start();
-  const registries = await listRegistries(client);
-  regSpin.stop();
+  const registries = await spinning("Fetching registries...", () =>
+    listRegistries(client),
+  );
 
   const bunny = findBunnyRegistry(registries);
   const sources = [
@@ -898,17 +843,15 @@ export async function promptRegistryImage(
     );
   }
 
-  const { value: registryId } = await prompts({
-    type: "select",
-    name: "value",
-    message: "Registry:",
-    choices: sources.map((r) => ({
+  const registryId = await ask.select(
+    "Registry:",
+    sources.map((r) => ({
       title: r.userName
         ? `${r.displayName} (${r.hostName} — ${r.userName})`
         : `${r.displayName} (${r.hostName})`,
       value: String(r.id),
     })),
-  });
+  );
 
   if (registryId === undefined) return null;
 
@@ -918,17 +861,9 @@ export async function promptRegistryImage(
   const isBunny = registryId === BUNNY_REGISTRY_ID;
   const hostName = isBunny ? resolveRegistryEndpoint().host : registry.hostName;
 
-  const imgSpin = spinner("Fetching images...");
-
-  imgSpin.start();
-
-  const images = await withRegistryAuth(registry, async () => {
-    const { data } = await client.POST("/registries/images", {
-      body: { registryId },
-    });
-
-    return data ?? [];
-  }).finally(() => imgSpin.stop());
+  const images = await spinning("Fetching images...", () =>
+    withRegistryAuth(registry, () => client.listImages(registryId)),
+  );
   if (images.length === 0) {
     throw new UserError(
       `No images found in "${registry.displayName}".`,
@@ -936,15 +871,13 @@ export async function promptRegistryImage(
     );
   }
 
-  const { value: imageIndex } = await prompts({
-    type: "select",
-    name: "value",
-    message: "Image:",
-    choices: images.map((img, i) => ({
+  const imageIndex = await ask.select(
+    "Image:",
+    images.map((img, i) => ({
       title: isBunny ? (img.id ?? "") : `${img.namespace}/${img.id}`,
       value: i,
     })),
-  });
+  );
 
   if (imageIndex === undefined) return null;
 
@@ -957,21 +890,17 @@ export async function promptRegistryImage(
     );
   }
 
-  const tagSpin = spinner("Fetching tags...");
-  tagSpin.start();
-
-  const tags = await withRegistryAuth(registry, async () => {
-    const { data } = await client.POST("/registries/tags/paged", {
-      body: {
+  const tags = await spinning("Fetching tags...", () =>
+    withRegistryAuth(registry, async () => {
+      const items = await client.listImageTags({
         registryId,
         imageName: image.id ?? "",
         imageNamespace: image.namespace ?? "",
         limit: 1000,
-      },
-    });
-
-    return (data?.items ?? []).flatMap((t) => (t.name ? [t.name] : []));
-  }).finally(() => tagSpin.stop());
+      });
+      return items.flatMap((t) => (t.name ? [t.name] : []));
+    }),
+  );
 
   if (tags.length === 0) {
     throw new UserError(`No tags found for ${image.id}.`);
@@ -979,12 +908,10 @@ export async function promptRegistryImage(
 
   tags.sort((a, b) => Number(b === "latest") - Number(a === "latest"));
 
-  const { value: tag } = await prompts({
-    type: "select",
-    name: "value",
-    message: "Tag:",
-    choices: tags.map((t) => ({ title: t, value: t })),
-  });
+  const tag = await ask.select(
+    "Tag:",
+    tags.map((t) => ({ title: t, value: t })),
+  );
   if (!tag) return null;
 
   return {
@@ -1000,15 +927,14 @@ export async function promptRegistryImage(
  * Returns null if the user cancels.
  */
 export async function resolveRegistryForImage(
-  client: McClient,
+  client: McApi,
   imageRef: string,
 ): Promise<ResolvedRegistry | null> {
   const hostname = imageHostname(imageRef) ?? "docker.io";
 
-  const fetchSpin = spinner("Looking up registry...");
-  fetchSpin.start();
-  const registries = await listRegistries(client);
-  fetchSpin.stop();
+  const registries = await spinning("Looking up registry...", () =>
+    listRegistries(client),
+  );
 
   const existing = findRegistryByHostname(
     registries,
@@ -1035,24 +961,20 @@ export async function resolveRegistryForImage(
  * if no suggestions are available — common for custom user images.
  */
 export async function getConfigSuggestions(
-  client: McClient,
+  client: McApi,
   registryId: string,
   imageRef: { imageName: string; imageNamespace: string; imageTag: string },
 ): Promise<ConfigSuggestions | null> {
-  const spin = spinner("Looking up image defaults...");
-  spin.start();
-
-  const { data, error } = await client.POST("/registries/config-suggestions", {
-    body: {
-      registryId,
-      imageName: imageRef.imageName,
-      imageNamespace: imageRef.imageNamespace,
-      tag: imageRef.imageTag,
-    },
-  });
-
-  spin.stop();
-
-  if (error || !data) return null;
-  return data;
+  // Suggestions are a nicety: any failure means there are none.
+  const data = await spinning("Looking up image defaults...", () =>
+    client
+      .configSuggestions({
+        registryId,
+        imageName: imageRef.imageName,
+        imageNamespace: imageRef.imageNamespace,
+        tag: imageRef.imageTag,
+      })
+      .catch(() => undefined),
+  );
+  return data ?? null;
 }

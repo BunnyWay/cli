@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeStreamManifest } from "@/commands/stream/interactive.ts";
+import { terminal } from "@/commands/stream/test-layer.ts";
 import { type CoreClient, createToolContext } from "@/tools/index.ts";
 import { resolveImportLibrary } from "./library.ts";
 
@@ -43,13 +44,17 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-// `bun test` has no TTY, so these take the unattended path, where only a ref or the manifest can name the library.
+// Unattended, only a ref or the manifest can name the library.
 test("an explicit reference wins over the linked library, which resolves unattended", async () => {
   writeStreamManifest({ Id: 1, Name: "Alpha" });
   const calls: string[] = [];
 
-  const linked = await resolveImportLibrary(fakeContext(calls), undefined);
-  const named = await resolveImportLibrary(fakeContext([]), "marketing");
+  const linked = await terminal().run(
+    resolveImportLibrary(fakeContext(calls), undefined),
+  );
+  const named = await terminal().run(
+    resolveImportLibrary(fakeContext([]), "marketing"),
+  );
 
   expect(linked.id).toBe(1);
   expect(calls).not.toContain("/videolibrary");
@@ -57,8 +62,11 @@ test("an explicit reference wins over the linked library, which resolves unatten
 });
 
 test("with nothing to go on, unattended runs name the --library flag", async () => {
-  const error = await resolveImportLibrary(fakeContext([]), undefined, {
-    output: "json",
-  }).catch((err) => err);
+  const error = await terminal({ interactive: true })
+    .run(resolveImportLibrary(fakeContext([]), undefined, { output: "json" }))
+    .then(
+      () => ({ hint: undefined }),
+      (err: { hint?: string }) => err,
+    );
   expect(error.hint).toContain("--library");
 });

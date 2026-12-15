@@ -9,9 +9,11 @@ import {
   uploadCode,
 } from "@bunny.net/scripting";
 import { Data, Effect, Option } from "effect";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
 import { requireLogin } from "@/core/effect/credential.ts";
 import { Output } from "@/core/effect/output.ts";
-import { InvalidScriptId, scripts } from "./family.ts";
+import { toLeaf } from "@/root/native.ts";
+import { InvalidScriptId, scripts } from "./define.ts";
 import { printLiveAt, zonesOf } from "./live-at.ts";
 
 const COMMAND = "deploy <file> [id]";
@@ -61,93 +63,94 @@ class DeployFileUnreadable extends Data.TaggedError("DeployFileUnreadable")<{
  * bunny scripts deploy dist/index.js 12345
  * ```
  */
-export const scriptsDeployCommand = scripts.flow<DeployArgs>()({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 scripts deploy dist/index.js", "Deploy and publish"],
-    [
-      "$0 scripts deploy dist/index.js --skip-publish",
-      "Deploy without publishing",
+export const scriptsDeployLeaf = toLeaf(
+  scripts.nativeFlow<DeployArgs>()({
+    command: COMMAND,
+    describe: DESCRIPTION,
+    examples: [
+      ["$0 scripts deploy dist/index.js", "Deploy and publish"],
+      [
+        "$0 scripts deploy dist/index.js --skip-publish",
+        "Deploy without publishing",
+      ],
+      ["$0 scripts deploy dist/index.js 12345", "Deploy to a specific script"],
     ],
-    ["$0 scripts deploy dist/index.js 12345", "Deploy to a specific script"],
-  ],
 
-  builder: (yargs) =>
-    yargs
-      .positional(ARG_FILE, {
-        type: "string",
-        describe: ARG_FILE_DESCRIPTION,
-        demandOption: true,
-      })
-      .positional(ARG_ID, {
-        type: "number",
-        describe: ARG_ID_DESCRIPTION,
-      })
-      .option(ARG_SKIP_PUBLISH, {
-        type: "boolean",
-        describe: ARG_SKIP_PUBLISH_DESCRIPTION,
+    run: (args) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        const file = args[ARG_FILE];
+        const given = args[ARG_ID];
+        // The order of the checks is the command's own: the id, then the file, then the login.
+        const id = yield* resolveScript(
+          given === undefined
+            ? Option.none()
+            : Option.some(
+                yield* Option.match(scriptIdFrom(given), {
+                  onSome: Effect.succeed,
+                  onNone: () => Effect.fail(new InvalidScriptId({ given })),
+                }),
+              ),
+        );
+        // A directory exists, so it passes this check and is refused when it is read.
+        const path = resolve(file);
+        if (!existsSync(path)) {
+          return yield* Effect.fail(new DeployFileMissing({ file }));
+        }
+        const code = yield* Effect.tryPromise({
+          try: () => Bun.file(path).text(),
+          catch: (cause) =>
+            new DeployFileUnreadable({
+              reason: cause instanceof Error ? cause.message : String(cause),
+            }),
+        });
+        yield* requireLogin;
+
+        yield* Progress.step("Uploading code...")(uploadCode(id, code));
+        yield* output.success("Code uploaded.");
+
+        const published = !args[ARG_SKIP_PUBLISH];
+        if (published) {
+          yield* Progress.step("Publishing...")(publishLatest(id));
+          yield* output.success("Deployment published.");
+        }
+        const result = { id, file, published };
+        if (args.output === "json" || !published) return result;
+
+        // Where it is live, for a person: the script is read for its pull zones only now, after the publish.
+        const script = yield* Effect.flatMap(ScriptRepository, (repository) =>
+          repository.get(id),
+        );
+        yield* printLiveAt(script, yield* zonesOf(script), args.verbose);
+        return result;
       }),
 
-  run: (args) =>
-    Effect.gen(function* () {
-      const output = yield* Output;
-      const file = args[ARG_FILE];
-      const given = args[ARG_ID];
-      // The order of the checks is the command's own: the id, then the file, then the login.
-      const id = yield* resolveScript(
-        given === undefined
-          ? Option.none()
-          : Option.some(
-              yield* Option.match(scriptIdFrom(given), {
-                onSome: Effect.succeed,
-                onNone: () => Effect.fail(new InvalidScriptId({ given })),
-              }),
-            ),
-      );
-      // A directory exists, so it passes this check and is refused when it is read.
-      const path = resolve(file);
-      if (!existsSync(path)) {
-        return yield* Effect.fail(new DeployFileMissing({ file }));
-      }
-      const code = yield* Effect.tryPromise({
-        try: () => Bun.file(path).text(),
-        catch: (cause) =>
-          new DeployFileUnreadable({
-            reason: cause instanceof Error ? cause.message : String(cause),
-          }),
-      });
-      yield* requireLogin;
+    json: (result) => result,
 
-      yield* Progress.step("Uploading code...")(uploadCode(id, code));
-      yield* output.success("Code uploaded.");
-
-      const published = !args[ARG_SKIP_PUBLISH];
-      if (published) {
-        yield* Progress.step("Publishing...")(publishLatest(id));
-        yield* output.success("Deployment published.");
-      }
-      const result = { id, file, published };
-      if (args.output === "json" || !published) return result;
-
-      // Where it is live, for a person: the script is read for its pull zones only now, after the publish.
-      const script = yield* Effect.flatMap(ScriptRepository, (repository) =>
-        repository.get(id),
-      );
-      yield* printLiveAt(script, yield* zonesOf(script), args.verbose);
-      return result;
-    }),
-
-  json: (result) => result,
-
-  errors: {
-    DeployFileMissing: (failure) => ({
-      message: `File not found: ${failure.file}`,
-    }),
-    // An unexpected error: the fixed sentence in text, the system's reason under JSON and --verbose, exit 2.
-    DeployFileUnreadable: (failure) => ({
-      message: failure.reason,
-      unexpected: true,
-    }),
+    errors: {
+      DeployFileMissing: (failure) => ({
+        message: `File not found: ${failure.file}`,
+      }),
+      // An unexpected error: the fixed sentence in text, the system's reason under JSON and --verbose, exit 2.
+      DeployFileUnreadable: (failure) => ({
+        message: failure.reason,
+        unexpected: true,
+      }),
+    },
+  }),
+  {
+    positionals: {
+      [ARG_FILE]: {
+        ...positional.string(ARG_FILE, ARG_FILE_DESCRIPTION),
+        required: true,
+      },
+      [ARG_ID]: positional.number(ARG_ID, ARG_ID_DESCRIPTION),
+    },
+    flags: {
+      [ARG_SKIP_PUBLISH]: flag.boolean(
+        ARG_SKIP_PUBLISH,
+        ARG_SKIP_PUBLISH_DESCRIPTION,
+      ),
+    },
   },
-});
+);

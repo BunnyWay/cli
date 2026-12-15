@@ -1,0 +1,184 @@
+{
+  "commands": [
+    {
+      "id": "stream.libraries.drm-stats",
+      "path": ["stream", "libraries", "drm-stats"],
+      "operationId": "GetDrmStatisticsEndpoint_Statistics",
+      "api": "core",
+      "http": {
+        "method": "GET",
+        "path": "/videolibrary/{id}/drm/statistics"
+      },
+      "summary": "Show how many DRM licenses a video library has issued.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [
+        {
+          "name": "id",
+          "flag": "id",
+          "type": "integer",
+          "required": true,
+          "description": "The ID of the video library for which the DRM statistics will be returned",
+          "format": "int64",
+          "in": "path"
+        },
+        {
+          "name": "dateFrom",
+          "flag": "date-from",
+          "type": "string",
+          "required": false,
+          "description": "The start date of the statistics. If no value is passed, the last 14 days will be returned",
+          "format": "date-time",
+          "in": "query"
+        },
+        {
+          "name": "dateTo",
+          "flag": "date-to",
+          "type": "string",
+          "required": false,
+          "description": "The end date of the statistics. If no value is passed, current date will be used",
+          "format": "date-time",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "item",
+        "model": "VideoLibraryDrmStatisticsModel",
+        "enums": {}
+      },
+      "view": ["TotalLicensesIssued"],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Show how many DRM licenses a video library has issued.",
+        "pick": {
+          "id": {
+            "from": "stream.libraries",
+            "label": "Video library"
+          }
+        },
+        "examples": [
+          [
+            "$0 stream libraries drm-stats 12345",
+            "Licenses over the last 14 days"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "stream.libraries.languages",
+      "path": ["stream", "libraries", "languages"],
+      "operationId": "GetVideoLibraryLanguagesEndpoint_GetVideoLibraryLanguages",
+      "api": "core",
+      "http": {
+        "method": "GET",
+        "path": "/videolibrary/languages"
+      },
+      "summary": "List the languages Stream can transcribe and translate.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [],
+      "response": {
+        "shape": "list",
+        "model": "VideoLibraryLanguage",
+        "enums": {}
+      },
+      "view": [
+        "ShortCode",
+        "Name",
+        "SupportTranscribing",
+        "SupportPlayerTranslation",
+        "TranscribingAccuracy"
+      ],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "List the languages Stream can transcribe and translate.",
+        "examples": [
+          ["$0 stream libraries languages", "Every supported language"],
+          ["$0 stream libraries languages --output json", "JSON output"]
+        ]
+      }
+    },
+    {
+      "id": "stream.libraries.transcription-stats",
+      "path": ["stream", "libraries", "transcription-stats"],
+      "operationId": "GetTranscribingStatisticsEndpoint_Statistics",
+      "api": "core",
+      "http": {
+        "method": "GET",
+        "path": "/videolibrary/{id}/transcribing/statistics"
+      },
+      "summary": "Show a video library's transcription usage.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [
+        {
+          "name": "id",
+          "flag": "id",
+          "type": "integer",
+          "required": true,
+          "description": "The ID of the video library for which the transcribing statistics will be returned",
+          "format": "int64",
+          "in": "path"
+        },
+        {
+          "name": "dateFrom",
+          "flag": "date-from",
+          "type": "string",
+          "required": false,
+          "description": "The start date of the statistics. If no value is passed, the last 14 days will be returned",
+          "format": "date-time",
+          "in": "query"
+        },
+        {
+          "name": "dateTo",
+          "flag": "date-to",
+          "type": "string",
+          "required": false,
+          "description": "The end date of the statistics. If no value is passed, current date will be used",
+          "format": "date-time",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "item",
+        "model": "VideoLibraryTranscriptionStatisticsModel",
+        "enums": {}
+      },
+      "view": ["TotalTranscriptionSeconds"],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Show a video library's transcription usage.",
+        "pick": {
+          "id": {
+            "from": "stream.libraries",
+            "label": "Video library"
+          }
+        },
+        "examples": [
+          [
+            "$0 stream libraries transcription-stats 12345 --date-from 2026-12-01",
+            "Seconds transcribed since the 1st"
+          ]
+        ]
+      }
+    }
+  ]
+}

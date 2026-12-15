@@ -1,8 +1,12 @@
-import { createCoreClient } from "@bunny.net/openapi-client";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { call } from "@/catalogue/operation.ts";
 import {
+  toLibraryModel,
   toSafeVideoLibrary,
   type VideoLibraryUpdateModel,
 } from "@/commands/stream/api.ts";
+import { fromLegacy, spinning, stream } from "@/commands/stream/effect.ts";
 import { resolveLibraryInteractive } from "@/commands/stream/interactive.ts";
 import {
   CODEC_CHOICES,
@@ -11,11 +15,9 @@ import {
   PREMIUM_BILLING_NOTE,
   RESOLUTION_CHOICES,
 } from "@/commands/stream/library/flags.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { withSpinner } from "@/core/ui.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
 
 interface EncodeEnableArgs
   extends Pick<LibrarySettingsArgs, "jit" | "codecs" | "resolutions"> {
@@ -39,7 +41,7 @@ function encodeEnableBody(args: EncodeEnableArgs): VideoLibraryUpdateModel {
   };
 }
 
-export const streamEncodeEnableCommand = defineCommand<EncodeEnableArgs>({
+export const streamEncodeEnableCommand = stream.nativeFlow<EncodeEnableArgs>()({
   command: "enable",
   describe: "Switch a video library to premium encoding.",
   examples: [
@@ -54,68 +56,64 @@ export const streamEncodeEnableCommand = defineCommand<EncodeEnableArgs>({
     ],
   ],
 
-  builder: (yargs) =>
-    yargs
-      .option("lib", {
-        alias: "library",
-        type: "string",
-        describe: "Video library ID (defaults to the linked library)",
-      })
-      .option("jit", {
-        type: "boolean",
-        describe:
-          "Enable just-in-time encoding, which premium unlocks (--no-jit disables it)",
-      })
-      .option("codecs", {
-        type: "string",
-        describe: `Output codecs, comma-separated: ${CODEC_CHOICES.join(", ")}`,
-      })
-      .option("resolutions", {
-        type: "string",
-        describe: `Enabled resolutions, comma-separated: ${RESOLUTION_CHOICES.join(", ")}`,
-      }),
+  run: (args) =>
+    Effect.gen(function* () {
+      const { lib, profile, output, verbose, apiKey } = args;
+      // Validate the flags before any network call.
+      const body = yield* fromLegacy(() => encodeEnableBody(args));
 
-  handler: async (args) => {
-    const { lib, profile, output, verbose, apiKey } = args;
-    // Validate the flags before any network call.
-    const body = encodeEnableBody(args);
+      const library = yield* resolveLibraryInteractive(lib, {
+        output,
+        offerLink: true,
+      });
 
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createCoreClient(clientOptions(config, verbose));
+      const out = yield* Output;
+      // Text runs see the cost before the request; json output stays machine-clean.
+      if (output !== "json") yield* out.warn(PREMIUM_BILLING_NOTE);
 
-    const library = await resolveLibraryInteractive(client, lib, {
-      output,
-      offerLink: true,
-    });
-
-    // Text runs see the cost before the request; json output stays machine-clean.
-    if (output !== "json") logger.warn(PREMIUM_BILLING_NOTE);
-
-    const updated = await withSpinner(
-      "Enabling premium encoding...",
-      async () => {
-        const { data } = await client.POST("/videolibrary/{id}", {
-          params: { path: { id: library.Id as number } },
-          body,
-        });
-        return data;
-      },
-    );
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          updated ? toSafeVideoLibrary(updated) : { Id: library.Id, ...body },
-          null,
-          2,
+      const updated = yield* Progress.step("Enabling premium encoding...")(
+        Effect.map(
+          call("stream.libraries.update", {
+            path: { id: library.Id as number },
+            body,
+          }),
+          toLibraryModel,
         ),
       );
-      return;
-    }
 
-    logger.success(
-      `Premium encoding enabled on ${updated?.Name ?? library.Name}.`,
-    );
-    logger.dim(`Changed: ${Object.keys(body).join(", ")}.`);
+      if (output === "json")
+        return updated
+          ? toSafeVideoLibrary(updated)
+          : { Id: library.Id, ...body };
+
+      yield* out.success(
+        `Premium encoding enabled on ${updated?.Name ?? library.Name}.`,
+      );
+      yield* out.dim(`Changed: ${Object.keys(body).join(", ")}.`);
+      return null;
+    }),
+  json: (result) => result,
+  errors: {},
+});
+
+export const streamEncodeEnableLeaf = toLeaf(streamEncodeEnableCommand, {
+  flags: {
+    lib: flag.string(
+      "lib",
+      "Video library ID (defaults to the linked library)",
+      { alias: "library" },
+    ),
+    jit: flag.boolean(
+      "jit",
+      "Enable just-in-time encoding, which premium unlocks (--no-jit disables it)",
+    ),
+    codecs: flag.string(
+      "codecs",
+      `Output codecs, comma-separated: ${CODEC_CHOICES.join(", ")}`,
+    ),
+    resolutions: flag.string(
+      "resolutions",
+      `Enabled resolutions, comma-separated: ${RESOLUTION_CHOICES.join(", ")}`,
+    ),
   },
 });

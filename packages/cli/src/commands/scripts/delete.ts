@@ -6,12 +6,14 @@ import {
   scriptIdFrom,
 } from "@bunny.net/scripting";
 import { Effect, Option } from "effect";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
 import { requireConfirmable } from "@/core/effect/confirm.ts";
 import { requireLogin } from "@/core/effect/credential.ts";
 import { Declined } from "@/core/effect/define-effect-command.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
-import { InvalidScriptId, scripts } from "./family.ts";
+import { toLeaf } from "@/root/native.ts";
+import { InvalidScriptId, scripts } from "./define.ts";
 
 const COMMAND = "delete [id]";
 const DESCRIPTION = "Delete an Edge Script.";
@@ -51,85 +53,88 @@ interface DeleteArgs {
  * bunny scripts delete 12345 --force --output json
  * ```
  */
-export const scriptsDeleteCommand = scripts.staged<DeleteArgs>()({
-  command: COMMAND,
-  aliases: ["rm"],
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 scripts delete 12345", "Interactive — double confirmation"],
-    ["$0 scripts delete", "Delete linked script"],
-    ["$0 scripts delete 12345 --force", "Skip confirmation"],
-  ],
+export const scriptsDeleteLeaf = toLeaf(
+  scripts.native<DeleteArgs>()({
+    command: COMMAND,
+    aliases: ["rm"],
+    describe: DESCRIPTION,
+    examples: [
+      ["$0 scripts delete 12345", "Interactive — double confirmation"],
+      ["$0 scripts delete", "Delete linked script"],
+      ["$0 scripts delete 12345 --force", "Skip confirmation"],
+    ],
 
-  builder: (yargs) =>
-    yargs
-      .positional(ARG_ID, {
-        type: "number",
-        describe: "Edge Script ID (uses linked script if omitted)",
-      })
-      .option(ARG_FORCE, {
-        alias: "f",
-        type: "boolean",
-        default: false,
-        describe: "Skip confirmation prompts",
+    prepare: (args) =>
+      Effect.gen(function* () {
+        // The id is settled before the login is looked at, as it always was: a missing id is reported to someone logged out too.
+        const given = args[ARG_ID];
+        const asked =
+          given === undefined
+            ? Option.none()
+            : Option.some(
+                yield* Option.match(scriptIdFrom(given), {
+                  onSome: Effect.succeed,
+                  onNone: () => Effect.fail(new InvalidScriptId({ given })),
+                }),
+              );
+        const id = yield* resolveScript(asked);
+        yield* requireLogin;
+        const repository = yield* ScriptRepository;
+        const script = yield* Progress.step("Fetching Edge Script...")(
+          repository.get(id),
+        );
+        yield* requireConfirmable(args, {
+          message: `Deleting "${script.name}" needs a confirmation prompt.`,
+          hint: "Re-run with --force to delete non-interactively.",
+        });
+        if (!args[ARG_FORCE]) {
+          const prompt = yield* Prompt;
+          const sure =
+            (yield* prompt.gate({
+              message: `Delete Edge Script "${script.name}" (${script.id})? This cannot be undone.`,
+            })) && (yield* prompt.typedGate(script.name));
+          if (!sure) return Declined;
+        }
+        return script;
       }),
 
-  prepare: (args) =>
-    Effect.gen(function* () {
-      // The id is settled before the login is looked at, as it always was: a missing id is reported to someone logged out too.
-      const given = args[ARG_ID];
-      const asked =
-        given === undefined
-          ? Option.none()
-          : Option.some(
-              yield* Option.match(scriptIdFrom(given), {
-                onSome: Effect.succeed,
-                onNone: () => Effect.fail(new InvalidScriptId({ given })),
-              }),
-            );
-      const id = yield* resolveScript(asked);
-      yield* requireLogin;
-      const repository = yield* ScriptRepository;
-      const script = yield* Progress.step("Fetching Edge Script...")(
-        repository.get(id),
-      );
-      yield* requireConfirmable(args, {
-        message: `Deleting "${script.name}" needs a confirmation prompt.`,
-        hint: "Re-run with --force to delete non-interactively.",
-      });
-      if (!args[ARG_FORCE]) {
-        const prompt = yield* Prompt;
-        const sure =
-          (yield* prompt.gate({
-            message: `Delete Edge Script "${script.name}" (${script.id})? This cannot be undone.`,
-          })) && (yield* prompt.typedGate(script.name));
-        if (!sure) return Declined;
-      }
-      return script;
-    }),
+    program: (script) =>
+      Effect.as(
+        Progress.step("Deleting Edge Script...")(deleteScript(script.id)),
+        script,
+      ),
 
-  program: (script) =>
-    Effect.as(
-      Progress.step("Deleting Edge Script...")(deleteScript(script.id)),
-      script,
-    ),
+    render: (script) =>
+      Effect.flatMap(Output, (output) =>
+        output.success(`Edge Script "${script.name}" (${script.id}) deleted.`),
+      ),
 
-  render: (script) =>
-    Effect.flatMap(Output, (output) =>
-      output.success(`Edge Script "${script.name}" (${script.id}) deleted.`),
-    ),
+    json: (script) => ({ id: script.id, deleted: true }),
 
-  json: (script) => ({ id: script.id, deleted: true }),
-
-  errors: {
-    ConfirmationNeedsForce: (failure) => ({
-      message: failure.message,
-      hint: failure.hint,
-    }),
-    PromptUnanswered: {
-      message:
-        "Confirmation required, but stdin is not an interactive terminal.",
-      hint: "Re-run with --force to skip the confirmation.",
+    errors: {
+      ConfirmationNeedsForce: (failure) => ({
+        message: failure.message,
+        hint: failure.hint,
+      }),
+      PromptUnanswered: {
+        message:
+          "Confirmation required, but stdin is not an interactive terminal.",
+        hint: "Re-run with --force to skip the confirmation.",
+      },
+    },
+  }),
+  {
+    positionals: {
+      [ARG_ID]: positional.number(
+        ARG_ID,
+        "Edge Script ID (uses linked script if omitted)",
+      ),
+    },
+    flags: {
+      [ARG_FORCE]: {
+        ...flag.boolean(ARG_FORCE, "Skip confirmation prompts", { alias: "f" }),
+        default: false,
+      },
     },
   },
-});
+);

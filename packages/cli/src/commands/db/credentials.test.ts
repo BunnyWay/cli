@@ -6,7 +6,7 @@ import {
   databaseTarget,
   envTokenAllowedFor,
   isEncrypted,
-  resolveCredentials,
+  localCredentials,
   sameEndpoint,
 } from "./credentials.ts";
 
@@ -226,25 +226,20 @@ describe("sameEndpoint", () => {
   });
 });
 
-describe("resolveCredentials", () => {
-  test("rejects a plaintext explicit URL even with an explicit token", async () => {
-    await expect(
-      resolveCredentials({
-        profile: "default",
+describe("localCredentials", () => {
+  test("rejects a plaintext explicit URL even with an explicit token", () => {
+    expect(() =>
+      localCredentials({
         url: "http://01K7Z9QF3M2N8P4R6S0T1V2W3X-my-db.lite.bunnydb.net",
         token: "explicit-token",
       }),
-    ).rejects.toThrow("Database URL must use an encrypted connection.");
+    ).toThrow("Database URL must use an encrypted connection.");
   });
 
-  test("returns an encrypted explicit URL and token without an API lookup", async () => {
-    await expect(
-      resolveCredentials({
-        profile: "default",
-        url: CANONICAL,
-        token: "explicit-token",
-      }),
-    ).resolves.toEqual({
+  test("returns an encrypted explicit URL and token without an API lookup", () => {
+    expect(
+      localCredentials({ url: CANONICAL, token: "explicit-token" }).complete,
+    ).toEqual({
       url: CANONICAL,
       token: "explicit-token",
       databaseId: undefined,
@@ -252,7 +247,7 @@ describe("resolveCredentials", () => {
     });
   });
 
-  test("rejects a plaintext .env URL before returning its ambient token", async () => {
+  test("rejects a plaintext .env URL before returning its ambient token", () => {
     const cwd = process.cwd();
     const dir = mkdtempSync(join(tmpdir(), "bunny-db-credentials-"));
     writeFileSync(
@@ -265,7 +260,7 @@ describe("resolveCredentials", () => {
     process.chdir(dir);
 
     try {
-      await expect(resolveCredentials({ profile: "default" })).rejects.toThrow(
+      expect(() => localCredentials({})).toThrow(
         "Database URL must use an encrypted connection.",
       );
     } finally {

@@ -475,7 +475,7 @@ test("createSite provisions storage zone → pull zone → edge rules → state"
     .filter((c) => c.path === "/pullzone/{pullZoneId}/edgerules/addOrUpdate")
     .map((c) => c.body as EdgeRule);
   expect(rules).toHaveLength(6);
-  const rewrite = rules.find((r) => r.Description === REWRITE_RULE_DESC);
+  const rewrite = rules.find((r: EdgeRule) => r.Description === REWRITE_RULE_DESC);
   expect(rewrite).toMatchObject({
     ActionType: 17,
     ActionParameter1: "10",
@@ -507,7 +507,7 @@ test("createSite re-run after a crash upserts the same native Storage rules", as
 
   await createSite({ coreClient, name: "my-site", region: "DE" });
   const originOf = (rules: EdgeRule[]) => {
-    const rule = rules.find((r) => r.Description === REWRITE_RULE_DESC);
+    const rule = rules.find((r: EdgeRule) => r.Description === REWRITE_RULE_DESC);
     return [
       rule?.ActionType,
       rule?.ActionParameter1,
@@ -706,7 +706,7 @@ test("promoteDeploy retargets the rewrite rule, probes the edge, and purges twic
   const upserts = coreCalls
     .filter((c) => c.path === "/pullzone/{pullZoneId}/edgerules/addOrUpdate")
     .map((c) => c.body as EdgeRule);
-  const rewrite = upserts.find((r) => r.Description === REWRITE_RULE_DESC);
+  const rewrite = upserts.find((r: EdgeRule) => r.Description === REWRITE_RULE_DESC);
   expect(rewrite).toMatchObject({
     ActionType: 17,
     ActionParameter1: "10",
@@ -733,7 +733,7 @@ test("promoteDeploy keeps paths a user excluded from the rewrite rule", async ()
     (await coreClient.GET("/pullzone/{id}", { params: { path: { id: 30 } } }))
       .data?.EdgeRules ?? [];
   const rewrite = (await rulesOf()).find(
-    (r) => r.Description === REWRITE_RULE_DESC,
+    (r: EdgeRule) => r.Description === REWRITE_RULE_DESC,
   ) as EdgeRule;
   await coreClient.POST("/pullzone/{pullZoneId}/edgerules/addOrUpdate", {
     params: { path: { pullZoneId: 30 } },
@@ -750,7 +750,7 @@ test("promoteDeploy keeps paths a user excluded from the rewrite rule", async ()
 
   await promoteDeploy({ coreClient, state: fakeState(), deployId: "bbbb" });
   const after = (await rulesOf()).filter(
-    (r) => r.Description === REWRITE_RULE_DESC,
+    (r: EdgeRule) => r.Description === REWRITE_RULE_DESC,
   );
   expect(after).toHaveLength(1);
   expect(after[0]?.ActionParameter3).toBe("/deploys/bbbb/");
@@ -969,9 +969,9 @@ test("migrateSite detaches the router, rules the zone, and rewrites state as ver
     })
   ).data?.EdgeRules;
   expect(
-    rules?.find((r) => r.Description === REWRITE_RULE_DESC)?.ActionParameter3,
+    rules?.find((r: EdgeRule) => r.Description === REWRITE_RULE_DESC)?.ActionParameter3,
   ).toBe("/deploys/abc123/");
-  expect(rules?.some((r) => r.Description === GATE_RULE_DESC)).toBe(true);
+  expect(rules?.some((r: EdgeRule) => r.Description === GATE_RULE_DESC)).toBe(true);
 });
 
 test("migrateSite aborts rather than clobber state that changed mid-migration", async () => {
@@ -1065,7 +1065,7 @@ test("importSite blocks the site paths but leaves routing and caching to the fir
   expect(state.domain).toBe("www.example.com");
   const rules = (
     await coreClient.GET("/pullzone/{id}", { params: { path: { id: 30 } } })
-  ).data?.EdgeRules?.map((r) => r.Description);
+  ).data?.EdgeRules?.map((r: EdgeRule) => r.Description);
   expect(rules).toEqual([GATE_RULE_DESC, STATE_RULE_DESC]);
   const cacheWrites = () =>
     calls.filter(

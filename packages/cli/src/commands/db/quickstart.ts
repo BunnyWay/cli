@@ -1,18 +1,21 @@
-import { createDbClient } from "@bunny.net/openapi-client";
+import { Progress } from "@bunny.net/effect-kit";
 import chalk from "chalk";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { Effect } from "effect";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { prompts, spinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
 import { readEnvValue } from "@/utils/env-file.ts";
 import { generateToken } from "./api.ts";
+import { answered, databaseIdPositional, db, withChoices } from "./commands.ts";
 import {
   ARG_DATABASE_ID,
   ENV_DATABASE_AUTH_TOKEN,
   ENV_DATABASE_URL,
 } from "./constants.ts";
+import { dbClient } from "./credentials.ts";
 import {
   getSnippet,
   QUICKSTART_LANGUAGES,
@@ -20,213 +23,165 @@ import {
 } from "./quickstart-snippets.ts";
 import { resolveDbId } from "./resolve-db.ts";
 
-const COMMAND = `quickstart [${ARG_DATABASE_ID}]`;
-const DESCRIPTION = "Get started with a database in your project.";
-
-const ARG_LANG = "lang";
-const ARG_LANG_ALIAS = "l";
-const ARG_URL = "url";
-const ARG_TOKEN = "token";
+interface QuickstartArgs {
+  readonly databaseId?: string;
+  readonly lang?: string;
+  readonly url?: string;
+  readonly token?: string;
+}
 
 /**
- * Generate a language-specific quickstart guide for connecting to a database.
- *
- * Resolves (or generates) the database URL and auth token, then prints a
- * step-by-step guide with `.env` values, install commands, and a ready-to-use
- * code snippet. Supports TypeScript, Go, Rust, and .NET.
- *
- * If `--url` and `--token` are provided, the API lookup is skipped entirely.
- *
- * @example
- * ```bash
- * # Interactive — prompts for language
- * bunny db quickstart
- *
- * # Non-interactive with explicit language
- * bunny db quickstart --lang typescript
- *
- * # Skip API lookup with pre-existing credentials
- * bunny db quickstart --lang go --url libsql://01KCHBG8C5KSFGG0VRNFQ7EK7X-my-app.lite.bunnydb.net --token ey...
- *
- * # JSON output for tooling integration
- * bunny db quickstart --output json
- * ```
+ * `bunny db quickstart`: the `.env` values, install command and a code
+ * snippet for one language. With `--url` and `--token` the API is not asked;
+ * otherwise a non-expiring full-access token is generated.
  */
-export const dbQuickstartCommand = defineCommand<{
-  [ARG_DATABASE_ID]?: string;
-  [ARG_LANG]?: string;
-  [ARG_URL]?: string;
-  [ARG_TOKEN]?: string;
-}>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 db quickstart", "Interactive — prompts for language"],
-    ["$0 db quickstart --lang typescript", "Non-interactive"],
-    [
-      "$0 db quickstart --lang go --url libsql://<ulid>-<name>.lite.bunnydb.net --token ey…",
-      "Skip API lookup",
+export const dbQuickstartLeaf = toLeaf(
+  db.native<QuickstartArgs>()({
+    command: `quickstart [${ARG_DATABASE_ID}]`,
+    describe: "Get started with a database in your project.",
+    examples: [
+      ["$0 db quickstart", "Interactive — prompts for language"],
+      ["$0 db quickstart --lang typescript", "Non-interactive"],
+      [
+        "$0 db quickstart --lang go --url libsql://<ulid>-<name>.lite.bunnydb.net --token ey…",
+        "Skip API lookup",
+      ],
+      ["$0 db quickstart --output json", "JSON output for tooling"],
     ],
-    ["$0 db quickstart --output json", "JSON output for tooling"],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional(ARG_DATABASE_ID, {
-        type: "string",
-        describe:
-          "Database ID (db_<ulid>). Auto-detected from BUNNY_DATABASE_URL in .env if omitted.",
-      })
-      .option(ARG_LANG, {
-        alias: ARG_LANG_ALIAS,
-        type: "string",
-        choices: QUICKSTART_LANGUAGES.map((l) => l.id) as string[],
-        describe: "Language for the code snippet",
-      })
-      .option(ARG_URL, {
-        type: "string",
-        describe: "Database URL (skips API lookup)",
-      })
-      .option(ARG_TOKEN, {
-        type: "string",
-        describe: "Auth token (skips token generation)",
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const lang =
+          (args.lang as QuickstartLang | undefined) ??
+          (yield* answered("Language selection is required.")(
+            Effect.flatMap(Prompt, (prompt) =>
+              prompt.select({
+                message: "Language:",
+                choices: QUICKSTART_LANGUAGES.map((l) => ({
+                  title: l.title,
+                  value: l.id,
+                })),
+              }),
+            ),
+          ));
+        if (args.url && args.token) {
+          return { lang, url: args.url, token: args.token, lookup: undefined };
+        }
+        const client = yield* dbClient(args);
+        const { id } = yield* resolveDbId(client, args.databaseId);
+        return {
+          lang,
+          url: args.url,
+          token: args.token,
+          lookup: { client, id },
+        };
       }),
-
-  handler: async ({
-    [ARG_DATABASE_ID]: databaseIdArg,
-    lang: langArg,
-    url: urlArg,
-    token: tokenArg,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    // Language selection
-    let lang: QuickstartLang | undefined = langArg as
-      | QuickstartLang
-      | undefined;
-    if (!lang) {
-      const { value } = await prompts({
-        type: "select",
-        name: "value",
-        message: "Language:",
-        choices: QUICKSTART_LANGUAGES.map((l) => ({
-          title: l.title,
-          value: l.id,
-        })),
-      });
-      lang = value;
-    }
-    if (!lang) throw new UserError("Language selection is required.");
-
-    const snippet = getSnippet(lang);
-
-    let url = urlArg;
-    let token = tokenArg;
-    let dbName: string | undefined;
-
-    // Resolve URL and token from API if not provided via flags
-    if (!url || !token) {
-      const config = resolveConfig(profile, apiKey, verbose);
-      const client = createDbClient(clientOptions(config, verbose));
-
-      const { id: databaseId } = await resolveDbId(client, databaseIdArg);
-
-      const spin = spinner("Fetching database details...");
-      spin.start();
-
-      const fetches: Promise<any>[] = [
-        client.GET("/v2/databases/{db_id}", {
-          params: { path: { db_id: databaseId } },
-        }),
-      ];
-
-      if (!token) {
-        spin.text = "Generating token...";
-        fetches.push(
-          generateToken(client, databaseId, {
-            authorization: "full-access",
-            expiresAt: null,
-          }),
+    program: ({ lang, url, token, lookup }) =>
+      Effect.gen(function* () {
+        const found = lookup
+          ? yield* Progress.step(
+              token ? "Fetching database details..." : "Generating token...",
+            )(
+              fromLegacy(async () => {
+                const [dbResult, tokenResult] = await Promise.all([
+                  lookup.client.GET("/v2/databases/{db_id}", {
+                    params: { path: { db_id: lookup.id } },
+                  }),
+                  token
+                    ? Promise.resolve(undefined)
+                    : generateToken(lookup.client, lookup.id, {
+                        authorization: "full-access",
+                        expiresAt: null,
+                      }),
+                ]);
+                const database = dbResult.data?.db;
+                return {
+                  name: database?.name,
+                  url: url ?? database?.url,
+                  token: token ?? tokenResult?.token,
+                };
+              }),
+            )
+          : { name: undefined, url, token };
+        return yield* fromLegacy(() => {
+          if (!found.url || !found.token) {
+            throw new UserError(
+              "Could not resolve database URL or generate token.",
+            );
+          }
+          return {
+            name: found.name,
+            url: found.url,
+            token: found.token,
+            snippet: getSnippet(lang),
+            hasUrl: !!readEnvValue(ENV_DATABASE_URL),
+            hasToken: !!readEnvValue(ENV_DATABASE_AUTH_TOKEN),
+          };
+        });
+      }),
+    render: ({ name, url, token, snippet, hasUrl, hasToken }) =>
+      Effect.gen(function* () {
+        const out = yield* Output;
+        yield* out.info(
+          `Quickstart for ${name ?? "database"} (${snippet.lang})`,
         );
-      }
+        yield* out.log();
+        let step = 1;
 
-      const [dbResult, tokenResult] = await Promise.all(fetches);
+        // .env variables, skipped when both are already present.
+        if (!(hasUrl && hasToken)) {
+          yield* out.log(chalk.bold(`  ${step}. Add to your .env`));
+          yield* out.log();
+          yield* out.log(chalk.gray("     # .env"));
+          if (!hasUrl) yield* out.log(`     ${ENV_DATABASE_URL}=${url}`);
+          if (!hasToken)
+            yield* out.log(`     ${ENV_DATABASE_AUTH_TOKEN}=${token}`);
+          yield* out.log();
+          step++;
+        }
 
-      spin.stop();
+        yield* out.log(chalk.bold(`  ${step}. Install the client`));
+        yield* out.log();
+        yield* out.log(`     ${chalk.gray("$")} ${snippet.install}`);
+        yield* out.log();
+        step++;
 
-      const db = dbResult.data?.db;
-      dbName = db?.name;
-      if (!url) url = db?.url;
-      if (!token && tokenResult) token = tokenResult.token;
-    }
-
-    if (!url || !token) {
-      throw new UserError("Could not resolve database URL or generate token.");
-    }
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          {
-            name: dbName ?? null,
-            url,
-            token,
-            lang: snippet.lang,
-            install: snippet.install,
-            code: snippet.code,
-            env: {
-              [ENV_DATABASE_URL]: url,
-              [ENV_DATABASE_AUTH_TOKEN]: token,
-            },
-          },
-          null,
-          2,
-        ),
-      );
-      return;
-    }
-
-    logger.info(`Quickstart for ${dbName ?? "database"} (${snippet.lang})`);
-    logger.log();
-
-    const hasUrl = !!readEnvValue(ENV_DATABASE_URL);
-    const hasToken = !!readEnvValue(ENV_DATABASE_AUTH_TOKEN);
-    const envReady = hasUrl && hasToken;
-    let step = 1;
-
-    // .env variables — skip if both already present
-    if (!envReady) {
-      logger.log(chalk.bold(`  ${step}. Add to your .env`));
-      logger.log();
-      logger.log(chalk.gray("     # .env"));
-      if (!hasUrl) logger.log(`     ${ENV_DATABASE_URL}=${url}`);
-      if (!hasToken) logger.log(`     ${ENV_DATABASE_AUTH_TOKEN}=${token}`);
-      logger.log();
-      step++;
-    }
-
-    // Install
-    logger.log(chalk.bold(`  ${step}. Install the client`));
-    logger.log();
-    logger.log(`     ${chalk.gray("$")} ${snippet.install}`);
-    logger.log();
-    step++;
-
-    // Code snippet
-    logger.log(chalk.bold(`  ${step}. Connect`));
-    logger.log();
-    for (const line of snippet.code.split("\n")) {
-      logger.log(`     ${line}`);
-    }
-    logger.log();
-    // The token authorizes the whole database, so it must not reach a browser.
-    logger.log(
-      chalk.gray(
-        "     Keep this token on the server: it grants full access to the database.",
+        yield* out.log(chalk.bold(`  ${step}. Connect`));
+        yield* out.log();
+        for (const line of snippet.code.split("\n")) {
+          yield* out.log(`     ${line}`);
+        }
+        yield* out.log();
+        // The token authorizes the whole database, so it must not reach a browser.
+        yield* out.log(
+          chalk.gray(
+            "     Keep this token on the server: it grants full access to the database.",
+          ),
+        );
+        yield* out.log();
+      }),
+    json: ({ name, url, token, snippet }) => ({
+      name: name ?? null,
+      url,
+      token,
+      lang: snippet.lang,
+      install: snippet.install,
+      code: snippet.code,
+      env: {
+        [ENV_DATABASE_URL]: url,
+        [ENV_DATABASE_AUTH_TOKEN]: token,
+      },
+    }),
+    errors: {},
+  }),
+  {
+    positionals: { databaseId: databaseIdPositional },
+    flags: {
+      lang: withChoices(
+        flag.string("lang", "Language for the code snippet", { alias: "l" }),
+        QUICKSTART_LANGUAGES.map((l) => l.id),
       ),
-    );
-    logger.log();
+      url: flag.string("url", "Database URL (skips API lookup)"),
+      token: flag.string("token", "Auth token (skips token generation)"),
+    },
   },
-});
+);

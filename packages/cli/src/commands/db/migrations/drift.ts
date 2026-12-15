@@ -1,5 +1,6 @@
+import { Effect } from "effect";
+import { Output } from "@/core/effect/output.ts";
 import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
 import type { MigrationStatus } from "./engine.ts";
 
 const UNSAFE_STATES: ReadonlySet<MigrationStatus["state"]> = new Set([
@@ -34,38 +35,40 @@ export function assertMigrationHistorySafe(
  * `list` always reports these states. `apply` prints the same detail before
  * refusing to extend the history unless `--allow-drift` was explicit.
  */
-export function warnOnDrift(statuses: MigrationStatus[]): void {
-  const modified = statuses.filter((s) => s.state === "modified");
-  const missing = statuses.filter((s) => s.state === "missing");
-  const outOfOrder = statuses.filter((s) => s.state === "out_of_order");
+export const warnOnDrift = (statuses: MigrationStatus[]) =>
+  Effect.gen(function* () {
+    const out = yield* Output;
+    const modified = statuses.filter((s) => s.state === "modified");
+    const missing = statuses.filter((s) => s.state === "missing");
+    const outOfOrder = statuses.filter((s) => s.state === "out_of_order");
 
-  if (modified.length > 0) {
-    logger.log("");
-    logger.warn(
-      `${modified.length} applied migration${modified.length === 1 ? " has" : "s have"} changed since being applied:`,
-    );
-    for (const s of modified) logger.dim(`  ${s.name}`);
-    logger.dim(
-      "  The database was not updated. Add a new migration instead of editing an applied one.",
-    );
-  }
+    if (modified.length > 0) {
+      yield* out.log("");
+      yield* out.warn(
+        `${modified.length} applied migration${modified.length === 1 ? " has" : "s have"} changed since being applied:`,
+      );
+      for (const s of modified) yield* out.dim(`  ${s.name}`);
+      yield* out.dim(
+        "  The database was not updated. Add a new migration instead of editing an applied one.",
+      );
+    }
 
-  if (missing.length > 0) {
-    logger.log("");
-    logger.warn(
-      `${missing.length} applied migration${missing.length === 1 ? "" : "s"} no longer exist${missing.length === 1 ? "s" : ""} on disk:`,
-    );
-    for (const s of missing) logger.dim(`  ${s.name}`);
-  }
+    if (missing.length > 0) {
+      yield* out.log("");
+      yield* out.warn(
+        `${missing.length} applied migration${missing.length === 1 ? "" : "s"} no longer exist${missing.length === 1 ? "s" : ""} on disk:`,
+      );
+      for (const s of missing) yield* out.dim(`  ${s.name}`);
+    }
 
-  if (outOfOrder.length > 0) {
-    logger.log("");
-    logger.warn(
-      `${outOfOrder.length} pending migration${outOfOrder.length === 1 ? " sorts" : "s sort"} before an already-applied migration:`,
-    );
-    for (const s of outOfOrder) logger.dim(`  ${s.name}`);
-    logger.dim(
-      "  Applying it now would make the recorded execution order differ from filename order.",
-    );
-  }
-}
+    if (outOfOrder.length > 0) {
+      yield* out.log("");
+      yield* out.warn(
+        `${outOfOrder.length} pending migration${outOfOrder.length === 1 ? " sorts" : "s sort"} before an already-applied migration:`,
+      );
+      for (const s of outOfOrder) yield* out.dim(`  ${s.name}`);
+      yield* out.dim(
+        "  Applying it now would make the recorded execution order differ from filename order.",
+      );
+    }
+  });

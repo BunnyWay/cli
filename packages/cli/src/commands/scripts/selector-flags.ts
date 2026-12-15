@@ -1,4 +1,4 @@
-import type { Argv } from "yargs";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
 
 /**
  * The flags of a command that acts on one Edge Script, defined once.
@@ -10,43 +10,23 @@ export const ARG_ID_DESCRIPTION =
 export const ARG_LINK_DESCRIPTION =
   "Link the directory to the picked script (use --no-link to skip the prompt)";
 
-/** Args contributed by {@link scriptSelectorBuilder}. Extend a command's args with this. */
+/** Args read from {@link SELECTOR_POSITIONALS} or {@link SELECTOR_ID_FLAG}, and {@link LINK_FLAG}. Extend a command's args with this. */
 export interface ScriptSelectorArgs {
   id?: number;
   link?: boolean;
 }
 
-/**
- * Shared yargs fragment for commands that act on a single Edge Script: the
- * optional `[id]` positional and the `--link` flag. Chainable, so a command
- * can add its own options afterwards.
- *
- * Pair it with the `[id]` positional in the command string, e.g.
- * `command: "show [id]"`.
- */
-export function scriptSelectorBuilder<T>(
-  yargs: Argv<T>,
-): Argv<T & ScriptSelectorArgs> {
-  return yargs
-    .positional("id", { type: "number", describe: ARG_ID_DESCRIPTION })
-    .option("link", {
-      type: "boolean",
-      describe: ARG_LINK_DESCRIPTION,
-    }) as Argv<T & ScriptSelectorArgs>;
-}
+/** The optional `[id]` positional; pair it with `[id]` in the command string, e.g. `show [id]`. */
+export const SELECTOR_POSITIONALS = {
+  id: positional.number("id", ARG_ID_DESCRIPTION),
+};
 
-/**
- * Like {@link scriptSelectorBuilder}, but exposes the script ID as an `--id`
- * option instead of a positional — for commands that already use positionals
- * for their own arguments (e.g. `env set [name] [value]`).
- */
-export function scriptIdOptionBuilder<T>(
-  yargs: Argv<T>,
-): Argv<T & ScriptSelectorArgs> {
-  return yargs
-    .option("id", { type: "number", describe: ARG_ID_DESCRIPTION })
-    .option("link", {
-      type: "boolean",
-      describe: ARG_LINK_DESCRIPTION,
-    }) as Argv<T & ScriptSelectorArgs>;
-}
+/** The script ID as `--id`, for commands whose positionals are their own (e.g. `env set [name] [value]`). */
+export const SELECTOR_ID_FLAG = {
+  id: flag.number("id", ARG_ID_DESCRIPTION),
+};
+
+/** `--link`, offered after a script was picked. */
+export const LINK_FLAG = {
+  link: flag.boolean("link", ARG_LINK_DESCRIPTION),
+};

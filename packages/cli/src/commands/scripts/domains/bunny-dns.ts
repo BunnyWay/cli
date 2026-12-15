@@ -13,7 +13,7 @@ import type { LegacyFailure } from "@/core/effect/legacy.ts";
  * stack: this is not a terminal service, and a test scripts it whole.
  *
  * This file imports nothing of the family, so that no import cycle through
- * `family.ts` can meet the tag before it is made.
+ * `define.ts` can meet the tag before it is made.
  */
 
 /** A Bunny DNS zone of the account that holds a hostname. */

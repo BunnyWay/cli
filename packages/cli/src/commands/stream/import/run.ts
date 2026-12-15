@@ -9,18 +9,29 @@ import {
   type SourcePlugin,
   stripAnsi,
 } from "@bunny.net/stream-import";
-import type { Argv } from "yargs";
+import { Effect } from "effect";
+import {
+  canPrompt,
+  confirmUnlessForced,
+  fromLegacy,
+  steered,
+  stream,
+  syncOutput,
+} from "@/commands/stream/effect.ts";
 import {
   cliImportError,
   withImportSource,
 } from "@/commands/stream/import-setup.ts";
+import { resolveConfig } from "@/config/index.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
 import { bunny } from "@/core/colors.ts";
-import { DONE, defineToolCommand } from "@/core/define-tool-command.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { UserError } from "@/core/errors.ts";
 import { formatBytes, formatDuration, formatKeyValue } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
+import { toolContext } from "@/core/tool-context.ts";
 import type { OutputFormat } from "@/core/types.ts";
-import { confirm, isInteractive, requireConfirmable } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { extendToolContext } from "@/tools/index.ts";
 import {
   type ImportPlan,
   type ImportRun,
@@ -35,6 +46,8 @@ import {
 } from "@/tools/stream/index.ts";
 import { resolveImportLibrary } from "./library.ts";
 import { pacingNotice, retryPacing, slowResumeFlags } from "./pacing.ts";
+
+type Say = Effect.Effect.Success<typeof syncOutput>;
 
 interface ImportArgs {
   library?: string;
@@ -60,7 +73,7 @@ interface ImportArgs {
 
 /**
  * The flag defaults, for callers that run the import without going through
- * yargs (`library create`). Concurrency, delay and request timeout are left
+ * the command line (`library create`). Concurrency, delay and request timeout are left
  * out on purpose: they depend on the import's size (see `importPacing`).
  */
 export const IMPORT_FLAG_DEFAULTS = {
@@ -82,7 +95,7 @@ function assertRange(
   }
 }
 
-// Greedy word wrap with a hanging indent, so yargs (which wraps at 80 columns with no indent) leaves the lines alone.
+// Greedy word wrap with a hanging indent, so the help renderer leaves the lines alone.
 function wrap(words: string[], indent: number, width = 78): string[] {
   const lines: string[] = [];
   let line = "";
@@ -146,6 +159,7 @@ function decorated(output: OutputFormat): boolean {
 }
 
 function renderSummary(
+  say: Say,
   plan: ImportPlan,
   sourceLabel: string,
   output: OutputFormat,
@@ -188,22 +202,21 @@ function renderSummary(
   if (summary.totalSize > 0)
     entries.push({ key: "Size", value: formatBytes(summary.totalSize) });
 
-  if (decorated(output))
-    logger.log(bunny.bold(`${sourceLabel} to Bunny Stream`));
-  logger.log(formatKeyValue(entries, output));
-  if (decorated(output)) logger.log("");
+  if (decorated(output)) say.log(bunny.bold(`${sourceLabel} to Bunny Stream`));
+  say.log(formatKeyValue(entries, output));
+  if (decorated(output)) say.log("");
   if (summary.unsupportedList.length > 0) {
-    logger.warn(
+    say.warn(
       `${summary.unsupportedList.length} videos are beyond Bunny's limits and will fail:`,
     );
     for (const video of summary.unsupportedList)
-      logger.warn(`  - ${stripAnsi(video.name)}: ${video.reason}`);
-    if (decorated(output)) logger.log("");
+      say.warn(`  - ${stripAnsi(video.name)}: ${video.reason}`);
+    if (decorated(output)) say.log("");
   }
 }
 
 /** The dry-run plan: every video that would be imported, grouped by the collection it would land in. */
-function renderPlan({ summary }: ImportPlan): void {
+function renderPlan(say: Say, { summary }: ImportPlan): void {
   const byFolder = new Map<string | null, string[]>();
   for (const video of summary.newVideosList) {
     const list = byFolder.get(video.folder) ?? [];
@@ -211,25 +224,24 @@ function renderPlan({ summary }: ImportPlan): void {
     byFolder.set(video.folder, list);
   }
 
-  logger.log(bunny.bold("Import plan"));
+  say.log(bunny.bold("Import plan"));
   for (const [folder, names] of byFolder) {
-    logger.log(
+    say.log(
       `${stripAnsi(folder ?? "(no collection)")} (${names.length} videos)`,
     );
-    for (const name of names) logger.log(`  - ${stripAnsi(name)}`);
+    for (const name of names) say.log(`  - ${stripAnsi(name)}`);
   }
   if (summary.newVideos > summary.newVideosList.length) {
-    logger.log(
-      `...and ${summary.newVideos - summary.newVideosList.length} more.`,
-    );
+    say.log(`...and ${summary.newVideos - summary.newVideosList.length} more.`);
   }
   if (summary.alreadyMigrated > 0) {
-    logger.log("");
-    logger.log(`${summary.alreadyMigrated} already imported, skipped.`);
+    say.log("");
+    say.log(`${summary.alreadyMigrated} already imported, skipped.`);
   }
 }
 
 function renderResult(
+  say: Say,
   result: ImportRun,
   output: OutputFormat,
   libraryArg?: string,
@@ -238,15 +250,15 @@ function renderResult(
   const { library, failed } = result;
   const libraryName = library?.name ?? "the library";
 
-  for (const warning of result.warnings) logger.warn(warning);
-  if (decorated(output)) logger.log("");
+  for (const warning of result.warnings) say.warn(warning);
+  if (decorated(output)) say.log("");
   if (result.status === "paused") {
-    logger.warn(
+    say.warn(
       `Import interrupted: ${result.queued} videos queued so far into ${libraryName}.`,
     );
   } else if (result.waited) {
-    if (decorated(output)) logger.log(bunny.bold("Import complete"));
-    logger.log(
+    if (decorated(output)) say.log(bunny.bold("Import complete"));
+    say.log(
       formatKeyValue(
         [
           { key: "Completed", value: String(result.completed) },
@@ -257,52 +269,88 @@ function renderResult(
       ),
     );
   } else if (result.processing > 0) {
-    logger.success(
+    say.success(
       `Queued ${result.processing} videos into ${libraryName}. Bunny is fetching and encoding them now.`,
     );
     if (library)
-      logger.info(
+      say.info(
         `Check progress with ${bunny(statusCommand(library.id, result.source))}`,
       );
   }
 
   if (failed.length > 0) {
-    logger.log("");
-    for (const m of failed) logger.error(`${stripAnsi(m.name)}: ${m.error}`);
+    say.log("");
+    for (const m of failed) say.error(`${stripAnsi(m.name)}: ${m.error}`);
   }
   const missing = failed.filter((f) => f.missingAtSource).length;
   const givenUp = failed.filter((f) => !f.retryable).length - missing;
   if (givenUp > 0)
-    logger.info(
+    say.info(
       `${givenUp} cannot be retried as they are: Bunny rejected them or they failed 3 times. Add --clean-failed to delete their copies and try again.`,
     );
   if (missing > 0)
-    logger.info(
+    say.info(
       `${missing} are no longer listed at the source. Restore them there, then add --clean-failed to try again.`,
     );
   const rejected = failed.filter((f) => f.sourceRejected);
   if (rejected.length > 0) {
     // Retrying at the same pace usually fails the same way.
-    logger.warn(
+    say.warn(
       `${rejected.length} failed to import. Try slowing down the import using delay or concurrency.`,
     );
-    logger.info(
+    say.info(
       `Wait a while, then resume more slowly: ${bunny(`${resumeCommand(result, libraryArg, includeTs)}${slowResumeFlags(rejected, result.pacing)}`)}`,
     );
   } else if (failed.length > givenUp + missing || result.status === "paused")
-    logger.info(
+    say.info(
       `Resume with ${bunny(resumeCommand(result, libraryArg, includeTs))}`,
     );
 }
 
-export const streamImportRunCommand = defineToolCommand({
-  tool: streamImportRun,
-  command: "$0",
+/** Argument errors that should not wait on a library lookup or a credential check. */
+function validate(args: ImportArgs): void {
+  assertRange(args.concurrency, 1, 20, "--concurrency");
+  if (
+    args.delay !== undefined &&
+    (!Number.isFinite(args.delay) || args.delay < 0 || args.delay > 600)
+  )
+    throw new UserError("--delay must be between 0 and 600 seconds.");
+  assertRange(args.requestTimeout, 1, 3600, "--request-timeout");
+  assertRange(args.videoTimeout, 60, 86400, "--video-timeout");
+  assertRange(args.processingTimeout, 60, 86400, "--processing-timeout");
+  assertRange(
+    args.urlTtl,
+    MIN_PRESIGNED_URL_TTL_SECONDS,
+    MAX_PRESIGNED_URL_TTL_SECONDS,
+    "--url-ttl",
+  );
+  if (args.source)
+    assertFolderSupported(requireSource(args.source), args.folder);
+}
+
+/** Run `work` with Ctrl-C aborting `controller`, so the tool stops cleanly and returns what it has done. */
+async function abortable<T>(
+  controller: AbortController,
+  work: () => Promise<T>,
+): Promise<T> {
+  const interrupt = () => controller.abort();
+  process.once("SIGINT", interrupt);
+  try {
+    return await work();
+  } finally {
+    process.off("SIGINT", interrupt);
+  }
+}
+
+/** What one run ended with: a plan that stopped before importing, a cancel, or the import's result. */
+type Outcome =
+  | { readonly kind: "plan"; readonly document: unknown }
+  | { readonly kind: "cancelled" }
+  | { readonly kind: "run"; readonly result: ImportRun };
+
+export const streamImportRunCommand = stream.nativeFlow<ImportArgs>()({
+  command: "import",
   describe: "Import videos into a Stream library.",
-  // Hidden from the namespace's command list: it *is* `bunny stream import`.
-  hidden: true,
-  progress: "Importing...",
-  interruptible: true,
   examples: [
     [
       "$0 stream import --source vimeo",
@@ -346,234 +394,150 @@ export const streamImportRunCommand = defineToolCommand({
     ],
   ],
   epilogue: credentialsHelp(),
+  run: (args) =>
+    Effect.gen(function* () {
+      const { output } = args;
+      yield* fromLegacy(() => validate(args));
+      const config = yield* fromLegacy(() =>
+        resolveConfig(args.profile, args.apiKey, args.verbose),
+      );
+      const controller = new AbortController();
+      const baseCtx = toolContext(config, {
+        verbose: args.verbose,
+        signal: controller.signal,
+      });
+      const say = yield* syncOutput;
 
-  builder: (yargs) => {
-    return yargs
-      .option("library", {
-        alias: "lib",
-        type: "string",
-        describe:
-          "Destination video library name or ID (defaults to the linked library)",
-      })
-      .option("source", {
-        alias: "s",
-        type: "string",
-        choices: SOURCE_IDS,
-        describe: "Source platform",
-      })
-      .option("folder", {
-        type: "string",
-        describe: "Import one source folder only (sources with folders)",
-      })
-      .option("dry-run", {
-        type: "boolean",
-        describe: "Show what would be imported without changing anything",
-      })
-      .option("resume", {
-        type: "boolean",
-        describe: "Continue the saved import for this source and library",
-      })
-      .option("wait", {
-        type: "boolean",
-        describe:
-          "Stay until Bunny has encoded every video (default: return once they are queued)",
-      })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        describe: "Skip the confirmation prompt",
-      })
-      .option("concurrency", {
-        alias: "c",
-        type: "number",
-        describe: `Videos to hand to Bunny in parallel (1-20; default ${DEFAULT_CONCURRENCY}, lower for a large Vimeo import)`,
-      })
-      .option("delay", {
-        type: "number",
-        describe:
-          "Seconds between starting two videos (0-600; default 0, 10 for a large Vimeo import). Slows the import down",
-      })
-      .option("bucket", { type: "string", describe: "S3 bucket override" })
-      .option("prefix", { type: "string", describe: "S3 prefix override" })
-      .option("url-ttl", {
-        type: "number",
-        describe: `S3 pre-signed URL lifetime in seconds (${MIN_PRESIGNED_URL_TTL_SECONDS}-${MAX_PRESIGNED_URL_TTL_SECONDS})`,
-      })
-      .option("include-ts", {
-        type: "boolean",
-        describe:
-          "S3: import .ts files too (off by default: HLS buckets hold thousands of segments)",
-      })
-      .option("clean-failed", {
-        type: "boolean",
-        describe:
-          "Delete failed Bunny copies before importing again, and retry videos Bunny rejected",
-      })
-      .option("retry-stalled", {
-        type: "boolean",
-        describe:
-          "Delete and import again videos stuck at zero bytes on Bunny (see `status`)",
-      })
-      .option("request-timeout", {
-        type: "number",
-        describe: `Seconds before one HTTP request gives up (1-3600; default ${DEFAULT_REQUEST_TIMEOUT / 1000}, 120 for a large Vimeo import)`,
-      })
-      .option("video-timeout", {
-        type: "number",
-        default: IMPORT_FLAG_DEFAULTS.videoTimeout,
-        describe:
-          "Seconds before one video's hand-off to Bunny, or its encode wait with --wait, gives up (60-86400)",
-      })
-      .option("processing-timeout", {
-        type: "number",
-        default: IMPORT_FLAG_DEFAULTS.processingTimeout,
-        describe:
-          "With --wait: seconds to wait for Bunny to encode one video; raises --video-timeout when larger (60-86400)",
-      }) as Argv<ImportArgs>;
-  },
-
-  preRun: async (args) => {
-    assertRange(args.concurrency, 1, 20, "--concurrency");
-    if (
-      args.delay !== undefined &&
-      (!Number.isFinite(args.delay) || args.delay < 0 || args.delay > 600)
-    )
-      throw new UserError("--delay must be between 0 and 600 seconds.");
-    assertRange(args.requestTimeout, 1, 3600, "--request-timeout");
-    assertRange(args.videoTimeout, 60, 86400, "--video-timeout");
-    assertRange(args.processingTimeout, 60, 86400, "--processing-timeout");
-    assertRange(
-      args.urlTtl,
-      MIN_PRESIGNED_URL_TTL_SECONDS,
-      MAX_PRESIGNED_URL_TTL_SECONDS,
-      "--url-ttl",
-    );
-    // An argument error should not wait on a library lookup or a credential check.
-    if (args.source)
-      assertFolderSupported(requireSource(args.source), args.folder);
-  },
-
-  prepare: async (args, baseCtx) => {
-    const { output } = args;
-    const library = await resolveImportLibrary(baseCtx, args.library, {
-      output,
-      offerLink: !args.dryRun,
-      offerCreate: !args.dryRun && !args.resume,
-    });
-    const targetFor = (source: string) => ({
-      library: String(library.id),
-      source,
-      folder: args.folder,
-      resume: args.resume,
-      bucket: args.bucket,
-      prefix: args.prefix,
-      urlTtl: args.urlTtl,
-      includeTs: args.includeTs,
-      cleanFailed: args.cleanFailed,
-      retryStalled: args.retryStalled,
-      requestTimeout: args.requestTimeout,
-    });
-    const dryRun = Boolean(args.dryRun);
-    // The CLI is not a model context, so its lists go up to the tool's maximum.
-    const {
-      plugin,
-      env,
-      result: plan,
-    } = await withImportSource(
-      baseCtx,
-      args,
-      output,
-      "Resolving video library...",
-      (stepCtx, plugin) =>
-        streamImportPlan.invoke(stepCtx, {
-          ...targetFor(plugin.id),
-          concurrency: args.concurrency,
-          delay: args.delay,
-          limit: MAX_PLAN_LIMIT,
-        }),
-    );
-    const target = targetFor(plugin.id);
-    const { summary } = plan;
-    if (plan.folderFromSavedRun)
-      logger.info(`Resuming the import of folder ${plan.folder}.`);
-    // Sized to this import: a large one from a source with a large-library profile is paced unless the flags say otherwise.
-    const pacing = importPacing(plugin, importSize(summary, args.resume), args);
-
-    // Every exit before the run prints this one shape; `outcome` says which exit it was.
-    const printPlan = (outcome: "no_videos" | "nothing_new" | "dry_run") =>
-      logger.log(
-        JSON.stringify(
-          {
-            outcome,
-            library: plan.library,
-            source: plan.source,
-            folder: plan.folder,
-            dryRun,
-            truncated: plan.truncated,
-            summary,
-            pacing: plan.pacing,
-          },
-          null,
-          2,
-        ),
+      const library = yield* resolveImportLibrary(baseCtx, args.library, {
+        output,
+        offerLink: !args.dryRun,
+        offerCreate: !args.dryRun && !args.resume,
+      });
+      const targetFor = (source: string) => ({
+        library: String(library.id),
+        source,
+        folder: args.folder,
+        resume: args.resume,
+        bucket: args.bucket,
+        prefix: args.prefix,
+        urlTtl: args.urlTtl,
+        includeTs: args.includeTs,
+        cleanFailed: args.cleanFailed,
+        retryStalled: args.retryStalled,
+        requestTimeout: args.requestTimeout,
+      });
+      const dryRun = Boolean(args.dryRun);
+      // The CLI is not a model context, so its lists go up to the tool's maximum.
+      const {
+        plugin,
+        env,
+        result: plan,
+      } = yield* withImportSource(
+        baseCtx,
+        args,
+        output,
+        "Resolving video library...",
+        (stepCtx, plugin) =>
+          streamImportPlan.invoke(stepCtx, {
+            ...targetFor(plugin.id),
+            concurrency: args.concurrency,
+            delay: args.delay,
+            limit: MAX_PLAN_LIMIT,
+          }),
+      );
+      const target = targetFor(plugin.id);
+      const { summary } = plan;
+      if (plan.folderFromSavedRun)
+        say.info(`Resuming the import of folder ${plan.folder}.`);
+      // Sized to this import: a large one from a source with a large-library profile is paced unless the flags say otherwise.
+      const pacing = importPacing(
+        plugin,
+        importSize(summary, args.resume),
+        args,
       );
 
-    if (output !== "json") renderSummary(plan, plugin.label, output);
+      // Every exit before the run prints this one shape; `outcome` says which exit it was.
+      const planned = (
+        outcome: "no_videos" | "nothing_new" | "dry_run",
+      ): Outcome => ({
+        kind: "plan",
+        document: {
+          outcome,
+          library: plan.library,
+          source: plan.source,
+          folder: plan.folder,
+          dryRun,
+          truncated: plan.truncated,
+          summary,
+          pacing: plan.pacing,
+        },
+      });
 
-    if (summary.totalVideos === 0) {
-      if (output === "json") printPlan("no_videos");
-      else logger.warn(`No videos found at ${plugin.label}.`);
+      if (output !== "json") renderSummary(say, plan, plugin.label, output);
 
-      return DONE;
-    }
-
-    // Nothing to hand over: either it is all done, or Bunny is still working and only --wait has a reason to stay.
-    if (
-      summary.newVideos === 0 &&
-      !(args.wait && summary.processingOnBunny > 0)
-    ) {
-      if (output === "json") {
-        printPlan("nothing_new");
-
-        return DONE;
+      if (summary.totalVideos === 0) {
+        if (output !== "json") say.warn(`No videos found at ${plugin.label}.`);
+        return planned("no_videos");
       }
-      if (summary.processingOnBunny > 0) {
-        logger.info(
-          `Nothing new to import; ${summary.processingOnBunny} videos are still processing on Bunny.`,
-        );
-        logger.info(
-          `Check progress with ${bunny(statusCommand(library.id, plugin.id))}, or re-run with --wait.`,
-        );
-      } else if (summary.failedForGoodList.length > 0) {
-        logger.info(
-          `Nothing new to import; Bunny rejected ${summary.failedForGoodList.length} videos. Re-run with --clean-failed to delete their copies and try again.`,
-        );
-      } else logger.success("Everything is already imported.");
 
-      return DONE;
-    }
-
-    if (output !== "json") {
-      const notice = pacingNotice(pacing, args, summary.newVideos);
-      for (const line of notice.warn) logger.warn(line);
-      for (const line of notice.info) logger.dim(line);
-    }
-
-    if (dryRun) {
-      if (output === "json") {
-        printPlan("dry_run");
-
-        return DONE;
+      // Nothing to hand over: either it is all done, or Bunny is still working and only --wait has a reason to stay.
+      if (
+        summary.newVideos === 0 &&
+        !(args.wait && summary.processingOnBunny > 0)
+      ) {
+        if (output !== "json") {
+          if (summary.processingOnBunny > 0) {
+            say.info(
+              `Nothing new to import; ${summary.processingOnBunny} videos are still processing on Bunny.`,
+            );
+            say.info(
+              `Check progress with ${bunny(statusCommand(library.id, plugin.id))}, or re-run with --wait.`,
+            );
+          } else if (summary.failedForGoodList.length > 0) {
+            say.info(
+              `Nothing new to import; Bunny rejected ${summary.failedForGoodList.length} videos. Re-run with --clean-failed to delete their copies and try again.`,
+            );
+          } else say.success("Everything is already imported.");
+        }
+        return planned("nothing_new");
       }
-      renderPlan(plan);
-      logger.log("");
-      logger.info("Dry run. Remove --dry-run to import for real.");
 
-      return DONE;
-    }
+      if (output !== "json") {
+        const notice = pacingNotice(pacing, args, summary.newVideos);
+        for (const line of notice.warn) say.warn(line);
+        for (const line of notice.info) say.dim(line);
+      }
 
-    return {
-      input: {
+      if (dryRun) {
+        if (output !== "json") {
+          renderPlan(say, plan);
+          say.log("");
+          say.info("Dry run. Remove --dry-run to import for real.");
+        }
+        return planned("dry_run");
+      }
+
+      if (summary.newVideos > 0) {
+        const deleting =
+          args.cleanFailed || args.retryStalled
+            ? ", deleting their failed or stuck Bunny copies first"
+            : "";
+        const confirmed = yield* confirmUnlessForced(
+          { force: args.force, output },
+          {
+            message: `Importing ${summary.newVideos} videos needs a confirmation prompt.`,
+            hint: "Re-run with --force to import without a prompt, or --dry-run to only show the plan.",
+          },
+          `Import ${summary.newVideos} videos into ${library.name}${deleting}?`,
+        );
+        if (!confirmed) {
+          say.log("Cancelled.");
+          return { kind: "cancelled" } satisfies Outcome;
+        }
+      }
+
+      const runCtx = extendToolContext(baseCtx, { env });
+      let input: Parameters<typeof streamImportRun.invoke>[1] | undefined = {
         ...target,
         concurrency: pacing.concurrency,
         delay: pacing.delay,
@@ -582,63 +546,152 @@ export const streamImportRunCommand = defineToolCommand({
         videoTimeout: args.videoTimeout,
         processingTimeout: args.processingTimeout,
         expectedCount: summary.newVideos > 0 ? summary.newVideos : undefined,
-      },
-      env,
-      confirm:
-        summary.newVideos > 0
-          ? async () => {
-              requireConfirmable(output, {
-                force: args.force,
-                message: `Importing ${summary.newVideos} videos needs a confirmation prompt.`,
-                hint: "Re-run with --force to import without a prompt, or --dry-run to only show the plan.",
-              });
-              const deleting =
-                args.cleanFailed || args.retryStalled
-                  ? ", deleting their failed or stuck Bunny copies first"
-                  : "";
-              return confirm(
-                `Import ${summary.newVideos} videos into ${library.name}${deleting}?`,
-                { force: args.force },
-              );
-            }
-          : undefined,
-    };
-  },
+      };
+      let result: ImportRun | undefined;
+      while (input !== undefined) {
+        const passInput = input;
+        // Uninterruptible, so a Ctrl-C lets the tool stop and its partial result print before the command exits 130.
+        result = yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            const passed: ImportRun = yield* steered(
+              "Importing...",
+              (relabel) =>
+                abortable(controller, () =>
+                  streamImportRun.invoke(
+                    extendToolContext(runCtx, { onProgress: relabel }),
+                    passInput,
+                  ),
+                ).catch((error) => {
+                  throw cliImportError(error) ?? error;
+                }),
+            );
+            if (output !== "json")
+              renderResult(say, passed, output, args.library, args.includeTs);
+            else if (controller.signal.aborted)
+              say.log(JSON.stringify(runDocument(passed), null, 2));
+            return passed;
+          }),
+        );
+        input = undefined;
+        // An interrupted run is never offered again.
+        if (controller.signal.aborted || output === "json") break;
+        const retryable = result.failed.filter((f) => f.retryable).length;
+        if (retryable === 0 || args.force || !(yield* canPrompt(output))) break;
+        // Fetches failed at this pace, or the run slowed itself down, so a retry goes one at a time with a wider gap.
+        const slower =
+          result.failed.some((f) => f.retryable && f.sourceRejected) ||
+          result.pacing.finalDelay > result.pacing.delay
+            ? retryPacing(result.pacing)
+            : undefined;
+        const prompt = yield* Prompt;
+        const retry = yield* prompt.offer({
+          message: slower
+            ? `${retryable} videos failed. Retry them now, more slowly (one at a time, ${slower.delay}s apart)?`
+            : `${retryable} videos failed. Retry them now?`,
+        });
+        if (retry)
+          input = {
+            ...passInput,
+            ...slower,
+            resume: true,
+            expectedCount: undefined,
+          };
+      }
+      return { kind: "run", result: result as ImportRun } satisfies Outcome;
+    }),
+  json: (outcome) =>
+    outcome.kind === "plan"
+      ? outcome.document
+      : outcome.kind === "run"
+        ? runDocument(outcome.result)
+        : null,
+  exitCode: (outcome) =>
+    outcome.kind === "run" && outcome.result.failed.length > 0 ? 1 : 0,
+  errors: {},
+});
 
-  // Set on every pass, so a retry that clears the failures also clears the exit code.
-  after: (result) => {
-    process.exitCode =
-      result.status === "paused" ? 130 : result.failed.length > 0 ? 1 : 0;
-  },
-
-  again: async (result, args, input) => {
-    const retryable = result.failed.filter((f) => f.retryable).length;
-    if (retryable === 0 || args.force || !isInteractive(args.output))
-      return undefined;
-    // Fetches failed at this pace, or the run slowed itself down, so a retry goes one at a time with a wider gap.
-    const slower =
-      result.failed.some((f) => f.retryable && f.sourceRejected) ||
-      result.pacing.finalDelay > result.pacing.delay
-        ? retryPacing(result.pacing)
-        : undefined;
-    const retry = await confirm(
-      slower
-        ? `${retryable} videos failed. Retry them now, more slowly (one at a time, ${slower.delay}s apart)?`
-        : `${retryable} videos failed. Retry them now?`,
-      { optional: true },
-    );
-    return retry
-      ? { ...input, ...slower, resume: true, expectedCount: undefined }
-      : undefined;
-  },
-
-  onError: cliImportError,
-
-  json: (result) => ({
+function runDocument(result: ImportRun) {
+  return {
     outcome: result.status === "paused" ? "paused" : "imported",
     ...result,
-  }),
+  };
+}
 
-  render: (result, { output, library, includeTs }) =>
-    renderResult(result, output, library, includeTs),
+/** The run's flags; `import/index.ts` reads which take a value. */
+export const IMPORT_RUN_FLAGS = {
+  library: flag.string(
+    "library",
+    "Destination video library name or ID (defaults to the linked library)",
+    { alias: "lib" },
+  ),
+  source: {
+    ...flag.string("source", "Source platform", { alias: "s" }),
+    choices: SOURCE_IDS,
+  },
+  folder: flag.string(
+    "folder",
+    "Import one source folder only (sources with folders)",
+  ),
+  dryRun: flag.boolean(
+    "dry-run",
+    "Show what would be imported without changing anything",
+  ),
+  resume: flag.boolean(
+    "resume",
+    "Continue the saved import for this source and library",
+  ),
+  wait: flag.boolean(
+    "wait",
+    "Stay until Bunny has encoded every video (default: return once they are queued)",
+  ),
+  force: flag.boolean("force", "Skip the confirmation prompt", { alias: "f" }),
+  concurrency: flag.number(
+    "concurrency",
+    `Videos to hand to Bunny in parallel (1-20; default ${DEFAULT_CONCURRENCY}, lower for a large Vimeo import)`,
+    { alias: "c" },
+  ),
+  delay: flag.number(
+    "delay",
+    "Seconds between starting two videos (0-600; default 0, 10 for a large Vimeo import). Slows the import down",
+  ),
+  bucket: flag.string("bucket", "S3 bucket override"),
+  prefix: flag.string("prefix", "S3 prefix override"),
+  urlTtl: flag.number(
+    "url-ttl",
+    `S3 pre-signed URL lifetime in seconds (${MIN_PRESIGNED_URL_TTL_SECONDS}-${MAX_PRESIGNED_URL_TTL_SECONDS})`,
+  ),
+  includeTs: flag.boolean(
+    "include-ts",
+    "S3: import .ts files too (off by default: HLS buckets hold thousands of segments)",
+  ),
+  cleanFailed: flag.boolean(
+    "clean-failed",
+    "Delete failed Bunny copies before importing again, and retry videos Bunny rejected",
+  ),
+  retryStalled: flag.boolean(
+    "retry-stalled",
+    "Delete and import again videos stuck at zero bytes on Bunny (see `status`)",
+  ),
+  requestTimeout: flag.number(
+    "request-timeout",
+    `Seconds before one HTTP request gives up (1-3600; default ${DEFAULT_REQUEST_TIMEOUT / 1000}, 120 for a large Vimeo import)`,
+  ),
+  videoTimeout: {
+    ...flag.number(
+      "video-timeout",
+      "Seconds before one video's hand-off to Bunny, or its encode wait with --wait, gives up (60-86400)",
+    ),
+    default: IMPORT_FLAG_DEFAULTS.videoTimeout,
+  },
+  processingTimeout: {
+    ...flag.number(
+      "processing-timeout",
+      "With --wait: seconds to wait for Bunny to encode one video; raises --video-timeout when larger (60-86400)",
+    ),
+    default: IMPORT_FLAG_DEFAULTS.processingTimeout,
+  },
+};
+
+export const streamImportRunLeaf = toLeaf(streamImportRunCommand, {
+  flags: IMPORT_RUN_FLAGS,
 });

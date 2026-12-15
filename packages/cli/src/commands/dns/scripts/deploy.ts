@@ -1,146 +1,97 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { createComputeClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { loadManifest, manifestRoot } from "@/core/manifest.ts";
-import { isInteractive, prompts, spinner } from "@/core/ui.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
+import { Interactivity } from "@/core/effect/interactivity.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
+import { manifestRoot } from "@/core/manifest.ts";
+import { toLeaf } from "@/root/native.ts";
+import { dns, refuse } from "../effect.ts";
 import { publishScript, uploadCode } from "./api.ts";
-import {
-  DEFAULT_ENTRY,
-  DNS_SCRIPT_MANIFEST,
-  type DnsScriptManifest,
-} from "./constants.ts";
-import { resolveDnsScriptId } from "./interactive.ts";
-
-const COMMAND = "deploy [file] [id]";
-const DESCRIPTION = "Upload DNS script code and publish it.";
-
-const ARG_FILE = "file";
-const ARG_FILE_DESCRIPTION =
-  "Path to the script file (defaults to the entry file)";
-const ARG_ID = "id";
-const ARG_ID_DESCRIPTION = "DNS script ID (uses the linked script if omitted)";
-const ARG_SKIP_PUBLISH = "skip-publish";
-const ARG_SKIP_PUBLISH_DESCRIPTION = "Upload code without publishing";
+import { DEFAULT_ENTRY, DNS_SCRIPT_MANIFEST } from "./constants.ts";
+import { linkedScript, resolveDnsScriptId } from "./interactive.ts";
 
 interface DeployArgs {
-  [ARG_FILE]?: string;
-  [ARG_ID]?: number;
-  [ARG_SKIP_PUBLISH]?: boolean;
+  readonly file?: string;
+  readonly id?: number;
+  readonly skipPublish?: boolean;
 }
 
-/**
- * Upload DNS script code and publish it as the live release.
- *
- * The file is uploaded as-is: DNS scripts are a single `handleQuery`
- * source file, so there is no build step. Publishes by default; pass
- * `--skip-publish` to stage the upload without making it live.
- *
- * @example
- * ```bash
- * # Deploy the entry file from the linked script's directory
- * bunny dns scripts deploy
- *
- * # Stage a specific file without publishing
- * bunny dns scripts deploy handleQuery.js 12345 --skip-publish
- * ```
- */
-export const dnsScriptsDeployCommand = defineCommand<DeployArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 dns scripts deploy", "Upload and publish the entry file"],
-    ["$0 dns scripts deploy --skip-publish", "Stage without publishing"],
-  ],
+/** `bunny dns scripts deploy`: upload a DNS script's single source file as-is, and publish it unless asked not to. */
+export const scriptsDeployLeaf = toLeaf(
+  dns.nativeFlow<DeployArgs>()({
+    command: "deploy [file] [id]",
+    describe: "Upload DNS script code and publish it.",
+    examples: [
+      ["$0 dns scripts deploy", "Upload and publish the entry file"],
+      ["$0 dns scripts deploy --skip-publish", "Stage without publishing"],
+    ],
+    run: (args) =>
+      Effect.gen(function* () {
+        const interactivity = yield* Interactivity;
+        const interactive = yield* interactivity.canPrompt(args.output);
+        const output = yield* Output;
 
-  builder: (yargs) =>
-    yargs
-      .positional(ARG_FILE, {
-        type: "string",
-        describe: ARG_FILE_DESCRIPTION,
-      })
-      .positional(ARG_ID, {
-        type: "number",
-        describe: ARG_ID_DESCRIPTION,
-      })
-      .option(ARG_SKIP_PUBLISH, {
-        type: "boolean",
-        describe: ARG_SKIP_PUBLISH_DESCRIPTION,
+        const manifest = yield* linkedScript;
+        const defaultFile = manifest.entry ?? DEFAULT_ENTRY;
+        let file = args.file;
+        if (file === undefined && interactive) {
+          const prompt = yield* Prompt;
+          file = yield* prompt.text({
+            message: "File to upload:",
+            initial: defaultFile,
+          });
+        }
+        const chosen = file || defaultFile;
+        // The manifest entry is relative to the linked project root; an explicit path stays relative to the cwd.
+        const absPath =
+          chosen === defaultFile
+            ? resolve(manifestRoot(DNS_SCRIPT_MANIFEST), chosen)
+            : resolve(chosen);
+        if (!existsSync(absPath)) {
+          return yield* refuse(
+            `File not found: ${chosen}`,
+            "Pass a file path, or run from a directory created by `bunny dns scripts init`.",
+          );
+        }
+        const code = yield* Effect.promise(() => Bun.file(absPath).text());
+
+        const id = yield* resolveDnsScriptId(args.id, "deploy to", interactive);
+        const text = args.output !== "json";
+        yield* Progress.step("Uploading code...")(uploadCode(id, code));
+        if (text) yield* output.success("Code uploaded.");
+
+        const published = args.skipPublish !== true;
+        if (published) {
+          yield* Progress.step("Publishing...")(publishScript(id));
+          if (text) yield* output.success("Deployment published.");
+        } else if (text) {
+          yield* output.log();
+          yield* output.dim("  Publish later: bunny dns scripts deploy");
+        }
+        return { id, file: chosen, published };
       }),
-
-  handler: async (args) => {
-    const { profile, output, verbose, apiKey } = args;
-    const interactive = isInteractive(output);
-
-    const manifest = loadManifest<DnsScriptManifest>(DNS_SCRIPT_MANIFEST);
-    const defaultFile = manifest.entry ?? DEFAULT_ENTRY;
-    let file = args[ARG_FILE];
-    if (file === undefined && interactive) {
-      const { value } = await prompts({
-        type: "text",
-        name: "value",
-        message: "File to upload:",
-        initial: defaultFile,
-      });
-      file = value;
-    }
-    file ??= defaultFile;
-    // The manifest entry is relative to the linked project root; an explicit path stays relative to the cwd.
-    const absPath =
-      file === defaultFile
-        ? resolve(manifestRoot(DNS_SCRIPT_MANIFEST), file)
-        : resolve(file);
-    if (!existsSync(absPath)) {
-      throw new UserError(
-        `File not found: ${file}`,
-        "Pass a file path, or run from a directory created by `bunny dns scripts init`.",
-      );
-    }
-    const code = await Bun.file(absPath).text();
-
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createComputeClient(clientOptions(config, verbose));
-
-    const id = await resolveDnsScriptId(
-      client,
-      args[ARG_ID],
-      "deploy to",
-      interactive,
-    );
-
-    const spin = spinner("Uploading code...");
-    spin.start();
-    try {
-      await uploadCode(client, id, code);
-    } finally {
-      spin.stop();
-    }
-    logger.success("Code uploaded.");
-
-    const published = args[ARG_SKIP_PUBLISH] !== true;
-    if (published) {
-      const pubSpin = spinner("Publishing...");
-      pubSpin.start();
-      try {
-        await publishScript(client, id);
-      } finally {
-        pubSpin.stop();
-      }
-      logger.success("Deployment published.");
-    }
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ id, file, published }, null, 2));
-      return;
-    }
-
-    if (!published) {
-      logger.log();
-      logger.dim("  Publish later: bunny dns scripts deploy");
-    }
+    json: (result) => result,
+    errors: {},
+  }),
+  {
+    positionals: {
+      file: positional.string(
+        "file",
+        "Path to the script file (defaults to the entry file)",
+      ),
+      id: positional.number(
+        "id",
+        "DNS script ID (uses the linked script if omitted)",
+      ),
+    },
+    flags: {
+      skipPublish: flag.boolean(
+        "skip-publish",
+        "Upload code without publishing",
+      ),
+    },
   },
-});
+);

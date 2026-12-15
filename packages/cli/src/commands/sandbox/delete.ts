@@ -1,86 +1,75 @@
-import { Sandbox, SandboxError } from "@bunny.net/sandbox";
+import { Progress } from "@bunny.net/effect-kit";
+import { Sandbox } from "@bunny.net/sandbox";
+import { Effect } from "effect";
 import { deleteSandbox, getSandbox, resolveConfig } from "@/config/index.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, spinner } from "@/core/ui.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
+import { toLeaf } from "@/root/native.ts";
 import { sandboxAuth } from "./resolve.ts";
+import {
+  forceFlag,
+  fromSdk,
+  nameArg,
+  refuse,
+  sandboxCommands,
+} from "./shared.ts";
 
 interface DeleteArgs {
   name: string;
-  force: boolean;
-  output?: string;
+  force?: boolean;
 }
 
-export const sandboxDeleteCommand = defineCommand<DeleteArgs>({
-  command: "delete <name>",
-  aliases: ["rm"],
-  describe: "Delete a sandbox and its MC app.",
-  examples: [
-    ["$0 sandbox delete my-sandbox", "Delete a sandbox"],
-    ["$0 sandbox delete my-sandbox --force", "Delete without confirmation"],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("name", {
-        type: "string",
-        demandOption: true,
-        describe: "Sandbox name",
-      })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        default: false,
-        describe: "Skip confirmation prompt",
+export const sandboxDeleteLeaf = toLeaf(
+  sandboxCommands.nativeFlow<DeleteArgs>()({
+    command: "delete <name>",
+    aliases: ["rm"],
+    describe: "Delete a sandbox and its MC app.",
+    examples: [
+      ["$0 sandbox delete my-sandbox", "Delete a sandbox"],
+      ["$0 sandbox delete my-sandbox --force", "Delete without confirmation"],
+    ],
+    run: (args) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        const { name } = args;
+        const record = getSandbox(name);
+        if (!record) return yield* refuse(`No sandbox named "${name}" found.`);
+        if (!args.force && args.output !== "json") {
+          const ok = yield* (yield* Prompt).gate({
+            message: `Delete sandbox "${name}" (app ${record.app_id})?`,
+          });
+          if (!ok) {
+            yield* output.info("Aborted.");
+            return undefined;
+          }
+        }
+        const config = yield* fromLegacy(() =>
+          resolveConfig(args.profile, args.apiKey, args.verbose),
+        );
+        yield* Progress.step("Deleting sandbox...")(
+          fromSdk(() =>
+            Sandbox.fromHandle(
+              {
+                appId: record.app_id,
+                name,
+                agentToken: record.agent_token,
+                sshHost: record.ssh_host ?? "",
+              },
+              sandboxAuth(config, args.verbose),
+            ).delete(),
+          ),
+        );
+        deleteSandbox(name);
+        if (args.output !== "json")
+          yield* output.log(`Sandbox "${name}" deleted.`);
+        return { deleted: true, name };
       }),
-
-  handler: async ({ name, force, output, profile, verbose, apiKey }) => {
-    const record = getSandbox(name);
-    if (!record) {
-      throw new UserError(`No sandbox named "${name}" found.`);
-    }
-
-    if (!force && output !== "json") {
-      const ok = await confirm(
-        `Delete sandbox "${name}" (app ${record.app_id})?`,
-      );
-      if (!ok) {
-        logger.info("Aborted.");
-        return;
-      }
-    }
-
-    const config = resolveConfig(profile, apiKey, verbose);
-
-    const spin = spinner("Deleting sandbox...");
-    spin.start();
-
-    try {
-      const sandbox = Sandbox.fromHandle(
-        {
-          appId: record.app_id,
-          name,
-          agentToken: record.agent_token,
-          sshHost: record.ssh_host ?? "",
-        },
-        sandboxAuth(config, verbose),
-      );
-      await sandbox.delete();
-    } catch (err) {
-      spin.stop();
-      if (err instanceof SandboxError) throw new UserError(err.message);
-      throw err;
-    }
-
-    spin.stop();
-    deleteSandbox(name);
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ deleted: true, name }, null, 2));
-      return;
-    }
-
-    logger.log(`Sandbox "${name}" deleted.`);
+    json: (result) => result ?? {},
+    errors: {},
+  }),
+  {
+    positionals: { name: nameArg },
+    flags: { force: forceFlag("Skip confirmation prompt") },
   },
-});
+);

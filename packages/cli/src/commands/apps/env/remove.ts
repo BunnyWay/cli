@@ -1,98 +1,58 @@
-import { createMcClient } from "@bunny.net/openapi-client";
-import { resolveAppId, resolveContainerId } from "@/commands/apps/config.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
-
-const COMMAND = "remove <key>";
-const DESCRIPTION = "Remove an environment variable.";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { positional } from "@/core/cli-spec/spec.ts";
+import { LegacyFailure } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
+import { setEnv } from "../api.ts";
+import { apps, linkedApp } from "../shared.ts";
+import { containerEnv, ENV_FLAGS } from "./container.ts";
 
 interface RemoveArgs {
-  key: string;
+  key?: string;
   id?: string;
   container?: string;
 }
 
-export const appsEnvRemoveCommand = defineCommand<RemoveArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-
-  builder: (yargs) =>
-    yargs
-      .positional("key", {
-        type: "string",
-        describe: "Variable name to remove",
-        demandOption: true,
-      })
-      .option("id", {
-        type: "string",
-        describe: "App ID (overrides bunny.jsonc)",
-      })
-      .option("container", {
-        type: "string",
-        describe: "Container name (defaults to primary)",
-      }),
-
-  handler: async ({
-    key,
-    id: rawId,
-    container: containerName,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const appId = resolveAppId(rawId);
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createMcClient(clientOptions(config, verbose));
-
-    const spin = spinner("Fetching current variables...");
-    spin.start();
-
-    const { data: app } = await client.GET("/apps/{appId}", {
-      params: { path: { appId } },
-    });
-
-    if (!app) {
-      spin.stop();
-      throw new UserError(`App ${appId} not found.`);
-    }
-
-    const containerId = resolveContainerId(app, containerName);
-    const container = app.containerTemplates.find((c) => c.id === containerId);
-    const existing = container?.environmentVariables ?? [];
-
-    const found = existing.find((v) => v.name === key);
-    if (!found) {
-      spin.stop();
-      throw new UserError(`Variable "${key}" not found.`);
-    }
-
-    // Build flat key-value object without the removed key
-    const envMap: Record<string, string> = {};
-    for (const v of existing) {
-      if (v.name !== key) {
-        envMap[v.name] = v.value ?? "";
-      }
-    }
-
-    spin.text = "Removing variable...";
-
-    await client.PUT("/apps/{appId}/containers/{containerId}/env", {
-      params: { path: { appId, containerId } },
-      body: envMap,
-    });
-
-    spin.stop();
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ key, removed: true }));
-      return;
-    }
-
-    logger.success(`Variable "${key}" removed.`);
+export const appsEnvRemoveLeaf = toLeaf(
+  apps.native<RemoveArgs>()({
+    command: "remove <key>",
+    describe: "Remove an environment variable.",
+    prepare: (args) =>
+      Effect.map(linkedApp(args.id), (appId) => ({
+        appId,
+        key: args.key ?? "",
+        container: args.container,
+      })),
+    program: ({ appId, key, container }) =>
+      Progress.step("Removing variable...")(
+        Effect.gen(function* () {
+          const current = yield* containerEnv(appId, container);
+          if (!(key in current.map)) {
+            return yield* new LegacyFailure({
+              message: `Variable "${key}" not found.`,
+            });
+          }
+          const { [key]: _removed, ...rest } = current.map;
+          yield* setEnv(appId, current.containerId, rest);
+          return key;
+        }),
+      ),
+    render: (key) =>
+      Effect.flatMap(Output, (output) =>
+        output.success(`Variable "${key}" removed.`),
+      ),
+    json: (key) => ({ key, removed: true }),
+    jsonStyle: "compact",
+    errors: {},
+  }),
+  {
+    positionals: {
+      key: {
+        ...positional.string("key", "Variable name to remove"),
+        required: true,
+      },
+    },
+    flags: ENV_FLAGS,
   },
-});
+);

@@ -1,6 +1,10 @@
+import { Effect } from "effect";
+import { authCommands } from "@/commands/auth/shared.ts";
 import { installGlobalSkill, installProjectSkill } from "@/core/agent-skill.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
 import { BUNNY_CLI_SKILL } from "./content.ts";
 
 const COMMAND = "install";
@@ -30,50 +34,50 @@ interface InstallArgs {
  * bunny skills install --global
  * ```
  */
-export const skillsInstallCommand = defineCommand<InstallArgs>({
-  command: COMMAND,
-  aliases: ALIASES,
-  describe: DESCRIPTION,
-  examples: [
-    [
-      "$0 skills install",
-      "Install into this project (AGENTS.md and .agents/skills)",
+export const skillsInstallLeaf = toLeaf(
+  authCommands.native<InstallArgs>()({
+    command: COMMAND,
+    aliases: ALIASES,
+    describe: DESCRIPTION,
+    examples: [
+      [
+        "$0 skills install",
+        "Install into this project (AGENTS.md and .agents/skills)",
+      ],
+      [
+        "$0 skills install --global",
+        "Install to ~/.agents/skills and ~/.claude/skills for every project",
+      ],
     ],
-    [
-      "$0 skills install --global",
-      "Install to ~/.agents/skills and ~/.claude/skills for every project",
-    ],
-  ],
-
-  builder: (yargs) =>
-    yargs.option("global", {
-      type: "boolean",
-      default: false,
-      describe:
-        "Install to ~/.agents/skills and ~/.claude/skills instead of the current project",
-    }),
-
-  handler: async ({ global: isGlobal, output }) => {
-    const files = isGlobal
-      ? installGlobalSkill(BUNNY_CLI_SKILL)
-      : installProjectSkill(process.cwd(), BUNNY_CLI_SKILL);
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          { scope: isGlobal ? "global" : "project", files },
-          null,
-          2,
+    prepare: (args) => Effect.succeed(Boolean(args.global)),
+    program: (isGlobal) =>
+      Effect.map(
+        fromLegacy(() =>
+          isGlobal
+            ? installGlobalSkill(BUNNY_CLI_SKILL)
+            : installProjectSkill(process.cwd(), BUNNY_CLI_SKILL),
         ),
-      );
-      return;
-    }
-
-    for (const file of files) logger.success(`Wrote ${file}`);
-    logger.dim(
-      isGlobal
-        ? "AI coding tools now know how to use the bunny CLI in every project."
-        : "AI coding tools working in this project now know how to use the bunny CLI.",
-    );
+        (files) => ({ scope: isGlobal ? "global" : "project", files }),
+      ),
+    render: ({ scope, files }) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        for (const file of files) yield* output.success(`Wrote ${file}`);
+        yield* output.dim(
+          scope === "global"
+            ? "AI coding tools now know how to use the bunny CLI in every project."
+            : "AI coding tools working in this project now know how to use the bunny CLI.",
+        );
+      }),
+    json: (result) => result,
+    errors: {},
+  }),
+  {
+    flags: {
+      global: flag.boolean(
+        "global",
+        "Install to ~/.agents/skills and ~/.claude/skills instead of the current project",
+      ),
+    },
   },
-});
+);

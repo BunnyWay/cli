@@ -1,13 +1,17 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { Effect } from "effect";
 import { loadConfigFile } from "@/config/index.ts";
 import {
   installGlobalSkill,
   isGlobalSkillInstalled,
   isProjectSkillInstalled,
 } from "@/core/agent-skill.ts";
+import { Interactivity } from "@/core/effect/interactivity.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { logger } from "@/core/logger.ts";
-import { confirmOrCancel, isInteractive } from "@/core/ui.ts";
+import type { OutputFormat } from "@/core/types.ts";
 import { CACHE_DIR } from "@/core/update-check.ts";
 import { BUNNY_CLI_SKILL } from "./content.ts";
 
@@ -19,11 +23,9 @@ const INSTALL_COMMAND = "bunny skills install --global";
 // Set once login has handled the offer (prompt or flag), so the post-command hint stays quiet in the same process.
 let promptedThisRun = false;
 
-function shouldOffer(output?: string): boolean {
+function notYetOffered(): boolean {
   return (
-    isInteractive(output) &&
-    !existsSync(OFFER_MARKER) &&
-    !isGlobalSkillInstalled(BUNNY_CLI_SKILL.name)
+    !existsSync(OFFER_MARKER) && !isGlobalSkillInstalled(BUNNY_CLI_SKILL.name)
   );
 }
 
@@ -33,49 +35,54 @@ function markOffered(): void {
 }
 
 // Marks offered only on success, so a failed install is offered again on the next login.
-function installAndReport(): void {
+const installAndReport = Effect.gen(function* () {
+  const output = yield* Output;
   try {
     installGlobalSkill(BUNNY_CLI_SKILL);
     markOffered();
-    logger.success(
-      "Agent skill installed to ~/.agents/skills and ~/.claude/skills.",
-    );
   } catch (err) {
-    logger.warn(
+    return yield* output.warn(
       `Couldn't install the agent skill (${err instanceof Error ? err.message : err}); run: ${INSTALL_COMMAND}`,
     );
   }
-}
+  yield* output.success(
+    "Agent skill installed to ~/.agents/skills and ~/.claude/skills.",
+  );
+});
 
-/** One-time interactive offer to install the agent skill globally; never throws or blocks unattended runs. An explicit `installSkill` flag decides without prompting. */
-export async function offerGlobalSkillInstall(
-  output?: string,
+/** One-time interactive offer to install the agent skill globally; never fails or blocks unattended runs. An explicit `installSkill` flag decides without prompting. */
+export const offerGlobalSkillInstall = (
+  output: OutputFormat,
   installSkill?: boolean,
-): Promise<void> {
-  try {
+) =>
+  Effect.gen(function* () {
     if (installSkill === false) return;
     if (installSkill === true) {
       promptedThisRun = true;
-      installAndReport();
-      return;
+      return yield* installAndReport;
     }
-    if (!shouldOffer(output)) return;
+    const interactivity = yield* Interactivity;
+    if (!(yield* interactivity.canPrompt(output)) || !notYetOffered()) return;
     promptedThisRun = true;
-    logger.log();
-    const answer = await confirmOrCancel(
-      "Install the bunny agent skill so AI coding tools (Claude Code, Cursor, Codex, ...) know how to use this CLI?",
-      { initial: true },
+    const out = yield* Output;
+    yield* out.log();
+    const answer = yield* Effect.option(
+      (yield* Prompt).confirm({
+        message:
+          "Install the bunny agent skill so AI coding tools (Claude Code, Cursor, Codex, ...) know how to use this CLI?",
+        initial: true,
+      }),
     );
     // An interrupted prompt is not an answer; the next login offers again.
-    if (answer === "cancel") return;
-    if (answer === "no") {
+    if (answer._tag === "None") return;
+    if (!answer.value) {
       markOffered();
-      logger.dim(`You can install it any time with: ${INSTALL_COMMAND}`);
-      return;
+      return yield* out.dim(
+        `You can install it any time with: ${INSTALL_COMMAND}`,
+      );
     }
-    installAndReport();
-  } catch {}
-}
+    yield* installAndReport;
+  }).pipe(Effect.catchAllDefect(() => Effect.void));
 
 function hasCredentials(): boolean {
   if (process.env.BUNNYNET_API_KEY) return true;
@@ -88,7 +95,8 @@ export function hintGlobalSkillInstall(): void {
   try {
     if (
       promptedThisRun ||
-      !shouldOffer() ||
+      !(process.stdin.isTTY && process.stdout.isTTY) ||
+      !notYetOffered() ||
       !hasCredentials() ||
       isProjectSkillInstalled(process.cwd(), BUNNY_CLI_SKILL.name)
     ) {

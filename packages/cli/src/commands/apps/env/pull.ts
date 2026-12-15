@@ -1,16 +1,14 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createMcClient } from "@bunny.net/openapi-client";
-import { resolveAppId, resolveContainerId } from "@/commands/apps/config.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, spinner } from "@/core/ui.ts";
-
-const COMMAND = "pull";
-const DESCRIPTION = "Pull environment variables to a local .env file.";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Declined } from "@/core/effect/define-effect-command.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
+import { apps, confirmed, linkedApp } from "../shared.ts";
+import { containerEnv, ENV_FLAGS } from "./container.ts";
 
 interface PullArgs {
   id?: string;
@@ -18,80 +16,47 @@ interface PullArgs {
   force?: boolean;
 }
 
-export const appsEnvPullCommand = defineCommand<PullArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-
-  builder: (yargs) =>
-    yargs
-      .option("id", {
-        type: "string",
-        describe: "App ID (overrides bunny.jsonc)",
-      })
-      .option("container", {
-        type: "string",
-        describe: "Container name (defaults to primary)",
-      })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        describe: "Overwrite .env without prompting",
+export const appsEnvPullLeaf = toLeaf(
+  apps.native<PullArgs>()({
+    command: "pull",
+    describe: "Pull environment variables to a local .env file.",
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const appId = yield* linkedApp(args.id);
+        const { vars } = yield* Progress.step(
+          "Fetching environment variables...",
+        )(containerEnv(appId, args.container));
+        const envPath = join(process.cwd(), ".env");
+        if (vars.length > 0 && existsSync(envPath)) {
+          if (!(yield* confirmed(args, ".env already exists. Overwrite?")))
+            return Declined;
+        }
+        return { vars, envPath };
       }),
-
-  handler: async ({
-    id: rawId,
-    container: containerName,
-    force,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const appId = resolveAppId(rawId);
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createMcClient(clientOptions(config, verbose));
-
-    const spin = spinner("Fetching environment variables...");
-    spin.start();
-
-    const { data: app } = await client.GET("/apps/{appId}", {
-      params: { path: { appId } },
-    });
-
-    spin.stop();
-
-    if (!app) {
-      throw new UserError(`App ${appId} not found.`);
-    }
-
-    const containerId = resolveContainerId(app, containerName);
-    const container = app.containerTemplates.find((c) => c.id === containerId);
-    const vars = container?.environmentVariables ?? [];
-
-    if (vars.length === 0) {
-      logger.info("No environment variables to pull.");
-      return;
-    }
-
-    const envContent = `${vars.map((v) => `${v.name}=${v.value ?? ""}`).join("\n")}\n`;
-
-    const envPath = join(process.cwd(), ".env");
-
-    if (existsSync(envPath) && !force) {
-      const confirmed = await confirm(".env already exists. Overwrite?");
-      if (!confirmed) {
-        logger.log("Pull cancelled.");
-        return;
-      }
-    }
-
-    writeFileSync(envPath, envContent, { mode: 0o600 });
-
-    if (output === "json") {
-      logger.log(JSON.stringify(vars, null, 2));
-      return;
-    }
-
-    logger.success(`Pulled ${vars.length} variables to .env.`);
+    program: ({ vars, envPath }) =>
+      Effect.as(
+        fromLegacy(() => {
+          if (vars.length === 0) return;
+          const content = `${vars.map((v) => `${v.name}=${v.value ?? ""}`).join("\n")}\n`;
+          writeFileSync(envPath, content, { mode: 0o600 });
+        }),
+        vars,
+      ),
+    render: (vars) =>
+      Effect.flatMap(Output, (output) =>
+        vars.length === 0
+          ? output.info("No environment variables to pull.")
+          : output.success(`Pulled ${vars.length} variables to .env.`),
+      ),
+    json: (vars) => vars,
+    errors: {},
+  }),
+  {
+    flags: {
+      ...ENV_FLAGS,
+      force: flag.boolean("force", "Overwrite .env without prompting", {
+        alias: "f",
+      }),
+    },
   },
-});
+);

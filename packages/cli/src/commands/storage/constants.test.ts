@@ -6,10 +6,47 @@ import {
   regionTierNote,
   replicationChoices,
   STORAGE_REGIONS,
+  type StorageRegionRow,
   sdkRegionKey,
   zoneTierLabel,
   zoneTierValue,
 } from "./constants.ts";
+
+// `GET /storagezone/regions` as it answered on 2026-12-15: code, tier, main, S3.
+const ROWS: StorageRegionRow[] = (
+  [
+    ["BR", 0, true, false],
+    ["DE", 0, true, true],
+    ["JH", 0, true, true],
+    ["LA", 0, true, true],
+    ["NY", 0, true, true],
+    ["SE", 0, true, true],
+    ["SG", 0, true, true],
+    ["SYD", 0, true, true],
+    ["UK", 0, true, true],
+    ["BR", 1, false, false],
+    ["CZ", 1, false, false],
+    ["DE", 1, true, true],
+    ["ES", 1, false, false],
+    ["HK", 1, false, false],
+    ["JH", 1, false, true],
+    ["JP", 1, false, false],
+    ["LA", 1, false, true],
+    ["MI", 1, false, false],
+    ["NY", 1, false, true],
+    ["SE", 1, false, true],
+    ["SG", 1, false, true],
+    ["SYD", 1, false, true],
+    ["UK", 1, false, true],
+    ["WA", 1, false, false],
+  ] as const
+).map(([Code, Tier, IsMainRegionSupported, IsS3Supported]) => ({
+  Code,
+  Name: Code,
+  Tier,
+  IsMainRegionSupported,
+  IsS3Supported,
+}));
 
 test("primary regions use uppercase codes and include DE", () => {
   expect(STORAGE_REGIONS.length).toBeGreaterThan(0);
@@ -20,24 +57,27 @@ test("primary regions use uppercase codes and include DE", () => {
 });
 
 test("replicationChoices excludes the primary region", () => {
-  const codes = replicationChoices("DE").map((r) => r.code);
+  const codes = replicationChoices(ROWS, "DE").map((r) => r.code);
   expect(codes).not.toContain("DE");
   expect(codes).toContain("UK");
 });
 
 test("normalizeReplicationRegions uppercases, trims, and drops the primary", () => {
-  expect(normalizeReplicationRegions(["ny", " sg "], "UK")).toEqual([
+  expect(normalizeReplicationRegions(ROWS, ["ny", " sg "], "UK")).toEqual([
     "NY",
     "SG",
   ]);
-  expect(normalizeReplicationRegions(["UK", "NY"], "UK")).toEqual(["NY"]);
+  expect(normalizeReplicationRegions(ROWS, ["UK", "NY"], "UK")).toEqual(["NY"]);
 });
 
 test("normalizeReplicationRegions splits comma-separated entries", () => {
-  // yargs array:true passes `--replication LA,SG` as a single element.
-  expect(normalizeReplicationRegions(["LA,SG"], "NY")).toEqual(["LA", "SG"]);
+  // `--replication LA,SG` arrives as a single element.
+  expect(normalizeReplicationRegions(ROWS, ["LA,SG"], "NY")).toEqual([
+    "LA",
+    "SG",
+  ]);
   // Mixed comma + repeated flag, with stray whitespace.
-  expect(normalizeReplicationRegions(["LA, SG", "UK"], "NY")).toEqual([
+  expect(normalizeReplicationRegions(ROWS, ["LA, SG", "UK"], "NY")).toEqual([
     "LA",
     "SG",
     "UK",
@@ -45,44 +85,44 @@ test("normalizeReplicationRegions splits comma-separated entries", () => {
 });
 
 test("normalizeReplicationRegions rejects codes that are not storage regions", () => {
-  expect(() => normalizeReplicationRegions(["NY", "MARS"])).toThrow(
+  expect(() => normalizeReplicationRegions(ROWS, ["NY", "MARS"])).toThrow(
     /Unknown replication region/,
   );
 });
 
 test("normalizeReplicationRegions rejects regions the zone shape cannot reach", () => {
   expect(() =>
-    normalizeReplicationRegions(["NY", "CZ"], "DE", { tier: "hdd" }),
+    normalizeReplicationRegions(ROWS, ["NY", "CZ"], "DE", { tier: "hdd" }),
   ).toThrow(/not available on Standard \(HDD\) zones/);
   expect(() =>
-    normalizeReplicationRegions(["CZ"], "DE", { tier: "ssd", s3: true }),
+    normalizeReplicationRegions(ROWS, ["CZ"], "DE", { tier: "ssd", s3: true }),
   ).toThrow(/not available on Edge \(SSD\) with S3 zones/);
   expect(() =>
-    normalizeReplicationRegions(["BR"], "DE", { tier: "hdd", s3: true }),
+    normalizeReplicationRegions(ROWS, ["BR"], "DE", { tier: "hdd", s3: true }),
   ).toThrow(/not available on Standard \(HDD\) with S3 zones/);
 });
 
 test("normalizeReplicationRegions keeps a zone's current regions valid", () => {
   // An S3 zone already replicating to BR can still be updated without dropping it.
   expect(
-    normalizeReplicationRegions(["br", "ny"], "DE", { s3: true }, ["BR"]),
+    normalizeReplicationRegions(ROWS, ["br", "ny"], "DE", { s3: true }, ["BR"]),
   ).toEqual(["BR", "NY"]);
   // Without it on the zone, the same input is still rejected.
   expect(() =>
-    normalizeReplicationRegions(["br", "ny"], "DE", { s3: true }),
+    normalizeReplicationRegions(ROWS, ["br", "ny"], "DE", { s3: true }),
   ).toThrow(/not available/);
 });
 
 test("normalizeReplicationRegions accepts Edge-only regions on an SSD zone", () => {
-  expect(normalizeReplicationRegions(["cz,mi"], "DE", { tier: "ssd" })).toEqual(
-    ["CZ", "MI"],
-  );
+  expect(
+    normalizeReplicationRegions(ROWS, ["cz,mi"], "DE", { tier: "ssd" }),
+  ).toEqual(["CZ", "MI"]);
 });
 
 // The four zone shapes the dashboard offers, as of the Miami (MI) rollout.
 test("replicationChoices matches the dashboard for every tier and S3 combination", () => {
   const codes = (scope: RegionScope) =>
-    replicationChoices("DE", scope)
+    replicationChoices(ROWS, "DE", scope)
       .map((r) => r.code)
       .sort();
 
@@ -114,19 +154,23 @@ test("replicationChoices matches the dashboard for every tier and S3 combination
 });
 
 test("mainRegionChoices excludes replica-only regions and S3 exclusions", () => {
-  const hdd = mainRegionChoices({ tier: "hdd" }).map((r) => r.code);
-  expect(hdd).toEqual(["DE", "UK", "SE", "LA", "NY", "SG", "SYD", "BR", "JH"]);
+  const hdd = mainRegionChoices(ROWS, { tier: "hdd" }).map((r) => r.code);
+  expect([...hdd].sort()).toEqual(
+    ["DE", "UK", "SE", "LA", "NY", "SG", "SYD", "BR", "JH"].sort(),
+  );
   // Edge (SSD) zones are always stored in DE first.
-  expect(mainRegionChoices({ tier: "ssd" }).map((r) => r.code)).toEqual(["DE"]);
+  expect(mainRegionChoices(ROWS, { tier: "ssd" }).map((r) => r.code)).toEqual([
+    "DE",
+  ]);
   expect(
-    mainRegionChoices({ tier: "hdd", s3: true }).map((r) => r.code),
+    mainRegionChoices(ROWS, { tier: "hdd", s3: true }).map((r) => r.code),
   ).not.toContain("BR");
 });
 
 test("regionTierNote flags the constrained regions", () => {
-  expect(regionTierNote("MI")).toBe("Edge (SSD), replication only");
-  expect(regionTierNote("br")).toBe("No S3");
-  expect(regionTierNote("DE")).toBe("-");
+  expect(regionTierNote(ROWS, "MI")).toBe("Edge (SSD), replication only");
+  expect(regionTierNote(ROWS, "br")).toBe("No S3");
+  expect(regionTierNote(ROWS, "DE")).toBe("-");
 });
 
 test("zone tiers map between the CLI vocabulary and the API enum", () => {

@@ -1,22 +1,22 @@
-import { createCoreClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
+import { Effect } from "effect";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Browser } from "@/core/effect/browser.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
 import {
   fetchPullZoneHostnames,
   type Hostname,
   hostnameUrl,
   liveHostnames,
 } from "@/core/hostnames/index.ts";
-import { logger } from "@/core/logger.ts";
-import { openBrowser } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
 import type { RemoteSiteState } from "./constants.ts";
 import {
   type SiteSelectorArgs,
   selectSite,
-  sitePositionalBuilder,
+  sitePositional,
 } from "./interactive.ts";
+import { coreClientFor, refuse, sites } from "./runtime.ts";
 
 interface OpenArgs extends SiteSelectorArgs {
   print?: boolean;
@@ -41,49 +41,56 @@ export function siteLiveUrl(
   return liveHostnames(hostnames).primary;
 }
 
-export const sitesOpenCommand = defineCommand<OpenArgs>({
-  command: "open [site]",
-  describe: "Open a site's live URL in the browser.",
-  examples: [
-    ["$0 sites open", "Open the linked site"],
-    ["$0 sites open my-site", "Open a specific site"],
-    ["$0 sites open --print", "Print the URL instead of opening it"],
-  ],
+export const sitesOpenLeaf = toLeaf(
+  sites.nativeFlow<OpenArgs>()({
+    command: "open [site]",
+    describe: "Open a site's live URL in the browser.",
+    examples: [
+      ["$0 sites open", "Open the linked site"],
+      ["$0 sites open my-site", "Open a specific site"],
+      ["$0 sites open --print", "Print the URL instead of opening it"],
+    ],
+    run: (args) =>
+      Effect.gen(function* () {
+        const { coreClient } = yield* coreClientFor(args);
+        const { site } = yield* selectSite(coreClient, {
+          site: args.site,
+          output: args.output,
+        });
+        const { state } = site;
 
-  builder: (yargs) =>
-    sitePositionalBuilder(yargs).option("print", {
-      type: "boolean",
-      default: false,
-      describe: "Print the URL instead of opening it in the browser",
-    }),
+        // siteLiveUrl only honors a recorded domain the zone still serves, so a stale record can't win over the system host.
+        const hostnames = yield* fromLegacy(() =>
+          fetchPullZoneHostnames(coreClient, state.pullZoneId),
+        );
+        const url = siteLiveUrl(state, hostnames);
+        if (!url) {
+          return yield* refuse(
+            `Site "${state.name}" has no reachable hostname yet.`,
+            "Add a domain with `bunny sites domains add`, or deploy first.",
+          );
+        }
+        if (args.output === "json") return { url };
 
-  handler: async ({ site: ref, print, profile, output, verbose, apiKey }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createCoreClient(clientOptions(config, verbose));
-
-    const { site } = await selectSite(client, { site: ref, output });
-    const { state } = site;
-
-    // siteLiveUrl only honors a recorded domain the zone still serves, so a stale record can't win over the system host.
-    const hostnames = await fetchPullZoneHostnames(client, state.pullZoneId);
-    const url = siteLiveUrl(state, hostnames);
-    if (!url) {
-      throw new UserError(
-        `Site "${state.name}" has no reachable hostname yet.`,
-        "Add a domain with `bunny sites domains add`, or deploy first.",
-      );
-    }
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ url }, null, 2));
-      return;
-    }
-    if (print) {
-      logger.log(url);
-      return;
-    }
-
-    logger.info(`Opening ${url}`);
-    openBrowser(url);
+        const output = yield* Output;
+        if (args.print) {
+          yield* output.log(url);
+          return { url };
+        }
+        yield* output.info(`Opening ${url}`);
+        yield* (yield* Browser).open(url);
+        return { url };
+      }),
+    json: (result) => result,
+    errors: {},
+  }),
+  {
+    positionals: { site: sitePositional },
+    flags: {
+      print: flag.boolean(
+        "print",
+        "Print the URL instead of opening it in the browser",
+      ),
+    },
   },
-});
+);

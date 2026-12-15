@@ -37,6 +37,7 @@ import {
   PullZoneId,
 } from "@bunny.net/scripting/pullzone";
 import { Data, Effect, Either, Option } from "effect";
+import { flag } from "@/core/cli-spec/spec.ts";
 import type { SharedFailure } from "@/core/effect/api-failures.ts";
 import { requireLogin } from "@/core/effect/credential.ts";
 import { Interactivity } from "@/core/effect/interactivity.ts";
@@ -45,10 +46,11 @@ import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
 import type { GlobalArgs } from "@/core/types.ts";
 import { offerToOpen } from "./browser-offer.ts";
+import { failureMessage, scripts } from "./define.ts";
 import { initDocument } from "./documents.ts";
 import { setupFailureMessage, setupHostname } from "./domains/flow.ts";
-import { failureMessage, scripts } from "./family.ts";
 import { askKind, kindNamed } from "./kind-question.ts";
+import { scriptLeaf } from "./leaf.ts";
 import {
   type FlagGivenTwice,
   flagGivenTwiceError,
@@ -598,61 +600,49 @@ export const initErrors = {
  * bunny scripts init --repo user/my-template
  * ```
  */
-export const scriptsInitCommand = scripts.flow<InitArgs>()({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 scripts init", "Interactive wizard"],
-    [
-      "$0 scripts init --name my-script --type standalone --template Empty --no-github-actions",
-      "Non-interactive",
+export const scriptsInitLeaf = scriptLeaf(
+  scripts.nativeFlow<InitArgs>()({
+    command: COMMAND,
+    describe: DESCRIPTION,
+    examples: [
+      ["$0 scripts init", "Interactive wizard"],
+      [
+        "$0 scripts init --name my-script --type standalone --template Empty --no-github-actions",
+        "Non-interactive",
+      ],
     ],
-  ],
 
-  builder: (yargs) =>
-    yargs
-      .option(ARG_NAME, {
-        type: "string",
-        describe: ARG_NAME_DESCRIPTION,
-      })
-      .option(ARG_TYPE, {
-        type: "string",
+    run: (args) => runInit(args, process.cwd()),
+
+    json: (result) => result.document,
+
+    errors: initErrors,
+  }),
+  {
+    flags: {
+      [ARG_NAME]: flag.string(ARG_NAME, ARG_NAME_DESCRIPTION),
+      [ARG_TYPE]: {
+        ...flag.string(ARG_TYPE, ARG_TYPE_DESCRIPTION),
         choices: CREATABLE_KINDS,
-        describe: ARG_TYPE_DESCRIPTION,
-      })
-      .option(ARG_TEMPLATE, {
-        type: "string",
-        describe: ARG_TEMPLATE_DESCRIPTION,
-      })
-      .option(ARG_TEMPLATE_REPO, {
-        type: "string",
-        alias: ARG_TEMPLATE_REPO_ALIAS,
-        describe: ARG_TEMPLATE_REPO_DESCRIPTION,
-      })
-      .option(ARG_DEPLOY, {
-        type: "boolean",
-        describe: ARG_DEPLOY_DESCRIPTION,
-      })
-      .option(ARG_GITHUB_ACTIONS, {
-        type: "boolean",
-        describe: ARG_GITHUB_ACTIONS_DESCRIPTION,
-      })
-      .option(ARG_SKIP_GIT, {
-        type: "boolean",
-        describe: ARG_SKIP_GIT_DESCRIPTION,
-      })
-      .option(ARG_SKIP_INSTALL, {
-        type: "boolean",
-        describe: ARG_SKIP_INSTALL_DESCRIPTION,
-      })
-      .option(ARG_INSTALL, {
-        type: "boolean",
-        describe: ARG_INSTALL_DESCRIPTION,
-      }),
-
-  run: (args) => runInit(args, process.cwd()),
-
-  json: (result) => result.document,
-
-  errors: initErrors,
-});
+      },
+      [ARG_TEMPLATE]: flag.string(ARG_TEMPLATE, ARG_TEMPLATE_DESCRIPTION),
+      [ARG_TEMPLATE_REPO]: flag.string(
+        ARG_TEMPLATE_REPO,
+        ARG_TEMPLATE_REPO_DESCRIPTION,
+        { alias: ARG_TEMPLATE_REPO_ALIAS },
+      ),
+      [ARG_DEPLOY]: flag.boolean(ARG_DEPLOY, ARG_DEPLOY_DESCRIPTION),
+      [ARG_GITHUB_ACTIONS]: flag.boolean(
+        ARG_GITHUB_ACTIONS,
+        ARG_GITHUB_ACTIONS_DESCRIPTION,
+      ),
+      [ARG_SKIP_GIT]: flag.boolean(ARG_SKIP_GIT, ARG_SKIP_GIT_DESCRIPTION),
+      [ARG_SKIP_INSTALL]: flag.boolean(
+        ARG_SKIP_INSTALL,
+        ARG_SKIP_INSTALL_DESCRIPTION,
+      ),
+      [ARG_INSTALL]: flag.boolean(ARG_INSTALL, ARG_INSTALL_DESCRIPTION),
+    },
+  },
+  [ARG_NAME, ARG_TYPE, ARG_TEMPLATE, ARG_TEMPLATE_REPO],
+);

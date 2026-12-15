@@ -1,6 +1,10 @@
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm } from "@/core/ui.ts";
+import { Effect } from "effect";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { gateUnlessForced } from "@/core/effect/confirm.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
+import { databaseIdPositional, db, withDefault } from "./commands.ts";
 import {
   ARG_DATABASE_ID,
   databaseUserAgent,
@@ -8,130 +12,102 @@ import {
 } from "./constants.ts";
 import { resolveCredentials } from "./credentials.ts";
 
-const COMMAND = `studio [${ARG_DATABASE_ID}]`;
-const DESCRIPTION = "Open a visual database explorer in your browser.";
+const DEFAULT_PORT = 4488;
 
-const ARG_PORT = "port";
-const ARG_URL = "url";
-const ARG_TOKEN = "token";
-const ARG_NO_OPEN = "no-open";
-const ARG_DEV = "dev";
-const ARG_FORCE = "force";
-const ARG_FORCE_ALIAS = "f";
+interface StudioArgs {
+  readonly databaseId?: string;
+  readonly port?: number;
+  readonly url?: string;
+  readonly token?: string;
+  readonly noOpen?: boolean;
+  readonly dev?: boolean;
+  readonly force?: boolean;
+}
 
-export const dbStudioCommand = defineCommand<{
-  [ARG_DATABASE_ID]?: string;
-  [ARG_PORT]?: number;
-  [ARG_URL]?: string;
-  [ARG_TOKEN]?: string;
-  [ARG_NO_OPEN]?: boolean;
-  [ARG_DEV]?: boolean;
-  [ARG_FORCE]?: boolean;
-}>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 db studio", "Open studio (auto-detect from .env)"],
-    ["$0 db studio --port 3000", "Use a custom port"],
-    ["$0 db studio db_abc123", "Open studio for a specific database"],
-  ],
+/** `bunny db studio`: a local web explorer for a database, after saying what it will do. */
+export const dbStudioLeaf = toLeaf(
+  db.nativeFlow<StudioArgs>()({
+    command: `studio [${ARG_DATABASE_ID}]`,
+    describe: "Open a visual database explorer in your browser.",
+    examples: [
+      ["$0 db studio", "Open studio (auto-detect from .env)"],
+      ["$0 db studio --port 3000", "Use a custom port"],
+      ["$0 db studio db_abc123", "Open studio for a specific database"],
+    ],
+    run: (args) =>
+      Effect.gen(function* () {
+        const out = yield* Output;
+        yield* out.warn("db studio will:");
+        yield* out.log(
+          `  - Create a full-access token scoped to this database that expires in ${TOKEN_TTL_MINUTES} minutes.`,
+        );
+        yield* out.log(
+          "  - Load that token into a browser tab running on http://localhost.",
+        );
+        yield* out.log(
+          "  - Power the UI with additional reads (table previews, row counts, pagination),",
+        );
+        yield* out.log("    which counts against your read quota.");
+        yield* out.log("");
 
-  builder: (yargs) =>
-    yargs
-      .positional(ARG_DATABASE_ID, {
-        type: "string",
-        describe:
-          "Database ID (db_<ulid>). Auto-detected from BUNNY_DATABASE_URL in .env if omitted.",
-      })
-      .option(ARG_PORT, {
-        type: "number",
-        default: 4488,
-        describe: "Port for the studio server",
-      })
-      .option(ARG_URL, {
-        type: "string",
-        describe: "Database URL (skips API lookup)",
-      })
-      .option(ARG_TOKEN, {
-        type: "string",
-        describe: "Auth token (skips token generation)",
-      })
-      .option(ARG_NO_OPEN, {
-        type: "boolean",
-        default: false,
-        describe: "Don't automatically open the browser",
-      })
-      .option(ARG_DEV, {
-        type: "boolean",
-        default: false,
-        hidden: true,
-      })
-      .option(ARG_FORCE, {
-        alias: ARG_FORCE_ALIAS,
-        type: "boolean",
-        default: false,
-        describe: "Skip confirmation prompts",
+        if (!(yield* gateUnlessForced(args.force, "Continue?"))) {
+          yield* out.log("Cancelled.");
+          return undefined;
+        }
+
+        const { connect } = yield* Effect.promise(
+          () => import("@bunny.net/database-client"),
+        );
+        const { startStudio } = yield* Effect.promise(
+          () => import("@bunny.net/database-studio"),
+        );
+
+        const { url, token } = yield* resolveCredentials({
+          url: args.url,
+          token: args.token,
+          databaseId: args.databaseId,
+          profile: args.profile,
+          apiKey: args.apiKey,
+          verbose: args.verbose,
+        });
+
+        const client = connect({
+          url,
+          authToken: token,
+          headers: { "User-Agent": databaseUserAgent("db studio") },
+        });
+
+        yield* out.log("");
+        yield* fromLegacy(() =>
+          startStudio({
+            client,
+            port: args.port ?? DEFAULT_PORT,
+            open: !args.noOpen,
+            dev: args.dev,
+            logger: {
+              log: (msg: string) => Effect.runSync(out.log(msg)),
+              error: (msg: string) => Effect.runSync(out.error(msg)),
+            },
+          }),
+        );
+        return undefined;
       }),
-
-  handler: async ({
-    [ARG_DATABASE_ID]: databaseIdArg,
-    [ARG_PORT]: port,
-    [ARG_URL]: urlArg,
-    [ARG_TOKEN]: tokenArg,
-    [ARG_NO_OPEN]: noOpen,
-    [ARG_DEV]: dev,
-    [ARG_FORCE]: force,
-    profile,
-    verbose,
-    apiKey,
-  }) => {
-    logger.warn("db studio will:");
-    logger.log(
-      `  - Create a full-access token scoped to this database that expires in ${TOKEN_TTL_MINUTES} minutes.`,
-    );
-    logger.log(
-      "  - Load that token into a browser tab running on http://localhost.",
-    );
-    logger.log(
-      "  - Power the UI with additional reads (table previews, row counts, pagination),",
-    );
-    logger.log("    which counts against your read quota.");
-    logger.log("");
-
-    const confirmed = await confirm("Continue?", { force });
-    if (!confirmed) {
-      logger.log("Cancelled.");
-      return;
-    }
-
-    const { connect } = await import("@bunny.net/database-client");
-    const { startStudio } = await import("@bunny.net/database-studio");
-
-    const { url, token } = await resolveCredentials({
-      url: urlArg,
-      token: tokenArg,
-      databaseId: databaseIdArg,
-      profile,
-      apiKey,
-      verbose,
-    });
-
-    const client = connect({
-      url,
-      authToken: token,
-      headers: { "User-Agent": databaseUserAgent("db studio") },
-    });
-
-    logger.log("");
-    await startStudio({
-      client,
-      port: port ?? 4488,
-      open: !noOpen,
-      dev,
-      logger: {
-        log: (msg: string) => logger.log(msg),
-        error: (msg: string) => logger.error(msg),
-      },
-    });
+    // The studio is a server for a person; it prints no document.
+    json: () => undefined,
+    errors: {},
+  }),
+  {
+    positionals: { databaseId: databaseIdPositional },
+    flags: {
+      port: withDefault(
+        flag.number("port", "Port for the studio server"),
+        DEFAULT_PORT,
+      ),
+      url: flag.string("url", "Database URL (skips API lookup)"),
+      token: flag.string("token", "Auth token (skips token generation)"),
+      noOpen: flag.boolean("no-open", "Don't automatically open the browser"),
+      dev: { ...flag.boolean("dev", ""), hidden: true },
+      force: flag.boolean("force", "Skip confirmation prompts", { alias: "f" }),
+    },
   },
-});
+);

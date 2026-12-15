@@ -130,5 +130,114 @@
         }
       }
     }
+  },
+  {
+    "id": "storagezones.list",
+    "response": {
+      "shape": "list",
+      "model": "StorageZoneModel",
+      "enums": {
+        "PullZones.EdgeScriptExecutionPhase": {
+          "values": [0, 1, 2],
+          "names": ["Cache", "LoadBalancer", "PreCache"]
+        },
+        "PullZones.IpFamilyPolicy": {
+          "values": [0, 1, 2, 3],
+          "names": ["IPv4Only", "DualStack", "DualStackPreferIPv6", "IPv6Only"]
+        },
+        "PullZones.Type": {
+          "values": [0, 1],
+          "names": ["Premium", "Volume"]
+        },
+        "PullZones.LogForwardingProtocol": {
+          "values": [0, 1, 2, 3],
+          "names": ["UDP", "TCP", "TCPEncrypted", "DataDog"]
+        },
+        "PullZones.OptimizerWatermarkPosition": {
+          "values": [0, 1, 2, 3, 4, 5],
+          "names": [
+            "BottomLeft",
+            "BottomRight",
+            "TopLeft",
+            "TopRight",
+            "Center",
+            "CenterStretch"
+          ]
+        },
+        "PullZones.PermaCacheType": {
+          "values": [0, 1],
+          "names": ["Automatic", "Manual"]
+        },
+        "PullZones.LogAnonymizationType": {
+          "values": [0, 1],
+          "names": ["OneDigit", "Drop"]
+        },
+        "PullZones.LogFormat": {
+          "values": [0, 1],
+          "names": ["Plain", "JSON"]
+        },
+        "PullZones.LogForwardingFormat": {
+          "values": [0, 1],
+          "names": ["Plain", "JSON"]
+        },
+        "PullZones.ShieldDDosProtectionType": {
+          "values": [0, 1, 2],
+          "names": ["DetectOnly", "ActiveStandard", "ActiveAggressive"]
+        },
+        "PullZones.OriginType": {
+          "values": [0, 1, 2, 3, 4, 5, 6],
+          "names": [
+            "OriginUrl",
+            "DnsAccelerate",
+            "StorageZone",
+            "LoadBalancer",
+            "EdgeScript",
+            "MagicContainers",
+            "PushZone"
+          ]
+        },
+        "PullZones.PreloadingScreenTheme": {
+          "values": [0, 1],
+          "names": ["Light", "Dark"]
+        },
+        "PullZones.StickySessionType": {
+          "values": [0, 1],
+          "names": ["Off", "On"]
+        },
+        "ZoneTier": {
+          "values": [0, 1],
+          "names": ["Standard", "Edge"]
+        },
+        "StorageZoneType": {
+          "values": [0, 1],
+          "names": ["NotSupported", "Supported"]
+        }
+      }
+    }
+  },
+  {
+    "id": "stream.libraries",
+    "response": {
+      "shape": "page",
+      "model": "VideoLibraryModel",
+      "enums": {
+        "DrmVersion": {
+          "values": [0, 1, 2],
+          "names": ["Basic", "Enterprise", "BasicV2"]
+        },
+        "GoogleWidevineDrm.MinClientSecurityLevel": {
+          "values": [0, 1, 2, 3],
+          "names": ["None", "L1", "L2", "L3"]
+        },
+        "PullZoneType": {
+          "values": [0, 1],
+          "names": ["Premium", "Volume"]
+        },
+        "EncodingTier": {
+          "values": [0, 1],
+          "names": ["Free", "Premium"]
+        }
+      }
+    }
   }
 ]

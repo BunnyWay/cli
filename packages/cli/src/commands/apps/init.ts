@@ -1,145 +1,118 @@
 import { resolve } from "node:path";
-import { createMcClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { Effect } from "effect";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
 import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
-import { isInteractive } from "@/core/ui.ts";
+import { type NativeLeaf, toLeaf } from "@/root/native.ts";
+import { withLegacy } from "./bridge.ts";
 import { assertNotLinkedWithoutConfig, configExists } from "./config.ts";
 import { normalizeRegistryFlag } from "./docker.ts";
+import { liveMc } from "./mc.ts";
+import { apps, canPrompt, dockerfileFrom, withBareFlag } from "./shared.ts";
 import { runWalkthrough } from "./walkthrough.ts";
-
-const COMMAND = "init [image]";
-const DESCRIPTION = "Initialize a new app config (no deploy).";
 
 interface InitArgs {
   name?: string;
   region?: string;
   image?: string;
-  dockerfile?: string | boolean;
+  dockerfile?: string;
   registry?: string;
   port?: number;
   command?: string;
   config?: string;
 }
 
-const DEFAULT_DOCKERFILE = "Dockerfile";
+export const appsInitLeaf: NativeLeaf = withBareFlag(
+  toLeaf(
+    apps.nativeFlow<InitArgs>()({
+      command: "init [image]",
+      describe: "Initialize a new app config (no deploy).",
+      examples: [
+        ["$0 apps init", "Walk through and scaffold bunny.jsonc"],
+        [
+          "$0 apps init ghcr.io/me/api:v1",
+          "Scaffold bunny.jsonc pointed at a pre-built image",
+        ],
+        [
+          "$0 apps init --dockerfile",
+          "Scaffold bunny.jsonc for a Dockerfile-based build",
+        ],
+      ],
+      run: (args) =>
+        Effect.flatMap(canPrompt(args.output), (interactive) =>
+          withLegacy(async () => {
+            const configPath = args.config
+              ? resolve(process.cwd(), args.config)
+              : undefined;
 
-function normalizeDockerfileFlag(
-  value: string | boolean | undefined,
-): string | undefined {
-  if (value === undefined) return undefined;
-  if (value === true || value === "") return DEFAULT_DOCKERFILE;
-  if (value === false) return undefined;
-  return value;
-}
+            if (configExists(configPath)) {
+              const where = configPath ?? "this directory";
+              throw new UserError(
+                `A config file already exists at ${where}.`,
+                "Deploy it with `bunny apps deploy`, or delete it to start over.",
+              );
+            }
+            assertNotLinkedWithoutConfig();
 
-export const appsInitCommand = defineCommand<InitArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 apps init", "Walk through and scaffold bunny.jsonc"],
-    [
-      "$0 apps init ghcr.io/me/api:v1",
-      "Scaffold bunny.jsonc pointed at a pre-built image",
-    ],
-    [
-      "$0 apps init --dockerfile",
-      "Scaffold bunny.jsonc for a Dockerfile-based build",
-    ],
-  ],
+            const { config: toml } = await runWalkthrough(liveMc, {
+              positionalImage: args.image,
+              dockerfileFlag: dockerfileFrom(args.dockerfile),
+              registryFlag: normalizeRegistryFlag(args.registry),
+              portOverride: args.port,
+              commandOverride: args.command,
+              nameOverride: args.name,
+              regionFlag: args.region,
+              interactive,
+              buildsImage: false,
+              configPath,
+            });
 
-  builder: (yargs) =>
-    yargs
-      .positional("image", {
-        type: "string",
-        describe:
+            if (args.output !== "json") {
+              logger.dim(
+                "Run `bunny apps deploy` to create and deploy the app.",
+              );
+            }
+            return toml;
+          }),
+        ),
+      json: (toml) => toml,
+      errors: {},
+    }),
+    {
+      positionals: {
+        image: positional.string(
+          "image",
           "Container image reference (e.g. ghcr.io/me/api:v1). Skips the build-vs-image prompt.",
-      })
-      .option("name", {
-        type: "string",
-        describe: "App name (skips the interactive prompt)",
-      })
-      .option("region", {
-        type: "string",
-        describe:
+        ),
+      },
+      flags: {
+        name: flag.string("name", "App name (skips the interactive prompt)"),
+        region: flag.string(
+          "region",
           "Region ID for a new app (skips the interactive prompt; required without a terminal)",
-      })
-      .option("dockerfile", {
-        type: "string",
-        describe:
+        ),
+        dockerfile: flag.string(
+          "dockerfile",
           "Build from Dockerfile. Pass a path or use bare flag for ./Dockerfile.",
-      })
-      .option("registry", {
-        type: "string",
-        describe:
+        ),
+        registry: flag.string(
+          "registry",
           'Registry ID to push to, or "bunny" for the bunny.net registry',
-      })
-      .option("port", {
-        type: "number",
-        describe:
+        ),
+        port: flag.number(
+          "port",
           "Override the container port (affects generated Dockerfile and endpoint)",
-      })
-      .option("command", {
-        type: "string",
-        describe:
+        ),
+        command: flag.string(
+          "command",
           "Override the container CMD (passed as a single string, split on whitespace)",
-      })
-      .option("config", {
-        type: "string",
-        describe:
+        ),
+        config: flag.string(
+          "config",
           "Write the config to this path instead of ./bunny.jsonc (useful in CI / agent flows)",
-      }),
-
-  handler: async ({
-    name,
-    region,
-    image,
-    dockerfile,
-    registry,
-    port,
-    command,
-    config: configArg,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const configPath = configArg
-      ? resolve(process.cwd(), configArg)
-      : undefined;
-
-    if (configExists(configPath)) {
-      const where = configPath ?? "this directory";
-      throw new UserError(
-        `A config file already exists at ${where}.`,
-        "Deploy it with `bunny apps deploy`, or delete it to start over.",
-      );
-    }
-    assertNotLinkedWithoutConfig();
-
-    const cfg = resolveConfig(profile, apiKey);
-    const client = createMcClient(clientOptions(cfg, verbose));
-
-    const { config: toml } = await runWalkthrough(client, {
-      positionalImage: image,
-      dockerfileFlag: normalizeDockerfileFlag(dockerfile),
-      registryFlag: normalizeRegistryFlag(registry),
-      portOverride: port,
-      commandOverride: command,
-      nameOverride: name,
-      regionFlag: region,
-      interactive: isInteractive(output),
-      buildsImage: false,
-      configPath,
-    });
-
-    if (output === "json") {
-      logger.log(JSON.stringify(toml, null, 2));
-      return;
-    }
-
-    logger.dim("Run `bunny apps deploy` to create and deploy the app.");
-  },
-});
+        ),
+      },
+    },
+  ),
+  "dockerfile",
+);

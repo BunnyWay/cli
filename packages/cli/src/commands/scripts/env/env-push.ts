@@ -10,7 +10,7 @@ import {
   setScriptEntry,
 } from "@bunny.net/scripting";
 import { Data, Effect, Either, Option } from "effect";
-import { failureMessage } from "@/commands/scripts/family.ts";
+import { failureMessage } from "@/commands/scripts/define.ts";
 import type { ErrorTable } from "@/core/effect/define-effect-command.ts";
 import { Interactivity } from "@/core/effect/interactivity.ts";
 import { Output } from "@/core/effect/output.ts";

@@ -1,27 +1,24 @@
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { openBrowser } from "@/core/ui.ts";
+import { Effect } from "effect";
+import { authCommands } from "@/commands/auth/shared.ts";
+import { Browser } from "@/core/effect/browser.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
 
 export const DOCS_BASE_URL = "https://bunny.net/docs";
 
-const COMMAND = "docs";
-const DESCRIPTION = "Open bunny.net documentation in the browser.";
-
-/**
- * Open bunny.net documentation in the default browser.
- *
- * @example
- * ```bash
- * bunny docs
- * ```
- */
-export const docsCommand = defineCommand({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [["$0 docs", "Open bunny.net documentation"]],
-
-  handler: async () => {
-    logger.info(`Opening ${DOCS_BASE_URL}`);
-    openBrowser(DOCS_BASE_URL);
-  },
-});
+/** `bunny docs`: open bunny.net documentation in the default browser. */
+export const docsLeaf = toLeaf(
+  authCommands.nativeFlow()({
+    command: "docs",
+    describe: "Open bunny.net documentation in the browser.",
+    examples: [["$0 docs", "Open bunny.net documentation"]],
+    run: () =>
+      Effect.gen(function* () {
+        yield* (yield* Output).info(`Opening ${DOCS_BASE_URL}`);
+        yield* (yield* Browser).open(DOCS_BASE_URL);
+        return { url: DOCS_BASE_URL };
+      }),
+    json: (result) => result,
+    errors: {},
+  }),
+);

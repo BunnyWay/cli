@@ -1,47 +1,23 @@
-import { createMcClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
-import { resolveAppId } from "./config.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
+import { restartApp } from "./api.ts";
+import { apps, ID_DESCRIBE, linkedApp } from "./shared.ts";
 
-const COMMAND = "restart";
-const DESCRIPTION = "Restart an app.";
-
-interface RestartArgs {
-  id?: string;
-}
-
-export const appsRestartCommand = defineCommand<RestartArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-
-  builder: (yargs) =>
-    yargs.option("id", {
-      type: "string",
-      describe: "App ID (overrides bunny.jsonc)",
-    }),
-
-  handler: async ({ id: rawId, profile, output, verbose, apiKey }) => {
-    const appId = resolveAppId(rawId);
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createMcClient(clientOptions(config, verbose));
-
-    const spin = spinner("Restarting app...");
-    spin.start();
-
-    await client.POST("/apps/{appId}/restart", {
-      params: { path: { appId } },
-    });
-
-    spin.stop();
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ id: appId, restarted: true }));
-      return;
-    }
-
-    logger.success("App restarted.");
-  },
-});
+export const appsRestartLeaf = toLeaf(
+  apps.native<{ id?: string }>()({
+    command: "restart",
+    describe: "Restart an app.",
+    prepare: (args) => linkedApp(args.id),
+    program: (appId) =>
+      Effect.as(Progress.step("Restarting app...")(restartApp(appId)), appId),
+    render: () =>
+      Effect.flatMap(Output, (output) => output.success("App restarted.")),
+    json: (appId) => ({ id: appId, restarted: true }),
+    jsonStyle: "compact",
+    errors: {},
+  }),
+  { flags: { id: flag.string("id", ID_DESCRIBE) } },
+);

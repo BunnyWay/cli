@@ -1,16 +1,26 @@
 import { stat } from "node:fs/promises";
 import { extname } from "node:path";
+import { Effect } from "effect";
 import { addVideoCaption } from "@/commands/stream/caption-api.ts";
 import {
   resolveVideoInteractive,
   streamLibraryContext,
 } from "@/commands/stream/context.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import {
+  canPrompt,
+  fromLegacy,
+  orRefuse,
+  refuse,
+  spinning,
+  stream,
+} from "@/commands/stream/effect.ts";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { UserError } from "@/core/errors.ts";
-import { localFileArg } from "@/core/file-arg.ts";
-import { logger } from "@/core/logger.ts";
 import type { OutputFormat } from "@/core/types.ts";
-import { isInteractive, prompts, withSpinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { localFileArg } from "./file-arg.ts";
 
 interface CaptionAddArgs {
   video?: string;
@@ -77,24 +87,27 @@ export function languageRequired(usage: string): UserError {
 const ADD_USAGE = "bunny stream videos captions add <file> <video> <lang>";
 
 /** The caption language: the argument, else asked for when interactive. */
-export async function captionLanguageArg(
+export const captionLanguageArg = (
   lang: string | undefined,
   output: OutputFormat | undefined,
-): Promise<string> {
-  if (lang) return captionLanguage(lang);
-  if (!isInteractive(output)) throw languageRequired(ADD_USAGE);
-  const { value } = await prompts({
-    type: "text",
-    name: "value",
-    message: "Language code for the captions (e.g. en, de, pt-br):",
+) =>
+  Effect.gen(function* () {
+    if (lang) return yield* fromLegacy(() => captionLanguage(lang));
+    if (!(yield* canPrompt(output)))
+      return yield* fromLegacy(() => {
+        throw languageRequired(ADD_USAGE);
+      });
+    const prompt = yield* Prompt;
+    const value = yield* prompt
+      .text({
+        message: "Language code for the captions (e.g. en, de, pt-br):",
+      })
+      .pipe(orRefuse("A language code is required."));
+    if (!value.trim()) return yield* refuse("A language code is required.");
+    return yield* fromLegacy(() => captionLanguage(value));
   });
-  if (typeof value !== "string" || !value.trim()) {
-    throw new UserError("A language code is required.");
-  }
-  return captionLanguage(value);
-}
 
-export const streamCaptionAddCommand = defineCommand<CaptionAddArgs>({
+export const streamCaptionAddCommand = stream.nativeFlow<CaptionAddArgs>()({
   command: "add [file] [video] [lang]",
   aliases: ["upload"],
   describe: "Upload a caption file for one language.",
@@ -120,35 +133,7 @@ export const streamCaptionAddCommand = defineCommand<CaptionAddArgs>({
       "A video in a specific library",
     ],
   ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("file", {
-        type: "string",
-        describe: "Path to the .vtt or .srt caption file (prompts if omitted)",
-      })
-      .positional("video", {
-        type: "string",
-        describe:
-          "Video GUID (see `bunny stream videos list`; prompts if omitted)",
-      })
-      .positional("lang", {
-        type: "string",
-        describe:
-          "Language code for the captions (e.g. en, de, pt-br; prompts if omitted)",
-      })
-      .option("lib", {
-        alias: "library",
-        type: "string",
-        describe: "Video library ID (defaults to the linked library)",
-      })
-      .option("label", {
-        type: "string",
-        describe:
-          "Label shown in the player's caption menu (defaults to the language code)",
-      }),
-
-  handler: async ({
+  run: ({
     video: ref,
     lang,
     lib,
@@ -158,61 +143,89 @@ export const streamCaptionAddCommand = defineCommand<CaptionAddArgs>({
     output,
     verbose,
     apiKey,
-  }) => {
-    // Validate everything local before any network call; a missing language is asked for after the video.
-    const given = lang ? captionLanguage(lang) : undefined;
-    const file = await localFileArg(fileArg, {
-      output,
-      noun: "caption file",
-      extensions: CAPTION_EXTENSIONS,
-      usage: ADD_USAGE,
-    });
-    const base64 = await readCaptionFile(file);
-    if (!given && !isInteractive(output)) throw languageRequired(ADD_USAGE);
+  }) =>
+    Effect.gen(function* () {
+      // Validate everything local before any network call; a missing language is asked for after the video.
+      const given = lang
+        ? yield* fromLegacy(() => captionLanguage(lang))
+        : undefined;
+      const file = yield* localFileArg(fileArg, {
+        output,
+        noun: "caption file",
+        extensions: CAPTION_EXTENSIONS,
+        usage: ADD_USAGE,
+      });
+      const base64 = yield* fromLegacy(() => readCaptionFile(file));
+      if (!given && !(yield* canPrompt(output)))
+        return yield* fromLegacy(() => {
+          throw languageRequired(ADD_USAGE);
+        });
 
-    const { client, libraryId } = await streamLibraryContext({
-      lib,
-      profile,
-      output,
-      verbose,
-      apiKey,
-      offerLink: true,
-    });
+      const { client, libraryId } = yield* streamLibraryContext({
+        lib,
+        profile,
+        output,
+        verbose,
+        apiKey,
+        offerLink: true,
+      });
+      const video = yield* resolveVideoInteractive(client, libraryId, ref, {
+        output,
+      });
+      const srclang = given ?? (yield* captionLanguageArg(lang, output));
+      const shownLabel = captionLabel(label, srclang);
 
-    const video = await resolveVideoInteractive(client, libraryId, ref, {
-      output,
-    });
-    const srclang = given ?? (await captionLanguageArg(lang, output));
-    const shownLabel = captionLabel(label, srclang);
-
-    const result = await withSpinner(`Uploading ${srclang} captions...`, () =>
-      addVideoCaption(client, libraryId, video.guid, srclang, {
-        label: shownLabel,
-        base64,
-      }),
-    );
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          {
-            id: video.guid,
-            title: video.title,
-            srclang,
-            label: shownLabel,
-            added: true,
-            warnings: result.warnings,
-          },
-          null,
-          2,
-        ),
+      const result = yield* spinning(`Uploading ${srclang} captions...`, () =>
+        addVideoCaption(client, libraryId, video.guid, srclang, {
+          label: shownLabel,
+          base64,
+        }),
       );
-      return;
-    }
 
-    logger.success(`Added ${srclang} captions to ${video.title}.`);
-    // The API validates the file and can accept it with non-breaking issues.
-    if (result.warningMessage) logger.warn(result.warningMessage);
-    for (const warning of result.warnings) logger.dim(`- ${warning}`);
+      if (output !== "json") {
+        const out = yield* Output;
+        yield* out.success(`Added ${srclang} captions to ${video.title}.`);
+        // The API validates the file and can accept it with non-breaking issues.
+        if (result.warningMessage) yield* out.warn(result.warningMessage);
+        for (const warning of result.warnings) yield* out.dim(`- ${warning}`);
+      }
+      return {
+        id: video.guid,
+        title: video.title,
+        srclang,
+        label: shownLabel,
+        added: true,
+        warnings: result.warnings,
+      };
+    }),
+  json: (result) => result,
+  errors: {},
+});
+
+export const streamCaptionAddLeaf = toLeaf(streamCaptionAddCommand, {
+  positionals: {
+    file: positional.string(
+      "file",
+      "Path to the .vtt or .srt caption file (prompts if omitted)",
+    ),
+    video: positional.string(
+      "video",
+      "Video GUID (see `bunny stream videos list`; prompts if omitted)",
+    ),
+    lang: positional.string(
+      "lang",
+      "Language code for the captions (e.g. en, de, pt-br; prompts if omitted)",
+    ),
+  },
+  flags: {
+    lib: flag.string(
+      "lib",
+      "Video library ID (defaults to the linked library)",
+      { alias: "library" },
+    ),
+    label: flag.string(
+      "label",
+      "Label shown in the player's caption menu (defaults to the language code)",
+    ),
   },
 });

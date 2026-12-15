@@ -1,4 +1,4 @@
-import { createCoreClient } from "@bunny.net/openapi-client";
+import { Effect } from "effect";
 import {
   promoteDeploy,
   rereadRemoteState,
@@ -7,17 +7,22 @@ import {
 } from "@/commands/sites/api.ts";
 import { findDeploy, markCurrent } from "@/commands/sites/constants.ts";
 import {
+  linkOption,
   type SiteSelectorArgs,
   selectSite,
-  siteLinkOption,
-  siteOptionBuilder,
+  siteOption,
 } from "@/commands/sites/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import {
+  coreClientFor,
+  refuse,
+  sites,
+  step,
+} from "@/commands/sites/runtime.ts";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
+import { gateUnlessForced, requireConfirmable } from "@/core/effect/confirm.ts";
+import { Output } from "@/core/effect/output.ts";
 import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, requireConfirmable, withSpinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
 
 interface PublishArgs extends SiteSelectorArgs {
   id?: string;
@@ -25,162 +30,156 @@ interface PublishArgs extends SiteSelectorArgs {
   force?: boolean;
 }
 
+type PublishResult =
+  | { site: string; id: string; published: false; unchanged: true }
+  | { site: string; id: string; published: true; live: boolean }
+  | { cancelled: true };
+
 // Publish (promote) a past deploy as production: retargets the rewrite rule and purges the cache, no files move (instant rollback).
-export const sitesDeploymentsPublishCommand = defineCommand<PublishArgs>({
-  command: "publish [id]",
-  aliases: ["promote"],
-  describe: "Publish (roll back to) a past deploy.",
-  examples: [
-    ["$0 sites deployments publish a1b2c3d4", "Promote a deploy by ID"],
-    ["$0 sites deployments publish --previous", "Instant rollback"],
-    ["$0 sites deployments publish a1b2c3d4 --force", "Skip confirmation"],
-  ],
+export const sitesDeploymentsPublishLeaf = toLeaf(
+  sites.nativeFlow<PublishArgs>()({
+    command: "publish [id]",
+    aliases: ["promote"],
+    describe: "Publish (roll back to) a past deploy.",
+    examples: [
+      ["$0 sites deployments publish a1b2c3d4", "Promote a deploy by ID"],
+      ["$0 sites deployments publish --previous", "Instant rollback"],
+      ["$0 sites deployments publish a1b2c3d4 --force", "Skip confirmation"],
+    ],
+    run: (args) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        const { coreClient } = yield* coreClientFor(args);
+        const { site, offerLink } = yield* selectSite(coreClient, {
+          site: args.site,
+          link: args.link,
+          output: args.output,
+          force: args.force,
+        });
+        // No etag kept from this read: the destructive phase re-reads state and writes with the fresh one.
+        const { state, connection } = site;
 
-  builder: (yargs) =>
-    siteLinkOption(
-      siteOptionBuilder(
-        yargs.positional("id", {
-          type: "string",
-          describe: "Deploy ID to publish (see `sites deployments list`)",
-        }),
-      )
-        .option("previous", {
-          type: "boolean",
-          describe: "Publish the previous deploy (instant rollback)",
-        })
-        .option("force", {
-          alias: "f",
-          type: "boolean",
-          describe: "Skip the confirmation prompt",
-        }),
-    ),
+        let targetId = args.id;
+        if (args.previous) {
+          if (targetId) {
+            return yield* refuse(
+              "Pass either a deploy ID or --previous, not both.",
+            );
+          }
+          if (!state.previous) {
+            return yield* refuse(
+              "No previous deploy to roll back to.",
+              "See `bunny sites deployments list` for available deploys.",
+            );
+          }
+          targetId = state.previous;
+        }
+        if (!targetId) {
+          return yield* refuse(
+            "A deploy ID is required.",
+            "Pass an ID from `bunny sites deployments list`, or --previous to roll back.",
+          );
+        }
+        const id = targetId;
 
-  handler: async (args) => {
-    const { profile, output, verbose, apiKey } = args;
-    const config = resolveConfig(profile, apiKey, verbose);
-    const options = clientOptions(config, verbose);
-    const coreClient = createCoreClient(options);
-
-    const { site, offerLink } = await selectSite(coreClient, {
-      site: args.site,
-      link: args.link,
-      output,
-      force: args.force,
-    });
-    // No etag kept from this read: the destructive phase re-reads state and writes with the fresh one.
-    const { state, connection } = site;
-
-    let targetId = args.id;
-    if (args.previous) {
-      if (targetId) {
-        throw new UserError("Pass either a deploy ID or --previous, not both.");
-      }
-      if (!state.previous) {
-        throw new UserError(
-          "No previous deploy to roll back to.",
-          "See `bunny sites deployments list` for available deploys.",
-        );
-      }
-      targetId = state.previous;
-    }
-    if (!targetId) {
-      throw new UserError(
-        "A deploy ID is required.",
-        "Pass an ID from `bunny sites deployments list`, or --previous to roll back.",
-      );
-    }
-
-    const { deploy, caseVariant } = findDeploy(state.deploys, targetId);
-    if (!deploy) {
-      throw new UserError(
-        `Deploy ${targetId} not found for site ${state.name}.`,
-        caseVariant
-          ? `Did you mean ${caseVariant.id}? Deploy IDs are case-sensitive.`
-          : "Run `bunny sites deployments list` to see available deploys.",
-      );
-    }
-    if (state.current === targetId) {
-      if (output === "json") {
-        logger.log(
-          JSON.stringify(
-            {
-              site: state.name,
-              id: targetId,
-              published: false,
-              unchanged: true,
-            },
-            null,
-            2,
-          ),
-        );
-        return;
-      }
-      logger.info(`Deploy ${targetId} is already live.`);
-      return;
-    }
-
-    requireConfirmable(output, {
-      force: args.force,
-      message: `Publishing ${targetId} needs a confirmation prompt.`,
-      hint: "Re-run with --force to publish non-interactively.",
-    });
-    const proceed = await confirm(
-      `Publish deploy ${targetId} as production for ${state.name}?`,
-      { force: args.force },
-    );
-    if (!proceed) {
-      logger.log("Cancelled.");
-      return;
-    }
-
-    const promoted = await withSpinner("Publishing...", async () => {
-      // Revalidate on fresh state right before promoting: the confirmation window is long enough for a concurrent replace to have dropped this deploy's record and started rewriting its files.
-      const { state: latest, etag: latestEtag } = await rereadRemoteState(
-        connection,
-        "Retry the publish; nothing was changed.",
-      );
-      if (!latest.deploys.some((d) => d.id === targetId)) {
-        throw new UserError(
-          `Deploy ${targetId} is gone from ${latest.name} (a concurrent replace or delete?) and can't be published.`,
-          "Run `bunny sites deployments list` and retry.",
-        );
-      }
-      const result = await promoteDeploy({
-        coreClient,
-        state: latest,
-        deployId: targetId,
-      });
-      markCurrent(latest, targetId);
-      await writeRemoteState(connection, latest, latestEtag, {
-        promotedTo: targetId,
-      });
-      return result;
-    });
-    warnAfterPromote(promoted, targetId);
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          {
+        const { deploy, caseVariant } = findDeploy(state.deploys, id);
+        if (!deploy) {
+          return yield* refuse(
+            `Deploy ${id} not found for site ${state.name}.`,
+            caseVariant
+              ? `Did you mean ${caseVariant.id}? Deploy IDs are case-sensitive.`
+              : "Run `bunny sites deployments list` to see available deploys.",
+          );
+        }
+        if (state.current === id) {
+          if (args.output !== "json") {
+            yield* output.info(`Deploy ${id} is already live.`);
+          }
+          return {
             site: state.name,
-            id: targetId,
-            published: true,
-            live: promoted.confirmed,
-          },
-          null,
-          2,
-        ),
-      );
-      return;
-    }
+            id,
+            published: false,
+            unchanged: true,
+          } satisfies PublishResult as PublishResult;
+        }
 
-    logger.success(
-      promoted.confirmed
-        ? `Deploy ${targetId} is now live.`
-        : `Published deploy ${targetId}.`,
-    );
-    if (state.domain) logger.info(`Production: https://${state.domain}`);
+        yield* requireConfirmable(args, {
+          message: `Publishing ${id} needs a confirmation prompt.`,
+          hint: "Re-run with --force to publish non-interactively.",
+        });
+        const proceed = yield* gateUnlessForced(
+          args.force,
+          `Publish deploy ${id} as production for ${state.name}?`,
+        );
+        if (!proceed) {
+          yield* output.log("Cancelled.");
+          return { cancelled: true } as PublishResult;
+        }
 
-    await offerLink();
+        const promoted = yield* step("Publishing...", async () => {
+          // Revalidate on fresh state right before promoting: the confirmation window is long enough for a concurrent replace to have dropped this deploy's record and started rewriting its files.
+          const { state: latest, etag: latestEtag } = await rereadRemoteState(
+            connection,
+            "Retry the publish; nothing was changed.",
+          );
+          if (!latest.deploys.some((d) => d.id === id)) {
+            throw new UserError(
+              `Deploy ${id} is gone from ${latest.name} (a concurrent replace or delete?) and can't be published.`,
+              "Run `bunny sites deployments list` and retry.",
+            );
+          }
+          const result = await promoteDeploy({
+            coreClient,
+            state: latest,
+            deployId: id,
+          });
+          markCurrent(latest, id);
+          await writeRemoteState(connection, latest, latestEtag, {
+            promotedTo: id,
+          });
+          return result;
+        });
+        warnAfterPromote(promoted, id);
+
+        if (args.output !== "json") {
+          yield* output.success(
+            promoted.confirmed
+              ? `Deploy ${id} is now live.`
+              : `Published deploy ${id}.`,
+          );
+          if (state.domain) {
+            yield* output.info(`Production: https://${state.domain}`);
+          }
+          yield* offerLink;
+        }
+        return {
+          site: state.name,
+          id,
+          published: true,
+          live: promoted.confirmed,
+        } as PublishResult;
+      }),
+    // A declined confirmation printed "Cancelled." and nothing else, as before.
+    json: (result) => ("cancelled" in result ? undefined : result),
+    errors: {},
+  }),
+  {
+    positionals: {
+      id: positional.string(
+        "id",
+        "Deploy ID to publish (see `sites deployments list`)",
+      ),
+    },
+    flags: {
+      site: siteOption,
+      link: linkOption,
+      previous: flag.boolean(
+        "previous",
+        "Publish the previous deploy (instant rollback)",
+      ),
+      force: flag.boolean("force", "Skip the confirmation prompt", {
+        alias: "f",
+      }),
+    },
   },
-});
+);

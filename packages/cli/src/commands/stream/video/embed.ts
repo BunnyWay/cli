@@ -1,14 +1,17 @@
+import { Effect } from "effect";
 import {
   resolveVideoInteractive,
   streamLibraryContext,
 } from "@/commands/stream/context.ts";
+import { fromLegacy, spinning, stream } from "@/commands/stream/effect.ts";
 import { resolveConfig } from "@/config/index.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
 import { toolContext } from "@/core/tool-context.ts";
-import { withSpinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
 import { streamSecurityTokenKey } from "@/tools/stream/index.ts";
 import { embedUrl, parseDuration, signEmbedUrl } from "./embed-url.ts";
+import { libFlag, videoPositional } from "./specs.ts";
 
 interface VideoEmbedArgs {
   video?: string;
@@ -16,7 +19,7 @@ interface VideoEmbedArgs {
   expires?: string;
 }
 
-export const streamVideoEmbedCommand = defineCommand<VideoEmbedArgs>({
+export const streamVideoEmbedCommand = stream.nativeFlow<VideoEmbedArgs>()({
   command: "embed [video]",
   describe:
     "Print a video's player embed URL, signed when the library requires embed view tokens.",
@@ -31,84 +34,67 @@ export const streamVideoEmbedCommand = defineCommand<VideoEmbedArgs>({
       "A video in a specific library",
     ],
   ],
+  run: ({ video: ref, lib, expires, profile, output, verbose, apiKey }) =>
+    Effect.gen(function* () {
+      const ttl = yield* fromLegacy(() => parseDuration(expires ?? "1h"));
+      const { library, libraryId, client } = yield* streamLibraryContext({
+        lib,
+        profile,
+        output,
+        verbose,
+        apiKey,
+        offerLink: true,
+      });
+      const video = yield* resolveVideoInteractive(client, libraryId, ref, {
+        output,
+      });
 
-  builder: (yargs) =>
-    yargs
-      .positional("video", { type: "string", describe: "Video GUID" })
-      .option("lib", {
-        alias: "library",
-        type: "string",
-        describe: "Video library ID (defaults to the linked library)",
-      })
-      .option("expires", {
-        type: "string",
-        default: "1h",
-        describe:
-          "How long a signed URL stays valid, e.g. 30m, 1h, 7d (only used when embed tokens are on)",
-      }),
+      const url = embedUrl(libraryId, video.guid);
+      const signed = library.PlayerTokenAuthenticationEnabled ?? false;
+      let result = url;
+      let expiresAt: number | undefined;
+      if (signed) {
+        // The token key lives on the linked Pull Zone; it is used here and never printed.
+        const config = yield* fromLegacy(() =>
+          resolveConfig(profile, apiKey, verbose),
+        );
+        const { key } = yield* spinning("Fetching the token key...", () =>
+          streamSecurityTokenKey.invoke(toolContext(config, { verbose }), {
+            library: libraryId,
+          }),
+        );
+        expiresAt = Math.floor(Date.now() / 1000) + ttl;
+        result = signEmbedUrl(url, video.guid, key, expiresAt);
+      }
+      const document = {
+        id: video.guid,
+        libraryId,
+        url: result,
+        signed,
+        expires: expiresAt ? new Date(expiresAt * 1000).toISOString() : null,
+      };
+      if (output === "json") return document;
 
-  handler: async ({
-    video: ref,
-    lib,
-    expires,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const ttl = parseDuration(expires ?? "1h");
-    const { library, libraryId, client } = await streamLibraryContext({
-      lib,
-      profile,
-      output,
-      verbose,
-      apiKey,
-      offerLink: true,
-    });
-    const video = await resolveVideoInteractive(client, libraryId, ref, {
-      output,
-    });
+      const out = yield* Output;
+      yield* out.log(result);
+      if (document.expires)
+        yield* out.dim(`Signed; valid until ${document.expires}.`);
+      return document;
+    }),
+  json: (document) => document,
+  errors: {},
+});
 
-    const url = embedUrl(libraryId, video.guid);
-    const signed = library.PlayerTokenAuthenticationEnabled ?? false;
-    let result = url;
-    let expiresAt: number | undefined;
-    if (signed) {
-      // The token key lives on the linked Pull Zone; it is used here and never printed.
-      const config = resolveConfig(profile, apiKey, verbose);
-      const { key } = await withSpinner("Fetching the token key...", () =>
-        streamSecurityTokenKey.invoke(toolContext(config, { verbose }), {
-          library: libraryId,
-        }),
-      );
-      expiresAt = Math.floor(Date.now() / 1000) + ttl;
-      result = signEmbedUrl(url, video.guid, key, expiresAt);
-    }
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          {
-            id: video.guid,
-            libraryId,
-            url: result,
-            signed,
-            expires: expiresAt
-              ? new Date(expiresAt * 1000).toISOString()
-              : null,
-          },
-          null,
-          2,
-        ),
-      );
-      return;
-    }
-
-    logger.log(result);
-    if (expiresAt) {
-      logger.dim(
-        `Signed; valid until ${new Date(expiresAt * 1000).toISOString()}.`,
-      );
-    }
+export const streamVideoEmbedLeaf = toLeaf(streamVideoEmbedCommand, {
+  positionals: { video: videoPositional },
+  flags: {
+    lib: libFlag,
+    expires: {
+      ...flag.string(
+        "expires",
+        "How long a signed URL stays valid, e.g. 30m, 1h, 7d (only used when embed tokens are on)",
+      ),
+      default: "1h",
+    },
   },
 });

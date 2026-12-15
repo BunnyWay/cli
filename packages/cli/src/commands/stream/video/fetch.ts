@@ -1,10 +1,21 @@
+import { Effect } from "effect";
 import { streamLibraryContext } from "@/commands/stream/context.ts";
+import {
+  canPrompt,
+  fromLegacy,
+  orRefuse,
+  refuse,
+  spinning,
+  stream,
+} from "@/commands/stream/effect.ts";
 import { queueVideoFetch } from "@/commands/stream/videos-api.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { flag, list, positional } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
 import type { OutputFormat } from "@/core/types.ts";
-import { isInteractive, prompts, withSpinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { libFlag } from "./specs.ts";
 
 interface FetchArgs {
   url?: string;
@@ -12,7 +23,19 @@ interface FetchArgs {
   title?: string;
   collection?: string;
   thumbnailTime?: number;
-  header?: string[];
+  header?: ReadonlyArray<string>;
+}
+
+/** The parser splits list flags on commas; a piece that does not start with a header name belongs to the one before. */
+function rejoinHeaders(values: ReadonlyArray<string>): string[] {
+  const joined: string[] = [];
+  for (const value of values) {
+    const last = joined.length - 1;
+    if (last >= 0 && !/^\s*[A-Za-z0-9!#$%&'*+.^_`|~-]+\s*:/.test(value))
+      joined[last] = `${joined[last]},${value}`;
+    else joined.push(value);
+  }
+  return joined;
 }
 
 /**
@@ -21,12 +44,12 @@ interface FetchArgs {
  * Returns undefined when none were passed, so the field stays out of the body.
  */
 export function parseFetchHeaders(
-  values: string[] | undefined,
+  values: ReadonlyArray<string> | undefined,
 ): Record<string, string> | undefined {
   if (!values || values.length === 0) return undefined;
 
   const headers: Record<string, string> = {};
-  for (const raw of values) {
+  for (const raw of rejoinHeaders(values)) {
     const separator = raw.indexOf(":");
     // A missing colon, or one at position 0, leaves no header name to send.
     if (separator <= 0) {
@@ -52,37 +75,38 @@ export function validateFetchUrl(url: string): string {
   return trimmed;
 }
 
+const MISSING_URL = [
+  "A video URL is required.",
+  "Pass the URL: bunny stream videos fetch https://example.com/video.mp4",
+] as const;
+
 /** The URL to fetch: the argument when given, otherwise asked for when interactive. */
-export async function fetchUrlArg(
+export const fetchUrlArg = (
   url: string | undefined,
   output: OutputFormat | undefined,
-): Promise<string> {
-  if (url?.trim()) return validateFetchUrl(url);
-  const missing = new UserError(
-    "A video URL is required.",
-    "Pass the URL: bunny stream videos fetch https://example.com/video.mp4",
-  );
-  if (!isInteractive(output)) throw missing;
-  const { value } = await prompts({
-    type: "text",
-    name: "value",
-    message: "URL of the video to fetch:",
-    validate: (input: string) => {
-      try {
-        validateFetchUrl(input);
-
-        return true;
-      } catch {
-        return "Enter an http(s) URL.";
-      }
-    },
+) =>
+  Effect.gen(function* () {
+    if (url?.trim()) return yield* fromLegacy(() => validateFetchUrl(url));
+    if (!(yield* canPrompt(output))) return yield* refuse(...MISSING_URL);
+    const prompt = yield* Prompt;
+    const value = yield* prompt
+      .text({
+        message: "URL of the video to fetch:",
+        validate: (input: string) => {
+          try {
+            validateFetchUrl(input);
+            return true;
+          } catch {
+            return "Enter an http(s) URL.";
+          }
+        },
+      })
+      .pipe(orRefuse(...MISSING_URL));
+    if (!value.trim()) return yield* refuse(...MISSING_URL);
+    return yield* fromLegacy(() => validateFetchUrl(value));
   });
-  if (typeof value !== "string" || !value.trim()) throw missing;
 
-  return validateFetchUrl(value);
-}
-
-export const streamVideoFetchCommand = defineCommand<FetchArgs>({
+export const streamVideoFetchCommand = stream.nativeFlow<FetchArgs>()({
   command: "fetch [url]",
   describe: "Have bunny.net fetch a video from a URL, server side.",
   examples: [
@@ -108,40 +132,7 @@ export const streamVideoFetchCommand = defineCommand<FetchArgs>({
       "Put it in a collection and take the thumbnail at five seconds",
     ],
   ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("url", {
-        type: "string",
-        describe:
-          "URL of the video for bunny.net to download (prompts if omitted)",
-      })
-      .option("lib", {
-        alias: "library",
-        type: "string",
-        describe: "Video library ID (defaults to the linked library)",
-      })
-      .option("title", {
-        type: "string",
-        describe: "Video title (defaults to the remote file name)",
-      })
-      .option("collection", {
-        type: "string",
-        describe:
-          "Collection ID to put the video in (see `bunny stream collections list`)",
-      })
-      .option("thumbnail-time", {
-        type: "number",
-        describe:
-          "Video time in milliseconds to grab the main thumbnail from at ingest",
-      })
-      .option("header", {
-        type: "string",
-        array: true,
-        describe: 'Header to send with the fetch as "Name: value" (repeatable)',
-      }),
-
-  handler: async ({
+  run: ({
     url: rawUrl,
     lib,
     title,
@@ -152,55 +143,78 @@ export const streamVideoFetchCommand = defineCommand<FetchArgs>({
     output,
     verbose,
     apiKey,
-  }) => {
-    // Validate the inputs before touching the network so a typo costs nothing.
-    const url = await fetchUrlArg(rawUrl, output);
-    const headers = parseFetchHeaders(header);
-    const wantedTitle = title?.trim() || undefined;
-    const collectionId = collection?.trim() || undefined;
+  }) =>
+    Effect.gen(function* () {
+      // Validate the inputs before touching the network so a typo costs nothing.
+      const url = yield* fetchUrlArg(rawUrl, output);
+      const headers = yield* fromLegacy(() => parseFetchHeaders(header));
+      const wantedTitle = title?.trim() || undefined;
+      const collectionId = collection?.trim() || undefined;
 
-    const { client, library, libraryId } = await streamLibraryContext({
-      lib,
-      profile,
-      output,
-      verbose,
-      apiKey,
-      offerLink: true,
-    });
+      const { client, library, libraryId } = yield* streamLibraryContext({
+        lib,
+        profile,
+        output,
+        verbose,
+        apiKey,
+        offerLink: true,
+      });
 
-    // Queue-and-report: the response carries no video GUID, so there is no ID or
-    // direct play URL to print until the video shows up in the library.
-    const status = await withSpinner(`Queueing fetch of ${url}...`, () =>
-      queueVideoFetch(
-        client,
-        libraryId,
-        { url, title: wantedTitle, headers },
-        { collectionId, thumbnailTime },
-      ),
-    );
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          {
-            queued: true,
-            url,
-            library: libraryId,
-            title: wantedTitle,
-            collectionId,
-            thumbnailTime,
-            ...status,
-          },
-          null,
-          2,
+      // Queue-and-report: the response carries no video GUID, so there is nothing to print until it shows up.
+      const status = yield* spinning(`Queueing fetch of ${url}...`, () =>
+        queueVideoFetch(
+          client,
+          libraryId,
+          { url, title: wantedTitle, headers },
+          { collectionId, thumbnailTime },
         ),
       );
-      return;
-    }
+      const document = {
+        queued: true,
+        url,
+        library: libraryId,
+        title: wantedTitle,
+        collectionId,
+        thumbnailTime,
+        ...status,
+      };
+      if (output === "json") return document;
 
-    logger.success(`Queued fetch of ${url} into ${library.Name}.`);
-    logger.dim(
-      "The video appears in `bunny stream videos list` once bunny.net has fetched and encoded it.",
-    );
+      const out = yield* Output;
+      yield* out.success(`Queued fetch of ${url} into ${library.Name}.`);
+      yield* out.dim(
+        "The video appears in `bunny stream videos list` once bunny.net has fetched and encoded it.",
+      );
+      return document;
+    }),
+  json: (document) => document,
+  errors: {},
+});
+
+export const streamVideoFetchLeaf = toLeaf(streamVideoFetchCommand, {
+  positionals: {
+    url: positional.string(
+      "url",
+      "URL of the video for bunny.net to download (prompts if omitted)",
+    ),
+  },
+  flags: {
+    lib: libFlag,
+    title: flag.string(
+      "title",
+      "Video title (defaults to the remote file name)",
+    ),
+    collection: flag.string(
+      "collection",
+      "Collection ID to put the video in (see `bunny stream collections list`)",
+    ),
+    thumbnailTime: flag.number(
+      "thumbnail-time",
+      "Video time in milliseconds to grab the main thumbnail from at ingest",
+    ),
+    header: list.flag(
+      "header",
+      'Header to send with the fetch as "Name: value" (repeatable)',
+    ),
   },
 });

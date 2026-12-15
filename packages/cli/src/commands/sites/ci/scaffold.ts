@@ -1,10 +1,12 @@
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
-import { UserError } from "@/core/errors.ts";
+import { Effect } from "effect";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { runGit } from "@/core/git.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, prompts } from "@/core/ui.ts";
 import { VERSION } from "@/core/version.ts";
+import { refuse } from "../runtime.ts";
 import {
   detectFramework,
   detectPackageManager,
@@ -93,20 +95,27 @@ interface WorkflowSettings {
 }
 
 // A bunny.jsonc outside the workflow root can't be expressed in a repo-rooted workflow, so its paths are dropped (with a warning) and the preset's are used from the root.
-async function workflowSettings(opts: {
+const workflowSettings = (opts: {
   root: string;
   projectRoot?: string;
   dir?: string;
   build?: string;
-}): Promise<WorkflowSettings> {
-  const prefix = projectPrefix(opts.root, opts.projectRoot);
-  if (prefix === undefined) {
-    logger.warn(
-      `bunny.jsonc sits outside ${opts.root}, so its \`dir\`/\`build\` can't be used in the workflow.`,
-    );
-    return { projectRoot: opts.root, prefix: "" };
-  }
+}) =>
+  Effect.gen(function* () {
+    const prefix = projectPrefix(opts.root, opts.projectRoot);
+    if (prefix === undefined) {
+      yield* (yield* Output).warn(
+        `bunny.jsonc sits outside ${opts.root}, so its \`dir\`/\`build\` can't be used in the workflow.`,
+      );
+      return { projectRoot: opts.root, prefix: "" } satisfies WorkflowSettings;
+    }
+    return settingsBelow(opts, prefix);
+  });
 
+function settingsBelow(
+  opts: { root: string; projectRoot?: string; dir?: string; build?: string },
+  prefix: string,
+): WorkflowSettings {
   const projectRoot = opts.projectRoot ?? opts.root;
   // Only a lockfile of its own moves the cache lookup; a monorepo-root lockfile is what setup-node finds by default.
   const lockfile = prefix
@@ -131,50 +140,57 @@ async function needsJsInstall(
 }
 
 /** Resolve the framework preset: explicit id, detection, prompt, static fallback. */
-async function resolvePreset(
+const resolvePreset = (
   root: string,
   frameworkId: string | undefined,
   interactive: boolean,
   dir: string | undefined,
-): Promise<FrameworkPreset> {
-  if (frameworkId) {
-    const preset = findPreset(frameworkId);
-    if (!preset) {
-      throw new UserError(
-        `Unknown framework "${frameworkId}".`,
-        `Known frameworks: ${FRAMEWORK_PRESETS.map((p) => p.id).join(", ")}.`,
-      );
+) =>
+  Effect.gen(function* () {
+    if (frameworkId) {
+      const preset = findPreset(frameworkId);
+      if (!preset) {
+        return yield* refuse(
+          `Unknown framework "${frameworkId}".`,
+          `Known frameworks: ${FRAMEWORK_PRESETS.map((p) => p.id).join(", ")}.`,
+        );
+      }
+      // Detection tailors some presets to the project (Blazor's SDK and .csproj), so reuse it when it agrees.
+      const detected = yield* fromLegacy(() => detectFramework(root));
+      return detected?.id === preset.id ? detected : preset;
     }
-    // Detection tailors some presets to the project (Blazor's SDK and .csproj), so reuse it when it agrees.
-    const detected = await detectFramework(root);
-    return detected?.id === preset.id ? detected : preset;
-  }
 
-  const detected = await detectFramework(root);
-  if (detected) {
-    logger.info(`Detected ${detected.label} (deploys ${dir ?? detected.dir}).`);
-    return detected;
-  }
+    const detected = yield* fromLegacy(() => detectFramework(root));
+    if (detected) {
+      yield* (yield* Output).info(
+        `Detected ${detected.label} (deploys ${dir ?? detected.dir}).`,
+      );
+      return detected;
+    }
 
-  if (interactive) {
-    const { value } = await prompts({
-      type: "select",
-      name: "value",
-      message: "Framework:",
-      choices: FRAMEWORK_PRESETS.map((p) => ({ title: p.label, value: p.id })),
-      initial: FRAMEWORK_PRESETS.length - 1,
-    });
-    const preset = value ? findPreset(value) : undefined;
-    if (preset) return preset;
-  }
+    if (interactive) {
+      const value = yield* Effect.orElseSucceed(
+        (yield* Prompt).select({
+          message: "Framework:",
+          choices: FRAMEWORK_PRESETS.map((p) => ({
+            title: p.label,
+            value: p.id,
+          })),
+          initial: FRAMEWORK_PRESETS.length - 1,
+        }),
+        () => undefined,
+      );
+      const preset = value ? findPreset(value) : undefined;
+      if (preset) return preset;
+    }
 
-  const fallback = findPreset("static");
-  if (!fallback) throw new UserError("Missing static framework preset.");
-  return fallback;
-}
+    const fallback = findPreset("static");
+    if (!fallback) return yield* refuse("Missing static framework preset.");
+    return fallback;
+  });
 
-// Write `.github/workflows/bunny-sites.yml`; returns null when the user declines to overwrite an existing file, throws when non-interactive and it exists without `force`. `sites.dir`/`sites.build` from bunny.jsonc win over the preset, so CI deploys what `sites deploy` does; `projectRoot` (the bunny.jsonc directory) is where those paths resolve, and the workflow gets a working directory when it sits below `root`.
-export async function scaffoldSitesWorkflow(opts: {
+/** Write `.github/workflows/bunny-sites.yml`; returns null when the user declines to overwrite an existing file, fails when non-interactive and it exists without `force`. `sites.dir`/`sites.build` from bunny.jsonc win over the preset, so CI deploys what `sites deploy` does; `projectRoot` (the bunny.jsonc directory) is where those paths resolve, and the workflow gets a working directory when it sits below `root`. */
+export const scaffoldSitesWorkflow = (opts: {
   site: string;
   root: string;
   projectRoot?: string;
@@ -183,128 +199,161 @@ export async function scaffoldSitesWorkflow(opts: {
   force?: boolean;
   dir?: string;
   build?: string;
-}): Promise<ScaffoldResult | null> {
-  const settings = await workflowSettings(opts);
-  const preset = await resolvePreset(
-    settings.projectRoot,
-    opts.frameworkId,
-    opts.interactive,
-    settings.dir,
-  );
-  const packageManager = await detectPackageManager(settings.projectRoot);
-  const content = renderSitesWorkflow({
-    site: opts.site,
-    preset,
-    packageManager,
-    dir: settings.dir,
-    build: settings.build,
-    workingDirectory: settings.prefix || undefined,
-    cacheDependencyPath: settings.cacheDependencyPath,
-    installDeps: await needsJsInstall(preset, settings),
-    cliVersion: VERSION,
-  });
-
-  const target = join(opts.root, SITES_WORKFLOW_PATH);
-  if (existsSync(target) && !opts.force) {
-    if (!opts.interactive) {
-      throw new UserError(
-        `${SITES_WORKFLOW_PATH} already exists.`,
-        "Pass --force to overwrite it.",
-      );
-    }
-    if (
-      !(await confirm(`Overwrite ${SITES_WORKFLOW_PATH}?`, {
-        initial: false,
-        optional: true,
-      }))
-    ) {
-      return null;
-    }
-  }
-
-  mkdirSync(dirname(target), { recursive: true });
-  await Bun.write(target, content);
-  return {
-    path: SITES_WORKFLOW_PATH,
-    preset,
-    packageManager,
-    dir: workflowPath(settings.prefix, settings.dir ?? preset.dir),
-  };
-}
-
-/** Print the workflow and setup steps for users who declined the scaffold. */
-export async function printWorkflowInstructions(
-  site: string,
-  root: string,
-  config?: { root?: string; dir?: string; build?: string },
-): Promise<void> {
-  const settings = await workflowSettings({
-    root,
-    projectRoot: config?.root,
-    dir: config?.dir,
-    build: config?.build,
-  });
-  const preset =
-    (await detectFramework(settings.projectRoot)) ?? findPreset("static");
-  if (!preset) return;
-  const packageManager = await detectPackageManager(settings.projectRoot);
-  logger.log();
-  logger.log(`To deploy from GitHub later, add ${SITES_WORKFLOW_PATH}:`);
-  logger.log();
-  logger.log(
-    renderSitesWorkflow({
-      site,
+}) =>
+  Effect.gen(function* () {
+    const settings = yield* workflowSettings(opts);
+    const preset = yield* resolvePreset(
+      settings.projectRoot,
+      opts.frameworkId,
+      opts.interactive,
+      settings.dir,
+    );
+    const packageManager = yield* fromLegacy(() =>
+      detectPackageManager(settings.projectRoot),
+    );
+    const installDeps = yield* fromLegacy(() =>
+      needsJsInstall(preset, settings),
+    );
+    const content = renderSitesWorkflow({
+      site: opts.site,
       preset,
       packageManager,
       dir: settings.dir,
       build: settings.build,
       workingDirectory: settings.prefix || undefined,
       cacheDependencyPath: settings.cacheDependencyPath,
-      installDeps: await needsJsInstall(preset, settings),
+      installDeps,
       cliVersion: VERSION,
-    }),
+    });
+
+    const target = join(opts.root, SITES_WORKFLOW_PATH);
+    if (existsSync(target) && !opts.force) {
+      if (!opts.interactive) {
+        return yield* refuse(
+          `${SITES_WORKFLOW_PATH} already exists.`,
+          "Pass --force to overwrite it.",
+        );
+      }
+      const overwrite = yield* (yield* Prompt).offer({
+        message: `Overwrite ${SITES_WORKFLOW_PATH}?`,
+        initial: false,
+      });
+      if (!overwrite) return null;
+    }
+
+    yield* fromLegacy(async () => {
+      mkdirSync(dirname(target), { recursive: true });
+      await Bun.write(target, content);
+    });
+    return {
+      path: SITES_WORKFLOW_PATH,
+      preset,
+      packageManager,
+      dir: workflowPath(settings.prefix, settings.dir ?? preset.dir),
+    } satisfies ScaffoldResult;
+  });
+
+/** Print the workflow and setup steps for users who declined the scaffold. */
+export const printWorkflowInstructions = (
+  site: string,
+  root: string,
+  config?: { root?: string; dir?: string; build?: string },
+) =>
+  Effect.gen(function* () {
+    const settings = yield* workflowSettings({
+      root,
+      projectRoot: config?.root,
+      dir: config?.dir,
+      build: config?.build,
+    });
+    const preset =
+      (yield* fromLegacy(() => detectFramework(settings.projectRoot))) ??
+      findPreset("static");
+    if (!preset) return;
+    const packageManager = yield* fromLegacy(() =>
+      detectPackageManager(settings.projectRoot),
+    );
+    const installDeps = yield* fromLegacy(() =>
+      needsJsInstall(preset, settings),
+    );
+    const output = yield* Output;
+    yield* output.log();
+    yield* output.log(
+      `To deploy from GitHub later, add ${SITES_WORKFLOW_PATH}:`,
+    );
+    yield* output.log();
+    yield* output.log(
+      renderSitesWorkflow({
+        site,
+        preset,
+        packageManager,
+        dir: settings.dir,
+        build: settings.build,
+        workingDirectory: settings.prefix || undefined,
+        cacheDependencyPath: settings.cacheDependencyPath,
+        installDeps,
+        cliVersion: VERSION,
+      }),
+    );
+    yield* printSecretHint;
+  });
+
+const printSecretHint = Effect.gen(function* () {
+  const output = yield* Output;
+  yield* output.log("Then add your API key as a repository secret:");
+  yield* output.accent("  gh secret set BUNNYNET_API_KEY");
+  yield* output.dim(
+    "  (or GitHub repo Settings -> Secrets and variables -> Actions)",
   );
-  printSecretHint();
+});
+
+// The key goes via stdin, never argv: process arguments are visible in `ps`.
+async function setSecret(
+  gh: string,
+  root: string,
+  apiKey: string,
+): Promise<{ code: number; err: string }> {
+  const proc = Bun.spawn([gh, "secret", "set", "BUNNYNET_API_KEY"], {
+    cwd: root,
+    stdout: "ignore",
+    stderr: "pipe",
+    stdin: new Blob([apiKey]),
+  });
+  const [code, err] = await Promise.all([
+    proc.exited,
+    new Response(proc.stderr).text(),
+  ]);
+  return { code, err };
 }
 
-function printSecretHint(): void {
-  logger.log("Then add your API key as a repository secret:");
-  logger.accent("  gh secret set BUNNYNET_API_KEY");
-  logger.dim("  (or GitHub repo Settings -> Secrets and variables -> Actions)");
-}
-
-// Offer to add the BUNNYNET_API_KEY repo secret via the `gh` CLI (prompted); falls back to printing the manual steps when declined or unavailable.
-export async function offerGitHubSecret(opts: {
+/** Offer to add the BUNNYNET_API_KEY repo secret via the `gh` CLI (prompted); falls back to printing the manual steps when declined or unavailable. */
+export const offerGitHubSecret = (opts: {
   apiKey: string | undefined;
   root: string;
   interactive: boolean;
-}): Promise<void> {
-  const gh = Bun.which("gh");
-  if (opts.interactive && gh && opts.apiKey) {
-    const proceed = await confirm(
-      "Add the BUNNYNET_API_KEY secret to this GitHub repo now (runs `gh secret set`)?",
-      { initial: true, optional: true },
-    );
-    if (proceed) {
-      // The key goes via stdin, never argv: process arguments are visible in `ps`.
-      const proc = Bun.spawn([gh, "secret", "set", "BUNNYNET_API_KEY"], {
-        cwd: opts.root,
-        stdout: "ignore",
-        stderr: "pipe",
-        stdin: new Blob([opts.apiKey]),
+}) =>
+  Effect.gen(function* () {
+    const gh = Bun.which("gh");
+    const apiKey = opts.apiKey;
+    if (opts.interactive && gh && apiKey) {
+      const proceed = yield* (yield* Prompt).offer({
+        message:
+          "Add the BUNNYNET_API_KEY secret to this GitHub repo now (runs `gh secret set`)?",
+        initial: true,
       });
-      const [code, err] = await Promise.all([
-        proc.exited,
-        new Response(proc.stderr).text(),
-      ]);
-      if (code === 0) {
-        logger.success("Added the BUNNYNET_API_KEY secret.");
-        return;
+      if (proceed) {
+        const { code, err } = yield* fromLegacy(() =>
+          setSecret(gh, opts.root, apiKey),
+        );
+        const output = yield* Output;
+        if (code === 0) {
+          yield* output.success("Added the BUNNYNET_API_KEY secret.");
+          return;
+        }
+        yield* output.warn(
+          `Couldn't set the secret: ${err.trim() || `gh exited with ${code}`}`,
+        );
       }
-      logger.warn(
-        `Couldn't set the secret: ${err.trim() || `gh exited with ${code}`}`,
-      );
     }
-  }
-  printSecretHint();
-}
+    yield* printSecretHint;
+  });

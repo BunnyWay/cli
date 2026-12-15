@@ -2,19 +2,19 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CoreClient, VideoLibraryModel } from "./api.ts";
+import type { VideoLibraryModel } from "./api.ts";
 import {
   resolveLibraryInteractive,
   writeStreamManifest,
 } from "./interactive.ts";
-import { withoutTTY, withTTY } from "./test-tty.ts";
+import { type FakeCore, terminal } from "./test-layer.ts";
 
 const LIBRARIES: VideoLibraryModel[] = [
   { Id: 1, Name: "Alpha", VideoCount: 3 },
   { Id: 2, Name: "marketing", VideoCount: 0 },
 ];
 
-function fakeCoreClient(calls: string[]): CoreClient {
+function fakeCoreClient(calls: string[]): FakeCore {
   return {
     GET: async (path: string, options?: any) => {
       calls.push(path);
@@ -33,7 +33,7 @@ function fakeCoreClient(calls: string[]): CoreClient {
         },
       };
     },
-  } as unknown as CoreClient;
+  } as unknown as FakeCore;
 }
 
 let dir = "";
@@ -50,16 +50,20 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-// `bun test` has no TTY, so only the manifest can stand in for an explicit reference here.
+// Unattended, only the manifest can stand in for an explicit reference.
 test("a linked library resolves without a reference, even unattended", async () => {
   writeStreamManifest(LIBRARIES[0] as VideoLibraryModel);
-  const lib = await resolveLibraryInteractive(fakeCoreClient([]), undefined);
+  const lib = await terminal({ core: fakeCoreClient([]) }).run(
+    resolveLibraryInteractive(undefined),
+  );
   expect(lib.Id).toBe(1);
 });
 
 test("an explicit reference wins over the linked library", async () => {
   writeStreamManifest(LIBRARIES[0] as VideoLibraryModel);
-  const lib = await resolveLibraryInteractive(fakeCoreClient([]), "marketing");
+  const lib = await terminal({ core: fakeCoreClient([]) }).run(
+    resolveLibraryInteractive("marketing"),
+  );
   expect(lib.Id).toBe(2);
 });
 
@@ -67,13 +71,13 @@ test("ignoreManifest skips the linked library so linking can re-pick", async () 
   writeStreamManifest(LIBRARIES[0] as VideoLibraryModel);
   const calls: string[] = [];
 
-  await withoutTTY(() =>
-    expect(
-      resolveLibraryInteractive(fakeCoreClient(calls), undefined, {
+  await expect(
+    terminal({ core: fakeCoreClient(calls) }).run(
+      resolveLibraryInteractive(undefined, {
         ignoreManifest: true,
       }),
-    ).rejects.toThrow("A library is required."),
-  );
+    ),
+  ).rejects.toThrow("A library is required.");
   expect(calls).toEqual([]);
 });
 
@@ -85,12 +89,33 @@ test("force refuses to pick a library even in a terminal", async () => {
       calls.push(path);
       return { data: { Items: [], HasMoreItems: false } };
     },
-  } as unknown as CoreClient;
+  } as unknown as FakeCore;
 
-  await withTTY(() =>
-    expect(
-      resolveLibraryInteractive(client, undefined, { force: true }),
-    ).rejects.toThrow("A library is required."),
-  );
+  await expect(
+    terminal({ interactive: true, core: client }).run(
+      resolveLibraryInteractive(undefined, { force: true }),
+    ),
+  ).rejects.toThrow("A library is required.");
   expect(calls).toEqual([]);
+});
+
+test("a picked library is offered as the directory's link", async () => {
+  const term = terminal({
+    interactive: true,
+    answers: [2, true],
+    core: fakeCoreClient([]),
+  });
+  const lib = await term.run(
+    resolveLibraryInteractive(undefined, {
+      offerLink: true,
+    }),
+  );
+  expect(lib.Id).toBe(2);
+  expect(term.prompt.asked().map((asked) => asked.operation)).toEqual([
+    "select",
+    "offer",
+  ]);
+  expect(term.output.stderr()).toEqual([
+    "success: Linked this directory to video library marketing.",
+  ]);
 });

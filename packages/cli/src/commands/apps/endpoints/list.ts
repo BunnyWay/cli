@@ -1,81 +1,30 @@
-import { createMcClient } from "@bunny.net/openapi-client";
-import { resolveAppId } from "@/commands/apps/config.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
 import { formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { type Application, getApp } from "../api.ts";
+import { apps, ID_DESCRIBE, linkedApp } from "../shared.ts";
 
-const COMMAND = "list";
-const DESCRIPTION = "List endpoints.";
-
-interface ListArgs {
-  id?: string;
-  container?: string;
+interface EndpointRow {
+  id: string;
+  container: string;
+  name: string;
+  type: string;
+  host: string;
+  ssl: boolean;
+  ports: string;
 }
 
-export const appsEndpointsListCommand = defineCommand<ListArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  aliases: ["ls"],
-
-  builder: (yargs) =>
-    yargs
-      .option("id", {
-        type: "string",
-        describe: "App ID (overrides bunny.jsonc)",
-      })
-      .option("container", {
-        type: "string",
-        describe: "Filter by container name",
-      }),
-
-  handler: async ({
-    id: rawId,
-    container: containerName,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const appId = resolveAppId(rawId);
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createMcClient(clientOptions(config, verbose));
-
-    const spin = spinner("Fetching endpoints...");
-    spin.start();
-
-    const { data: app } = await client.GET("/apps/{appId}", {
-      params: { path: { appId } },
-    });
-
-    spin.stop();
-
-    if (!app) {
-      logger.error(`App ${appId} not found.`);
-      process.exit(1);
-    }
-
-    const allEndpoints: Array<{
-      id: string;
-      container: string;
-      name: string;
-      type: string;
-      host: string;
-      ssl: boolean;
-      ports: string;
-    }> = [];
-
-    for (const ct of app.containerTemplates) {
-      if (
-        containerName &&
-        ct.name.toLowerCase() !== containerName.toLowerCase()
-      ) {
-        continue;
-      }
-      for (const ep of ct.endpoints) {
-        allEndpoints.push({
+const rowsOf = (app: Application, container: string | undefined) =>
+  app.containerTemplates
+    .filter(
+      (ct) => !container || ct.name.toLowerCase() === container.toLowerCase(),
+    )
+    .flatMap((ct) =>
+      ct.endpoints.map(
+        (ep): EndpointRow => ({
           id: ep.id,
           container: ct.name,
           name: ep.displayName,
@@ -89,35 +38,51 @@ export const appsEndpointsListCommand = defineCommand<ListArgs>({
                 : `${pm.exposedPort}→${pm.containerPort}`,
             )
             .join(", "),
-        });
-      }
-    }
-
-    if (output === "json") {
-      logger.log(JSON.stringify(allEndpoints, null, 2));
-      return;
-    }
-
-    if (allEndpoints.length === 0) {
-      logger.info("No endpoints configured.");
-      return;
-    }
-
-    const rows = allEndpoints.map((ep) => [
-      ep.id,
-      ep.container,
-      ep.type,
-      ep.host,
-      ep.ssl ? "Yes" : "No",
-      ep.ports,
-    ]);
-
-    logger.log(
-      formatTable(
-        ["ID", "Container", "Type", "Host", "SSL", "Ports"],
-        rows,
-        output,
+        }),
       ),
     );
+
+export const appsEndpointsListLeaf = toLeaf(
+  apps.native<{ id?: string; container?: string }>()({
+    command: "list",
+    aliases: ["ls"],
+    describe: "List endpoints.",
+    prepare: (args) =>
+      Effect.map(linkedApp(args.id), (appId) => ({
+        appId,
+        container: args.container,
+      })),
+    program: ({ appId, container }) =>
+      Effect.map(Progress.step("Fetching endpoints...")(getApp(appId)), (app) =>
+        rowsOf(app, container),
+      ),
+    render: (rows, args) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        if (rows.length === 0)
+          return yield* output.info("No endpoints configured.");
+        yield* output.log(
+          formatTable(
+            ["ID", "Container", "Type", "Host", "SSL", "Ports"],
+            rows.map((ep) => [
+              ep.id,
+              ep.container,
+              ep.type,
+              ep.host,
+              ep.ssl ? "Yes" : "No",
+              ep.ports,
+            ]),
+            args.output,
+          ),
+        );
+      }),
+    json: (rows) => rows,
+    errors: {},
+  }),
+  {
+    flags: {
+      id: flag.string("id", ID_DESCRIBE),
+      container: flag.string("container", "Filter by container name"),
+    },
   },
-});
+);

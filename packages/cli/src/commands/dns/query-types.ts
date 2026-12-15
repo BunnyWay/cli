@@ -1,4 +1,4 @@
-// IANA DNS resource-record (RR) TYPE codes — the on-the-wire query types
+// IANA DNS resource-record (RR) TYPE codes: the on-the-wire query types
 // surfaced by DnsZoneStatisticsModel.QueriesByTypeChart. These are the
 // standard registry values, NOT the bunny DnsRecordTypes management enum
 // (0–15): https://www.iana.org/assignments/dns-parameters

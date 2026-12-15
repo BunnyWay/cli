@@ -1,78 +1,52 @@
-import { createMcClient } from "@bunny.net/openapi-client";
-import { resolveAppId } from "@/commands/apps/config.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, spinner } from "@/core/ui.ts";
-
-const COMMAND = "remove <volume-id>";
-const DESCRIPTION = "Remove a volume.";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
+import { Declined } from "@/core/effect/define-effect-command.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
+import { removeVolume } from "../api.ts";
+import { apps, confirmed, ID_DESCRIBE, linkedApp } from "../shared.ts";
 
 interface RemoveArgs {
-  "volume-id": string;
+  volumeId?: string;
   id?: string;
   force?: boolean;
 }
 
-export const appsVolumesRemoveCommand = defineCommand<RemoveArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-
-  builder: (yargs) =>
-    yargs
-      .positional("volume-id", {
-        type: "string",
-        describe: "Volume ID",
-        demandOption: true,
-      })
-      .option("id", {
-        type: "string",
-        describe: "App ID (overrides bunny.jsonc)",
-      })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        describe: "Skip confirmation prompt",
+export const appsVolumesRemoveLeaf = toLeaf(
+  apps.native<RemoveArgs>()({
+    command: "remove <volume-id>",
+    describe: "Remove a volume.",
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const appId = yield* linkedApp(args.id);
+        const yes = yield* confirmed(
+          args,
+          "Remove this volume? All data will be lost.",
+        );
+        return yes ? { appId, volumeId: args.volumeId ?? "" } : Declined;
       }),
-
-  handler: async ({
-    "volume-id": volumeId,
-    id: rawId,
-    force,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const appId = resolveAppId(rawId);
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createMcClient(clientOptions(config, verbose));
-
-    if (!force) {
-      const confirmed = await confirm(
-        "Remove this volume? All data will be lost.",
-      );
-      if (!confirmed) {
-        logger.log("Remove cancelled.");
-        return;
-      }
-    }
-
-    const spin = spinner("Removing volume...");
-    spin.start();
-
-    await client.DELETE("/apps/{appId}/volumes/{volumeId}", {
-      params: { path: { appId, volumeId } },
-    });
-
-    spin.stop();
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ volumeId, removed: true }));
-      return;
-    }
-
-    logger.success("Volume removed.");
+    program: ({ appId, volumeId }) =>
+      Effect.as(
+        Progress.step("Removing volume...")(removeVolume(appId, volumeId)),
+        volumeId,
+      ),
+    render: () =>
+      Effect.flatMap(Output, (output) => output.success("Volume removed.")),
+    json: (volumeId) => ({ volumeId, removed: true }),
+    jsonStyle: "compact",
+    errors: {},
+  }),
+  {
+    positionals: {
+      volumeId: {
+        ...positional.string("volume-id", "Volume ID"),
+        required: true,
+      },
+    },
+    flags: {
+      id: flag.string("id", ID_DESCRIBE),
+      force: flag.boolean("force", "Skip confirmation prompt", { alias: "f" }),
+    },
   },
-});
+);

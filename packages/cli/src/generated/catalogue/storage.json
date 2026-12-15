@@ -1,0 +1,338 @@
+{
+  "commands": [
+    {
+      "id": "storage.zones.list",
+      "path": ["storage", "zones", "list"],
+      "operationId": "StorageZonePublic_IndexAll",
+      "api": "core",
+      "http": {
+        "method": "GET",
+        "path": "/storagezone"
+      },
+      "summary": "List all storage zones.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [
+        {
+          "name": "page",
+          "flag": "page",
+          "type": "integer",
+          "required": false,
+          "description": "The page number to return. When set to 0 (default), all items are returned as a plain array. When set to a value greater than 0, items are returned in a paginated response object.",
+          "format": "int32",
+          "in": "query"
+        },
+        {
+          "name": "perPage",
+          "flag": "per-page",
+          "type": "integer",
+          "required": false,
+          "format": "int32",
+          "in": "query"
+        },
+        {
+          "name": "includeDeleted",
+          "flag": "include-deleted",
+          "type": "boolean",
+          "required": false,
+          "in": "query"
+        },
+        {
+          "name": "search",
+          "flag": "search",
+          "type": "string",
+          "required": false,
+          "description": "The search term that will be used to filter the results",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "list",
+        "model": "StorageZoneModel",
+        "enums": {
+          "PullZones.EdgeScriptExecutionPhase": {
+            "values": [0, 1, 2],
+            "names": ["Cache", "LoadBalancer", "PreCache"]
+          },
+          "PullZones.IpFamilyPolicy": {
+            "values": [0, 1, 2, 3],
+            "names": [
+              "IPv4Only",
+              "DualStack",
+              "DualStackPreferIPv6",
+              "IPv6Only"
+            ]
+          },
+          "PullZones.Type": {
+            "values": [0, 1],
+            "names": ["Premium", "Volume"]
+          },
+          "PullZones.LogForwardingProtocol": {
+            "values": [0, 1, 2, 3],
+            "names": ["UDP", "TCP", "TCPEncrypted", "DataDog"]
+          },
+          "PullZones.OptimizerWatermarkPosition": {
+            "values": [0, 1, 2, 3, 4, 5],
+            "names": [
+              "BottomLeft",
+              "BottomRight",
+              "TopLeft",
+              "TopRight",
+              "Center",
+              "CenterStretch"
+            ]
+          },
+          "PullZones.PermaCacheType": {
+            "values": [0, 1],
+            "names": ["Automatic", "Manual"]
+          },
+          "PullZones.LogAnonymizationType": {
+            "values": [0, 1],
+            "names": ["OneDigit", "Drop"]
+          },
+          "PullZones.LogFormat": {
+            "values": [0, 1],
+            "names": ["Plain", "JSON"]
+          },
+          "PullZones.LogForwardingFormat": {
+            "values": [0, 1],
+            "names": ["Plain", "JSON"]
+          },
+          "PullZones.ShieldDDosProtectionType": {
+            "values": [0, 1, 2],
+            "names": ["DetectOnly", "ActiveStandard", "ActiveAggressive"]
+          },
+          "PullZones.OriginType": {
+            "values": [0, 1, 2, 3, 4, 5, 6],
+            "names": [
+              "OriginUrl",
+              "DnsAccelerate",
+              "StorageZone",
+              "LoadBalancer",
+              "EdgeScript",
+              "MagicContainers",
+              "PushZone"
+            ]
+          },
+          "PullZones.PreloadingScreenTheme": {
+            "values": [0, 1],
+            "names": ["Light", "Dark"]
+          },
+          "PullZones.StickySessionType": {
+            "values": [0, 1],
+            "names": ["Off", "On"]
+          },
+          "ZoneTier": {
+            "values": [0, 1],
+            "names": ["Standard", "Edge"]
+          },
+          "StorageZoneType": {
+            "values": [0, 1],
+            "names": ["NotSupported", "Supported"]
+          }
+        }
+      },
+      "view": [
+        "Id",
+        "Name",
+        "Region",
+        "ZoneTier",
+        "StorageZoneType",
+        "ReplicationRegions",
+        "FilesStored",
+        "StorageUsed"
+      ],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "List all storage zones.",
+        "aliases": ["ls"],
+        "columns": [
+          "Id",
+          "Name",
+          "Region",
+          "ZoneTier",
+          "StorageZoneType",
+          "FilesStored",
+          "StorageUsed"
+        ],
+        "spinner": "Fetching storage zones",
+        "examples": [
+          ["$0 storage zones list", "List all storage zones"],
+          ["$0 storage zones list --search assets", "Zones whose name matches"],
+          ["$0 storage zones list --output json", "JSON output"]
+        ]
+      }
+    },
+    {
+      "id": "storage.zones.reset-password",
+      "path": ["storage", "zones", "reset-password"],
+      "operationId": "StorageZonePublic_ResetPassword",
+      "api": "core",
+      "http": {
+        "method": "POST",
+        "path": "/storagezone/{id}/resetPassword"
+      },
+      "summary": "Reset a storage zone's read-write password.",
+      "readOnly": false,
+      "destructive": false,
+      "params": [
+        {
+          "name": "id",
+          "flag": "id",
+          "type": "integer",
+          "required": true,
+          "description": "The ID of the storage zone that should have the password reset",
+          "format": "int64",
+          "in": "path"
+        }
+      ],
+      "response": {
+        "shape": "none"
+      },
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Reset a storage zone's read-write password.",
+        "pick": {
+          "id": {
+            "from": "storagezones.list",
+            "label": "Storage zone"
+          }
+        },
+        "confirm": "Reset the password of storage zone {id}? Anything using the old one stops working.",
+        "spinner": "Resetting password",
+        "success": "Password reset. Run \"bunny storage zones credentials {id}\" for the new one.",
+        "examples": [
+          ["$0 storage zones reset-password 12345", "Reset after a leak"],
+          ["$0 storage zones reset-password 12345 --force", "Without asking"]
+        ]
+      }
+    },
+    {
+      "id": "storage.zones.reset-read-only-password",
+      "path": ["storage", "zones", "reset-read-only-password"],
+      "operationId": "StorageZonePublic_ResetReadOnlyPassword",
+      "api": "core",
+      "http": {
+        "method": "POST",
+        "path": "/storagezone/resetReadOnlyPassword"
+      },
+      "summary": "Reset a storage zone's read-only password.",
+      "readOnly": false,
+      "destructive": false,
+      "params": [
+        {
+          "name": "id",
+          "flag": "id",
+          "type": "integer",
+          "required": true,
+          "description": "The ID of the storage zone that should have the read-only password reset",
+          "format": "int64",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "none"
+      },
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Reset a storage zone's read-only password.",
+        "positional": ["id"],
+        "ask": ["id"],
+        "confirm": "Reset the read-only password of storage zone {id}? Anything using the old one stops working.",
+        "spinner": "Resetting read-only password",
+        "success": "Read-only password reset. Run \"bunny storage zones credentials {id} --read-only\" for the new one.",
+        "examples": [
+          ["$0 storage zones reset-read-only-password 12345", "Reset it"]
+        ]
+      }
+    },
+    {
+      "id": "storage.zones.statistics",
+      "path": ["storage", "zones", "statistics"],
+      "operationId": "GetStoragezoneStatisticsEndpoint_StorageZoneStatistics",
+      "api": "core",
+      "http": {
+        "method": "GET",
+        "path": "/storagezone/{id}/statistics"
+      },
+      "summary": "Show storage used and file count over time for a zone.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [
+        {
+          "name": "id",
+          "flag": "id",
+          "type": "integer",
+          "required": true,
+          "description": "The ID of the storage zone",
+          "format": "int64",
+          "in": "path"
+        },
+        {
+          "name": "dateFrom",
+          "flag": "date-from",
+          "type": "string",
+          "required": false,
+          "description": "The start date of the statistics. If no value is passed, the last 30 days will be returned.",
+          "format": "date-time",
+          "in": "query"
+        },
+        {
+          "name": "dateTo",
+          "flag": "date-to",
+          "type": "string",
+          "required": false,
+          "description": "The end date of the statistics. If no value is passed, the last 30 days will be returned.",
+          "format": "date-time",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "item",
+        "model": "StorageZoneStatisticsModel",
+        "enums": {}
+      },
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Show storage used and file count over time for a zone.",
+        "pick": {
+          "id": {
+            "from": "storagezones.list",
+            "label": "Storage zone"
+          }
+        },
+        "spinner": "Fetching statistics",
+        "examples": [
+          [
+            "$0 storage zones statistics 12345 --date-from 2026-12-01",
+            "Since the 1st"
+          ]
+        ]
+      }
+    }
+  ]
+}

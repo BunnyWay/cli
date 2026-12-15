@@ -1,13 +1,21 @@
 import { stat } from "node:fs/promises";
+import { Effect } from "effect";
 import {
   resolveVideoInteractive,
   streamLibraryContext,
 } from "@/commands/stream/context.ts";
+import {
+  fromLegacy,
+  refuse,
+  spinning,
+  stream,
+} from "@/commands/stream/effect.ts";
 import { setVideoThumbnail } from "@/commands/stream/videos-api.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
 import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { withSpinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { libFlag, videoPositional } from "./specs.ts";
 
 interface ThumbnailArgs {
   video?: string;
@@ -49,7 +57,7 @@ export function thumbnailSource(
   );
 }
 
-export const streamVideoThumbnailCommand = defineCommand<ThumbnailArgs>({
+export const streamVideoThumbnailCommand = stream.nativeFlow<ThumbnailArgs>()({
   command: "thumbnail [video]",
   describe: "Set a video's thumbnail image.",
   examples: [
@@ -71,72 +79,58 @@ export const streamVideoThumbnailCommand = defineCommand<ThumbnailArgs>({
     ],
   ],
 
-  builder: (yargs) =>
-    yargs
-      .positional("video", { type: "string", describe: "Video GUID" })
-      .option("lib", {
-        alias: "library",
-        type: "string",
-        describe: "Video library ID (defaults to the linked library)",
-      })
-      .option("url", {
-        type: "string",
-        describe: "URL of the thumbnail image for bunny.net to download",
-      })
-      .option("file", {
-        type: "string",
-        describe: "Path to a local thumbnail image to upload",
-      }),
-
-  handler: async ({
-    video: ref,
-    lib,
-    url,
-    file,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const source = thumbnailSource(url, file);
-    if ("file" in source) {
-      const entry = await stat(source.file).catch(() => null);
-      if (!entry?.isFile()) {
-        throw new UserError(`Thumbnail file not found: ${source.file}`);
+  run: ({ video: ref, lib, url, file, profile, output, verbose, apiKey }) =>
+    Effect.gen(function* () {
+      const source = yield* fromLegacy(() => thumbnailSource(url, file));
+      if ("file" in source) {
+        const entry = yield* fromLegacy(() =>
+          stat(source.file).catch(() => null),
+        );
+        if (!entry?.isFile())
+          return yield* refuse(`Thumbnail file not found: ${source.file}`);
       }
-    }
 
-    const { client, libraryId } = await streamLibraryContext({
-      lib,
-      profile,
-      output,
-      verbose,
-      apiKey,
-      offerLink: true,
-    });
-
-    const video = await resolveVideoInteractive(client, libraryId, ref, {
-      output,
-    });
-
-    const status = await withSpinner("Setting thumbnail...", () =>
-      setVideoThumbnail(client, libraryId, video.guid, source),
-    );
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          { id: video.guid, title: video.title, updated: true, ...status },
-          null,
-          2,
-        ),
+      const { client, libraryId } = yield* streamLibraryContext({
+        lib,
+        profile,
+        output,
+        verbose,
+        apiKey,
+        offerLink: true,
+      });
+      const video = yield* resolveVideoInteractive(client, libraryId, ref, {
+        output,
+      });
+      const status = yield* spinning("Setting thumbnail...", () =>
+        setVideoThumbnail(client, libraryId, video.guid, source),
       );
-      return;
-    }
+      const document = {
+        id: video.guid,
+        title: video.title,
+        updated: true,
+        ...status,
+      };
+      if (output === "json") return document;
 
-    logger.success(`Set the thumbnail for ${video.title}.`);
-    logger.dim(
-      "It can take a moment to appear on the CDN. To pick a frame by time instead, pass --thumbnail-time to `videos upload` or `videos fetch` at ingest.",
-    );
+      const out = yield* Output;
+      yield* out.success(`Set the thumbnail for ${video.title}.`);
+      yield* out.dim(
+        "It can take a moment to appear on the CDN. To pick a frame by time instead, pass --thumbnail-time to `videos upload` or `videos fetch` at ingest.",
+      );
+      return document;
+    }),
+  json: (document) => document,
+  errors: {},
+});
+
+export const streamVideoThumbnailLeaf = toLeaf(streamVideoThumbnailCommand, {
+  positionals: { video: videoPositional },
+  flags: {
+    lib: libFlag,
+    url: flag.string(
+      "url",
+      "URL of the thumbnail image for bunny.net to download",
+    ),
+    file: flag.string("file", "Path to a local thumbnail image to upload"),
   },
 });

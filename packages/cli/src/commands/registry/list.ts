@@ -1,32 +1,35 @@
-import { defineToolCommand } from "@/core/define-tool-command.ts";
+import { Effect } from "effect";
+import { Output } from "@/core/effect/output.ts";
 import { formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
+import { toLeaf } from "@/root/native.ts";
 import { registryRepositories } from "@/tools/registry/index.ts";
+import { apps, invoke } from "../apps/shared.ts";
 
-export const registryListCommand = defineToolCommand({
-  tool: registryRepositories,
-  command: "list",
-  aliases: ["ls"],
-  describe: "List repositories in the bunny.net registry.",
-  examples: [
-    ["$0 registry list", "List repositories"],
-    ["$0 registry list --output json", "JSON output"],
-  ],
-  progress: "Fetching repositories...",
-
-  prepare: async () => ({ input: {} }),
-
-  render: (repositories, { output }) => {
-    if (repositories.length === 0) {
-      logger.info("No repositories found.");
-      return;
-    }
-    logger.log(
-      formatTable(
-        ["Repository"],
-        repositories.map((repository) => [repository]),
-        output,
+export const registryListLeaf = toLeaf(
+  apps.native()({
+    command: "list",
+    aliases: ["ls"],
+    describe: "List repositories in the bunny.net registry.",
+    examples: [
+      ["$0 registry list", "List repositories"],
+      ["$0 registry list --output json", "JSON output"],
+    ],
+    prepare: (args) => Effect.succeed(args),
+    program: (args) =>
+      invoke(args, registryRepositories, {}, "Fetching repositories..."),
+    render: (repositories, args) =>
+      Effect.flatMap(Output, (output) =>
+        repositories.length === 0
+          ? output.info("No repositories found.")
+          : output.log(
+              formatTable(
+                ["Repository"],
+                repositories.map((repository) => [repository]),
+                args.output,
+              ),
+            ),
       ),
-    );
-  },
-});
+    json: (repositories) => repositories,
+    errors: {},
+  }),
+);

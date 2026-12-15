@@ -6,8 +6,9 @@ import {
   servesARelease,
 } from "@bunny.net/scripting";
 import { Data, Effect, Option } from "effect";
+import { scripts } from "@/commands/scripts/define.ts";
 import { instant, orNull } from "@/commands/scripts/documents.ts";
-import { scripts } from "@/commands/scripts/family.ts";
+import { scriptLeaf } from "@/commands/scripts/leaf.ts";
 import {
   NO_HOSTNAMES,
   printLiveAt,
@@ -15,9 +16,11 @@ import {
 } from "@/commands/scripts/live-at.ts";
 import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
+  LINK_FLAG,
   type ScriptSelectorArgs,
-  scriptSelectorBuilder,
+  SELECTOR_POSITIONALS,
 } from "@/commands/scripts/selector-flags.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
 import { requireLogin } from "@/core/effect/credential.ts";
 import { Output } from "@/core/effect/output.ts";
 import { formatDateTime, formatTable } from "@/core/format.ts";
@@ -80,100 +83,107 @@ const releaseDocument = (release: Release) => ({
  * bunny scripts deployments list --output json
  * ```
  */
-export const scriptsDeploymentsListCommand = scripts.staged<ListArgs>()({
-  command: COMMAND,
-  aliases: ALIASES,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 scripts deployments list", "List deployments for linked script"],
-    ["$0 scripts deployments list 12345", "List by script ID"],
-    ["$0 scripts deployments list --limit 10", "The ten most recent"],
-    ["$0 scripts deployments list --output json", "JSON output"],
-  ],
+export const scriptsDeploymentsListLeaf = scriptLeaf(
+  scripts.native<ListArgs>()({
+    command: COMMAND,
+    aliases: ALIASES,
+    describe: DESCRIPTION,
+    examples: [
+      ["$0 scripts deployments list", "List deployments for linked script"],
+      ["$0 scripts deployments list 12345", "List by script ID"],
+      ["$0 scripts deployments list --limit 10", "The ten most recent"],
+      ["$0 scripts deployments list --output json", "JSON output"],
+    ],
 
-  builder: (yargs) =>
-    scriptSelectorBuilder(yargs).option("limit", {
-      type: "number",
-      requiresArg: true,
-      describe: "Show at most this many deployments, newest first",
-    }),
+    prepare: (args) =>
+      Effect.gen(function* () {
+        yield* requireLogin;
+        const { limit } = args;
+        // Before any request: a limit that is not a count is refused without asking the API anything.
+        const most =
+          limit === undefined
+            ? Option.none()
+            : Option.some(
+                yield* Option.match(
+                  typeof limit === "number"
+                    ? releaseLimitFrom(limit)
+                    : Option.none(),
+                  {
+                    onSome: Effect.succeed,
+                    onNone: () =>
+                      Effect.fail(new InvalidLimit({ given: limit })),
+                  },
+                ),
+              );
+        return {
+          selected: yield* selectScript(args),
+          most,
+          // Where the script is live is said in text only: a document is the releases and nothing else.
+          addresses: args.output !== "json",
+        };
+      }),
 
-  prepare: (args) =>
-    Effect.gen(function* () {
-      yield* requireLogin;
-      const { limit } = args;
-      // Before any request: a limit that is not a count is refused without asking the API anything.
-      const most =
-        limit === undefined
-          ? Option.none()
-          : Option.some(
-              yield* Option.match(
-                typeof limit === "number"
-                  ? releaseLimitFrom(limit)
-                  : Option.none(),
-                {
-                  onSome: Effect.succeed,
-                  onNone: () => Effect.fail(new InvalidLimit({ given: limit })),
-                },
-              ),
-            );
-      return {
-        selected: yield* selectScript(args),
-        most,
-        // Where the script is live is said in text only: a document is the releases and nothing else.
-        addresses: args.output !== "json",
-      };
-    }),
+    program: ({ selected, most, addresses }) =>
+      Effect.gen(function* () {
+        const { script } = selected;
+        const releases = yield* Progress.step("Fetching deployments...")(
+          listReleases(script.id, most),
+        );
+        const live = servesARelease(releases, script.currentRelease);
+        const zones = addresses && live ? yield* zonesOf(script) : NO_HOSTNAMES;
+        return { script, releases, live, zones };
+      }),
 
-  program: ({ selected, most, addresses }) =>
-    Effect.gen(function* () {
-      const { script } = selected;
-      const releases = yield* Progress.step("Fetching deployments...")(
-        listReleases(script.id, most),
-      );
-      const live = servesARelease(releases, script.currentRelease);
-      const zones = addresses && live ? yield* zonesOf(script) : NO_HOSTNAMES;
-      return { script, releases, live, zones };
-    }),
+    render: ({ script, releases, live, zones }, args) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        if (releases.length === 0) {
+          yield* output.info("No deployments found for this script.");
+          return;
+        }
+        yield* output.info(`Deployments for ${script.name}:`);
+        yield* output.log();
+        yield* output.log(
+          formatTable(
+            ["ID", "Status", "Author", "Released", "Published"],
+            releases.map((release) => [
+              String(release.id),
+              release.status === "live" ? "● Live" : "○ Archived",
+              Option.getOrElse(release.author, () => ""),
+              formatDateTime(Option.getOrNull(release.releasedAt)),
+              formatDateTime(Option.getOrNull(release.publishedAt)),
+            ]),
+            args.output,
+          ),
+        );
+        if (!live) return;
+        yield* output.log();
+        yield* printLiveAt(script, zones, args.verbose);
+      }),
 
-  render: ({ script, releases, live, zones }, args) =>
-    Effect.gen(function* () {
-      const output = yield* Output;
-      if (releases.length === 0) {
-        yield* output.info("No deployments found for this script.");
-        return;
-      }
-      yield* output.info(`Deployments for ${script.name}:`);
-      yield* output.log();
-      yield* output.log(
-        formatTable(
-          ["ID", "Status", "Author", "Released", "Published"],
-          releases.map((release) => [
-            String(release.id),
-            release.status === "live" ? "● Live" : "○ Archived",
-            Option.getOrElse(release.author, () => ""),
-            formatDateTime(Option.getOrNull(release.releasedAt)),
-            formatDateTime(Option.getOrNull(release.publishedAt)),
-          ]),
-          args.output,
-        ),
-      );
-      if (!live) return;
-      yield* output.log();
-      yield* printLiveAt(script, zones, args.verbose);
-    }),
+    json: ({ releases }) => releases.map(releaseDocument),
 
-  json: ({ releases }) => releases.map(releaseDocument),
+    after: (_, { selected }, args) => offerLink(selected, args.link),
 
-  after: (_, { selected }, args) => offerLink(selected, args.link),
-
-  errors: {
-    PromptUnanswered: { message: "A script is required." },
-    InvalidLimit: (failure: InvalidLimit) => ({
-      message:
-        typeof failure.given === "number"
-          ? `--limit takes a positive whole number, not ${failure.given}.`
-          : "--limit takes one positive whole number: it was given more than once.",
-    }),
+    errors: {
+      PromptUnanswered: { message: "A script is required." },
+      InvalidLimit: (failure: InvalidLimit) => ({
+        message:
+          typeof failure.given === "number"
+            ? `--limit takes a positive whole number, not ${failure.given}.`
+            : "--limit takes one positive whole number: it was given more than once.",
+      }),
+    },
+  }),
+  {
+    positionals: SELECTOR_POSITIONALS,
+    flags: {
+      ...LINK_FLAG,
+      limit: flag.number(
+        "limit",
+        "Show at most this many deployments, newest first",
+      ),
+    },
   },
-});
+  ["limit"],
+);

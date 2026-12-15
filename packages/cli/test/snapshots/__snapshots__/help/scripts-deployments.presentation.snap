@@ -7,7 +7,7 @@ Manage Edge Script deployments.
 
 Commands:
   bunny scripts deployments list [id]       List deployments for an Edge Script.
-                                                                   [aliases: ls]
+                                            [aliases: ls]
   bunny scripts deployments publish         Publish (roll back to) a past Edge
   <release> [id]                            Script deployment.
 

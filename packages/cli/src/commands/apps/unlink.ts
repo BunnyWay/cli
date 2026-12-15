@@ -1,53 +1,55 @@
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
+import { Effect } from "effect";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Declined } from "@/core/effect/define-effect-command.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
 import { loadManifest, removeManifest } from "@/core/manifest.ts";
-import { confirm } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
 import { APP_MANIFEST, type AppManifest } from "./constants.ts";
+import { apps, confirmed } from "./shared.ts";
 
-const COMMAND = "unlink";
-const DESCRIPTION = `Remove .bunny/${APP_MANIFEST}, unlinking this directory.`;
+type Unlinked =
+  | { readonly unlinked: false; readonly reason: "no-manifest" }
+  | { readonly unlinked: true; readonly appId: string };
 
-interface UnlinkArgs {
-  force?: boolean;
-}
-
-export const appsUnlinkCommand = defineCommand<UnlinkArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-
-  builder: (yargs) =>
-    yargs.option("force", {
-      alias: "f",
-      type: "boolean",
-      describe: "Skip the confirmation prompt",
-    }),
-
-  handler: async ({ force, output }) => {
-    const existing = loadManifest<AppManifest>(APP_MANIFEST);
-
-    if (!existing.id) {
-      if (output === "json") {
-        logger.log(JSON.stringify({ unlinked: false, reason: "no-manifest" }));
-        return;
-      }
-      logger.log(`Nothing to unlink: no .bunny/${APP_MANIFEST} in this tree.`);
-      return;
-    }
-
-    if (!force) {
-      const confirmed = await confirm(`Unlink from ${existing.id}?`);
-      if (!confirmed) {
-        logger.log("Unlink cancelled.");
-        return;
-      }
-    }
-
-    removeManifest(APP_MANIFEST);
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ unlinked: true, appId: existing.id }));
-      return;
-    }
-    logger.success("Unlinked.");
+export const appsUnlinkLeaf = toLeaf(
+  apps.native<{ force?: boolean }>()({
+    command: "unlink",
+    describe: `Remove .bunny/${APP_MANIFEST}, unlinking this directory.`,
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const existing = yield* fromLegacy(() =>
+          loadManifest<AppManifest>(APP_MANIFEST),
+        );
+        if (!existing.id) return undefined;
+        if (!(yield* confirmed(args, `Unlink from ${existing.id}?`)))
+          return Declined;
+        return existing.id;
+      }),
+    program: (appId: string | undefined) =>
+      appId === undefined
+        ? Effect.succeed<Unlinked>({ unlinked: false, reason: "no-manifest" })
+        : Effect.as(
+            fromLegacy(() => removeManifest(APP_MANIFEST)),
+            { unlinked: true, appId } as Unlinked,
+          ),
+    render: (result) =>
+      Effect.flatMap(Output, (output) =>
+        result.unlinked
+          ? output.success("Unlinked.")
+          : output.log(
+              `Nothing to unlink: no .bunny/${APP_MANIFEST} in this tree.`,
+            ),
+      ),
+    json: (result) => result,
+    jsonStyle: "compact",
+    errors: {},
+  }),
+  {
+    flags: {
+      force: flag.boolean("force", "Skip the confirmation prompt", {
+        alias: "f",
+      }),
+    },
   },
-});
+);

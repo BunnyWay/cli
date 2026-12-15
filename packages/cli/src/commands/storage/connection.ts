@@ -1,9 +1,11 @@
+import { Effect } from "effect";
 import { DOCS_BASE_URL } from "@/commands/docs.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { UserError } from "@/core/errors.ts";
 import { formatKeyValue, maskSecret } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
 import type { OutputFormat } from "@/core/types.ts";
-import { confirm, prompts } from "@/core/ui.ts";
 import { readEnvValue, writeEnvValue } from "@/utils/env-file.ts";
 import type { StorageZoneModel } from "./api.ts";
 import { storageCdnUrl } from "./cdn.ts";
@@ -264,7 +266,7 @@ function renderStorageSdk(zone: StorageZoneModel): string {
   ].join("\n");
 }
 
-function renderClient(
+export function renderClient(
   zone: StorageZoneModel,
   format: ClientFormat,
   readOnly: boolean,
@@ -277,38 +279,39 @@ function renderClient(
   );
 }
 
-export async function promptConnectionType(
+/** A connection for the zone; a missing password fails as the old stack worded it. */
+export const connectionFor = (
   zone: StorageZoneModel,
-): Promise<ConnectionType | undefined> {
-  const { picked } = await prompts({
-    type: "select",
-    name: "picked",
-    message: "Connect using:",
-    choices: connectionChoices(zone),
-  });
-  return picked;
-}
+  type: ConnectionType,
+  opts?: { readOnly?: boolean; cdnUrl?: string },
+) => fromLegacy(() => storageConnection(zone, type, opts));
+
+export const pickConnectionType = (zone: StorageZoneModel) =>
+  Effect.flatMap(Prompt, (prompt) =>
+    prompt.select({
+      message: "Connect using:",
+      choices: connectionChoices(zone),
+    }),
+  );
 
 // "other" keeps the list from trapping anyone whose tool is not on it.
-export async function promptClient(
-  type: ConnectionType,
-): Promise<ClientFormat | undefined> {
-  const clients = CLIENTS[type];
-  if (clients.length === 0) return undefined;
-  const { picked } = await prompts({
-    type: "select",
-    name: "picked",
-    message: "Which client?",
-    choices: [
-      ...clients,
-      { title: "Other (just show the credentials)", value: "other" },
-    ],
+export const pickClient = (type: ConnectionType) =>
+  Effect.gen(function* () {
+    const clients = CLIENTS[type];
+    if (clients.length === 0) return undefined;
+    const prompt = yield* Prompt;
+    const picked = yield* prompt.select<ClientFormat | "other">({
+      message: "Which client?",
+      choices: [
+        ...clients,
+        { title: "Other (just show the credentials)", value: "other" },
+      ],
+    });
+    return picked === "other" ? undefined : picked;
   });
-  return picked === "other" ? undefined : picked;
-}
 
 /** Print a connection as a tool config when a client was chosen, else as a credential table. */
-export function printConnection(
+export const printConnection = (
   zone: StorageZoneModel,
   connection: StorageConnection,
   opts: {
@@ -317,23 +320,31 @@ export function printConnection(
     format?: ClientFormat;
     readOnly?: boolean;
   },
-): void {
-  if (opts.format) {
-    logger.log(renderClient(zone, opts.format, opts.readOnly ?? false));
-    logger.dim(`Docs: ${connection.docs}`);
-    return;
-  }
-
-  logger.log();
-  logger.log(`${connection.label} connection`);
-  logger.log(formatKeyValue(connectionRows(connection, opts), opts.output));
-  if (opts.mask) {
-    logger.dim("Secret masked. Pass --show-secret to reveal it.");
-  } else if (hasSecret(connection)) {
-    logger.warn("Treat these credentials like a password.");
-  }
-  logger.dim(`Docs: ${connection.docs}`);
-}
+) =>
+  Effect.gen(function* () {
+    const output = yield* Output;
+    const format = opts.format;
+    if (format) {
+      yield* output.log(
+        yield* fromLegacy(() =>
+          renderClient(zone, format, opts.readOnly ?? false),
+        ),
+      );
+      yield* output.dim(`Docs: ${connection.docs}`);
+      return;
+    }
+    yield* output.log();
+    yield* output.log(`${connection.label} connection`);
+    yield* output.log(
+      formatKeyValue(connectionRows(connection, opts), opts.output),
+    );
+    if (opts.mask) {
+      yield* output.dim("Secret masked. Pass --show-secret to reveal it.");
+    } else if (hasSecret(connection)) {
+      yield* output.warn("Treat these credentials like a password.");
+    }
+    yield* output.dim(`Docs: ${connection.docs}`);
+  });
 
 function writeConnectionEnv(connection: StorageConnection): void {
   const envPath = connection.env
@@ -344,27 +355,29 @@ function writeConnectionEnv(connection: StorageConnection): void {
   }
 }
 
-/** Offer to write the connection's variables to .env. Writing is always confirmed or flagged. */
-export async function offerConnectionEnv(
+/** Offer to write the connection's variables to .env. Writing is always confirmed or flagged, and never defaults to overwriting. */
+export const offerConnectionEnv = (
   connection: StorageConnection,
   opts: { saveEnv?: boolean; interactive: boolean },
-): Promise<boolean> {
-  let save = opts.saveEnv;
-  if (save === undefined && opts.interactive) {
-    const clash = connection.env.find(({ key }) => readEnvValue(key));
-    // Default to yes for a fresh write, but never for one that clobbers an existing value.
-    save = await confirm(
-      clash
-        ? `${clash.key} already exists in ${readEnvValue(clash.key)?.envPath}. Overwrite?`
-        : "Save these credentials to .env?",
-      { initial: !clash, optional: true },
-    );
-  }
-  if (!save) return false;
+) =>
+  Effect.gen(function* () {
+    let save = opts.saveEnv;
+    if (save === undefined && opts.interactive) {
+      const clash = connection.env.find(({ key }) => readEnvValue(key));
+      const prompt = yield* Prompt;
+      save = yield* prompt.offer({
+        message: clash
+          ? `${clash.key} already exists in ${readEnvValue(clash.key)?.envPath}. Overwrite?`
+          : "Save these credentials to .env?",
+        initial: !clash,
+      });
+    }
+    if (!save) return false;
 
-  writeConnectionEnv(connection);
-  logger.success(
-    `Saved ${connection.env.map(({ key }) => key).join(", ")} to .env`,
-  );
-  return true;
-}
+    yield* Effect.sync(() => writeConnectionEnv(connection));
+    const output = yield* Output;
+    yield* output.success(
+      `Saved ${connection.env.map(({ key }) => key).join(", ")} to .env`,
+    );
+    return true;
+  });

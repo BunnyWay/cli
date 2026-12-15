@@ -1,41 +1,48 @@
 import { expect, test } from "bun:test";
-import prompts from "prompts";
-import { uploadDestination } from "./upload.ts";
+import { Effect, Either } from "effect";
+import { Prompt } from "@/core/effect/prompt.ts";
+import {
+  CANCEL,
+  type ScriptedAnswer,
+  scriptedPrompt,
+} from "@/core/effect/testing/scripted-prompt.ts";
+import { remotePath, uploadDestination } from "./upload.ts";
 
-test("--to wins and is used verbatim, with a trailing slash meaning 'into this directory'", async () => {
-  expect(await uploadDestination("./photo.png", "images/x.png", false)).toBe(
-    "images/x.png",
+const destination = (
+  to: string | undefined,
+  interactive: boolean,
+  answers: ReadonlyArray<ScriptedAnswer> = [],
+) =>
+  Effect.runPromise(
+    Effect.either(
+      Effect.provideService(
+        uploadDestination("./photo.png", to, interactive),
+        Prompt,
+        scriptedPrompt(answers).prompt,
+      ),
+    ),
   );
-  expect(await uploadDestination("./photo.png", "images/", false)).toBe(
-    "images/photo.png",
-  );
+
+test("--to wins and is used verbatim, with a trailing slash meaning 'into this directory'", () => {
+  expect(remotePath("./photo.png", "images/x.png")).toBe("images/x.png");
+  expect(remotePath("./photo.png", "images/")).toBe("images/photo.png");
 });
 
-test("no --to and no prompt uploads to the zone root under the file's name", async () => {
-  expect(await uploadDestination("./dist/photo.png", undefined, false)).toBe(
-    "photo.png",
-  );
+test("no --to and no prompt uploads to the zone root under the file's name", () => {
+  expect(remotePath("./dist/photo.png", undefined)).toBe("photo.png");
 });
 
-test("a blank answer means the zone root", async () => {
-  prompts.inject([""]);
-  expect(await uploadDestination("./photo.png", undefined, true)).toBe(
-    "photo.png",
+test("a blank answer means the zone root, an answered path is used", async () => {
+  expect(await destination(undefined, true, [""])).toEqual(
+    Either.right("photo.png"),
   );
-});
-
-test("an answered path is used", async () => {
-  prompts.inject(["images/"]);
-  expect(await uploadDestination("./photo.png", undefined, true)).toBe(
-    "images/photo.png",
+  expect(await destination(undefined, true, ["images/"])).toEqual(
+    Either.right("images/photo.png"),
   );
 });
 
 // Cancelling must not fall through to the blank-means-root path and overwrite a root object.
-// An injected Error is the library's cancel signal; injecting undefined yields the prompt's initial.
-test("cancelling the prompt aborts instead of uploading to the root", async () => {
-  prompts.inject([new Error("cancelled")]);
-  expect(
-    await uploadDestination("./photo.png", undefined, true),
-  ).toBeUndefined();
+test("cancelling the prompt fails instead of uploading to the root", async () => {
+  const outcome = await destination(undefined, true, [CANCEL]);
+  expect(Either.isLeft(outcome)).toBe(true);
 });

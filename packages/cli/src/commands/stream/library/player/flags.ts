@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import type { Argv } from "yargs";
+import { flag } from "@/core/cli-spec/spec.ts";
 import { UserError } from "@/core/errors.ts";
 import {
   PLAYER_CONTROLS,
@@ -8,6 +8,8 @@ import {
   type PlayerControl,
 } from "@/tools/stream/index.ts";
 import { parseCsvFlag } from "../flags.ts";
+
+const CONTROLS_OFF = "controls-off";
 
 export interface PlayerFlags {
   language?: string;
@@ -28,66 +30,91 @@ export interface PlayerFlags {
   captionsInPlaylist?: boolean;
 }
 
-export function withPlayerOptions<T>(yargs: Argv<T>): Argv<T & PlayerFlags> {
-  return yargs
-    .option("language", {
-      type: "string",
-      describe: "Player UI language, as an ISO 639-1 code (e.g. en)",
-    })
-    .option("font", { type: "string", describe: "Font family, e.g. Rubik" })
-    .option("color", {
-      type: "string",
-      describe: "Primary control colour, e.g. #FF7755",
-    })
-    .option("caption-color", {
-      type: "string",
-      describe: "Caption text colour, e.g. #FFFFFF",
-    })
-    .option("caption-background", {
-      type: "string",
-      describe: "Caption background colour, e.g. #000000",
-    })
-    .option("caption-size", { type: "number", describe: "Caption font size" })
-    .option("controls", {
-      type: "string",
-      describe: `Controls to show, comma-separated (${PLAYER_CONTROLS.join(", ")}). Alone, restores the defaults; --no-controls turns every control off`,
-    })
-    .option("speeds", {
-      type: "string",
-      describe:
-        "Playback speeds, comma-separated: presets 0.25-4 or custom values like 1.15",
-    })
-    .option("custom-html", {
-      type: "string",
-      describe: "File with custom HTML/CSS for the player head",
-    })
-    .option("heatmap", {
-      type: "boolean",
-      describe: "Show the watch-time heatmap",
-    })
-    .option("remember-position", {
-      type: "boolean",
-      describe: "Resume where the viewer left off",
-    })
-    .option("compact-controls", {
-      type: "boolean",
-      describe: "Use the smaller player UI",
-    })
-    .option("legacy-player", {
-      type: "boolean",
-      describe:
-        "Use the legacy player (PlayerVersion 1); --no-legacy-player uses the current one (2)",
-    })
-    .option("player-version", {
-      type: "number",
-      choices: [1, 2],
-      describe: "Raw PlayerVersion: 1 = legacy, 2 = current",
-    })
-    .option("captions-in-playlist", {
-      type: "boolean",
-      describe:
-        "Signal captions in the HLS master playlist for third-party players",
-    }) as unknown as Argv<T & PlayerFlags>;
+/** The player flags: the keys are the handler's, the first name the flag. */
+export const PLAYER_FLAGS = {
+  language: flag.string(
+    "language",
+    "Player UI language, as an ISO 639-1 code (e.g. en)",
+  ),
+  font: flag.string("font", "Font family, e.g. Rubik"),
+  color: flag.string("color", "Primary control colour, e.g. #FF7755"),
+  captionColor: flag.string(
+    "caption-color",
+    "Caption text colour, e.g. #FFFFFF",
+  ),
+  captionBackground: flag.string(
+    "caption-background",
+    "Caption background colour, e.g. #000000",
+  ),
+  captionSize: flag.number("caption-size", "Caption font size"),
+  controls: flag.string(
+    "controls",
+    `Controls to show, comma-separated (${PLAYER_CONTROLS.join(", ")}). Alone, restores the defaults; --no-controls turns every control off`,
+  ),
+  noControls: {
+    ...flag.boolean(CONTROLS_OFF, "Turn every control off"),
+    hidden: true as const,
+  },
+  speeds: flag.string(
+    "speeds",
+    "Playback speeds, comma-separated: presets 0.25-4 or custom values like 1.15",
+  ),
+  customHtml: flag.string(
+    "custom-html",
+    "File with custom HTML/CSS for the player head",
+  ),
+  heatmap: flag.boolean("heatmap", "Show the watch-time heatmap"),
+  rememberPosition: flag.boolean(
+    "remember-position",
+    "Resume where the viewer left off",
+  ),
+  compactControls: flag.boolean(
+    "compact-controls",
+    "Use the smaller player UI",
+  ),
+  legacyPlayer: flag.boolean(
+    "legacy-player",
+    "Use the legacy player (PlayerVersion 1); --no-legacy-player uses the current one (2)",
+  ),
+  playerVersion: {
+    ...flag.number(
+      "player-version",
+      "Raw PlayerVersion: 1 = legacy, 2 = current",
+    ),
+    choices: ["1", "2"],
+  },
+  captionsInPlaylist: flag.boolean(
+    "captions-in-playlist",
+    "Signal captions in the HLS master playlist for third-party players",
+  ),
+};
+
+/**
+ * `--controls` alone means "the defaults" and `--no-controls` "none", which a
+ * string flag cannot say: the words are rewritten before parsing.
+ */
+export function rewriteControlsArgs(
+  args: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  return args.flatMap((word, index) => {
+    if (word === "--no-controls") return [`--${CONTROLS_OFF}`];
+    if (word !== "--controls") return [word];
+    const next = args[index + 1];
+    return next === undefined || next.startsWith("-")
+      ? ["--controls="]
+      : [word];
+  });
+}
+
+/** The flags as the parser hands them over, folded into {@link PlayerFlags}. */
+export function playerFlagsFrom(
+  values: Omit<PlayerFlags, "controls"> & {
+    controls?: string;
+    noControls?: boolean;
+  },
+): PlayerFlags {
+  const { noControls, ...rest } = values;
+  return noControls ? { ...rest, controls: false } : rest;
 }
 
 function parseControls(value: string | false): PlayerChanges["controls"] {

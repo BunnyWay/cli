@@ -10,7 +10,7 @@ import {
   type PullZoneId,
 } from "@bunny.net/scripting/pullzone";
 import { Clock, Data, Effect, Either, Option } from "effect";
-import { failureMessage } from "@/commands/scripts/family.ts";
+import { failureMessage } from "@/commands/scripts/define.ts";
 import { DnsResolver } from "@/core/effect/dns-resolver.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";

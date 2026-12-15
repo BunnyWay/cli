@@ -1,60 +1,78 @@
+import { Effect } from "effect";
 import { getSandbox } from "@/config/index.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { collectEnv, type EnvOptionArgs, withEnvOptions } from "./env-args.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { collectEnv } from "@/core/env.ts";
+import { type NativeLeaf, toLeaf } from "@/root/native.ts";
+import {
+  envFlags,
+  missingSandbox,
+  nameArg,
+  refuse,
+  rejoinPairs,
+  sandboxCommands,
+} from "./shared.ts";
 import { envPrefix, sshArgs, WORKPLACE, withSshEnv } from "./ssh-exec.ts";
 
-interface SshArgs extends EnvOptionArgs {
+interface SshArgs {
   name: string;
+  env?: ReadonlyArray<string>;
+  envFile?: string;
 }
 
-export const sandboxSshCommand = defineCommand<SshArgs>({
-  command: "ssh <name>",
-  describe: "Open an interactive SSH session inside a sandbox.",
-  examples: [
-    ["$0 sandbox ssh my-sandbox", "Open a shell in my-sandbox"],
-    [
-      "$0 sandbox ssh my-sandbox -e DEBUG=1",
-      "Open a shell with a temporary environment variable",
+const leaf = toLeaf(
+  sandboxCommands.nativeFlow<SshArgs>()({
+    command: "ssh <name>",
+    describe: "Open an interactive SSH session inside a sandbox.",
+    examples: [
+      ["$0 sandbox ssh my-sandbox", "Open a shell in my-sandbox"],
+      [
+        "$0 sandbox ssh my-sandbox -e DEBUG=1",
+        "Open a shell with a temporary environment variable",
+      ],
     ],
-  ],
-
-  builder: (yargs) =>
-    withEnvOptions(
-      yargs.positional("name", {
-        type: "string",
-        demandOption: true,
-        describe: "Sandbox name",
+    run: ({ name, env, envFile }) =>
+      Effect.gen(function* () {
+        const record = getSandbox(name);
+        if (!record) return yield* missingSandbox(name);
+        if (!record.ssh_host)
+          return yield* refuse(
+            `Sandbox "${name}" has no SSH endpoint recorded. Re-create it.`,
+          );
+        const prefix = envPrefix(
+          yield* fromLegacy(() => collectEnv(rejoinPairs(env), envFile)),
+        );
+        const code = yield* fromLegacy(() =>
+          withSshEnv(
+            record,
+            (procEnv) =>
+              Bun.spawn(
+                sshArgs(
+                  record,
+                  `cd ${WORKPLACE} && ${prefix}exec /bin/bash -l`,
+                  {
+                    tty: true,
+                  },
+                ),
+                {
+                  stdin: "inherit",
+                  stdout: "inherit",
+                  stderr: "inherit",
+                  env: procEnv,
+                },
+              ).exited,
+          ),
+        );
+        process.exitCode = code;
       }),
-    ),
+    json: () => undefined,
+    errors: {},
+  }),
+  { positionals: { name: nameArg }, flags: envFlags() },
+);
 
-  handler: async ({ name, env, envFile }) => {
-    const record = getSandbox(name);
-    if (!record) {
-      throw new UserError(
-        `No sandbox named "${name}" found. Run: bunny sandbox create ${name}`,
-      );
-    }
-    if (!record.ssh_host) {
-      throw new UserError(
-        `Sandbox "${name}" has no SSH endpoint recorded. Re-create it.`,
-      );
-    }
-
-    const prefix = envPrefix(await collectEnv(env, envFile));
-    process.exitCode = await withSshEnv(record, async (procEnv) => {
-      const proc = Bun.spawn(
-        sshArgs(record, `cd ${WORKPLACE} && ${prefix}exec /bin/bash -l`, {
-          tty: true,
-        }),
-        {
-          stdin: "inherit",
-          stdout: "inherit",
-          stderr: "inherit",
-          env: procEnv,
-        },
-      );
-      return proc.exited;
-    });
-  },
-});
+/** An interactive shell prints no document, so it always runs as text. */
+export const sandboxSshLeaf: NativeLeaf = {
+  ...leaf,
+  run: (path, args, globals) =>
+    leaf.run(path, args, { ...globals, output: "text" }),
+};

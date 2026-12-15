@@ -1,10 +1,14 @@
+import { Progress } from "@bunny.net/effect-kit";
 import type { createDbClient } from "@bunny.net/openapi-client";
 import type { components } from "@bunny.net/openapi-client/generated/database.d.ts";
-import { UserError } from "@/core/errors.ts";
+import { Effect } from "effect";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { loadManifest } from "@/core/manifest.ts";
-import { prompts, spinner } from "@/core/ui.ts";
 import { readEnvValue } from "@/utils/env-file.ts";
 import { fetchAllDatabases } from "./api.ts";
+import { answered, refuse } from "./commands.ts";
 import {
   DATABASE_MANIFEST,
   type DatabaseManifest,
@@ -20,77 +24,87 @@ export interface ResolvedDb {
   source: "argument" | "manifest" | "env" | "prompt";
 }
 
-/**
- * Walk up the directory tree looking for a `.env` file containing a database URL.
- * Returns the URL value or `undefined` if not found.
- */
+/** The database URL in the nearest `.env`, walking up the directory tree. */
 export function findDbUrlFromEnv(): string | undefined {
   return readEnvValue(ENV_DATABASE_URL)?.value;
 }
 
 /**
- * Resolve a database ID from an explicit value, `.bunny/database.json`, `.env`,
- * or interactive prompt.
- *
- * Resolution order:
- * 1. Explicit `databaseId` argument — returned immediately
- * 2. `.bunny/database.json` manifest — written by `bunny db link`
- * 3. `BUNNY_DATABASE_URL` in `.env` — matched against API database list
- * 4. Interactive prompt — fetches all databases and presents a select menu
- *
- * Throws if no databases exist or the `.env` URL doesn't match any database.
+ * Resolve a database ID: the explicit argument, then `.bunny/database.json`
+ * (written by `bunny db link`), then `BUNNY_DATABASE_URL` in `.env` matched
+ * against the account's databases, then a picker.
  */
-export async function resolveDbId(
+export const resolveDbId = (
   client: ReturnType<typeof createDbClient>,
   databaseId: Database["id"] | undefined,
-): Promise<ResolvedDb> {
-  if (databaseId) return { id: databaseId, source: "argument" };
+) =>
+  Effect.gen(function* () {
+    if (databaseId) return { id: databaseId, source: "argument" } as ResolvedDb;
 
-  const manifest = loadManifest<DatabaseManifest>(DATABASE_MANIFEST);
-  if (manifest.id)
-    return { id: manifest.id, name: manifest.name, source: "manifest" };
+    const manifest = yield* fromLegacy(() =>
+      loadManifest<DatabaseManifest>(DATABASE_MANIFEST),
+    );
+    if (manifest.id) {
+      return {
+        id: manifest.id,
+        name: manifest.name,
+        source: "manifest",
+      } as ResolvedDb;
+    }
 
-  const url = findDbUrlFromEnv();
+    const url = yield* fromLegacy(findDbUrlFromEnv);
+    const fetch = fromLegacy(() => fetchAllDatabases(client));
+    const allDatabases = yield* url
+      ? fetch
+      : Progress.step("Fetching databases...")(fetch);
 
-  const spin = url ? undefined : spinner("Fetching databases...");
-  spin?.start();
+    if (url) {
+      const match = allDatabases.find((db) => db.url === url);
+      if (!match) {
+        return yield* refuse(
+          `No database found matching ${ENV_DATABASE_URL}: ${url}`,
+        );
+      }
+      return { id: match.id, name: match.name, source: "env" } as ResolvedDb;
+    }
 
-  const allDatabases = await fetchAllDatabases(client);
-
-  spin?.stop();
-
-  // If we have a .env URL, try to match it
-  if (url) {
-    const match = allDatabases.find((db) => db.url === url);
-    if (!match) {
-      throw new UserError(
-        `No database found matching ${ENV_DATABASE_URL}: ${url}`,
+    if (allDatabases.length === 0) {
+      return yield* refuse(
+        "No databases found.",
+        'Run "bunny db create" to create one.',
       );
     }
-    return { id: match.id, name: match.name, source: "env" };
-  }
 
-  // No .env URL — prompt user to select
-  if (allDatabases.length === 0) {
-    throw new UserError(
-      "No databases found.",
-      'Run "bunny db create" to create one.',
+    const prompt = yield* Prompt;
+    const selected = yield* answered("No database selected.")(
+      prompt.select({
+        message: "Select a database:",
+        choices: allDatabases.map((db) => ({
+          title: `${db.name} (${db.id})`,
+          value: db,
+        })),
+      }),
     );
-  }
-
-  const { selected } = await prompts({
-    type: "select",
-    name: "selected",
-    message: "Select a database:",
-    choices: allDatabases.map((db) => ({
-      title: `${db.name} (${db.id})`,
-      value: db,
-    })),
+    return {
+      id: selected.id,
+      name: selected.name,
+      source: "prompt",
+    } as ResolvedDb;
   });
 
-  if (!selected) {
-    throw new UserError("No database selected.");
-  }
+/** Where an implicit database came from, as the dim line under a command's header says it. */
+export const sourceNote = (source: ResolvedDb["source"]): string | undefined =>
+  source === "env"
+    ? "from .env"
+    : source === "manifest"
+      ? "from .bunny/database.json"
+      : undefined;
 
-  return { id: selected.id, name: selected.name, source: "prompt" };
-}
+/** Print `Database: <label> (from ...)` when the database was not named on the command line. */
+export const noteSource = (resolved: ResolvedDb, label: string) =>
+  Effect.gen(function* () {
+    const note = sourceNote(resolved.source);
+    if (note === undefined) return;
+    const output = yield* Output;
+    yield* output.dim(`Database: ${label} (${note})`);
+  });

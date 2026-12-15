@@ -1,22 +1,27 @@
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
+import type { Application } from "@bunny.net/api-client-effect-magic-containers";
 import type { RegistryMap } from "@bunny.net/config";
-import { createMcClient } from "@bunny.net/openapi-client";
-import type { components } from "@bunny.net/openapi-client/magic-containers";
+import { Effect } from "effect";
 import { type ResolvedConfig, resolveConfig } from "@/config/index.ts";
 import {
   fetchRegistryNamespace,
   REGISTRY_USERNAME,
 } from "@/core/bunny-registry.ts";
-import { clientOptions } from "@/core/client-options.ts";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
 import { bunny } from "@/core/colors.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { ApiError, UserError } from "@/core/errors.ts";
+import { UserError } from "@/core/errors.ts";
 import { formatTable } from "@/core/format.ts";
 import { logger } from "@/core/logger.ts";
 import { loadManifest, saveManifest } from "@/core/manifest.ts";
-import type { OutputFormat } from "@/core/types.ts";
-import { isInteractive, spinner } from "@/core/ui.ts";
+import type { GlobalArgs, OutputFormat } from "@/core/types.ts";
+import { type NativeLeaf, toLeaf } from "@/root/native.ts";
+import {
+  rejectedMessage,
+  rejectedStatus,
+  spinning,
+  withLegacy,
+} from "./bridge.ts";
 import {
   apiToConfig,
   assertVolumesNotSplit,
@@ -36,6 +41,8 @@ import {
   type AppManifest,
   SPLIT_VOLUME_HINT,
 } from "./constants.ts";
+import { liveMc, type McApi } from "./mc.ts";
+import { apps, canPrompt, dockerfileFrom, withBareFlag } from "./shared.ts";
 
 /**
  * Extract the per-container registry IDs we have so far into the
@@ -73,7 +80,7 @@ function draftRegistries(
  * already added.
  */
 async function applyPostPushSuggestions(
-  client: ReturnType<typeof createMcClient>,
+  client: McApi,
   registryId: string,
   imageRef: string,
   _mode: { kind: "build"; dockerfile: string },
@@ -171,17 +178,15 @@ import {
 } from "./suggestions.ts";
 import { runWalkthrough } from "./walkthrough.ts";
 
-const COMMAND = "deploy [image]";
 const DESCRIPTION = "Deploy an app.";
-const DEFAULT_DOCKERFILE = "Dockerfile";
 
 interface DeployArgs {
   image?: string;
-  "allow-split-volumes"?: boolean;
+  allowSplitVolumes?: boolean;
   force?: boolean;
-  "add-alongside"?: boolean;
+  addAlongside?: boolean;
   region?: string;
-  dockerfile?: string | boolean;
+  dockerfile?: string;
   context?: string;
   tag?: string;
   registry?: string;
@@ -190,572 +195,216 @@ interface DeployArgs {
   port?: number;
   command?: string;
   config?: string;
-  "dry-run"?: boolean;
+  dryRun?: boolean;
   push?: boolean;
 }
 
-export const appsDeployCommand = defineCommand<DeployArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 apps deploy ghcr.io/me/api:v1.2", "Deploy a pre-built image"],
-    [
-      "$0 apps deploy --dockerfile",
-      "Build ./Dockerfile and deploy, generating it when there is none",
-    ],
-    [
-      "$0 apps deploy --dockerfile --region de --output json",
-      "First deploy without prompts (agents)",
-    ],
-    [
-      "$0 apps deploy --dockerfile apps/api/Dockerfile --context apps/api",
-      "Build with explicit context",
-    ],
-    ["$0 apps deploy --dry-run", "Preview the would-be config without writing"],
-    ["$0 apps deploy", "Re-deploy using config from bunny.jsonc"],
-  ],
+/** What `--output json` prints for each way a deploy ends. */
+type DeployDocument = Readonly<Record<string, unknown>>;
 
-  builder: (yargs) =>
-    yargs
-      .positional("image", {
-        type: "string",
-        describe:
-          "Container image reference to deploy (e.g. ghcr.io/me/api:v1)",
-      })
-      .option("dockerfile", {
-        type: "string",
-        describe:
-          "Build from Dockerfile, then deploy. Pass a path or use bare flag for ./Dockerfile.",
-      })
-      .option("context", {
-        type: "string",
-        describe:
-          "Docker build context directory (defaults to dirname of Dockerfile)",
-      })
-      .option("tag", {
-        type: "string",
-        describe: "Override the auto-generated image tag",
-      })
-      .option("registry", {
-        type: "string",
-        describe:
-          'Registry ID to push to, or "bunny" for the bunny.net registry (overrides bunny.jsonc)',
-      })
-      .option("container", {
-        type: "string",
-        describe:
-          "Target container by name (required when bunny.jsonc has multiple containers)",
-      })
-      .option("name", {
-        type: "string",
-        describe:
-          "App name (used during first-run walkthrough; skips the interactive prompt)",
-      })
-      .option("region", {
-        type: "string",
-        describe:
-          "Region ID for a new app (skips the interactive prompt; required without a terminal)",
-      })
-      .option("port", {
-        type: "number",
-        describe:
-          "Override the container port (affects generated Dockerfile and endpoint)",
-      })
-      .option("command", {
-        type: "string",
-        describe:
-          "Override the container CMD (passed as a single string, split on whitespace)",
-      })
-      .option("config", {
-        type: "string",
-        describe:
-          "Use this file as the app config (overrides cwd-detected bunny.jsonc). Useful in CI / agent flows where no bunny.jsonc is checked in.",
-      })
-      .option("dry-run", {
-        type: "boolean",
-        describe:
-          "Print the would-be bunny.jsonc and Dockerfile without writing anything or contacting the API to deploy",
-      })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        hidden: true,
-      })
-      .option("add-alongside", {
-        type: "boolean",
-        describe:
-          "Add a container even when the app has containers bunny.jsonc doesn't list",
-      })
-      .option("allow-split-volumes", {
-        type: "boolean",
-        describe:
-          "Deploy a volume to more than one region or instance, each keeping its own separate data",
-      })
-      .option("push", {
-        type: "boolean",
-        describe:
-          "Push and deploy after building (default: true). Use --no-push to build only.",
-      }),
+/** The deploy itself, as promise code under `withLegacy`: it returns the JSON document and prints the text as it goes. */
+async function deploy(
+  args: DeployArgs & GlobalArgs,
+  interactive: boolean,
+): Promise<DeployDocument> {
+  const client = liveMc;
+  const { profile, output, verbose, apiKey } = args;
+  const json = output === "json";
+  const positionalImage = args.image;
+  const dockerfileFlag = dockerfileFrom(args.dockerfile);
+  const registryFlag = normalizeRegistryFlag(args.registry);
+  const noPush = args.push === false;
+  const dryRun = args.dryRun === true;
 
-  handler: async (args) => {
-    const { profile, output, verbose, apiKey } = args;
-    const positionalImage = args.image;
-    const dockerfileFlag = normalizeDockerfileFlag(args.dockerfile);
-    const registryFlag = normalizeRegistryFlag(args.registry);
-    const noPush = args.push === false;
-    const dryRun = args["dry-run"] === true;
+  // --config takes precedence over the cwd-walk for bunny.jsonc. When
+  // set, we read/write *that exact* path. Useful for agents and CI
+  // that generate ephemeral configs without checking anything in.
+  const configPath = args.config
+    ? resolve(process.cwd(), args.config)
+    : undefined;
 
-    // --config takes precedence over the cwd-walk for bunny.jsonc. When
-    // set, we read/write *that exact* path. Useful for agents and CI
-    // that generate ephemeral configs without checking anything in.
-    const configPath = args.config
-      ? resolve(process.cwd(), args.config)
-      : undefined;
+  // `.env` lives next to bunny.jsonc. Container env values that match a
+  // key in this file are resolved at deploy time; everything else is
+  // sent literally. See resolveContainerEnv for the full rule.
+  const dotenvPath = configPath
+    ? resolve(dirname(configPath), ".env")
+    : resolve(process.cwd(), ".env");
 
-    // `.env` lives next to bunny.jsonc. Container env values that match a
-    // key in this file are resolved at deploy time; everything else is
-    // sent literally. See resolveContainerEnv for the full rule.
-    const dotenvPath = configPath
-      ? resolve(dirname(configPath), ".env")
-      : resolve(process.cwd(), ".env");
+  if (positionalImage && dockerfileFlag) {
+    throw new UserError(
+      "Cannot use both <image> and --dockerfile at the same time.",
+      "Pass an image to deploy a pre-built ref, or --dockerfile to build locally.",
+    );
+  }
 
-    if (positionalImage && dockerfileFlag) {
+  // Fail fast when the user's flags already commit us to a build. The
+  // walkthrough also checks this on its interactive picks, but for
+  // `--dockerfile` (with no existing config) the choice is implicit so
+  // it'd otherwise skip the menu and only blow up after writing files.
+  if (dockerfileFlag && !dryRun) {
+    await ensureDockerAvailable();
+  }
+
+  const cfg = resolveConfig(profile, apiKey);
+
+  let toml: BunnyAppConfig;
+  /** Registries the walkthrough resolved, to seed the manifest draft below. */
+  let walkthroughRegistries: Record<string, string> = {};
+  const linkedId = loadManifest<AppManifest>(APP_MANIFEST).id;
+  if (!configExists(configPath) && linkedId) {
+    // Linked apps deploy without bunny.jsonc: the live app supplies everything but the new image.
+    if (!positionalImage && !dockerfileFlag) {
       throw new UserError(
-        "Cannot use both <image> and --dockerfile at the same time.",
-        "Pass an image to deploy a pre-built ref, or --dockerfile to build locally.",
+        "This directory has no bunny.jsonc, so there is nothing to redeploy.",
+        "Pass an image (`bunny apps deploy <image>`) or `--dockerfile` to build one.",
       );
     }
-
-    // Fail fast when the user's flags already commit us to a build. The
-    // walkthrough also checks this on its interactive picks, but for
-    // `--dockerfile` (with no existing config) the choice is implicit so
-    // it'd otherwise skip the menu and only blow up after writing files.
-    if (dockerfileFlag && !dryRun) {
-      await ensureDockerAvailable();
-    }
-
-    const cfg = resolveConfig(profile, apiKey);
-    const client = createMcClient(clientOptions(cfg, verbose));
-
-    let toml: BunnyAppConfig;
-    /** Registries the walkthrough resolved, to seed the manifest draft below. */
-    let walkthroughRegistries: Record<string, string> = {};
-    const linkedId = loadManifest<AppManifest>(APP_MANIFEST).id;
-    if (!configExists(configPath) && linkedId) {
-      // Linked apps deploy without bunny.jsonc: the live app supplies everything but the new image.
-      if (!positionalImage && !dockerfileFlag) {
-        throw new UserError(
-          "This directory has no bunny.jsonc, so there is nothing to redeploy.",
-          "Pass an image (`bunny apps deploy <image>`) or `--dockerfile` to build one.",
-        );
-      }
-      if (dryRun) {
-        logger.dim(
-          `Dry run: deploy would update the image on linked app ${linkedId} to ${positionalImage ?? `a build of ${dockerfileFlag}`}. Nothing was written and the API wasn't contacted.`,
-        );
-        return;
-      }
-      const { data: app } = await client.GET("/apps/{appId}", {
-        params: { path: { appId: linkedId } },
-      });
-      if (!app) throw new UserError(`App ${linkedId} not found.`);
-      toml = apiToConfig(app);
-    } else if (!configExists(configPath)) {
-      const result = await runWalkthrough(client, {
-        positionalImage,
-        dockerfileFlag,
-        contextFlag: args.context,
-        registryFlag,
-        portOverride: args.port,
-        commandOverride: args.command,
-        nameOverride: args.name,
-        regionFlag: args.region,
-        interactive: isInteractive(output),
-        buildsImage: !dryRun,
-        configPath,
-        dryRun,
-      });
-      toml = result.config;
-      walkthroughRegistries = result.registries;
-    } else {
-      toml = loadConfig(configPath);
-      // Config regions and scaling only apply on create; an existing app is checked live when a container is added.
-      if (!(linkedId ?? toml.app.id)) {
-        assertVolumesNotSplit(toml, args["allow-split-volumes"]);
-      }
-      // Existing config: bail before any registry prompts if a container
-      // declares a `dockerfile` (we'll need Docker to build it).
-      const hasAnyBuild = Object.values(toml.app.containers).some((c) =>
-        Boolean(c.dockerfile),
-      );
-      if (hasAnyBuild && !dryRun) {
-        await ensureDockerAvailable();
-      }
-    }
-
-    // Build a writable draft of the manifest for this deploy run. We
-    // save eagerly after each piece of state we resolve (app ID,
-    // per-container registry, per-container template ID) so a mid-deploy
-    // crash doesn't lose what we've learned.
-    const existingManifest = loadManifest<AppManifest>(APP_MANIFEST);
-    const draft: {
-      id?: string;
-      profile?: string;
-      containers: AppManifest["containers"];
-    } = {
-      id: existingManifest.id ?? toml.app.id,
-      profile: existingManifest.profile ?? profile,
-      containers: { ...(existingManifest.containers ?? {}) },
-    };
-    // Seed with any registry picks the walkthrough just resolved so
-    // we don't re-prompt below for the same registry.
-    for (const [name, registryId] of Object.entries(walkthroughRegistries)) {
-      draft.containers[name] = {
-        ...draft.containers[name],
-        registry: registryId,
-      };
-    }
-    // Never create bunny.jsonc for a linked app deployed without one.
-    const persistConfig = () => {
-      if (configExists(configPath)) saveConfig(toml, configPath);
-    };
-    const persistDraft = () => {
-      if (!draft.id) return;
-      saveManifest<AppManifest>(APP_MANIFEST, {
-        id: draft.id,
-        profile: draft.profile,
-        containers: draft.containers,
-      });
-    };
-    const setContainerRegistry = (name: string, registryId: string) => {
-      draft.containers[name] = {
-        ...draft.containers[name],
-        registry: registryId,
-      };
-      persistDraft();
-    };
-    const setContainerTemplateId = (name: string, templateId: string) => {
-      draft.containers[name] = { ...draft.containers[name], id: templateId };
-      persistDraft();
-    };
-
     if (dryRun) {
-      logger.log();
-      logger.dim("--- bunny.jsonc (preview) ---");
-      logger.log(JSON.stringify(toml, null, 2));
-      logger.dim("--- end preview ---");
       logger.dim(
-        "Dry run complete. No files were written and no API calls were made to deploy.",
+        `Dry run: deploy would update the image on linked app ${linkedId} to ${positionalImage ?? `a build of ${dockerfileFlag}`}. Nothing was written and the API wasn't contacted.`,
       );
-      return;
+      return { id: linkedId, dryRun: true };
     }
-
-    // Multi-container deploys build or resolve every container, then create or update the app in one request.
-    const containerEntries = Object.entries(toml.app.containers);
-    if (
-      containerEntries.length > 1 &&
-      !positionalImage &&
-      !dockerfileFlag &&
-      !args.container
-    ) {
-      const built = await prepareContainers(client, toml, configPath, {
-        tag: args.tag,
-        contextOverride: args.context,
-        draftContainers: draft.containers,
-        onRegistryResolved: setContainerRegistry,
-        cfg,
-        verbose,
-        registryFlag,
-        quiet: output === "json",
-        noPush,
-        suggest: !draft.id,
-      });
-
-      if (noPush) {
-        logger.dim("Skipping push and deploy (--no-push).");
-        if (output === "json") {
-          logger.log(
-            JSON.stringify({ built: true, images: built, pushed: false }),
-          );
-        }
-        return;
-      }
-
-      const config = resolveContainerEnv(toml, dotenvPath);
-      const registries = draftRegistries(draft.containers);
-      let appId = draft.id;
-
-      if (appId) {
-        await applyImages(
-          client,
-          appId,
-          config,
-          Object.keys(config.app.containers),
-          registries,
-          {
-            allowSplitVolumes: args["allow-split-volumes"],
-            addAlongside: args["add-alongside"],
-            links: draft.containers,
-          },
-        );
-      } else {
-        const createSpin = spinner("Creating app...");
-        createSpin.start();
-        const { data: result } = await client.POST("/apps", {
-          body: configToAddRequest(config, registries),
-        });
-        createSpin.stop();
-
-        if (!result?.id) {
-          throw new UserError("Failed to create app — no ID returned.");
-        }
-
-        appId = result.id;
-        draft.id = appId;
-        persistDraft();
-        logger.success(`App "${toml.app.name}" created (${appId}).`);
-      }
-
-      const fetchSpin = spinner("Recording container IDs...");
-      fetchSpin.start();
-      const { data: savedApp } = await client.GET("/apps/{appId}", {
-        params: { path: { appId } },
-      });
-      fetchSpin.stop();
-
-      for (const ct of savedApp?.containerTemplates ?? []) {
-        setContainerTemplateId(ct.name, ct.id);
-      }
-      for (const name of Object.keys(toml.app.containers)) {
-        const ct = savedApp && findTemplate(savedApp, name, draft.containers);
-        if (ct) setContainerTemplateId(name, ct.id);
-      }
-
-      const deploySpin = spinner("Deploying...");
-      deploySpin.start();
-      await client.POST("/apps/{appId}/deploy", {
-        params: { path: { appId } },
-      });
-      deploySpin.stop();
-
-      const endpoints = await fetchDeployedEndpoints(client, appId);
-
-      if (output === "json") {
-        logger.log(JSON.stringify({ id: appId, deployed: true, endpoints }));
-
-        return;
-      }
-
-      logger.success("Your app was deployed successfully 🪄", bunny);
-      printDeployedEndpoints(endpoints, output);
-      return;
-    }
-
-    const [targetName, targetContainer] = resolveTargetContainer(toml, {
-      explicit: args.container,
-      hasImageOrBuild: Boolean(positionalImage || dockerfileFlag),
-    });
-
-    const mode = resolveMode({
+    const app = await client.getApp(linkedId);
+    toml = apiToConfig(app as never);
+  } else if (!configExists(configPath)) {
+    const result = await runWalkthrough(client, {
       positionalImage,
       dockerfileFlag,
-      container: targetContainer,
+      contextFlag: args.context,
+      registryFlag,
+      portOverride: args.port,
+      commandOverride: args.command,
+      nameOverride: args.name,
+      regionFlag: args.region,
+      interactive,
+      buildsImage: !dryRun,
+      configPath,
+      dryRun,
+    });
+    toml = result.config;
+    walkthroughRegistries = result.registries;
+  } else {
+    toml = loadConfig(configPath);
+    // Config regions and scaling only apply on create; an existing app is checked live when a container is added.
+    if (!(linkedId ?? toml.app.id)) {
+      assertVolumesNotSplit(toml, args.allowSplitVolumes);
+    }
+    // Existing config: bail before any registry prompts if a container
+    // declares a `dockerfile` (we'll need Docker to build it).
+    const hasAnyBuild = Object.values(toml.app.containers).some((c) =>
+      Boolean(c.dockerfile),
+    );
+    if (hasAnyBuild && !dryRun) {
+      await ensureDockerAvailable();
+    }
+  }
+
+  // Build a writable draft of the manifest for this deploy run. We
+  // save eagerly after each piece of state we resolve (app ID,
+  // per-container registry, per-container template ID) so a mid-deploy
+  // crash doesn't lose what we've learned.
+  const existingManifest = loadManifest<AppManifest>(APP_MANIFEST);
+  const draft: {
+    id?: string;
+    profile?: string;
+    containers: AppManifest["containers"];
+  } = {
+    id: existingManifest.id ?? toml.app.id,
+    profile: existingManifest.profile ?? profile,
+    containers: { ...(existingManifest.containers ?? {}) },
+  };
+  // Seed with any registry picks the walkthrough just resolved so
+  // we don't re-prompt below for the same registry.
+  for (const [name, registryId] of Object.entries(walkthroughRegistries)) {
+    draft.containers[name] = {
+      ...draft.containers[name],
+      registry: registryId,
+    };
+  }
+  // Never create bunny.jsonc for a linked app deployed without one.
+  const persistConfig = () => {
+    if (configExists(configPath)) saveConfig(toml, configPath);
+  };
+  const persistDraft = () => {
+    if (!draft.id) return;
+    saveManifest<AppManifest>(APP_MANIFEST, {
+      id: draft.id,
+      profile: draft.profile,
+      containers: draft.containers,
+    });
+  };
+  const setContainerRegistry = (name: string, registryId: string) => {
+    draft.containers[name] = {
+      ...draft.containers[name],
+      registry: registryId,
+    };
+    persistDraft();
+  };
+  const setContainerTemplateId = (name: string, templateId: string) => {
+    draft.containers[name] = { ...draft.containers[name], id: templateId };
+    persistDraft();
+  };
+
+  if (dryRun) {
+    if (!json) logger.log();
+    logger.dim("--- bunny.jsonc (preview) ---");
+    if (!json) logger.log(JSON.stringify(toml, null, 2));
+    logger.dim("--- end preview ---");
+    logger.dim(
+      "Dry run complete. No files were written and no API calls were made to deploy.",
+    );
+    return toml as unknown as DeployDocument;
+  }
+
+  // Multi-container deploys build or resolve every container, then create or update the app in one request.
+  const containerEntries = Object.entries(toml.app.containers);
+  if (
+    containerEntries.length > 1 &&
+    !positionalImage &&
+    !dockerfileFlag &&
+    !args.container
+  ) {
+    const built = await prepareContainers(client, toml, configPath, {
+      tag: args.tag,
+      contextOverride: args.context,
+      draftContainers: draft.containers,
+      onRegistryResolved: setContainerRegistry,
+      cfg,
+      verbose,
+      registryFlag,
+      quiet: json,
+      interactive,
+      noPush,
+      suggest: !draft.id,
     });
 
-    let deployImage: string | undefined;
-    let registryId: string | undefined = resolveDeployRegistry(
-      registryFlag,
-      draft.containers[targetName]?.registry,
-      () => resolveContainerRegistry(targetName, targetContainer),
-    );
-    let freshCreds: ResolvedRegistry["freshCredentials"];
-
-    if (mode.kind === "build") {
-      assertDockerfileExists(mode.dockerfile, targetName);
-
-      // Ensure a registry is selected before we build (we need its hostname).
-      if (!registryId) {
-        const resolved = await promptRegistry(client);
-        if (!resolved) {
-          throw new UserError(
-            "A registry is required to build and push images.",
-          );
-        }
-        registryId = resolved.id;
-        freshCreds = resolved.freshCredentials;
-      }
-      setContainerRegistry(targetName, registryId);
-
-      const regSpin = spinner("Fetching registry...");
-      regSpin.start();
-      const reg = await getRegistry(client, registryId);
-      regSpin.stop();
-
-      if (!reg?.hostName) {
-        throw new UserError(
-          `Registry ${registryId} not found or has no hostname.`,
-          "Use `bunny apps registries list` to check your registries.",
-        );
-      }
-
-      // The bunny.net registry record is public (no userName):
-      // repositories are namespaced by account id and pushes
-      // authenticate with the API token.
-      const isBunnyRegistry = registryId === BUNNY_REGISTRY_ID;
-      const namespace = isBunnyRegistry
-        ? await fetchRegistryNamespace(cfg, verbose)
-        : reg.userName;
-
-      const tag = args.tag ?? (await generateTag());
-      const imageRef = buildImageRef(
-        reg.hostName,
-        namespace,
-        toml.app.name,
-        tag,
-      );
-      const buildCwd = resolveBuildContext(mode.dockerfile, args.context);
-
-      // Check the docker login before building so a wrong account fails fast.
-      if (!noPush && !isBunnyRegistry && !freshCreds) {
-        await ensureRegistryLogin(
-          reg.hostName,
-          reg.userName,
-          isInteractive(output),
-        );
-      }
-
-      logger.info(`Building ${imageRef}...`);
-      await buildImage(mode.dockerfile, imageRef, buildCwd, {
-        quiet: output === "json",
-      });
-
-      if (noPush) {
-        logger.success(`Image built: ${imageRef}`);
-        logger.dim("Skipping push and deploy (--no-push).");
-        if (output === "json") {
-          logger.log(
-            JSON.stringify({ built: true, image: imageRef, pushed: false }),
-          );
-        }
-        return;
-      }
-
-      if (isBunnyRegistry) {
-        if (!cfg.apiKey) {
-          throw new UserError(
-            "Not logged in.",
-            'Run "bunny login" to authenticate.',
-          );
-        }
-        const loginSpin = spinner(`Logging in to ${reg.hostName}...`);
-        loginSpin.start();
-        try {
-          await dockerLogin(reg.hostName, REGISTRY_USERNAME, cfg.apiKey);
-        } finally {
-          loginSpin.stop();
-        }
-      } else if (freshCreds) {
-        const loginSpin = spinner(`Logging in to ${reg.hostName}...`);
-        loginSpin.start();
-        try {
-          await dockerLogin(
-            reg.hostName,
-            freshCreds.userName,
-            freshCreds.password,
-          );
-        } finally {
-          loginSpin.stop();
-        }
-      }
-
-      logger.info(`Pushing ${imageRef}...`);
-      await pushImage(imageRef, { quiet: output === "json" });
-
-      deployImage = imageRef;
-      // In-memory only - `saveConfig` strips `image` for dockerfile
-      // containers via `stripTransientFields`. The MC API is the source
-      // of truth for what's deployed; `bunny.jsonc` stores intent only.
-      // The mutation is still needed for `configToAddRequest` and
-      // `applyImages` to read the ref in the same deploy run.
-      targetContainer.image = imageRef;
-      // Persist dockerfile/context if they came from flags so the manifest stays the source of truth.
-      if (!targetContainer.dockerfile) {
-        targetContainer.dockerfile = mode.dockerfile;
-      }
-      if (args.context && !targetContainer.context) {
-        targetContainer.context = args.context;
-      }
-
-      // Now that the image is live in the registry, ask bunny.net to
-      // analyze it. This is the same `getConfigSuggestions` call we
-      // make for pre-built images during the walkthrough - it returns
-      // endpoint and env-var hints derived from the image manifest /
-      // known-image patterns. For a fresh first deploy we usually have
-      // no endpoints yet, so this is what populates them.
-      if (registryId && !draft.id) {
-        await applyPostPushSuggestions(client, registryId, imageRef, mode, {
-          targetContainer,
-          dockerfilePath: mode.dockerfile,
-          interactive: isInteractive(output),
-        });
-      }
-
-      persistConfig();
+    if (noPush) {
+      logger.dim("Skipping push and deploy (--no-push).");
+      return { built: true, images: built, pushed: false };
     }
 
-    if (mode.kind === "redeploy") deployImage = mode.image;
-
-    if (mode.kind === "redeploy" && !registryId) {
-      const resolved = await resolveRegistryForImage(client, mode.image);
-      if (!resolved) {
-        throw new UserError(`A registry is required to deploy ${mode.image}.`);
-      }
-
-      registryId = resolved.id;
-      setContainerRegistry(targetName, registryId);
-    }
-
-    if (mode.kind === "image") {
-      const resolved = await resolveRegistryForImage(client, mode.image);
-      if (!resolved) {
-        throw new UserError(
-          "A registry is required to deploy this image.",
-          "bunny.net needs a registry record for the image hostname so it can pull the image.",
-        );
-      }
-      registryId = resolved.id;
-      deployImage = mode.image;
-      // `image` is a pinned upstream ref - keep it in bunny.jsonc (intent).
-      // Registry is account-scoped - record in the manifest instead.
-      targetContainer.image = mode.image;
-      setContainerRegistry(targetName, registryId);
-      persistConfig();
-    }
-
-    // Captured before the create-or-patch so the rollback hint at the
-    // bottom can suppress itself on a first-time deploy. The GET we issue
-    // after creating an app can return a canonical `image` ref that
-    // doesn't byte-equal what we just pushed (the API stores the parts —
-    // imageName/Namespace/Tag — and may reconstruct the full ref
-    // differently), which would otherwise make `previousImage !== deployImage`
-    // accidentally true and surface a misleading rollback hint.
-    const isFirstDeploy = !draft.id;
-
-    // Read before the config PATCH below, which already applies the new image.
-    let previousImage: string | undefined;
-
+    const config = resolveContainerEnv(toml, dotenvPath);
+    const registries = draftRegistries(draft.containers);
     let appId = draft.id;
-    if (!appId) {
-      const createSpin = spinner("Creating app...");
-      createSpin.start();
 
-      const { data: result } = await client.POST("/apps", {
-        body: configToAddRequest(
-          resolveContainerEnv(toml, dotenvPath),
-          draftRegistries(draft.containers),
-        ),
-      });
-      createSpin.stop();
+    if (appId) {
+      await applyImages(
+        client,
+        appId,
+        config,
+        Object.keys(config.app.containers),
+        registries,
+        {
+          allowSplitVolumes: args.allowSplitVolumes,
+          addAlongside: args.addAlongside,
+          links: draft.containers,
+        },
+      );
+    } else {
+      const result = await spinning("Creating app...", () =>
+        client.addApp(configToAddRequest(config, registries)),
+      );
 
       if (!result?.id) {
         throw new UserError("Failed to create app — no ID returned.");
@@ -764,103 +413,298 @@ export const appsDeployCommand = defineCommand<DeployArgs>({
       appId = result.id;
       draft.id = appId;
       persistDraft();
-
       logger.success(`App "${toml.app.name}" created (${appId}).`);
-    } else {
-      const fetchSpin = spinner("Fetching app...");
-      fetchSpin.start();
-      const { data: existingApp } = await client.GET("/apps/{appId}", {
-        params: { path: { appId } },
-      });
-      fetchSpin.stop();
-
-      if (!existingApp) throw new UserError(`App ${appId} not found.`);
-
-      const previous = findTemplate(
-        existingApp,
-        targetName,
-        draft.containers,
-      )?.image;
-      const deployHost = deployImage ? imageHostname(deployImage) : null;
-
-      if (deployImage && previous) {
-        previousImage =
-          deployHost && !imageHostname(previous)
-            ? `${deployHost}/${previous}`
-            : previous;
-      }
-
-      await applyImages(
-        client,
-        appId,
-        resolveContainerEnv(toml, dotenvPath),
-        [targetName],
-        draftRegistries(draft.containers),
-        {
-          allowSplitVolumes: args["allow-split-volumes"],
-          addAlongside: args["add-alongside"],
-          links: draft.containers,
-        },
-        existingApp,
-      );
-      if (deployImage) logger.success(`Image updated to ${deployImage}.`);
     }
 
-    const { data: savedApp } = await client.GET("/apps/{appId}", {
-      params: { path: { appId } },
-    });
+    const savedApp = await spinning("Recording container IDs...", () =>
+      client.getApp(appId),
+    );
+
     for (const ct of savedApp?.containerTemplates ?? []) {
       setContainerTemplateId(ct.name, ct.id);
     }
-    // Keep the link for config names that differ from the live name, so later deploys still match them.
     for (const name of Object.keys(toml.app.containers)) {
       const ct = savedApp && findTemplate(savedApp, name, draft.containers);
       if (ct) setContainerTemplateId(name, ct.id);
     }
 
-    const deploySpin = spinner("Deploying...");
-    deploySpin.start();
-    await client.POST("/apps/{appId}/deploy", {
-      params: { path: { appId } },
-    });
-    deploySpin.stop();
+    await spinning("Deploying...", () => client.deployApp(appId));
 
     const endpoints = await fetchDeployedEndpoints(client, appId);
 
-    if (output === "json") {
-      logger.log(
-        JSON.stringify({
-          id: appId,
-          deployed: true,
-          image: deployImage,
-          previousImage,
-          endpoints,
-        }),
+    if (!json) {
+      logger.success("Your app was deployed successfully 🪄", bunny);
+      printDeployedEndpoints(endpoints, output);
+    }
+    return { id: appId, deployed: true, endpoints };
+  }
+
+  const [targetName, targetContainer] = resolveTargetContainer(toml, {
+    explicit: args.container,
+    hasImageOrBuild: Boolean(positionalImage || dockerfileFlag),
+  });
+
+  const mode = resolveMode({
+    positionalImage,
+    dockerfileFlag,
+    container: targetContainer,
+  });
+
+  let deployImage: string | undefined;
+  let registryId: string | undefined = resolveDeployRegistry(
+    registryFlag,
+    draft.containers[targetName]?.registry,
+    () => resolveContainerRegistry(targetName, targetContainer),
+  );
+  let freshCreds: ResolvedRegistry["freshCredentials"];
+
+  if (mode.kind === "build") {
+    assertDockerfileExists(mode.dockerfile, targetName);
+
+    // Ensure a registry is selected before we build (we need its hostname).
+    if (!registryId) {
+      const resolved = await promptRegistry(client);
+      if (!resolved) {
+        throw new UserError("A registry is required to build and push images.");
+      }
+      registryId = resolved.id;
+      freshCreds = resolved.freshCredentials;
+    }
+    setContainerRegistry(targetName, registryId);
+
+    const reg = await spinning("Fetching registry...", () =>
+      getRegistry(client, registryId as string),
+    );
+
+    if (!reg?.hostName) {
+      throw new UserError(
+        `Registry ${registryId} not found or has no hostname.`,
+        "Use `bunny apps registries list` to check your registries.",
       );
-      return;
     }
 
-    logger.success("Your app was deployed successfully 🪄", bunny);
-    printDeployedEndpoints(endpoints, output);
+    // The bunny.net registry record is public (no userName):
+    // repositories are namespaced by account id and pushes
+    // authenticate with the API token.
+    const isBunnyRegistry = registryId === BUNNY_REGISTRY_ID;
+    const namespace = isBunnyRegistry
+      ? await fetchRegistryNamespace(cfg, verbose)
+      : reg.userName;
 
-    // Rollback hint, only meaningful when this is a redeploy of an
-    // existing app and we just replaced its image with a different one.
-    // On a first-time deploy there's nothing to roll back to.
-    if (!isFirstDeploy && previousImage && previousImage !== deployImage) {
-      logger.log();
-      logger.dim(`Previous image: ${previousImage}`);
-      const containerFlag =
-        Object.keys(toml.app.containers).length > 1
-          ? ` --container ${targetName}`
-          : "";
-      logger.dim(
-        `To rollback:    bunny apps deploy ${previousImage}${containerFlag}`,
+    const tag = args.tag ?? (await generateTag());
+    const imageRef = buildImageRef(reg.hostName, namespace, toml.app.name, tag);
+    const buildCwd = resolveBuildContext(mode.dockerfile, args.context);
+
+    // Check the docker login before building so a wrong account fails fast.
+    if (!noPush && !isBunnyRegistry && !freshCreds) {
+      await ensureRegistryLogin(reg.hostName, reg.userName, interactive);
+    }
+
+    logger.info(`Building ${imageRef}...`);
+    await buildImage(mode.dockerfile, imageRef, buildCwd, { quiet: json });
+
+    if (noPush) {
+      logger.success(`Image built: ${imageRef}`);
+      logger.dim("Skipping push and deploy (--no-push).");
+      return { built: true, image: imageRef, pushed: false };
+    }
+
+    if (isBunnyRegistry) {
+      if (!cfg.apiKey) {
+        throw new UserError(
+          "Not logged in.",
+          'Run "bunny login" to authenticate.',
+        );
+      }
+      const { hostName } = reg;
+      const key = cfg.apiKey;
+      await spinning(`Logging in to ${hostName}...`, () =>
+        dockerLogin(hostName, REGISTRY_USERNAME, key),
+      );
+    } else if (freshCreds) {
+      const { hostName } = reg;
+      const creds = freshCreds;
+      await spinning(`Logging in to ${hostName}...`, () =>
+        dockerLogin(hostName, creds.userName, creds.password),
       );
     }
-  },
-});
 
-type App = components["schemas"]["Application"];
+    logger.info(`Pushing ${imageRef}...`);
+    await pushImage(imageRef, { quiet: json });
+
+    deployImage = imageRef;
+    // In-memory only - `saveConfig` strips `image` for dockerfile
+    // containers via `stripTransientFields`. The MC API is the source
+    // of truth for what's deployed; `bunny.jsonc` stores intent only.
+    // The mutation is still needed for `configToAddRequest` and
+    // `applyImages` to read the ref in the same deploy run.
+    targetContainer.image = imageRef;
+    // Persist dockerfile/context if they came from flags so the manifest stays the source of truth.
+    if (!targetContainer.dockerfile) {
+      targetContainer.dockerfile = mode.dockerfile;
+    }
+    if (args.context && !targetContainer.context) {
+      targetContainer.context = args.context;
+    }
+
+    // Now that the image is live in the registry, ask bunny.net to
+    // analyze it. This is the same `getConfigSuggestions` call we
+    // make for pre-built images during the walkthrough - it returns
+    // endpoint and env-var hints derived from the image manifest /
+    // known-image patterns. For a fresh first deploy we usually have
+    // no endpoints yet, so this is what populates them.
+    if (registryId && !draft.id) {
+      await applyPostPushSuggestions(client, registryId, imageRef, mode, {
+        targetContainer,
+        dockerfilePath: mode.dockerfile,
+        interactive,
+      });
+    }
+
+    persistConfig();
+  }
+
+  if (mode.kind === "redeploy") deployImage = mode.image;
+
+  if (mode.kind === "redeploy" && !registryId) {
+    const resolved = await resolveRegistryForImage(client, mode.image);
+    if (!resolved) {
+      throw new UserError(`A registry is required to deploy ${mode.image}.`);
+    }
+
+    registryId = resolved.id;
+    setContainerRegistry(targetName, registryId);
+  }
+
+  if (mode.kind === "image") {
+    const resolved = await resolveRegistryForImage(client, mode.image);
+    if (!resolved) {
+      throw new UserError(
+        "A registry is required to deploy this image.",
+        "bunny.net needs a registry record for the image hostname so it can pull the image.",
+      );
+    }
+    registryId = resolved.id;
+    deployImage = mode.image;
+    // `image` is a pinned upstream ref - keep it in bunny.jsonc (intent).
+    // Registry is account-scoped - record in the manifest instead.
+    targetContainer.image = mode.image;
+    setContainerRegistry(targetName, registryId);
+    persistConfig();
+  }
+
+  // Captured before the create-or-patch so the rollback hint at the
+  // bottom can suppress itself on a first-time deploy. The GET we issue
+  // after creating an app can return a canonical `image` ref that
+  // doesn't byte-equal what we just pushed (the API stores the parts —
+  // imageName/Namespace/Tag — and may reconstruct the full ref
+  // differently), which would otherwise make `previousImage !== deployImage`
+  // accidentally true and surface a misleading rollback hint.
+  const isFirstDeploy = !draft.id;
+
+  // Read before the config PATCH below, which already applies the new image.
+  let previousImage: string | undefined;
+
+  let appId = draft.id;
+  if (!appId) {
+    const result = await spinning("Creating app...", () =>
+      client.addApp(
+        configToAddRequest(
+          resolveContainerEnv(toml, dotenvPath),
+          draftRegistries(draft.containers),
+        ),
+      ),
+    );
+
+    if (!result?.id) {
+      throw new UserError("Failed to create app — no ID returned.");
+    }
+
+    appId = result.id;
+    draft.id = appId;
+    persistDraft();
+
+    logger.success(`App "${toml.app.name}" created (${appId}).`);
+  } else {
+    const existingId = appId;
+    const existingApp = await spinning("Fetching app...", () =>
+      client.getApp(existingId),
+    );
+
+    const previous = findTemplate(
+      existingApp,
+      targetName,
+      draft.containers,
+    )?.image;
+    const deployHost = deployImage ? imageHostname(deployImage) : null;
+
+    if (deployImage && previous) {
+      previousImage =
+        deployHost && !imageHostname(previous)
+          ? `${deployHost}/${previous}`
+          : previous;
+    }
+
+    await applyImages(
+      client,
+      appId,
+      resolveContainerEnv(toml, dotenvPath),
+      [targetName],
+      draftRegistries(draft.containers),
+      {
+        allowSplitVolumes: args.allowSplitVolumes,
+        addAlongside: args.addAlongside,
+        links: draft.containers,
+      },
+      existingApp,
+    );
+    if (deployImage) logger.success(`Image updated to ${deployImage}.`);
+  }
+
+  const savedApp = await client.getApp(appId);
+  for (const ct of savedApp?.containerTemplates ?? []) {
+    setContainerTemplateId(ct.name, ct.id);
+  }
+  // Keep the link for config names that differ from the live name, so later deploys still match them.
+  for (const name of Object.keys(toml.app.containers)) {
+    const ct = savedApp && findTemplate(savedApp, name, draft.containers);
+    if (ct) setContainerTemplateId(name, ct.id);
+  }
+
+  const deployedId = appId;
+  await spinning("Deploying...", () => client.deployApp(deployedId));
+
+  const endpoints = await fetchDeployedEndpoints(client, appId);
+  const document = {
+    id: appId,
+    deployed: true,
+    image: deployImage,
+    previousImage,
+    endpoints,
+  };
+  if (json) return document;
+
+  logger.success("Your app was deployed successfully 🪄", bunny);
+  printDeployedEndpoints(endpoints, output);
+
+  // Rollback hint, only meaningful when this is a redeploy of an
+  // existing app and we just replaced its image with a different one.
+  // On a first-time deploy there's nothing to roll back to.
+  if (!isFirstDeploy && previousImage && previousImage !== deployImage) {
+    logger.log();
+    logger.dim(`Previous image: ${previousImage}`);
+    const containerFlag =
+      Object.keys(toml.app.containers).length > 1
+        ? ` --container ${targetName}`
+        : "";
+    logger.dim(
+      `To rollback:    bunny apps deploy ${previousImage}${containerFlag}`,
+    );
+  }
+  return document;
+}
+
+type App = Application;
 
 type Links = AppManifest["containers"];
 
@@ -926,13 +770,11 @@ function warnIgnoredSettings(toml: BunnyAppConfig, app: App, links: Links) {
 
 // The volumes list replaces the app's by name, so it must carry every live volume exactly as read, or the missing ones lose their data.
 async function addVolumes(
-  client: ReturnType<typeof createMcClient>,
+  client: McApi,
   appId: string,
   add: Map<string, number>,
 ): Promise<void> {
-  const { data } = await client.GET("/apps/{appId}", {
-    params: { path: { appId } },
-  });
+  const data = await client.getApp(appId);
   const live = data?.volumes;
   const valid =
     Array.isArray(live) &&
@@ -950,29 +792,24 @@ async function addVolumes(
   }
   if (volumes.length === live.length) return;
 
-  const spin = spinner("Adding volumes...");
-  spin.start();
   try {
-    await client.PATCH("/apps/{appId}", {
-      params: { path: { appId } },
-      body: { volumes },
-    });
+    await spinning("Adding volumes...", () =>
+      client.patchApp(appId, { volumes }),
+    );
   } catch (error) {
-    if (error instanceof ApiError && error.status === 400) {
+    if (rejectedStatus(error) === 400) {
       throw new UserError(
-        `Couldn't add volumes to app ${appId}: ${error.message}`,
+        `Couldn't add volumes to app ${appId}: ${rejectedMessage(error)}`,
         "If a volume on this app is being resized, wait for it to finish and deploy again; a volume already created is reused, not duplicated.",
       );
     }
     throw error;
-  } finally {
-    spin.stop();
   }
 }
 
 // Deploy only swaps images (adding containers the app lacks), so every other live setting stays as it is.
 async function applyImages(
-  client: ReturnType<typeof createMcClient>,
+  client: McApi,
   appId: string,
   toml: BunnyAppConfig,
   names: string[],
@@ -980,14 +817,7 @@ async function applyImages(
   opts: { allowSplitVolumes?: boolean; addAlongside?: boolean; links: Links },
   existing?: App,
 ): Promise<void> {
-  let app = existing;
-  if (!app) {
-    const { data } = await client.GET("/apps/{appId}", {
-      params: { path: { appId } },
-    });
-    if (!data) throw new UserError(`App ${appId} not found.`);
-    app = data;
-  }
+  const app = existing ?? (await client.getApp(appId));
 
   const { links } = opts;
   const added = names.filter(
@@ -1033,9 +863,7 @@ async function applyImages(
     ),
   );
 
-  const spin = spinner("Updating container images...");
-  spin.start();
-  try {
+  await spinning("Updating container images...", async () => {
     for (const name of names) {
       const container = toml.app.containers[name];
       if (!container?.image) continue;
@@ -1048,30 +876,22 @@ async function applyImages(
           registries,
           takenEndpointNames,
         );
-        await client.POST("/apps/{appId}/containers", {
-          params: { path: { appId } },
-          body,
-        });
+        await client.addContainer(appId, body);
         continue;
       }
 
       const { imageName, imageNamespace, imageTag, imageDigest } =
         parseImageRef(container.image);
-      await client.PATCH("/apps/{appId}/containers/{containerId}", {
-        params: { path: { appId, containerId: template.id } },
-        body: {
-          image: container.image,
-          imageName,
-          imageNamespace,
-          imageTag,
-          imageDigest: imageDigest ?? null,
-          imageRegistryId: registries?.[name] ?? template.imageRegistryId ?? "",
-        },
+      await client.patchContainer(appId, template.id, {
+        image: container.image,
+        imageName,
+        imageNamespace,
+        imageTag,
+        imageDigest: imageDigest ?? null,
+        imageRegistryId: registries?.[name] ?? template.imageRegistryId ?? "",
       });
     }
-  } finally {
-    spin.stop();
-  }
+  });
 }
 
 /**
@@ -1081,15 +901,12 @@ async function applyImages(
  * "where is my app now?".
  */
 async function fetchDeployedEndpoints(
-  client: ReturnType<typeof createMcClient>,
+  client: McApi,
   appId: string,
 ): Promise<DeployedEndpointLine[]> {
-  const spin = spinner("Fetching endpoints...");
-  spin.start();
-  const { data: app } = await client.GET("/apps/{appId}", {
-    params: { path: { appId } },
-  });
-  spin.stop();
+  const app = await spinning("Fetching endpoints...", () =>
+    client.getApp(appId),
+  );
   return collectDeployedEndpoints(app);
 }
 
@@ -1119,19 +936,6 @@ function printDeployedEndpoints(
       "Some endpoints are still provisioning. Run `bunny apps endpoints list` once the app is active.",
     );
   }
-}
-
-/**
- * yargs returns `--dockerfile` (bare) as an empty string and `--dockerfile foo`
- * as the path. Normalize to a path-or-undefined.
- */
-function normalizeDockerfileFlag(
-  value: string | boolean | undefined,
-): string | undefined {
-  if (value === undefined) return undefined;
-  if (value === true || value === "") return DEFAULT_DOCKERFILE;
-  if (value === false) return undefined;
-  return value;
 }
 
 /**
@@ -1291,7 +1095,7 @@ function resolveBuildContext(
  * partial progress survives a mid-loop failure.
  */
 async function prepareContainers(
-  client: ReturnType<typeof createMcClient>,
+  client: McApi,
   toml: BunnyAppConfig,
   configPath: string | undefined,
   opts: {
@@ -1310,6 +1114,7 @@ async function prepareContainers(
     verbose?: boolean;
     registryFlag?: string;
     quiet?: boolean;
+    interactive: boolean;
     noPush?: boolean;
     suggest?: boolean;
   },
@@ -1337,6 +1142,7 @@ async function prepareContainers(
           verbose: opts.verbose,
           registryFlag: opts.registryFlag,
           quiet: opts.quiet,
+          interactive: opts.interactive,
           noPush: opts.noPush,
           suggest: opts.suggest,
         },
@@ -1360,7 +1166,7 @@ async function prepareContainers(
 }
 
 async function buildAndPushContainer(
-  client: ReturnType<typeof createMcClient>,
+  client: McApi,
   toml: BunnyAppConfig,
   name: string,
   container: ContainerConfig,
@@ -1373,6 +1179,7 @@ async function buildAndPushContainer(
     verbose?: boolean;
     registryFlag?: string;
     quiet?: boolean;
+    interactive: boolean;
     noPush?: boolean;
     suggest?: boolean;
   },
@@ -1402,10 +1209,10 @@ async function buildAndPushContainer(
 
   opts.onRegistryResolved(name, registryId);
 
-  const regSpin = spinner(`Fetching registry for ${name}...`);
-  regSpin.start();
-  const reg = await getRegistry(client, registryId);
-  regSpin.stop();
+  const resolvedId = registryId;
+  const reg = await spinning(`Fetching registry for ${name}...`, () =>
+    getRegistry(client, resolvedId),
+  );
 
   if (!reg?.hostName) {
     throw new UserError(
@@ -1449,29 +1256,19 @@ async function buildAndPushContainer(
         'Run "bunny login" to authenticate.',
       );
     }
-    const loginSpin = spinner(`Logging in to ${reg.hostName}...`);
-    loginSpin.start();
-    try {
-      await dockerLogin(reg.hostName, REGISTRY_USERNAME, opts.cfg.apiKey);
-    } finally {
-      loginSpin.stop();
-    }
-  } else if (freshCreds) {
-    const loginSpin = spinner(`Logging in to ${reg.hostName}...`);
-    loginSpin.start();
-    try {
-      await dockerLogin(reg.hostName, freshCreds.userName, freshCreds.password);
-      loginSpin.stop();
-    } catch (err) {
-      loginSpin.stop();
-      throw err;
-    }
-  } else {
-    await ensureRegistryLogin(
-      reg.hostName,
-      reg.userName,
-      isInteractive(opts.quiet ? "json" : undefined),
+    const { hostName } = reg;
+    const key = opts.cfg.apiKey;
+    await spinning(`Logging in to ${hostName}...`, () =>
+      dockerLogin(hostName, REGISTRY_USERNAME, key),
     );
+  } else if (freshCreds) {
+    const { hostName } = reg;
+    const creds = freshCreds;
+    await spinning(`Logging in to ${hostName}...`, () =>
+      dockerLogin(hostName, creds.userName, creds.password),
+    );
+  } else {
+    await ensureRegistryLogin(reg.hostName, reg.userName, opts.interactive);
   }
 
   logger.info(`Pushing ${imageRef}...`);
@@ -1490,14 +1287,14 @@ async function buildAndPushContainer(
     {
       targetContainer: container,
       dockerfilePath: container.dockerfile,
-      interactive: isInteractive(opts.quiet ? "json" : undefined),
+      interactive: opts.interactive,
     },
   );
   return imageRef;
 }
 
 async function resolveRegistryForPrebuiltImage(
-  client: ReturnType<typeof createMcClient>,
+  client: McApi,
   name: string,
   container: ContainerConfig,
   opts: { onRegistryResolved: (name: string, registryId: string) => void },
@@ -1516,3 +1313,104 @@ async function resolveRegistryForPrebuiltImage(
   }
   opts.onRegistryResolved(name, resolved.id);
 }
+
+export const appsDeployLeaf: NativeLeaf = withBareFlag(
+  toLeaf(
+    apps.nativeFlow<DeployArgs>()({
+      command: "deploy [image]",
+      describe: DESCRIPTION,
+      examples: [
+        ["$0 apps deploy ghcr.io/me/api:v1.2", "Deploy a pre-built image"],
+        [
+          "$0 apps deploy --dockerfile",
+          "Build ./Dockerfile and deploy, generating it when there is none",
+        ],
+        [
+          "$0 apps deploy --dockerfile --region de --output json",
+          "First deploy without prompts (agents)",
+        ],
+        [
+          "$0 apps deploy --dockerfile apps/api/Dockerfile --context apps/api",
+          "Build with explicit context",
+        ],
+        [
+          "$0 apps deploy --dry-run",
+          "Preview the would-be config without writing",
+        ],
+        ["$0 apps deploy", "Re-deploy using config from bunny.jsonc"],
+      ],
+      run: (args) =>
+        Effect.flatMap(canPrompt(args.output), (interactive) =>
+          withLegacy(() => deploy(args, interactive)),
+        ),
+      json: (document) => document,
+      jsonStyle: "compact",
+      errors: {},
+    }),
+    {
+      positionals: {
+        image: positional.string(
+          "image",
+          "Container image reference to deploy (e.g. ghcr.io/me/api:v1)",
+        ),
+      },
+      flags: {
+        dockerfile: flag.string(
+          "dockerfile",
+          "Build from Dockerfile, then deploy. Pass a path or use bare flag for ./Dockerfile.",
+        ),
+        context: flag.string(
+          "context",
+          "Docker build context directory (defaults to dirname of Dockerfile)",
+        ),
+        tag: flag.string("tag", "Override the auto-generated image tag"),
+        registry: flag.string(
+          "registry",
+          'Registry ID to push to, or "bunny" for the bunny.net registry (overrides bunny.jsonc)',
+        ),
+        container: flag.string(
+          "container",
+          "Target container by name (required when bunny.jsonc has multiple containers)",
+        ),
+        name: flag.string(
+          "name",
+          "App name (used during first-run walkthrough; skips the interactive prompt)",
+        ),
+        region: flag.string(
+          "region",
+          "Region ID for a new app (skips the interactive prompt; required without a terminal)",
+        ),
+        port: flag.number(
+          "port",
+          "Override the container port (affects generated Dockerfile and endpoint)",
+        ),
+        command: flag.string(
+          "command",
+          "Override the container CMD (passed as a single string, split on whitespace)",
+        ),
+        config: flag.string(
+          "config",
+          "Use this file as the app config (overrides cwd-detected bunny.jsonc). Useful in CI / agent flows where no bunny.jsonc is checked in.",
+        ),
+        dryRun: flag.boolean(
+          "dry-run",
+          "Print the would-be bunny.jsonc and Dockerfile without writing anything or contacting the API to deploy",
+        ),
+        force: { ...flag.boolean("force", "", { alias: "f" }), hidden: true },
+        addAlongside: flag.boolean(
+          "add-alongside",
+          "Add a container even when the app has containers bunny.jsonc doesn't list",
+        ),
+        allowSplitVolumes: flag.boolean(
+          "allow-split-volumes",
+          "Deploy a volume to more than one region or instance, each keeping its own separate data",
+        ),
+        push: flag.boolean(
+          "push",
+          "Push and deploy after building (default: true). Use --no-push to build only.",
+        ),
+      },
+    },
+  ),
+  "dockerfile",
+);

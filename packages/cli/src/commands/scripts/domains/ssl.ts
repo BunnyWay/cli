@@ -6,14 +6,17 @@ import {
   type PullZoneId,
 } from "@bunny.net/scripting/pullzone";
 import { Data, Effect } from "effect";
-import { failureMessage, scripts } from "@/commands/scripts/family.ts";
+import { failureMessage, scripts } from "@/commands/scripts/define.ts";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
 import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
 import { certificateErrors } from "./flow.ts";
 import { checkHttps, issuedLine } from "./https-check.ts";
 import {
   type DomainTargetArgs,
   domainGiven,
-  domainTargetBuilder,
+  TARGET_FLAGS,
+  TARGET_POSITIONALS,
   targetErrors,
   targetZone,
 } from "./target.ts";
@@ -108,65 +111,68 @@ export const certificateStep = (input: {
  * bunny scripts domains ssl shop.example.com --no-force-ssl
  * ```
  */
-export const scriptsDomainsSslCommand = scripts.staged<SslArgs>()({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    [
-      "$0 scripts domains ssl shop.example.com",
-      "Issue a free certificate and force HTTPS",
+export const scriptsDomainsSslLeaf = toLeaf(
+  scripts.native<SslArgs>()({
+    command: COMMAND,
+    describe: DESCRIPTION,
+    examples: [
+      [
+        "$0 scripts domains ssl shop.example.com",
+        "Issue a free certificate and force HTTPS",
+      ],
+      [
+        "$0 scripts domains ssl shop.example.com --no-force-ssl",
+        "Issue without forcing HTTPS",
+      ],
     ],
-    [
-      "$0 scripts domains ssl shop.example.com --no-force-ssl",
-      "Issue without forcing HTTPS",
-    ],
-  ],
 
-  builder: (yargs) =>
-    domainTargetBuilder(
-      yargs
-        .positional(ARG_DOMAIN, {
-          type: "string",
-          describe: ARG_DOMAIN_DESCRIPTION,
-          demandOption: true,
-        })
-        .option(ARG_FORCE_SSL, {
-          type: "boolean",
-          default: true,
-          describe: ARG_FORCE_SSL_DESCRIPTION,
-        }),
-    ),
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const name = yield* domainGiven(args[ARG_DOMAIN]);
+        const { zone } = yield* targetZone(args);
+        return { zone, name, forceSsl: args[ARG_FORCE_SSL] !== false };
+      }),
 
-  prepare: (args) =>
-    Effect.gen(function* () {
-      const name = yield* domainGiven(args[ARG_DOMAIN]);
-      const { zone } = yield* targetZone(args);
-      return { zone, name, forceSsl: args[ARG_FORCE_SSL] !== false };
+    program: certificateStep,
+
+    render: ({ name, forceSsl }) =>
+      Effect.flatMap(Output, (output) =>
+        output.success(issuedLine(name, forceSsl)),
+      ),
+
+    json: ({ zone, name, forceSsl }) => ({
+      hostname: name,
+      pullZoneId: zone,
+      ssl: true,
+      forceSSL: forceSsl,
     }),
 
-  program: certificateStep,
+    // In text only: under JSON nothing is probed.
+    after: ({ name }) => checkHttps(name),
 
-  render: ({ name, forceSsl }) =>
-    Effect.flatMap(Output, (output) =>
-      output.success(issuedLine(name, forceSsl)),
-    ),
-
-  json: ({ zone, name, forceSsl }) => ({
-    hostname: name,
-    pullZoneId: zone,
-    ssl: true,
-    forceSSL: forceSsl,
+    errors: {
+      ...targetErrors,
+      ...certificateErrors,
+      CertificateStepFailed: (failure) => ({
+        message: `Couldn't issue a certificate for ${failure.name}: ${failure.reason}`,
+        hint: "Make sure the domain's DNS points at bunny.net, then try again.",
+      }),
+    },
   }),
-
-  // In text only: under JSON nothing is probed.
-  after: ({ name }) => checkHttps(name),
-
-  errors: {
-    ...targetErrors,
-    ...certificateErrors,
-    CertificateStepFailed: (failure) => ({
-      message: `Couldn't issue a certificate for ${failure.name}: ${failure.reason}`,
-      hint: "Make sure the domain's DNS points at bunny.net, then try again.",
-    }),
+  {
+    positionals: {
+      [ARG_DOMAIN]: {
+        ...positional.string(ARG_DOMAIN, ARG_DOMAIN_DESCRIPTION),
+        required: true,
+      },
+      ...TARGET_POSITIONALS,
+    },
+    flags: {
+      [ARG_FORCE_SSL]: {
+        ...flag.boolean(ARG_FORCE_SSL, ARG_FORCE_SSL_DESCRIPTION),
+        default: true,
+      },
+      ...TARGET_FLAGS,
+    },
   },
-});
+);

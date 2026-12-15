@@ -1,242 +1,206 @@
-import { createDbClient } from "@bunny.net/openapi-client";
-import { fetchDatabaseWithRegions, regionNameMap } from "@/commands/db/api.ts";
+import { Effect } from "effect";
+import {
+  databaseIdPositional,
+  db,
+  refuse,
+  splitList,
+} from "@/commands/db/commands.ts";
 import { ARG_DATABASE_ID } from "@/commands/db/constants.ts";
-import { resolveDbId } from "@/commands/db/resolve-db.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, prompts, spinner } from "@/core/ui.ts";
-
-const COMMAND = `remove [${ARG_DATABASE_ID}]`;
-const ALIASES = ["rm"] as const;
-const DESCRIPTION = "Remove regions from a database.";
-
-const ARG_PRIMARY = "primary";
-const ARG_REPLICAS = "replicas";
-const ARG_FORCE = "force";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { gateUnlessForced } from "@/core/effect/confirm.ts";
+import { Declined } from "@/core/effect/define-effect-command.ts";
+import { Interactivity } from "@/core/effect/interactivity.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
+import { toLeaf } from "@/root/native.ts";
+import {
+  loadRegions,
+  printRegionChange,
+  regionRows,
+  saveRegions,
+} from "./shared.ts";
 
 interface RemoveArgs {
-  [ARG_DATABASE_ID]?: string;
-  [ARG_PRIMARY]?: string;
-  [ARG_REPLICAS]?: string;
-  [ARG_FORCE]?: boolean;
+  readonly databaseId?: string;
+  readonly primary?: string;
+  readonly replicas?: string;
+  readonly force?: boolean;
 }
 
-/**
- * Remove primary or replica regions from a database.
- *
- * In interactive mode, shows currently configured regions and lets you select
- * which to remove.
- *
- * @example
- * ```bash
- * # Interactive — select regions to remove
- * bunny db regions remove
- *
- * # Remove specific primary regions
- * bunny db regions remove --primary FR,DE
- *
- * # Remove replica regions
- * bunny db regions remove --replicas UK
- *
- * # Skip confirmation prompt
- * bunny db regions remove --primary FR --force
- * ```
- */
-export const dbRegionsRemoveCommand = defineCommand<RemoveArgs>({
-  command: COMMAND,
-  aliases: ALIASES,
-  examples: [
-    ["$0 db regions remove", "Interactive — select regions to remove"],
-    ["$0 db regions remove --primary FR,DE", "Remove specific primary regions"],
-    ["$0 db regions remove --replicas UK", "Remove replica regions"],
-    ["$0 db regions remove --primary FR --force", "Skip confirmation prompt"],
-  ],
-  describe: DESCRIPTION,
-
-  builder: (yargs) =>
-    yargs
-      .positional(ARG_DATABASE_ID, {
-        type: "string",
-        describe:
-          "Database ID (db_<ulid>). Auto-detected from BUNNY_DATABASE_URL in .env if omitted.",
+/** An optional pick from the configured regions: a cancel removes nothing, as before. */
+const pickRegions = (
+  message: string,
+  ids: ReadonlyArray<string>,
+  regionNames: Map<string, string>,
+) =>
+  Effect.flatMap(Prompt, (prompt) =>
+    prompt
+      .multiselect({
+        message,
+        choices: ids.map((id) => ({
+          title: `${regionNames.get(id) ?? id} (${id})`,
+          value: id,
+        })),
+        hint: "Space to select, Enter to confirm (optional)",
       })
-      .option(ARG_PRIMARY, {
-        type: "string",
-        describe: "Comma-separated primary region IDs to remove (e.g. FR,DE)",
-      })
-      .option(ARG_REPLICAS, {
-        type: "string",
-        describe: "Comma-separated replica region IDs to remove (e.g. UK)",
-      })
-      .option(ARG_FORCE, {
-        type: "boolean",
-        describe: "Skip confirmation prompt",
-      }),
-
-  handler: async ({
-    [ARG_DATABASE_ID]: databaseIdArg,
-    primary: primaryArg,
-    replicas: replicasArg,
-    force,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createDbClient(clientOptions(config, verbose));
-
-    const { id: databaseId } = await resolveDbId(client, databaseIdArg);
-
-    const spin = spinner("Fetching database and regions...");
-    spin.start();
-
-    const { db, config: regionConfig } = await fetchDatabaseWithRegions(
-      client,
-      databaseId,
-    );
-
-    spin.stop();
-
-    const regionNames = regionNameMap(regionConfig);
-
-    let removePrimary: Set<string>;
-    let removeReplicas: Set<string>;
-
-    if (primaryArg || replicasArg) {
-      // Non-interactive path
-      removePrimary = new Set(
-        primaryArg ? primaryArg.split(",").map((s) => s.trim()) : [],
-      );
-      removeReplicas = new Set(
-        replicasArg ? replicasArg.split(",").map((s) => s.trim()) : [],
-      );
-    } else {
-      // Interactive path — select from current regions
-      removePrimary = new Set<string>();
-      removeReplicas = new Set<string>();
-
-      if (db.primary_regions.length > 0) {
-        const { value } = await prompts({
-          type: "multiselect",
-          name: "value",
-          message: "Remove primary regions:",
-          choices: db.primary_regions.map((id) => ({
-            title: `${regionNames.get(id) ?? id} (${id})`,
-            value: id,
-          })),
-          hint: "Space to select, Enter to confirm (optional)",
-        });
-        for (const id of value ?? []) {
-          removePrimary.add(id);
-        }
-      }
-
-      if (db.replicas_regions.length > 0) {
-        const { value } = await prompts({
-          type: "multiselect",
-          name: "value",
-          message: "Remove replica regions:",
-          choices: db.replicas_regions.map((id) => ({
-            title: `${regionNames.get(id) ?? id} (${id})`,
-            value: id,
-          })),
-          hint: "Space to select, Enter to confirm (optional)",
-        });
-        for (const id of value ?? []) {
-          removeReplicas.add(id);
-        }
-      }
-    }
-
-    if (removePrimary.size === 0 && removeReplicas.size === 0) {
-      logger.info("No regions to remove.");
-      return;
-    }
-
-    const updatedPrimary = db.primary_regions.filter(
-      (id) => !removePrimary.has(id),
-    );
-    const updatedReplicas = db.replicas_regions.filter(
-      (id) => !removeReplicas.has(id),
-    );
-
-    if (updatedPrimary.length === 0) {
-      throw new UserError(
-        "Cannot remove all primary regions.",
-        "At least one primary region is required.",
-      );
-    }
-
-    if (db.replicas_regions.length > 0 && updatedReplicas.length === 0) {
-      logger.warn("This will remove all read replicas from your database.");
-    }
-
-    const parts: string[] = [];
-    if (removePrimary.size > 0) {
-      const names = [...removePrimary]
-        .map((id) => regionNames.get(id) ?? id)
-        .join(", ");
-      parts.push(`primary: ${names}`);
-    }
-    if (removeReplicas.size > 0) {
-      const names = [...removeReplicas]
-        .map((id) => regionNames.get(id) ?? id)
-        .join(", ");
-      parts.push(`replica: ${names}`);
-    }
-
-    const confirmed = await confirm(
-      `Remove regions from "${db.name}" (${parts.join("; ")})?`,
-      { force },
-    );
-    if (!confirmed) {
-      logger.info("Aborted.");
-      return;
-    }
-
-    const updateSpin = spinner("Updating regions...");
-    updateSpin.start();
-
-    const { data: updated } = await client.PATCH("/v2/databases/{db_id}", {
-      params: { path: { db_id: databaseId } },
-      body: {
-        primary_regions: updatedPrimary,
-        replicas_regions: updatedReplicas,
-      },
-    });
-
-    updateSpin.stop();
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          {
-            db_id: databaseId,
-            primary_regions: updated?.db?.primary_regions ?? updatedPrimary,
-            replicas_regions: updated?.db?.replicas_regions ?? updatedReplicas,
-          },
-          null,
-          2,
+      .pipe(
+        Effect.catchTag("PromptUnanswered", () =>
+          Effect.succeed<ReadonlyArray<string>>([]),
         ),
-      );
-      return;
-    }
+      ),
+  );
 
-    const removed: string[][] = [];
-    for (const id of removePrimary) {
-      removed.push(["Primary", regionNames.get(id) ?? id, id]);
-    }
-    for (const id of removeReplicas) {
-      removed.push(["Replica", regionNames.get(id) ?? id, id]);
-    }
+/** `bunny db regions remove`: remove primary or replica regions, keeping at least one primary. */
+export const dbRegionsRemoveLeaf = toLeaf(
+  db.native<RemoveArgs>()({
+    command: `remove [${ARG_DATABASE_ID}]`,
+    aliases: ["rm"],
+    describe: "Remove regions from a database.",
+    examples: [
+      ["$0 db regions remove", "Interactive — select regions to remove"],
+      [
+        "$0 db regions remove --primary FR,DE",
+        "Remove specific primary regions",
+      ],
+      ["$0 db regions remove --replicas UK", "Remove replica regions"],
+      ["$0 db regions remove --primary FR --force", "Skip confirmation prompt"],
+    ],
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const loaded = yield* loadRegions(
+          args,
+          "Fetching database and regions...",
+        );
+        const { db: database, regionNames } = loaded;
 
-    logger.success("Regions removed.");
-    logger.log();
-    logger.log(formatTable(["Type", "Name", "ID"], removed, output));
+        let removePrimary: Set<string>;
+        let removeReplicas: Set<string>;
+        if (args.primary || args.replicas) {
+          removePrimary = new Set(args.primary ? splitList(args.primary) : []);
+          removeReplicas = new Set(
+            args.replicas ? splitList(args.replicas) : [],
+          );
+        } else {
+          const interactivity = yield* Interactivity;
+          if (!(yield* interactivity.canPrompt(args.output))) {
+            return yield* refuse(
+              "No regions given and nowhere to ask.",
+              "Pass --primary and/or --replicas.",
+            );
+          }
+          removePrimary = new Set(
+            database.primary_regions.length > 0
+              ? yield* pickRegions(
+                  "Remove primary regions:",
+                  database.primary_regions,
+                  regionNames,
+                )
+              : [],
+          );
+          removeReplicas = new Set(
+            database.replicas_regions.length > 0
+              ? yield* pickRegions(
+                  "Remove replica regions:",
+                  database.replicas_regions,
+                  regionNames,
+                )
+              : [],
+          );
+        }
+
+        const nothing = removePrimary.size === 0 && removeReplicas.size === 0;
+        const updatedPrimary = database.primary_regions.filter(
+          (id) => !removePrimary.has(id),
+        );
+        const updatedReplicas = database.replicas_regions.filter(
+          (id) => !removeReplicas.has(id),
+        );
+        const plan = {
+          ...loaded,
+          removePrimary,
+          removeReplicas,
+          updatedPrimary,
+          updatedReplicas,
+          nothing,
+        };
+        if (nothing) return plan;
+
+        if (updatedPrimary.length === 0) {
+          return yield* refuse(
+            "Cannot remove all primary regions.",
+            "At least one primary region is required.",
+          );
+        }
+        const out = yield* Output;
+        if (
+          database.replicas_regions.length > 0 &&
+          updatedReplicas.length === 0
+        ) {
+          yield* out.warn(
+            "This will remove all read replicas from your database.",
+          );
+        }
+
+        const names = (ids: Set<string>) =>
+          [...ids].map((id) => regionNames.get(id) ?? id).join(", ");
+        const parts: string[] = [];
+        if (removePrimary.size > 0)
+          parts.push(`primary: ${names(removePrimary)}`);
+        if (removeReplicas.size > 0)
+          parts.push(`replica: ${names(removeReplicas)}`);
+
+        const sure = yield* gateUnlessForced(
+          args.force,
+          `Remove regions from "${database.name}" (${parts.join("; ")})?`,
+        );
+        return sure ? plan : Declined;
+      }),
+    program: (plan) =>
+      Effect.gen(function* () {
+        const saved = plan.nothing
+          ? undefined
+          : yield* saveRegions(
+              plan.client,
+              plan.id,
+              plan.updatedPrimary,
+              plan.updatedReplicas,
+            );
+        const current = saved ?? {
+          primary: plan.db.primary_regions,
+          replicas: plan.db.replicas_regions,
+        };
+        return { ...plan, saved, current };
+      }),
+    render: (
+      { regionNames, removePrimary, removeReplicas, saved },
+      { output },
+    ) =>
+      saved === undefined
+        ? Effect.flatMap(Output, (out) => out.info("No regions to remove."))
+        : printRegionChange(
+            "Regions removed.",
+            regionRows(regionNames, removePrimary, removeReplicas),
+            output,
+          ),
+    json: ({ id, current }) => ({
+      db_id: id,
+      primary_regions: current.primary,
+      replicas_regions: current.replicas,
+    }),
+    errors: {},
+  }),
+  {
+    positionals: { databaseId: databaseIdPositional },
+    flags: {
+      primary: flag.string(
+        "primary",
+        "Comma-separated primary region IDs to remove (e.g. FR,DE)",
+      ),
+      replicas: flag.string(
+        "replicas",
+        "Comma-separated replica region IDs to remove (e.g. UK)",
+      ),
+      force: flag.boolean("force", "Skip confirmation prompt"),
+    },
   },
-});
+);

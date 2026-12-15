@@ -6,6 +6,7 @@ import {
   smartTranscriptionEstimate,
   transcribeSettingsForSmart,
 } from "@/commands/stream/smart-transcribe.ts";
+import { terminal } from "@/commands/stream/test-layer.ts";
 import type { VideoModel } from "@/commands/stream/videos-api.ts";
 import type { UserError } from "@/core/errors.ts";
 import { smartGenerateBody } from "./smart.ts";
@@ -76,11 +77,13 @@ test("captionlessError names the cost and the --transcribe opt-in", () => {
 
 test("offerTranscription errors unattended without --transcribe", async () => {
   await expect(
-    offerTranscription(
-      VIDEO,
-      LIBRARY,
-      { generateTitle: true },
-      { output: "json" },
+    terminal().run(
+      offerTranscription(
+        VIDEO,
+        LIBRARY,
+        { generateTitle: true },
+        { output: "json" },
+      ),
     ),
   ).rejects.toThrow("smart generation needs a transcript");
 });
@@ -88,11 +91,13 @@ test("offerTranscription errors unattended without --transcribe", async () => {
 // --transcribe pre-approves the charge, so nothing is prompted.
 test("offerTranscription returns the transcribe settings with --transcribe", async () => {
   expect(
-    await offerTranscription(
-      VIDEO,
-      LIBRARY,
-      { generateTitle: true },
-      { output: "json", transcribe: true },
+    await terminal().run(
+      offerTranscription(
+        VIDEO,
+        LIBRARY,
+        { generateTitle: true },
+        { output: "json", transcribe: true },
+      ),
     ),
   ).toEqual({ generateTitle: true });
 });
@@ -121,4 +126,15 @@ test("transcribeSettingsForSmart turns an -auto track into the spoken language",
       sourceLanguage: "en-auto",
     }),
   ).toEqual({ generateTitle: true, sourceLanguage: "en" });
+});
+
+// Declining the offer sends nothing; it is a normal outcome, not a failure.
+test("offerTranscription asks interactively and a no returns null", async () => {
+  const term = terminal({ interactive: true, answers: [false] });
+  expect(
+    await term.run(
+      offerTranscription(VIDEO, LIBRARY, { generateTitle: true }, {}),
+    ),
+  ).toBeNull();
+  expect(term.prompt.asked()[0]?.operation).toBe("offer");
 });

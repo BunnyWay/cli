@@ -1,17 +1,31 @@
+import { Effect } from "effect";
 import { createCollection } from "@/commands/stream/collection-api.ts";
 import { streamLibraryContext } from "@/commands/stream/context.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { isInteractive, prompts, withSpinner } from "@/core/ui.ts";
+import {
+  canPrompt,
+  orRefuse,
+  refuse,
+  spinning,
+  stream,
+} from "@/commands/stream/effect.ts";
+import { positional } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
+import { toLeaf } from "@/root/native.ts";
+import { libFlag } from "./flags.ts";
 
 interface CollectionCreateArgs {
   name?: string;
   lib?: string;
 }
 
+const NAME_REQUIRED = [
+  "A collection name is required.",
+  "Pass the name: bunny stream collections create Tutorials",
+] as const;
+
 export const streamCollectionCreateCommand =
-  defineCommand<CollectionCreateArgs>({
+  stream.nativeFlow<CollectionCreateArgs>()({
     command: "create [name]",
     aliases: ["add"],
     describe: "Create a collection in a Stream video library.",
@@ -23,72 +37,61 @@ export const streamCollectionCreateCommand =
         "Create it in a specific library",
       ],
     ],
+    run: (args) =>
+      Effect.gen(function* () {
+        const { lib, profile, output, verbose, apiKey } = args;
+        let wanted = args.name?.trim() || undefined;
+        const interactive = yield* canPrompt(output);
 
-    builder: (yargs) =>
-      yargs
-        .positional("name", {
-          type: "string",
-          describe: "Name for the new collection",
-        })
-        .option("lib", {
-          alias: "library",
-          type: "string",
-          describe: "Video library ID (defaults to the linked library)",
-        }),
+        // Fail on a missing name before any API call, since an unattended run has no way to supply one later.
+        if (!wanted && !interactive) return yield* refuse(...NAME_REQUIRED);
 
-    handler: async (args) => {
-      const { lib, profile, output, verbose, apiKey } = args;
-      let wanted = args.name?.trim() || undefined;
-
-      // Fail on a missing name before any API call, since an unattended run has
-      // no way to supply one later.
-      if (!wanted && !isInteractive(output)) {
-        throw new UserError(
-          "A collection name is required.",
-          "Pass the name: bunny stream collections create Tutorials",
-        );
-      }
-
-      const { client, library, libraryId } = await streamLibraryContext({
-        lib,
-        profile,
-        output,
-        verbose,
-        apiKey,
-        offerLink: true,
-      });
-
-      if (!wanted && isInteractive(output)) {
-        const { value } = await prompts({
-          type: "text",
-          name: "value",
-          message: "Name for the new collection:",
+        const { client, library, libraryId } = yield* streamLibraryContext({
+          lib,
+          profile,
+          output,
+          verbose,
+          apiKey,
+          offerLink: true,
         });
-        wanted = typeof value === "string" ? value.trim() : undefined;
-      }
-      if (!wanted) {
-        throw new UserError(
-          "A collection name is required.",
-          "Pass the name: bunny stream collections create Tutorials",
+
+        if (!wanted) {
+          const prompt = yield* Prompt;
+          const value = yield* prompt
+            .text({ message: "Name for the new collection:" })
+            .pipe(orRefuse(...NAME_REQUIRED));
+          wanted = value.trim() || undefined;
+        }
+        if (!wanted) return yield* refuse(...NAME_REQUIRED);
+        const name = wanted;
+
+        const collection = yield* spinning(
+          `Creating collection ${name}...`,
+          () => createCollection(client, libraryId, name),
         );
-      }
 
-      const collection = await withSpinner(
-        `Creating collection ${wanted}...`,
-        () => createCollection(client, libraryId, wanted as string),
-      );
-
-      if (output === "json") {
-        logger.log(JSON.stringify(collection, null, 2));
-        return;
-      }
-
-      logger.success(
-        `Created collection ${collection.name} in ${library.Name}.`,
-      );
-      logger.log(`ID: ${collection.guid}`);
-      logger.dim(
-        "Put videos in it with `bunny stream videos upload --collection <id>` or `videos update --collection <id>`.",
-      );
-    },
+        if (output !== "json") {
+          const out = yield* Output;
+          yield* out.success(
+            `Created collection ${collection.name} in ${library.Name}.`,
+          );
+          yield* out.log(`ID: ${collection.guid}`);
+          yield* out.dim(
+            "Put videos in it with `bunny stream videos upload --collection <id>` or `videos update --collection <id>`.",
+          );
+        }
+        return collection;
+      }),
+    json: (collection) => collection,
+    errors: {},
   });
+
+export const streamCollectionCreateLeaf = toLeaf(
+  streamCollectionCreateCommand,
+  {
+    positionals: {
+      name: positional.string("name", "Name for the new collection"),
+    },
+    flags: { lib: libFlag },
+  },
+);

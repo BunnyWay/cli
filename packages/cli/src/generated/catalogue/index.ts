@@ -102,6 +102,33 @@ export const FAMILIES: ReadonlyArray<FamilyIndex> = [
     ],
   },
   {
+    name: "pz",
+    description: "",
+    generated: false,
+    leaves: [
+      {
+        leaf: "delete",
+        summary: "Delete a pull zone.",
+        aliases: [],
+      },
+      {
+        leaf: "list",
+        summary: "List all pull zones.",
+        aliases: ["ls"],
+      },
+      {
+        leaf: "purge",
+        summary: "Purge cached files for a pull zone.",
+        aliases: [],
+      },
+      {
+        leaf: "show",
+        summary: "Show pull zone details.",
+        aliases: [],
+      },
+    ],
+  },
+  {
     name: "regions",
     description: "List CDN regions and their pricing",
     generated: true,
@@ -140,6 +167,55 @@ export const FAMILIES: ReadonlyArray<FamilyIndex> = [
       },
     ],
   },
+  {
+    name: "storage",
+    description: "",
+    generated: false,
+    leaves: [
+      {
+        leaf: "zones list",
+        summary: "List all storage zones.",
+        aliases: ["ls"],
+      },
+      {
+        leaf: "zones reset-password",
+        summary: "Reset a storage zone's read-write password.",
+        aliases: [],
+      },
+      {
+        leaf: "zones reset-read-only-password",
+        summary: "Reset a storage zone's read-only password.",
+        aliases: [],
+      },
+      {
+        leaf: "zones statistics",
+        summary: "Show storage used and file count over time for a zone.",
+        aliases: [],
+      },
+    ],
+  },
+  {
+    name: "stream",
+    description: "",
+    generated: false,
+    leaves: [
+      {
+        leaf: "libraries drm-stats",
+        summary: "Show how many DRM licenses a video library has issued.",
+        aliases: [],
+      },
+      {
+        leaf: "libraries languages",
+        summary: "List the languages Stream can transcribe and translate.",
+        aliases: [],
+      },
+      {
+        leaf: "libraries transcription-stats",
+        summary: "Show a video library's transcription usage.",
+        aliases: [],
+      },
+    ],
+  },
 ];
 
 /** Each family's slice, loaded only when one of its commands runs. */
@@ -171,12 +247,22 @@ export const SLICES: Readonly<Record<string, () => Promise<FamilyCatalogue>>> =
       import("./purge.json").then(
         (m) => m.default as unknown as FamilyCatalogue,
       ),
+    pz: () =>
+      import("./pz.json").then((m) => m.default as unknown as FamilyCatalogue),
     regions: () =>
       import("./regions.json").then(
         (m) => m.default as unknown as FamilyCatalogue,
       ),
     statistics: () =>
       import("./statistics.json").then(
+        (m) => m.default as unknown as FamilyCatalogue,
+      ),
+    storage: () =>
+      import("./storage.json").then(
+        (m) => m.default as unknown as FamilyCatalogue,
+      ),
+    stream: () =>
+      import("./stream.json").then(
         (m) => m.default as unknown as FamilyCatalogue,
       ),
   };

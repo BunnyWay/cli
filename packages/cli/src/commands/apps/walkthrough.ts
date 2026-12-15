@@ -4,8 +4,7 @@ import { detectFramework } from "@/commands/sites/ci/frameworks.ts";
 import { parseDotenv } from "@/core/env.ts";
 import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
-import { prompts, spinner } from "@/core/ui.ts";
-import { fetchAllRegions } from "@/tools/apps/index.ts";
+import { ask, spinning } from "./bridge.ts";
 import {
   type BunnyAppConfig,
   type ContainerConfig,
@@ -22,7 +21,7 @@ import {
   getConfigSuggestions,
   isDockerfileName,
   listRegistries,
-  type McClient,
+  type McApi,
   promptRegistry,
   promptRegistryImage,
   type ResolvedRegistry,
@@ -115,7 +114,7 @@ export interface WalkthroughResult {
  * Side effects (saving bunny.jsonc) are skipped when `input.dryRun` is true.
  */
 export async function runWalkthrough(
-  client: McClient,
+  client: McApi,
   input: WalkthroughInput,
 ): Promise<WalkthroughResult> {
   logger.info("No bunny.jsonc found. Setting up this app.");
@@ -169,16 +168,11 @@ export async function runWalkthrough(
           ? `Build from ${detectedDockerfiles[0]}`
           : `Build from Dockerfile(s) (${detectedDockerfiles.length} detected)`;
 
-    const { value: source } = await prompts({
-      type: "select",
-      name: "value",
-      message: "How do you want to deploy?",
-      choices: [
-        { title: "Build from local source", value: "local" },
-        { title: "Pick an image from a connected registry", value: "registry" },
-        { title: "Deploy an image by URL", value: "image" },
-      ],
-    });
+    const source = await ask.select("How do you want to deploy?", [
+      { title: "Build from local source", value: "local" },
+      { title: "Pick an image from a connected registry", value: "registry" },
+      { title: "Deploy an image by URL", value: "image" },
+    ]);
 
     if (!source) throw new UserError("Setup cancelled.");
 
@@ -198,14 +192,7 @@ export async function runWalkthrough(
       value =
         localChoices.length === 1
           ? "dockerfile"
-          : (
-              await prompts({
-                type: "select",
-                name: "value",
-                message: "Build from:",
-                choices: localChoices,
-              })
-            ).value;
+          : await ask.select("Build from:", localChoices);
       if (!value) throw new UserError("Setup cancelled.");
     }
 
@@ -236,11 +223,7 @@ export async function runWalkthrough(
       imageRef = picked.imageRef;
       pickedRegistry = picked.registry;
     } else {
-      const { value: ref } = await prompts({
-        type: "text",
-        name: "value",
-        message: "Image ref (e.g. ghcr.io/me/api:v1):",
-      });
+      const ref = await ask.text("Image ref (e.g. ghcr.io/me/api:v1):");
       if (!ref) throw new UserError("Image ref is required.");
       imageRef = ref;
     }
@@ -446,7 +429,7 @@ function writeGeneratedDockerfile(
 
 /** The registry to push to: --registry, else the bunny.net registry (the prompt's default when nobody can answer it). */
 async function pickRegistry(
-  client: McClient,
+  client: McApi,
   input: WalkthroughInput,
   message: string,
 ): Promise<ResolvedRegistry | null> {
@@ -471,24 +454,18 @@ async function promptAppName(
   if (input.nameOverride) return input.nameOverride;
   const initial = suggested?.trim() || basename(resolve(process.cwd()));
   if (!input.interactive) return initial;
-  const { value } = await prompts({
-    type: "text",
-    name: "value",
-    message: "App name:",
-    initial,
-  });
+  const value = await ask.text("App name:", { initial });
   if (!value) throw new UserError("App name is required.");
   return value;
 }
 
 async function pickRegions(
-  client: McClient,
+  client: McApi,
   input: WalkthroughInput,
 ): Promise<string[]> {
-  const spin = spinner("Fetching regions...");
-  spin.start();
-  const regions = await fetchAllRegions(client);
-  spin.stop();
+  const regions = await spinning("Fetching regions...", () =>
+    client.listRegions(),
+  );
 
   const regionsWithCapacity = regions.filter(
     (r): r is typeof r & { id: string } =>
@@ -521,15 +498,13 @@ async function pickRegions(
 
   // MVP scope: single-region deploys. Users can edit `bunny.jsonc` to
   // add more regions later: the schema already supports an array.
-  const { value: selectedRegion } = await prompts({
-    type: "select",
-    name: "value",
-    message: "Region:",
-    choices: regionsWithCapacity.map((r) => ({
+  const selectedRegion = await ask.select(
+    "Region:",
+    regionsWithCapacity.map((r) => ({
       title: `${r.name} (${r.id})`,
       value: r.id,
     })),
-  });
+  );
 
   if (!selectedRegion) {
     throw new UserError("A region must be selected.");
@@ -629,14 +604,10 @@ async function pickEnvKeysFromDockerfile(
   // Every key is pre-selected, so that's the default answer.
   if (!interactive) return Object.fromEntries(keys.map((key) => [key, key]));
 
-  const { picked } = await prompts({
-    type: "multiselect",
-    name: "picked",
-    message: `Env keys to set on "${containerName}" (from .env / .env.example near ${dockerfilePath}):`,
-    choices: keys.map((key) => ({ title: key, value: key, selected: true })),
-    hint: "space to toggle, enter to confirm",
-    instructions: false,
-  });
+  const picked = await ask.multiselect(
+    `Env keys to set on "${containerName}" (from .env / .env.example near ${dockerfilePath}):`,
+    keys.map((key) => ({ title: key, value: key, selected: true })),
+  );
 
   const result: Record<string, string> = {};
   if (Array.isArray(picked)) {
@@ -683,27 +654,17 @@ async function chooseDockerfiles(detected: string[]): Promise<string[]> {
   if (detected.length === 1) {
     const onlyMatch = detected[0];
     if (!onlyMatch) throw new UserError("No Dockerfile path resolved.");
-    const { useDetected } = await prompts({
-      type: "confirm",
-      name: "useDetected",
-      message: `Use detected Dockerfile (${onlyMatch})?`,
-      initial: true,
-    });
+    const useDetected = await ask.confirm(
+      `Use detected Dockerfile (${onlyMatch})?`,
+      true,
+    );
     if (useDetected) selected.push(onlyMatch);
   } else if (detected.length > 1) {
-    const { picked } = await prompts({
-      type: "multiselect",
-      name: "picked",
-      message: "Select Dockerfile(s) to deploy as containers:",
-      // Pre-selected so plain enter accepts all detected files.
-      choices: detected.map((path) => ({
-        title: path,
-        value: path,
-        selected: true,
-      })),
-      hint: "space to toggle, enter to confirm",
-      instructions: false,
-    });
+    // Pre-selected so plain enter accepts all detected files.
+    const picked = await ask.multiselect(
+      "Select Dockerfile(s) to deploy as containers:",
+      detected.map((path) => ({ title: path, value: path, selected: true })),
+    );
     if (Array.isArray(picked)) {
       for (const path of picked) {
         if (typeof path === "string") selected.push(path);
@@ -714,21 +675,15 @@ async function chooseDockerfiles(detected: string[]): Promise<string[]> {
   // Default-on only when nothing was detected — otherwise an empty pick
   // is an explicit "no", not a cue to prompt for a manual path.
   while (true) {
-    const { addAnother } = await prompts({
-      type: "confirm",
-      name: "addAnother",
-      message:
-        selected.length === 0
-          ? "Add a Dockerfile path?"
-          : "Add another Dockerfile?",
-      initial: detected.length === 0 && selected.length === 0,
-    });
+    const addAnother = await ask.confirm(
+      selected.length === 0
+        ? "Add a Dockerfile path?"
+        : "Add another Dockerfile?",
+      detected.length === 0 && selected.length === 0,
+    );
     if (!addAnother) break;
 
-    const { path } = await prompts({
-      type: "text",
-      name: "path",
-      message: "Dockerfile path (relative to cwd):",
+    const path = await ask.text("Dockerfile path (relative to cwd):", {
       validate: (input: string) => {
         if (!input?.trim()) return "Path cannot be empty.";
         const abs = isAbsolute(input)
@@ -753,7 +708,7 @@ async function chooseDockerfiles(detected: string[]): Promise<string[]> {
 
 /** Build a multi-container `bunny.jsonc` from the picked Dockerfiles, sharing one registry. */
 async function runMultiDockerfileImport(
-  client: McClient,
+  client: McApi,
   dockerfilePaths: string[],
   input: WalkthroughInput,
 ): Promise<WalkthroughResult> {

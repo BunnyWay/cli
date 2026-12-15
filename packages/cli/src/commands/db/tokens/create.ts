@@ -1,29 +1,28 @@
-import { createDbClient } from "@bunny.net/openapi-client";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
 import { generateToken } from "@/commands/db/api.ts";
+import {
+  databaseIdPositional,
+  db,
+  withDefault,
+} from "@/commands/db/commands.ts";
 import {
   ARG_DATABASE_ID,
   ENV_DATABASE_AUTH_TOKEN,
-  ENV_DATABASE_URL,
 } from "@/commands/db/constants.ts";
-import { resolveDbId } from "@/commands/db/resolve-db.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { dbClient } from "@/commands/db/credentials.ts";
+import { offerTokenSave } from "@/commands/db/env-save.ts";
+import {
+  noteSource,
+  resolveDbId,
+  sourceNote,
+} from "@/commands/db/resolve-db.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
 import { UserError } from "@/core/errors.ts";
 import { formatKeyValue } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, spinner } from "@/core/ui.ts";
-import { readEnvValue, writeEnvValue } from "@/utils/env-file.ts";
-
-const COMMAND = `create [${ARG_DATABASE_ID}]`;
-const DESCRIPTION = "Generate an auth token for a database.";
-
-const ARG_READ_ONLY = "read-only";
-const ARG_EXPIRY = "expiry";
-const ARG_EXPIRY_ALIAS = "e";
-const ARG_SAVE = "save";
-const ARG_FORCE = "force";
-const ARG_FORCE_ALIAS = "f";
+import { toLeaf } from "@/root/native.ts";
 
 /**
  * Parse an expiry value into an RFC 3339 date string.
@@ -70,199 +69,127 @@ function parseExpiry(value: string): string {
   return parsed.toISOString();
 }
 
+interface CreateArgs {
+  readonly databaseId?: string;
+  readonly readOnly?: boolean;
+  readonly expiry?: string;
+  readonly save?: boolean;
+  readonly force?: boolean;
+}
+
 /**
- * Generate an auth token for a database.
- *
- * Tokens can be scoped as `full-access` (default) or `read-only`, and may have
- * an optional expiry specified as a duration shorthand (`30d`, `12h`, `1y`) or
- * an RFC 3339 date.
- *
- * After generation the command offers to save `BUNNY_DATABASE_AUTH_TOKEN` (and
- * `BUNNY_DATABASE_URL` if missing) to the nearest `.env` file.
- *
- * @example
- * ```bash
- * # Generate a full-access token (interactive)
- * bunny db tokens create
- *
- * # Read-only token with 30-day expiry
- * bunny db tokens create db_01KCHBG8C5KSFGG0VRNFQ7EK7X --read-only --expiry 30d
- *
- * # Skip prompts and auto-save to .env
- * bunny db tokens create --force
- *
- * # Generate token without .env prompt
- * bunny db tokens create --no-save
- *
- * # JSON output for scripting
- * bunny db tokens create --output json
- * ```
+ * `bunny db tokens create`: a `full-access` or `read-only` token, optionally
+ * expiring, then an offer to save it (and the URL if missing) to `.env`.
  */
-export const dbTokensCreateCommand = defineCommand<{
-  [ARG_DATABASE_ID]?: string;
-  [ARG_READ_ONLY]?: boolean;
-  [ARG_EXPIRY]?: string;
-  [ARG_SAVE]?: boolean;
-  [ARG_FORCE]?: boolean;
-}>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 db tokens create", "Interactive — full-access token"],
-    [
-      "$0 db tokens create --read-only --expiry 30d",
-      "Read-only with 30-day expiry",
+export const dbTokensCreateLeaf = toLeaf(
+  db.native<CreateArgs>()({
+    command: `create [${ARG_DATABASE_ID}]`,
+    describe: "Generate an auth token for a database.",
+    examples: [
+      ["$0 db tokens create", "Interactive — full-access token"],
+      [
+        "$0 db tokens create --read-only --expiry 30d",
+        "Read-only with 30-day expiry",
+      ],
+      ["$0 db tokens create --no-save", "Skip .env prompt"],
+      ["$0 db tokens create --output json", "JSON output for scripting"],
     ],
-    ["$0 db tokens create --no-save", "Skip .env prompt"],
-    ["$0 db tokens create --output json", "JSON output for scripting"],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional(ARG_DATABASE_ID, {
-        type: "string",
-        describe:
-          "Database ID (db_<ulid>). Auto-detected from BUNNY_DATABASE_URL in .env if omitted.",
-      })
-      .option(ARG_READ_ONLY, {
-        type: "boolean",
-        default: false,
-        describe: "Generate a read-only token (default: full access)",
-      })
-      .option(ARG_EXPIRY, {
-        alias: ARG_EXPIRY_ALIAS,
-        type: "string",
-        describe: "Token expiry (e.g. 30d, 12h, 1y, or RFC 3339 date)",
-      })
-      .option(ARG_SAVE, {
-        type: "boolean",
-        default: true,
-        describe: "Prompt to save token to .env (use --no-save to skip)",
-      })
-      .option(ARG_FORCE, {
-        alias: ARG_FORCE_ALIAS,
-        type: "boolean",
-        default: false,
-        describe: "Skip confirmation prompts",
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const client = yield* dbClient(args);
+        const authorization = args.readOnly
+          ? ("read-only" as const)
+          : ("full-access" as const);
+        const given = args.expiry;
+        const expiresAt = given
+          ? yield* fromLegacy(() => parseExpiry(given))
+          : null;
+        const resolved = yield* resolveDbId(client, args.databaseId);
+        const label = resolved.name
+          ? `${resolved.name} (${resolved.id})`
+          : resolved.id;
+        yield* noteSource(resolved, label);
+        return { client, resolved, label, authorization, expiresAt };
       }),
-
-  handler: async ({
-    [ARG_DATABASE_ID]: databaseIdArg,
-    "read-only": readOnly,
-    expiry,
-    save,
-    force,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createDbClient(clientOptions(config, verbose));
-
-    const authorization = readOnly ? "read-only" : "full-access";
-    const expiresAt = expiry ? parseExpiry(expiry) : null;
-
-    const {
-      id: databaseId,
-      name: databaseName,
-      source,
-    } = await resolveDbId(client, databaseIdArg);
-
-    const dbLabel = databaseName
-      ? `${databaseName} (${databaseId})`
-      : databaseId;
-    if (source === "env") {
-      logger.dim(`Database: ${dbLabel} (from .env)`);
-    } else if (source === "manifest") {
-      logger.dim(`Database: ${dbLabel} (from .bunny/database.json)`);
-    }
-
-    const spin = spinner("Generating token...");
-    spin.start();
-
-    // Fetch token and database details in parallel
-    const [tokenResult, dbResult] = await Promise.all([
-      generateToken(client, databaseId, { authorization, expiresAt }),
-      client.GET("/v2/databases/{db_id}", {
-        params: { path: { db_id: databaseId } },
-      }),
-    ]);
-
-    spin.stop();
-
-    const token = tokenResult?.token;
-    const dbUrl = dbResult.data?.db?.url;
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          {
-            token,
-            expires_at: tokenResult?.expires_at ?? null,
-            db_id: databaseId,
+    program: ({ client, resolved, label, authorization, expiresAt }) =>
+      Progress.step("Generating token...")(
+        fromLegacy(async () => {
+          const [tokenResult, dbResult] = await Promise.all([
+            generateToken(client, resolved.id, { authorization, expiresAt }),
+            client.GET("/v2/databases/{db_id}", {
+              params: { path: { db_id: resolved.id } },
+            }),
+          ]);
+          return {
+            databaseId: resolved.id,
+            source: resolved.source,
+            label,
             authorization,
-          },
-          null,
-          2,
+            token: tokenResult?.token,
+            expiresAt: tokenResult?.expires_at ?? null,
+            dbUrl: dbResult.data?.db?.url,
+          };
+        }),
+      ),
+    render: (created, { output }) =>
+      Effect.gen(function* () {
+        const entries = [
+          { key: "Token", value: created.token ?? "" },
+          { key: "Access", value: created.authorization },
+        ];
+        const note = sourceNote(created.source);
+        if (note !== undefined) {
+          entries.push({ key: "DB", value: `${created.label} (${note})` });
+        }
+        entries.push({ key: "Expires", value: created.expiresAt ?? "never" });
+
+        const out = yield* Output;
+        yield* out.success("Token generated.");
+        yield* out.dim("  Existing tokens for this database remain valid.");
+        yield* out.log();
+        yield* out.log(formatKeyValue(entries, output));
+        yield* out.log();
+      }),
+    after: (created, _, args) =>
+      created.token && args.save !== false
+        ? offerTokenSave({
+            token: created.token,
+            dbUrl: created.dbUrl,
+            decided: args.force ? true : undefined,
+            message: (existing) =>
+              existing
+                ? `${ENV_DATABASE_AUTH_TOKEN} already exists in ${existing} — overwrite?`
+                : `Save ${ENV_DATABASE_AUTH_TOKEN} to .env?`,
+          })
+        : Effect.void,
+    json: (created) => ({
+      token: created.token,
+      expires_at: created.expiresAt,
+      db_id: created.databaseId,
+      authorization: created.authorization,
+    }),
+    errors: {},
+  }),
+  {
+    positionals: { databaseId: databaseIdPositional },
+    flags: {
+      readOnly: flag.boolean(
+        "read-only",
+        "Generate a read-only token (default: full access)",
+      ),
+      expiry: flag.string(
+        "expiry",
+        "Token expiry (e.g. 30d, 12h, 1y, or RFC 3339 date)",
+        { alias: "e" },
+      ),
+      save: withDefault(
+        flag.boolean(
+          "save",
+          "Prompt to save token to .env (use --no-save to skip)",
         ),
-      );
-      return;
-    }
-
-    const entries = [
-      { key: "Token", value: token ?? "" },
-      { key: "Access", value: authorization },
-    ];
-    if (source === "env") {
-      entries.push({ key: "DB", value: `${dbLabel} (from .env)` });
-    } else if (source === "manifest") {
-      entries.push({
-        key: "DB",
-        value: `${dbLabel} (from .bunny/database.json)`,
-      });
-    }
-    entries.push({
-      key: "Expires",
-      value: tokenResult?.expires_at ?? "never",
-    });
-
-    logger.success("Token generated.");
-    logger.dim("  Existing tokens for this database remain valid.");
-    logger.log();
-    logger.log(formatKeyValue(entries, output));
-    logger.log();
-
-    // Offer to save to .env
-    if (!token || !save) return;
-
-    const existingToken = readEnvValue(ENV_DATABASE_AUTH_TOKEN);
-    let shouldWrite = false;
-
-    if (existingToken) {
-      shouldWrite = await confirm(
-        `${ENV_DATABASE_AUTH_TOKEN} already exists in ${existingToken.envPath} — overwrite?`,
-        { force, optional: true },
-      );
-    } else {
-      shouldWrite = await confirm(`Save ${ENV_DATABASE_AUTH_TOKEN} to .env?`, {
-        force,
-        optional: true,
-      });
-    }
-
-    if (shouldWrite) {
-      const envPath = existingToken?.envPath;
-      writeEnvValue(ENV_DATABASE_AUTH_TOKEN, token, envPath);
-
-      if (dbUrl && !readEnvValue(ENV_DATABASE_URL)) {
-        writeEnvValue(ENV_DATABASE_URL, dbUrl, envPath);
-        logger.success(
-          `Saved ${ENV_DATABASE_URL} and ${ENV_DATABASE_AUTH_TOKEN} to .env`,
-        );
-      } else {
-        logger.success(`Saved ${ENV_DATABASE_AUTH_TOKEN} to .env`);
-      }
-    }
+        true,
+      ),
+      force: flag.boolean("force", "Skip confirmation prompts", { alias: "f" }),
+    },
   },
-});
+);

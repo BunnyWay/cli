@@ -1,91 +1,84 @@
-import { createCoreClient } from "@bunny.net/openapi-client";
-import {
-  connectStorageZone,
-  listFiles,
-  type StorageFile,
-} from "@/commands/storage/files-api.ts";
-import { resolveStorageZoneInteractive } from "@/commands/storage/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { storage } from "@/commands/storage/commands.ts";
+import { connectStorageZone, listFiles } from "@/commands/storage/files-api.ts";
+import { resolveZone } from "@/commands/storage/zones.ts";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
 import { formatBytes, formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
 
 interface ListArgs {
   path?: string;
   zone?: string;
 }
 
-export const storageFileListCommand = defineCommand<ListArgs>({
-  command: "list [path]",
-  aliases: ["ls"],
-  describe: "List files in a storage zone directory.",
-  examples: [
-    ["$0 storage files list", "List the linked zone's root"],
-    ["$0 storage files list images/", "List files in a directory"],
-    ["$0 storage files list --zone my-zone", "List another zone's root"],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("path", {
-        type: "string",
-        describe: "Directory path within the zone (defaults to the root)",
-      })
-      .option("zone", {
-        alias: "z",
-        type: "string",
-        describe: "Storage zone name or ID (defaults to the linked zone)",
-      }),
-
-  handler: async ({ path, zone: ref, profile, output, verbose, apiKey }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createCoreClient(clientOptions(config, verbose));
-
-    const zone = await resolveStorageZoneInteractive(client, ref, {
-      output,
-      offerLink: true,
-    });
-    const connection = connectStorageZone(zone);
-
-    const spin = spinner("Listing files...");
-    spin.start();
-    let files: StorageFile[];
-    try {
-      files = await listFiles(connection, path ?? "");
-    } finally {
-      spin.stop();
-    }
-
-    if (output === "json") {
-      logger.log(JSON.stringify(files, null, 2));
-      return;
-    }
-
-    if (files.length === 0) {
-      const where = path ? `"${path}"` : "the zone root";
-      logger.info(
-        `No files found at ${where}. The path may be empty or not exist.`,
-      );
-      return;
-    }
-
-    const sorted = files.sort((a, b) => {
-      if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
-      return a.objectName.localeCompare(b.objectName);
-    });
-
-    logger.log(
-      formatTable(
-        ["Name", "Type", "Size"],
-        sorted.map((file) => [
-          file.isDirectory ? `${file.objectName}/` : file.objectName,
-          file.isDirectory ? "dir" : "file",
-          file.isDirectory ? "-" : formatBytes(file.length),
-        ]),
-        output,
+/** `bunny storage files list [path]`: directories first, then files, by name. */
+export const storageFileListLeaf = toLeaf(
+  storage.native<ListArgs>()({
+    command: "list [path]",
+    aliases: ["ls"],
+    describe: "List files in a storage zone directory.",
+    examples: [
+      ["$0 storage files list", "List the linked zone's root"],
+      ["$0 storage files list images/", "List files in a directory"],
+      ["$0 storage files list --zone my-zone", "List another zone's root"],
+    ],
+    prepare: (args) =>
+      Effect.map(
+        resolveZone(args.zone, { output: args.output, offerLink: true }),
+        (zone) => ({ zone, path: args.path ?? "" }),
       ),
-    );
+    program: ({ zone, path }) =>
+      Progress.step("Listing files...")(
+        fromLegacy(() => listFiles(connectStorageZone(zone), path)),
+      ).pipe(
+        Effect.map((files) => ({
+          path,
+          files: [...files].sort((a, b) => {
+            if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+            return a.objectName.localeCompare(b.objectName);
+          }),
+        })),
+      ),
+    render: ({ path, files }, args) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        if (files.length === 0) {
+          const where = path ? `"${path}"` : "the zone root";
+          return yield* output.info(
+            `No files found at ${where}. The path may be empty or not exist.`,
+          );
+        }
+        yield* output.log(
+          formatTable(
+            ["Name", "Type", "Size"],
+            files.map((file) => [
+              file.isDirectory ? `${file.objectName}/` : file.objectName,
+              file.isDirectory ? "dir" : "file",
+              file.isDirectory ? "-" : formatBytes(file.length),
+            ]),
+            args.output,
+          ),
+        );
+      }),
+    json: ({ files }) => files,
+    errors: {},
+  }),
+  {
+    positionals: {
+      path: positional.string(
+        "path",
+        "Directory path within the zone (defaults to the root)",
+      ),
+    },
+    flags: {
+      zone: flag.string(
+        "zone",
+        "Storage zone name or ID (defaults to the linked zone)",
+        { alias: "z" },
+      ),
+    },
   },
-});
+);

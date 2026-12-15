@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
+import { type FakeCore, terminal } from "./test-layer.ts";
 import {
-  type CoreClient,
   fetchLibraries,
   resolveLibrary,
   toSafeVideoLibrary,
@@ -26,7 +26,7 @@ function fakeCoreClient(opts: {
   libraries?: VideoLibraryModel[];
   /** Split the listing across pages so HasMoreItems paging is exercised. */
   pageSize?: number;
-}): CoreClient {
+}): FakeCore {
   const libraries = opts.libraries ?? [];
   return {
     GET: async (
@@ -67,7 +67,7 @@ function fakeCoreClient(opts: {
       }
       throw new Error(`unexpected GET ${path}`);
     },
-  } as unknown as CoreClient;
+  } as unknown as FakeCore;
 }
 
 const LIBRARIES: VideoLibraryModel[] = [
@@ -84,7 +84,7 @@ test("fetchLibraries pages through the listing and sorts by name", async () => {
     pageSize: 2, // force a second page
   });
 
-  const libraries = await fetchLibraries(client);
+  const libraries = await terminal({ core: client }).run(fetchLibraries);
 
   expect(libraries.map((lib) => lib.Name)).toEqual([
     "Alpha",
@@ -101,11 +101,13 @@ test("resolveLibrary takes numeric input as an ID and matches names case-insensi
   const calls: Call[] = [];
   const client = fakeCoreClient({ calls, libraries: LIBRARIES });
 
-  expect((await resolveLibrary(client, "3")).Name).toBe("marketing");
+  expect((await terminal({ core: client }).run(resolveLibrary("3"))).Name).toBe(
+    "marketing",
+  );
   expect(calls.map((c) => c.path)).toEqual(["/videolibrary/{id}"]);
   calls.length = 0;
 
-  const lib = await resolveLibrary(client, "ALPHA");
+  const lib = await terminal({ core: client }).run(resolveLibrary("ALPHA"));
 
   expect(lib.Id).toBe(1);
   expect(calls.map((c) => c.path)).toEqual([
@@ -123,9 +125,9 @@ test("resolveLibrary takes numeric input as an ID and matches names case-insensi
 // The server-side search is a substring match, so a partial hit is not the requested library.
 test("resolveLibrary rejects a partial name match", async () => {
   const client = fakeCoreClient({ calls: [], libraries: LIBRARIES });
-  await expect(resolveLibrary(client, "market")).rejects.toThrow(
-    'No video library found for "market".',
-  );
+  await expect(
+    terminal({ core: client }).run(resolveLibrary("market")),
+  ).rejects.toThrow('No video library found for "market".');
 });
 
 // The deprecated ApiAccessKey carries the same value as ApiKey.

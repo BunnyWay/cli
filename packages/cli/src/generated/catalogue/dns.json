@@ -40,6 +40,7 @@
         "positional": ["Name"],
         "ask": ["Name"],
         "spinner": "Checking",
+        "success": "{Name} can be added as a DNS zone.",
         "examples": [
           [
             "$0 dns zone check-availability example.com",

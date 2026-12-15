@@ -1,5 +1,4 @@
 import { basename } from "node:path";
-import { logger } from "@/core/logger.ts";
 
 const SHELL_HINTS: Record<string, string> = {
   zsh: "Tip: enable shell completions with: `bunny completion >> ~/.zshrc`.",
@@ -13,15 +12,11 @@ export function completionHint(shell: string): string | undefined {
   return SHELL_HINTS[basename(shell)];
 }
 
-/** Passive one-line completion hint shown after `bunny login`; suppressed under `--output json` and for unknown shells. */
-export function hintShellCompletion(
+/** Passive one-line completion hint shown after `bunny login`; nothing under `--output json` or for unknown shells. */
+export function shellCompletionHint(
   output?: string,
   shell: string | undefined = process.env.SHELL,
-): void {
-  if (output === "json") return;
-
-  if (!shell) return;
-
-  const hint = completionHint(shell);
-  if (hint) logger.dim(hint);
+): string | undefined {
+  if (output === "json" || !shell) return undefined;
+  return completionHint(shell);
 }

@@ -1,69 +1,68 @@
-import { SandboxError } from "@bunny.net/sandbox";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
 import { sandboxFromName } from "@/commands/sandbox/resolve.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
+import {
+  fromSdk,
+  nameArg,
+  refuse,
+  required,
+  sandboxCommands,
+} from "@/commands/sandbox/shared.ts";
+import { list } from "@/core/cli-spec/spec.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
 
 interface RemoveArgs {
   name: string;
-  keys: string[];
+  keys: ReadonlyArray<string>;
 }
 
-export const sandboxEnvRemoveCommand = defineCommand<RemoveArgs>({
-  command: "remove <name> <keys..>",
-  aliases: ["delete", "rm", "unset"],
-  describe: "Remove persisted environment variables from a sandbox.",
-  examples: [
-    ["$0 sandbox env remove my-sandbox NODE_ENV", "Remove a variable"],
-    ["$0 sandbox env rm my-sandbox A B", "Remove multiple variables"],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("name", {
-        type: "string",
-        demandOption: true,
-        describe: "Sandbox name",
-      })
-      .positional("keys", {
-        type: "string",
-        array: true,
-        demandOption: true,
-        describe: "Variable names to remove",
+export const sandboxEnvRemoveLeaf = toLeaf(
+  sandboxCommands.native<RemoveArgs>()({
+    command: "remove <name> <keys..>",
+    aliases: ["delete", "rm", "unset"],
+    describe: "Remove persisted environment variables from a sandbox.",
+    examples: [
+      ["$0 sandbox env remove my-sandbox NODE_ENV", "Remove a variable"],
+      ["$0 sandbox env rm my-sandbox A B", "Remove multiple variables"],
+    ],
+    prepare: (args) =>
+      Effect.map(
+        fromLegacy(() =>
+          sandboxFromName(args.name, args.profile, args.apiKey, args.verbose),
+        ),
+        (sandbox) => ({ sandbox, keys: args.keys }),
+      ),
+    program: ({ sandbox, keys }) =>
+      Effect.gen(function* () {
+        const removed = yield* Progress.step("Updating environment...")(
+          fromSdk(() => sandbox.unsetEnv([...keys])),
+        );
+        const missing = keys.filter((key) => !removed.includes(key));
+        if (removed.length === 0)
+          return yield* refuse(
+            `No matching variable(s) to remove: ${missing.join(", ")}`,
+          );
+        return { removed, missing };
       }),
-
-  handler: async ({ name, keys, profile, apiKey, verbose, output }) => {
-    const sandbox = sandboxFromName(name, profile, apiKey, verbose);
-
-    const spin = spinner("Updating environment...");
-    spin.start();
-    let removed: string[];
-    try {
-      removed = await sandbox.unsetEnv(keys);
-    } catch (err) {
-      spin.stop();
-      if (err instanceof SandboxError) throw new UserError(err.message);
-      throw err;
-    }
-    spin.stop();
-
-    const missing = keys.filter((key) => !removed.includes(key));
-
-    if (removed.length === 0) {
-      throw new UserError(
-        `No matching variable(s) to remove: ${missing.join(", ")}`,
-      );
-    }
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ removed, missing }, null, 2));
-      return;
-    }
-    logger.log(`Removed ${removed.length} variable(s): ${removed.join(", ")}`);
-    if (missing.length > 0) {
-      logger.warn(`Not set (ignored): ${missing.join(", ")}`);
-    }
-    logger.info("The sandbox is redeploying to apply the change.");
+    render: ({ removed, missing }) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        yield* output.log(
+          `Removed ${removed.length} variable(s): ${removed.join(", ")}`,
+        );
+        if (missing.length > 0)
+          yield* output.warn(`Not set (ignored): ${missing.join(", ")}`);
+        yield* output.info("The sandbox is redeploying to apply the change.");
+      }),
+    json: (result) => result,
+    errors: {},
+  }),
+  {
+    positionals: {
+      name: nameArg,
+      keys: required(list.positional("keys", "Variable names to remove")),
+    },
   },
-});
+);

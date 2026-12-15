@@ -1,100 +1,96 @@
-import { createCoreClient } from "@bunny.net/openapi-client";
-import type { components } from "@bunny.net/openapi-client/generated/core.d.ts";
-import { resolveZoneInteractive } from "@/commands/dns/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
+import { type UpdateDnsZoneModel, updateZone } from "../../api.ts";
+import { dns } from "../../effect.ts";
+import { selectZone, zoneId } from "../../select.ts";
+import { DOMAIN_POSITIONAL } from "../../specs.ts";
 
-type LogAnonymizationType = components["schemas"]["LogAnonymizationType"];
 type LoggingUpdate = Pick<
-  components["schemas"]["UpdateDnsZoneModel"],
+  UpdateDnsZoneModel,
   "LoggingEnabled" | "LoggingIPAnonymizationEnabled" | "LogAnonymizationType"
 >;
 
 interface EnableArgs {
-  domain?: string;
-  "anonymize-ip"?: boolean;
-  anonymization?: string;
+  readonly domain?: string;
+  readonly anonymizeIp?: boolean;
+  readonly anonymization?: string;
 }
 
 // LogAnonymizationType: 0 = OneDigit, 1 = Drop
-const ANONYMIZATION: Record<string, LogAnonymizationType> = {
-  onedigit: 0,
-  drop: 1,
+const ANONYMIZATION: Record<string, 0 | 1> = { onedigit: 0, drop: 1 };
+
+/** The update body: a strategy implies anonymization unless it was turned off explicitly. */
+export const loggingBody = (args: EnableArgs): LoggingUpdate => {
+  const body: LoggingUpdate = { LoggingEnabled: true };
+  if (args.anonymizeIp !== undefined)
+    body.LoggingIPAnonymizationEnabled = args.anonymizeIp;
+  const type =
+    args.anonymization === undefined
+      ? undefined
+      : ANONYMIZATION[args.anonymization];
+  if (type !== undefined) {
+    body.LogAnonymizationType = type;
+    if (args.anonymizeIp === undefined)
+      body.LoggingIPAnonymizationEnabled = true;
+  }
+  return body;
 };
 
-export const dnsZoneLoggingEnableCommand = defineCommand<EnableArgs>({
-  command: "enable [domain]",
-  describe: "Enable DNS query logging for a zone.",
-  examples: [
-    ["$0 dns zones logging enable example.com", "Start collecting query logs"],
-    [
-      "$0 dns zones logging enable example.com --anonymize-ip --anonymization drop",
-      "Enable with IP anonymization",
+/** `bunny dns zones logging enable`: start collecting query logs. */
+export const loggingEnableLeaf = toLeaf(
+  dns.nativeFlow<EnableArgs>()({
+    command: "enable [domain]",
+    describe: "Enable DNS query logging for a zone.",
+    examples: [
+      [
+        "$0 dns zones logging enable example.com",
+        "Start collecting query logs",
+      ],
+      [
+        "$0 dns zones logging enable example.com --anonymize-ip --anonymization drop",
+        "Enable with IP anonymization",
+      ],
     ],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("domain", { type: "string", describe: "Domain or zone ID" })
-      .option("anonymize-ip", {
-        type: "boolean",
-        describe: "Anonymize client IPs in the logs",
-      })
-      .option("anonymization", {
-        type: "string",
-        choices: ["onedigit", "drop"],
-        describe: "IP anonymization strategy (default: onedigit)",
+    run: (args) =>
+      Effect.gen(function* () {
+        const zone = yield* selectZone(args.domain, {
+          output: args.output,
+          offerLink: true,
+        });
+        const data = yield* Progress.step("Enabling logging...")(
+          updateZone(zoneId(zone), loggingBody(args)),
+        );
+        if (args.output !== "json") {
+          const output = yield* Output;
+          yield* output.success(
+            `DNS query logging enabled for ${zone.Domain}.`,
+          );
+          yield* output.dim(
+            "Logs start collecting now; allow a few minutes for data.",
+          );
+        }
+        return data;
       }),
-
-  handler: async (args) => {
-    const { domain, profile, output, verbose, apiKey } = args;
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createCoreClient(clientOptions(config, verbose));
-
-    const zone = await resolveZoneInteractive(client, domain, {
-      output,
-      offerLink: true,
-    });
-
-    const body: LoggingUpdate = { LoggingEnabled: true };
-
-    if (args["anonymize-ip"] !== undefined) {
-      body.LoggingIPAnonymizationEnabled = args["anonymize-ip"];
-    }
-    if (args.anonymization !== undefined) {
-      const type = ANONYMIZATION[args.anonymization];
-      if (type === undefined) {
-        throw new UserError("Anonymization must be 'onedigit' or 'drop'.");
-      }
-      body.LogAnonymizationType = type;
-      // Choosing a strategy implies enabling anonymization unless explicitly disabled.
-      if (args["anonymize-ip"] === undefined) {
-        body.LoggingIPAnonymizationEnabled = true;
-      }
-    }
-
-    const spin = spinner("Enabling logging...");
-    spin.start();
-    let data: components["schemas"]["DnsZoneModel"] | undefined;
-    try {
-      ({ data } = await client.POST("/dnszone/{id}", {
-        params: { path: { id: zone.Id as number } },
-        body,
-      }));
-    } finally {
-      spin.stop();
-    }
-
-    if (output === "json") {
-      logger.log(JSON.stringify(data, null, 2));
-      return;
-    }
-
-    logger.success(`DNS query logging enabled for ${zone.Domain}.`);
-    logger.dim("Logs start collecting now — allow a few minutes for data.");
+    json: (data) => data,
+    errors: {},
+  }),
+  {
+    positionals: { domain: DOMAIN_POSITIONAL },
+    flags: {
+      anonymizeIp: flag.boolean(
+        "anonymize-ip",
+        "Anonymize client IPs in the logs",
+      ),
+      anonymization: {
+        ...flag.string(
+          "anonymization",
+          "IP anonymization strategy (default: onedigit)",
+        ),
+        choices: ["onedigit", "drop"],
+      },
+    },
   },
-});
+);

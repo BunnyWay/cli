@@ -1,13 +1,13 @@
 import { stripAnsi } from "@bunny.net/stream-import";
-import type { Argv } from "yargs";
-import {
-  cliImportError,
-  withImportSource,
-} from "@/commands/stream/import-setup.ts";
-import { DONE, defineToolCommand } from "@/core/define-tool-command.ts";
+import { Effect } from "effect";
+import { fromLegacy, stream, syncOutput } from "@/commands/stream/effect.ts";
+import { withImportSource } from "@/commands/stream/import-setup.ts";
+import { resolveConfig } from "@/config/index.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
 import { formatBytes, formatDuration, formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
+import { toolContext } from "@/core/tool-context.ts";
 import type { OutputFormat } from "@/core/types.ts";
+import { toLeaf } from "@/root/native.ts";
 import {
   type ImportListing,
   MAX_PLAN_LIMIT,
@@ -25,9 +25,15 @@ interface ListArgs {
   requestTimeout?: number;
 }
 
-function renderListing(listing: ImportListing, output: OutputFormat): void {
+type Say = Effect.Effect.Success<typeof syncOutput>;
+
+function renderListing(
+  say: Say,
+  listing: ImportListing,
+  output: OutputFormat,
+): void {
   if (listing.videos) {
-    logger.log(
+    say.log(
       formatTable(
         ["ID", "Name", "Folder", "Duration", "Size"],
         listing.videos.map((v) => [
@@ -48,17 +54,17 @@ function renderListing(listing: ImportListing, output: OutputFormat): void {
           : listing.supportsFolders
             ? " Narrow it with --folder."
             : "";
-      logger.dim(
+      say.dim(
         `Showing the first ${listing.videos.length.toLocaleString("en-US")} videos, the most one listing returns.${narrow}`,
       );
     }
     return;
   }
   if (!listing.supportsFolders) {
-    logger.info("This source has no folders. Use --videos to list its videos.");
+    say.info("This source has no folders. Use --videos to list its videos.");
     return;
   }
-  logger.log(
+  say.log(
     formatTable(
       ["ID", "Name", "Videos"],
       listing.folders.map((f) => [
@@ -70,14 +76,13 @@ function renderListing(listing: ImportListing, output: OutputFormat): void {
     ),
   );
   if (listing.uncategorized > 0)
-    logger.dim(`${listing.uncategorized} videos are not in a folder.`);
-  logger.dim(
+    say.dim(`${listing.uncategorized} videos are not in a folder.`);
+  say.dim(
     `Import one folder with bunny stream import --source ${listing.source} --folder <id>`,
   );
 }
 
-export const streamImportListCommand = defineToolCommand({
-  tool: streamImportList,
+export const streamImportListCommand = stream.nativeFlow<ListArgs>()({
   command: "list",
   describe: "Browse a source's folders and videos before importing.",
   examples: [
@@ -95,59 +100,52 @@ export const streamImportListCommand = defineToolCommand({
       "The videos under one S3 prefix",
     ],
   ],
+  // The tool runs inside the credential flow, so saved credentials can be dropped or typed ones saved around the call.
+  run: (args) =>
+    Effect.gen(function* () {
+      const config = yield* fromLegacy(() =>
+        resolveConfig(args.profile, args.apiKey, args.verbose),
+      );
+      const baseCtx = toolContext(config, { verbose: args.verbose });
+      const { result } = yield* withImportSource(
+        baseCtx,
+        args,
+        args.output,
+        "Listing source content...",
+        (ctx, plugin) =>
+          streamImportList.invoke(ctx, {
+            source: plugin.id,
+            folder: args.folder,
+            videos: args.videos,
+            bucket: args.bucket,
+            prefix: args.prefix,
+            includeTs: args.includeTs,
+            requestTimeout: args.requestTimeout,
+            limit: MAX_PLAN_LIMIT,
+          }),
+      );
+      if (args.output !== "json")
+        renderListing(yield* syncOutput, result, args.output);
+      return result;
+    }),
+  json: (result) => result,
+  errors: {},
+});
 
-  builder: (yargs) =>
-    yargs
-      .option("source", {
-        alias: "s",
-        type: "string",
-        choices: SOURCE_IDS,
-        describe: "Source platform",
-      })
-      .option("videos", {
-        type: "boolean",
-        describe: "List videos instead of folders",
-      })
-      .option("folder", {
-        type: "string",
-        describe: "List the videos in one source folder",
-      })
-      .option("bucket", { type: "string", describe: "S3 bucket override" })
-      .option("prefix", { type: "string", describe: "S3 prefix override" })
-      .option("include-ts", {
-        type: "boolean",
-        describe: "S3: list .ts files too",
-      })
-      .option("request-timeout", {
-        type: "number",
-        describe: "Seconds before one HTTP request gives up (1-3600)",
-      }) as Argv<ListArgs>,
-
-  // The tool runs here, inside the credential flow, so saved credentials can be dropped or typed ones saved around the call.
-  prepare: async (args, baseCtx) => {
-    const { result } = await withImportSource(
-      baseCtx,
-      args,
-      args.output,
-      "Listing source content...",
-      (ctx, plugin) =>
-        streamImportList.invoke(ctx, {
-          source: plugin.id,
-          folder: args.folder,
-          videos: args.videos,
-          bucket: args.bucket,
-          prefix: args.prefix,
-          includeTs: args.includeTs,
-          requestTimeout: args.requestTimeout,
-          limit: MAX_PLAN_LIMIT,
-        }),
-    );
-    if (args.output === "json") logger.log(JSON.stringify(result, null, 2));
-    else renderListing(result, args.output);
-    return DONE;
+export const streamImportListLeaf = toLeaf(streamImportListCommand, {
+  flags: {
+    source: {
+      ...flag.string("source", "Source platform", { alias: "s" }),
+      choices: SOURCE_IDS,
+    },
+    videos: flag.boolean("videos", "List videos instead of folders"),
+    folder: flag.string("folder", "List the videos in one source folder"),
+    bucket: flag.string("bucket", "S3 bucket override"),
+    prefix: flag.string("prefix", "S3 prefix override"),
+    includeTs: flag.boolean("include-ts", "S3: list .ts files too"),
+    requestTimeout: flag.number(
+      "request-timeout",
+      "Seconds before one HTTP request gives up (1-3600)",
+    ),
   },
-
-  onError: cliImportError,
-
-  render: (result, { output }) => renderListing(result, output),
 });

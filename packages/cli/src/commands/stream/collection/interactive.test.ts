@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { withoutTTY, withTTY } from "@/commands/stream/test-tty.ts";
+import { terminal } from "@/commands/stream/test-layer.ts";
 import type { StreamClient } from "@/commands/stream/videos-api.ts";
 import { resolveCollectionInteractive } from "./interactive.ts";
 
@@ -17,15 +17,13 @@ test("no ID errors instead of listing, unattended or under --force", async () =>
   const paths: string[] = [];
   const client = fakeStreamClient(paths);
 
-  await withoutTTY(() =>
-    expect(
-      resolveCollectionInteractive(client, 4321, undefined),
-    ).rejects.toThrow("A collection is required."),
-  );
-  await withTTY(() =>
-    expect(
+  await expect(
+    terminal().run(resolveCollectionInteractive(client, 4321, undefined)),
+  ).rejects.toThrow("A collection is required.");
+  await expect(
+    terminal({ interactive: true }).run(
       resolveCollectionInteractive(client, 4321, undefined, { force: true }),
-    ).rejects.toThrow("A collection is required."),
-  );
+    ),
+  ).rejects.toThrow("A collection is required.");
   expect(paths).toEqual([]);
 });

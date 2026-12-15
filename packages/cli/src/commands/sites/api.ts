@@ -297,11 +297,15 @@ async function findSiteStorageZones(
     params: { query: { search: name } },
   });
   const pattern = siteResourcePattern(name);
-  const matches = (data ?? []).filter((zone) => pattern.test(zone.Name ?? ""));
+  const matches = (data ?? []).filter((zone: StorageZoneModel) =>
+    pattern.test(zone.Name ?? ""),
+  );
   return Promise.all(
     matches
-      .filter((zone) => zone.Id != null)
-      .map((zone) => fetchStorageZone(client, zone.Id as number)),
+      .filter((zone: StorageZoneModel) => zone.Id != null)
+      .map((zone: StorageZoneModel) =>
+        fetchStorageZone(client, zone.Id as number),
+      ),
   );
 }
 

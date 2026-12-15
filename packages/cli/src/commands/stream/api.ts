@@ -1,8 +1,8 @@
-import type { createCoreClient } from "@bunny.net/openapi-client";
 import type { components } from "@bunny.net/openapi-client/generated/core.d.ts";
-import { UserError } from "@/core/errors.ts";
+import { Effect } from "effect";
+import { call } from "@/catalogue/operation.ts";
+import { refuse } from "./effect.ts";
 
-export type CoreClient = ReturnType<typeof createCoreClient>;
 export type VideoLibraryModel = components["schemas"]["VideoLibraryModel"];
 export type VideoLibraryCreateModel =
   components["schemas"]["VideoLibraryCreateModel"];
@@ -25,63 +25,57 @@ export function toSafeVideoLibrary(
   return safe;
 }
 
-/** Fetch all Stream video libraries on the account, paginated and sorted by name. */
-export async function fetchLibraries(
-  client: CoreClient,
-): Promise<VideoLibraryModel[]> {
+/** A library as the Effect client decodes it, with its dates read back as the API's ISO strings. */
+export const toLibraryModel = (value: unknown): VideoLibraryModel => {
+  const library = { ...(value as Record<string, unknown>) };
+  for (const key of ["DateCreated", "DateModified"]) {
+    if (library[key] instanceof Date)
+      library[key] = (library[key] as Date).toISOString();
+  }
+  return library as VideoLibraryModel;
+};
+
+interface LibraryPage {
+  readonly Items?: ReadonlyArray<unknown> | null;
+  readonly HasMoreItems?: boolean;
+}
+
+/** Every Stream video library on the account, paginated and sorted by name. */
+export const fetchLibraries = Effect.gen(function* () {
   const libraries: VideoLibraryModel[] = [];
-  let page = 1;
-  for (;;) {
-    const { data } = await client.GET("/videolibrary", {
-      params: { query: { page, perPage: 1000 } },
-    });
-    libraries.push(...(data?.Items ?? []));
+  for (let page = 1; ; page++) {
+    const data = (yield* call("stream.libraries", {
+      query: { page, perPage: 1000 },
+    })) as LibraryPage;
+    libraries.push(...(data?.Items ?? []).map(toLibraryModel));
     if (!data?.HasMoreItems) break;
-    page++;
   }
   return libraries.sort((a, b) => (a.Name ?? "").localeCompare(b.Name ?? ""));
-}
+});
 
-/** Fetch a single video library by ID. */
-export async function fetchLibrary(
-  client: CoreClient,
-  id: number,
-): Promise<VideoLibraryModel> {
-  const { data } = await client.GET("/videolibrary/{id}", {
-    params: { path: { id } },
+/** One video library by ID, its keys included. */
+export const fetchLibrary = (id: number) =>
+  Effect.map(call("stream.libraries.get", { path: { id } }), toLibraryModel);
+
+/** A numeric reference is a library ID; anything else is matched against the account's libraries by name. */
+export const resolveLibrary = (nameOrId: string) =>
+  Effect.gen(function* () {
+    const ref = nameOrId.trim();
+    if (!ref) return yield* refuse("A library name or ID is required.");
+    if (/^\d+$/.test(ref)) return yield* fetchLibrary(Number(ref));
+
+    // page must be >= 1: at page 0 the endpoint answers a plain array instead of the { Items, ... } envelope.
+    const data = (yield* call("stream.libraries", {
+      query: { page: 1, search: ref, perPage: 1000 },
+    })) as LibraryPage;
+    const match = (data?.Items ?? [])
+      .map(toLibraryModel)
+      .find((lib) => (lib.Name ?? "").toLowerCase() === ref.toLowerCase());
+    if (!match?.Id) {
+      return yield* refuse(
+        `No video library found for "${nameOrId}".`,
+        'Run "bunny stream libraries list" to see your libraries.',
+      );
+    }
+    return yield* fetchLibrary(match.Id);
   });
-  if (!data) throw new UserError(`Video library ${id} not found.`);
-  return data;
-}
-
-/**
- * Resolve a library reference (numeric ID or name) to a full library.
- *
- * Numeric input is treated as a library ID; anything else is matched against
- * the account's libraries by name.
- */
-export async function resolveLibrary(
-  client: CoreClient,
-  nameOrId: string,
-): Promise<VideoLibraryModel> {
-  const ref = nameOrId.trim();
-  if (!ref) throw new UserError("A library name or ID is required.");
-
-  if (/^\d+$/.test(ref)) return fetchLibrary(client, Number(ref));
-
-  // page must be >= 1: at page 0 the endpoint returns a plain array instead of
-  // the { Items, ... } envelope, and the match below would never find anything.
-  const { data } = await client.GET("/videolibrary", {
-    params: { query: { page: 1, search: ref, perPage: 1000 } },
-  });
-  const match = (data?.Items ?? []).find(
-    (lib) => (lib.Name ?? "").toLowerCase() === ref.toLowerCase(),
-  );
-  if (!match?.Id) {
-    throw new UserError(
-      `No video library found for "${nameOrId}".`,
-      'Run "bunny stream libraries list" to see your libraries.',
-    );
-  }
-  return fetchLibrary(client, match.Id);
-}

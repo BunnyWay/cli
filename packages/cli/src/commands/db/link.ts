@@ -1,126 +1,78 @@
-import { createDbClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { saveManifest } from "@/core/manifest.ts";
-import { prompts, spinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
 import { fetchAllDatabases, fetchDatabase } from "./api.ts";
+import { answered, databaseIdPositional, db, refuse } from "./commands.ts";
 import {
   ARG_DATABASE_ID,
   DATABASE_MANIFEST,
   type DatabaseManifest,
 } from "./constants.ts";
-
-const COMMAND = `link [${ARG_DATABASE_ID}]`;
-const DESCRIPTION = "Link the current directory to a database.";
+import { dbClient } from "./credentials.ts";
 
 interface LinkArgs {
-  [ARG_DATABASE_ID]?: string;
+  readonly databaseId?: string;
 }
 
-/**
- * Link the current directory to a database.
- *
- * Saves the database ID and name into a local `.bunny/database.json`
- * manifest so subsequent commands (e.g. `db shell`, `db studio`) can
- * resolve the database automatically without `BUNNY_DATABASE_URL` in
- * `.env`.
- *
- * When a `database-id` is provided the database is fetched and linked
- * immediately; otherwise an interactive prompt lists all available
- * databases.
- *
- * @example
- * ```bash
- * # Interactive selection
- * bunny db link
- *
- * # Direct link by ID
- * bunny db link db_01KCHBG8C5KSFGG0VRNFQ7EK7X
- * ```
- */
-export const dbLinkCommand = defineCommand<LinkArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 db link", "Interactive selection"],
-    ["$0 db link db_01KCHBG8C5KSFGG0VRNFQ7EK7X", "Direct link by ID"],
-  ],
-
-  handler: async ({
-    [ARG_DATABASE_ID]: databaseIdArg,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createDbClient(clientOptions(config, verbose));
-
-    if (databaseIdArg) {
-      const spin = spinner("Fetching database...");
-      spin.start();
-
-      const db = await fetchDatabase(client, databaseIdArg);
-
-      spin.stop();
-
-      saveManifest<DatabaseManifest>(DATABASE_MANIFEST, {
-        id: db.id,
-        name: db.name,
-      });
-
-      if (output === "json") {
-        logger.log(JSON.stringify({ id: db.id, name: db.name }));
-        return;
-      }
-
-      logger.success(`Linked to ${db.name} (${db.id}).`);
-      return;
-    }
-
-    const spin = spinner("Fetching databases...");
-    spin.start();
-
-    const allDatabases = await fetchAllDatabases(client);
-
-    spin.stop();
-
-    if (allDatabases.length === 0) {
-      throw new UserError(
-        "No databases found.",
-        'Run "bunny db create" to create one.',
-      );
-    }
-
-    const databases = allDatabases.sort((a, b) => a.name.localeCompare(b.name));
-
-    const { selected } = await prompts({
-      type: "select",
-      name: "selected",
-      message: "Select a database to link:",
-      choices: databases.map((db) => ({
-        title: `${db.name} (${db.id})`,
-        value: db,
-      })),
-    });
-
-    if (!selected) {
-      throw new UserError("Link cancelled.");
-    }
-
-    saveManifest<DatabaseManifest>(DATABASE_MANIFEST, {
-      id: selected.id,
-      name: selected.name,
-    });
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ id: selected.id, name: selected.name }));
-      return;
-    }
-
-    logger.success(`Linked to ${selected.name} (${selected.id}).`);
-  },
-});
+/** `bunny db link`: record the database in `.bunny/database.json` so later commands find it. */
+export const dbLinkLeaf = toLeaf(
+  db.native<LinkArgs>()({
+    command: `link [${ARG_DATABASE_ID}]`,
+    describe: "Link the current directory to a database.",
+    examples: [
+      ["$0 db link", "Interactive selection"],
+      ["$0 db link db_01KCHBG8C5KSFGG0VRNFQ7EK7X", "Direct link by ID"],
+    ],
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const client = yield* dbClient(args);
+        const given = args.databaseId;
+        if (given) {
+          return yield* Progress.step("Fetching database...")(
+            fromLegacy(() => fetchDatabase(client, given)),
+          );
+        }
+        const all = yield* Progress.step("Fetching databases...")(
+          fromLegacy(() => fetchAllDatabases(client)),
+        );
+        if (all.length === 0) {
+          return yield* refuse(
+            "No databases found.",
+            'Run "bunny db create" to create one.',
+          );
+        }
+        const prompt = yield* Prompt;
+        return yield* answered("Link cancelled.")(
+          prompt.select({
+            message: "Select a database to link:",
+            choices: all
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((database) => ({
+                title: `${database.name} (${database.id})`,
+                value: database,
+              })),
+          }),
+        );
+      }),
+    program: (database) =>
+      fromLegacy(() => {
+        saveManifest<DatabaseManifest>(DATABASE_MANIFEST, {
+          id: database.id,
+          name: database.name,
+        });
+        return { id: database.id, name: database.name };
+      }),
+    render: (linked) =>
+      Effect.flatMap(Output, (out) =>
+        out.success(`Linked to ${linked.name} (${linked.id}).`),
+      ),
+    json: (linked) => linked,
+    jsonStyle: "compact",
+    errors: {},
+  }),
+  { positionals: { databaseId: databaseIdPositional } },
+);

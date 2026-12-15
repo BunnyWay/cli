@@ -14,8 +14,8 @@ import {
   PullZoneId,
 } from "@bunny.net/scripting/pullzone";
 import { Data, Effect, Either, Option } from "effect";
-import type { Argv } from "yargs";
-import { InvalidScriptId } from "@/commands/scripts/family.ts";
+import { InvalidScriptId } from "@/commands/scripts/define.ts";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
 import { requireLogin } from "@/core/effect/credential.ts";
 
 /**
@@ -34,16 +34,15 @@ export interface DomainTargetArgs {
   [ARG_PULL_ZONE]?: number;
 }
 
-/** The trailing `[id]` positional and `--pull-zone`. Pair it with `[id]` at the end of the command string. */
-export const domainTargetBuilder = <T>(
-  yargs: Argv<T>,
-): Argv<T & DomainTargetArgs> =>
-  yargs
-    .positional("id", { type: "number", describe: ARG_ID_DESCRIPTION })
-    .option(ARG_PULL_ZONE, {
-      type: "number",
-      describe: ARG_PULL_ZONE_DESCRIPTION,
-    }) as Argv<T & DomainTargetArgs>;
+/** The trailing `[id]` positional; pair it with `[id]` at the end of the command string. */
+export const TARGET_POSITIONALS = {
+  id: positional.number("id", ARG_ID_DESCRIPTION),
+};
+
+/** `--pull-zone`, for a script with more than one linked zone. */
+export const TARGET_FLAGS = {
+  [ARG_PULL_ZONE]: flag.number(ARG_PULL_ZONE, ARG_PULL_ZONE_DESCRIPTION),
+};
 
 /** The targeting a person gave, to repeat in a command they are told to run next: the script id when it was given, and `--pull-zone`. */
 export const targetSuffix = (args: DomainTargetArgs): string =>

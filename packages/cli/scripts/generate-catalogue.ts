@@ -127,8 +127,6 @@ const kebab = (text: string) =>
 
 const lowerFirst = (text: string) =>
   text.charAt(0).toLowerCase() + text.slice(1);
-const upperFirst = (text: string) =>
-  text.charAt(0).toUpperCase() + text.slice(1);
 const methodOf = (operationId: string) =>
   lowerFirst(operationId.replace(/_/g, ""));
 
@@ -525,7 +523,7 @@ const call = ({
 }) => {
   const { ns, service } = APIS[api];
   return hasInput
-    ? `{ api: "${api}", run: (client: ${ns}.${service}, input) => client.${method}(input as ${ns}.${upperFirst(method)}Input) }`
+    ? `{ api: "${api}", run: (client: ${ns}.${service}, input) => client.${method}(input as Parameters<${ns}.${service}["${method}"]>[0]) }`
     : `{ api: "${api}", run: (client: ${ns}.${service}) => client.${method}() }`;
 };
 const used = new Set<ApiName>(

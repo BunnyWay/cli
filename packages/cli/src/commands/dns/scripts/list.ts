@@ -1,59 +1,45 @@
-import { createComputeClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { Output } from "@/core/effect/output.ts";
 import { formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { dns } from "../effect.ts";
 import { fetchDnsScripts } from "./api.ts";
 
-const COMMAND = "list";
-const DESCRIPTION = "List Scriptable DNS scripts.";
-
-/**
- * List all Scriptable DNS scripts in the account.
- *
- * @example
- * ```bash
- * bunny dns scripts list
- *
- * bunny dns scripts list --output json
- * ```
- */
-export const dnsScriptsListCommand = defineCommand({
-  command: COMMAND,
-  aliases: ["ls"],
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 dns scripts list", "List DNS scripts"],
-    ["$0 dns scripts list --output json", "JSON output"],
-  ],
-
-  handler: async ({ profile, output, verbose, apiKey }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createComputeClient(clientOptions(config, verbose));
-
-    const spin = spinner("Fetching DNS scripts...");
-    spin.start();
-    const scripts = await fetchDnsScripts(client);
-    spin.stop();
-
-    if (output === "json") {
-      logger.log(JSON.stringify(scripts, null, 2));
-      return;
-    }
-
-    if (scripts.length === 0) {
-      logger.info("No DNS scripts found.");
-      return;
-    }
-
-    logger.log(
-      formatTable(
-        ["ID", "Name"],
-        scripts.map((script) => [String(script.Id ?? ""), script.Name ?? ""]),
-        output,
-      ),
-    );
-  },
-});
+/** `bunny dns scripts list`: the account's Scriptable DNS scripts. */
+export const scriptsListLeaf = toLeaf(
+  dns.nativeFlow()({
+    command: "list",
+    aliases: ["ls"],
+    describe: "List Scriptable DNS scripts.",
+    examples: [
+      ["$0 dns scripts list", "List DNS scripts"],
+      ["$0 dns scripts list --output json", "JSON output"],
+    ],
+    run: (args) =>
+      Effect.gen(function* () {
+        const scripts = yield* Progress.step("Fetching DNS scripts...")(
+          fetchDnsScripts,
+        );
+        if (args.output === "json") return scripts;
+        const output = yield* Output;
+        if (scripts.length === 0) {
+          yield* output.info("No DNS scripts found.");
+          return scripts;
+        }
+        yield* output.log(
+          formatTable(
+            ["ID", "Name"],
+            scripts.map((script) => [
+              String(script.Id ?? ""),
+              script.Name ?? "",
+            ]),
+            args.output,
+          ),
+        );
+        return scripts;
+      }),
+    json: (scripts) => scripts,
+    errors: {},
+  }),
+);

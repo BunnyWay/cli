@@ -1,10 +1,12 @@
 import type { components } from "@bunny.net/openapi-client/generated/core.d.ts";
+import { Effect } from "effect";
+import { RECORD_TYPES } from "@/core/dns-record-types.ts";
+import type { GlobalArgs } from "@/core/types.ts";
 import {
-  type CoreClient,
+  type DnsDiscoveredRecord,
   type DnsZoneModel,
   scanZoneRecords,
-} from "@/commands/dns/api.ts";
-import { RECORD_TYPES } from "@/core/dns-record-types.ts";
+} from "../api.ts";
 
 type AddDnsRecordModel = components["schemas"]["AddDnsRecordModel"];
 type DnsRecordTypes = components["schemas"]["DnsRecordTypes"];
@@ -56,12 +58,11 @@ function recordKey(r: {
   return `${r.Type ?? ""}|${name}|${value}|${extra}`;
 }
 
-/** Scan a zone for pre-existing records and return the ones worth importing. */
-export async function discoverImportableRecords(
-  client: CoreClient,
+/** The scanned records worth importing: zone-managed SOA and apex NS dropped, records the zone already holds skipped. */
+export function importableRecords(
   zone: DnsZoneModel,
-): Promise<AddDnsRecordModel[]> {
-  const discovered = await scanZoneRecords(client, zone.Id as number);
+  discovered: ReadonlyArray<DnsDiscoveredRecord>,
+): AddDnsRecordModel[] {
   const existing = new Set((zone.Records ?? []).map(recordKey));
   const out: AddDnsRecordModel[] = [];
   for (const d of discovered) {
@@ -92,3 +93,12 @@ export async function discoverImportableRecords(
   }
   return out;
 }
+
+/** Scan a zone for pre-existing records and return the ones worth importing. */
+export const discoverImportableRecords = (
+  account: Pick<GlobalArgs, "profile" | "apiKey" | "verbose">,
+  zone: DnsZoneModel,
+) =>
+  Effect.map(scanZoneRecords(account, zone.Id as number), (discovered) =>
+    importableRecords(zone, discovered),
+  );

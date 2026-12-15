@@ -1,28 +1,32 @@
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
+import { Effect } from "effect";
+import { Output } from "@/core/effect/output.ts";
 import { loadManifest, removeManifest } from "@/core/manifest.ts";
+import { toLeaf } from "@/root/native.ts";
 import { SITES_MANIFEST, type SiteManifest } from "./constants.ts";
+import { sites } from "./runtime.ts";
 
-export const sitesUnlinkCommand = defineCommand({
-  command: "unlink",
-  describe: "Unlink the current directory from its site.",
-  examples: [["$0 sites unlink", "Remove the .bunny/site.json link"]],
-
-  handler: async ({ output }) => {
-    const manifest = loadManifest<SiteManifest>(SITES_MANIFEST);
-    removeManifest(SITES_MANIFEST);
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ unlinked: manifest.id ?? null }, null, 2));
-      return;
-    }
-
-    if (manifest.id) {
-      logger.success(
-        `Unlinked from ${manifest.name ?? manifest.id}. The site itself was not touched.`,
-      );
-    } else {
-      logger.info("This directory is not linked to a site.");
-    }
-  },
-});
+export const sitesUnlinkLeaf = toLeaf(
+  sites.nativeFlow()({
+    command: "unlink",
+    describe: "Unlink the current directory from its site.",
+    examples: [["$0 sites unlink", "Remove the .bunny/site.json link"]],
+    run: (args) =>
+      Effect.gen(function* () {
+        const manifest = loadManifest<SiteManifest>(SITES_MANIFEST);
+        removeManifest(SITES_MANIFEST);
+        if (args.output !== "json") {
+          const output = yield* Output;
+          if (manifest.id) {
+            yield* output.success(
+              `Unlinked from ${manifest.name ?? manifest.id}. The site itself was not touched.`,
+            );
+          } else {
+            yield* output.info("This directory is not linked to a site.");
+          }
+        }
+        return { unlinked: manifest.id ?? null };
+      }),
+    json: (result) => result,
+    errors: {},
+  }),
+);

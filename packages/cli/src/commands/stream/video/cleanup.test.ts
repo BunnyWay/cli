@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { cleanupQuery, streamVideoCleanupCommand } from "./cleanup.ts";
+import { runLeaf } from "@/commands/stream/test-layer.ts";
+import { cleanupQuery, streamVideoCleanupLeaf } from "./cleanup.ts";
 
 test("cleanupQuery trims resolutions and lowercases outputs", () => {
   expect(
@@ -68,16 +69,22 @@ afterEach(() => {
   (console.error as any).mockRestore();
 });
 
-const run = (args: Record<string, unknown>) =>
-  streamVideoCleanupCommand.handler({
-    video: "video-guid",
-    lib: "4321",
+/** Run with flags as an object: `true` booleans become `--flag`, `false` ones are left out. */
+const run = (args: Record<string, unknown>) => {
+  const merged: Record<string, unknown> = { all: true, ...args };
+  const output = (merged.output as "json" | "text" | undefined) ?? "json";
+  delete merged.output;
+  const argv = ["video-guid", "--lib", "4321"];
+  for (const [key, value] of Object.entries(merged)) {
+    const name = key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+    if (value === true) argv.push(`--${name}`);
+    else if (typeof value === "string") argv.push(`--${name}`, value);
+  }
+  return runLeaf(streamVideoCleanupLeaf, argv, {
+    output,
     apiKey: "account-key",
-    profile: "default",
-    output: "json",
-    all: true,
-    ...args,
-  } as never);
+  });
+};
 
 test("a dry run skips the confirmation gate, even unattended", async () => {
   await run({ dryRun: true });
@@ -131,7 +138,6 @@ test("a cleanup that matches nothing deletes nothing", async () => {
 });
 
 test("an unattended cleanup without --force refuses before deleting", async () => {
-  await expect(run({})).rejects.toThrow("exit 1");
-  expect(printed.join("\n")).toContain("needs a confirmation prompt");
+  await expect(run({})).rejects.toThrow("needs a confirmation prompt");
   expect(seen).not.toContain(`POST ${CLEANUP_PATH}`);
 });

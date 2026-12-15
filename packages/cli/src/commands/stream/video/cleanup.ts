@@ -1,23 +1,31 @@
+import { Effect } from "effect";
 import {
   resolveVideoInteractive,
   streamLibraryContext,
 } from "@/commands/stream/context.ts";
 import {
+  confirmUnlessForced,
+  fromLegacy,
+  spinning,
+  stream,
+} from "@/commands/stream/effect.ts";
+import {
   type CleanupResolutionsQuery,
   cleanupVideoResolutions,
   fetchVideoResolutions,
 } from "@/commands/stream/videos-api.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
 import { UserError } from "@/core/errors.ts";
 import { formatKeyValue } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, requireConfirmable, withSpinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
 import {
   type CleanupPlan,
   cleanupItemLabel,
   cleanupPlan,
   informativeMessage,
 } from "./cleanup-plan.ts";
+import { forceFlag, libFlag, videoPositional } from "./specs.ts";
 
 interface CleanupArgs {
   video?: string;
@@ -111,7 +119,7 @@ function planSummary(plan: CleanupPlan): string {
     .join("; ");
 }
 
-export const streamVideoCleanupCommand = defineCommand<CleanupArgs>({
+export const streamVideoCleanupCommand = stream.nativeFlow<CleanupArgs>()({
   command: "cleanup [video]",
   describe: "Delete encoded resolutions or the original file of a video.",
   examples: [
@@ -137,174 +145,143 @@ export const streamVideoCleanupCommand = defineCommand<CleanupArgs>({
     ],
   ],
 
-  builder: (yargs) =>
-    yargs
-      .positional("video", { type: "string", describe: "Video GUID" })
-      .option("lib", {
-        alias: "library",
-        type: "string",
-        describe: "Video library ID (defaults to the linked library)",
-      })
-      .option("resolutions", {
-        type: "string",
-        describe: "Resolutions to delete, comma-separated (e.g. 240p,360p)",
-      })
-      .option("non-configured", {
-        type: "boolean",
-        describe: "Delete resolutions that are not configured on the library",
-      })
-      .option("all", {
-        type: "boolean",
-        describe: "Delete every encoded resolution",
-      })
-      .option("original", {
-        type: "boolean",
-        describe: "Delete the stored original file",
-      })
-      .option("outputs", {
-        type: "string",
-        describe: `Outputs to clean: ${OUTPUT_CHOICES.join(" | ")}`,
-      })
-      .option("mp4", {
-        type: "boolean",
-        describe: "Delete the MP4 fallback files",
-      })
-      .option("dry-run", {
-        type: "boolean",
-        describe: "Report what would be deleted without deleting anything",
-      })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        default: false,
-        describe: "Skip confirmation prompt",
-      }),
+  run: (args) =>
+    Effect.gen(function* () {
+      const { video: ref, lib, force, profile, output, verbose, apiKey } = args;
+      const query = yield* fromLegacy(() => cleanupQuery(args));
 
-  handler: async (args) => {
-    const { video: ref, lib, force, profile, output, verbose, apiKey } = args;
-    const query = cleanupQuery(args);
-
-    const { client, libraryId } = await streamLibraryContext({
-      lib,
-      profile,
-      output,
-      verbose,
-      apiKey,
-      // Destructive unless --dry-run, so it neither offers linking nor picks under --force.
-      force: args.dryRun ? undefined : force,
-    });
-
-    const video = await resolveVideoInteractive(client, libraryId, ref, {
-      output,
-      force: args.dryRun ? undefined : force,
-    });
-
-    const summary = cleanupSummary(query);
-
-    // The endpoint's dry run only returns a status message, so the list of what
-    // would go comes from the video's resolutions info.
-    const info = await withSpinner("Reading the video's resolutions...", () =>
-      fetchVideoResolutions(client, libraryId, video.guid),
-    );
-    const plan = cleanupPlan(info, query);
-
-    if (!args.dryRun && plan.items.length === 0) {
-      if (output === "json") {
-        logger.log(
-          JSON.stringify(
-            {
-              id: video.guid,
-              title: video.title,
-              dryRun: false,
-              ...query,
-              plan,
-              deleted: false,
-            },
-            null,
-            2,
-          ),
-        );
-        return;
-      }
-      logger.log(
-        `Nothing to delete from ${video.title} for ${summary.join(", ")}.`,
-      );
-      if (plan.notPresent.length)
-        logger.dim(`Not on this video: ${plan.notPresent.join(", ")}.`);
-      return;
-    }
-
-    if (!args.dryRun) {
-      requireConfirmable(output, {
-        force,
-        message: `Cleaning up "${video.title}" needs a confirmation prompt.`,
-        hint: "Re-run with --force, or add --dry-run to preview instead.",
+      const { client, libraryId } = yield* streamLibraryContext({
+        lib,
+        profile,
+        output,
+        verbose,
+        apiKey,
+        // Destructive unless --dry-run, so it neither offers linking nor picks under --force.
+        force: args.dryRun ? undefined : force,
       });
-      const confirmed = await confirm(
-        `Delete ${planSummary(plan)} from ${video.title}? This cannot be undone.`,
-        { force },
+      const video = yield* resolveVideoInteractive(client, libraryId, ref, {
+        output,
+        force: args.dryRun ? undefined : force,
+      });
+      const summary = cleanupSummary(query);
+      const out = yield* Output;
+
+      // The endpoint's dry run only returns a status message, so the plan comes from the resolutions info.
+      const info = yield* spinning("Reading the video's resolutions...", () =>
+        fetchVideoResolutions(client, libraryId, video.guid),
       );
-      if (!confirmed) {
-        logger.log("Cancelled.");
-        return;
+      const plan = cleanupPlan(info, query);
+
+      if (!args.dryRun && plan.items.length === 0) {
+        if (output !== "json") {
+          yield* out.log(
+            `Nothing to delete from ${video.title} for ${summary.join(", ")}.`,
+          );
+          if (plan.notPresent.length)
+            yield* out.dim(`Not on this video: ${plan.notPresent.join(", ")}.`);
+        }
+        return {
+          id: video.guid,
+          title: video.title,
+          dryRun: false,
+          ...query,
+          plan,
+          deleted: false,
+        };
       }
-    }
 
-    const status = await withSpinner(
-      args.dryRun ? "Checking cleanup..." : "Cleaning up resolutions...",
-      () => cleanupVideoResolutions(client, libraryId, video.guid, query),
-    );
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
+      if (!args.dryRun) {
+        const confirmed = yield* confirmUnlessForced(
+          { force, output },
           {
-            id: video.guid,
-            title: video.title,
-            dryRun: Boolean(args.dryRun),
-            ...query,
-            plan,
-            ...status,
+            message: `Cleaning up "${video.title}" needs a confirmation prompt.`,
+            hint: "Re-run with --force, or add --dry-run to preview instead.",
           },
-          null,
-          2,
+          `Delete ${planSummary(plan)} from ${video.title}? This cannot be undone.`,
+        );
+        if (!confirmed) {
+          yield* out.log("Cancelled.");
+          return null;
+        }
+      }
+
+      const status = yield* spinning(
+        args.dryRun ? "Checking cleanup..." : "Cleaning up resolutions...",
+        () => cleanupVideoResolutions(client, libraryId, video.guid, query),
+      );
+      const document = {
+        id: video.guid,
+        title: video.title,
+        dryRun: Boolean(args.dryRun),
+        ...query,
+        plan,
+        ...status,
+      };
+      if (output === "json") return document;
+
+      yield* out.log(
+        formatKeyValue(
+          [
+            { key: "Video", value: `${video.title} (${video.guid})` },
+            { key: "Selection", value: summary.join(", ") },
+            { key: "Dry run", value: args.dryRun ? "yes" : "no" },
+          ],
+          output,
         ),
       );
-      return;
-    }
-
-    logger.log(
-      formatKeyValue(
-        [
-          { key: "Video", value: `${video.title} (${video.guid})` },
-          { key: "Selection", value: summary.join(", ") },
-          { key: "Dry run", value: args.dryRun ? "yes" : "no" },
-        ],
-        output,
-      ),
-    );
-
-    const verb = args.dryRun ? "Would delete" : "Deleted";
-    if (plan.items.length === 0) {
-      logger.log("Nothing matches the selection, so nothing would be deleted.");
-    } else {
-      logger.log(`${verb} (${plan.items.length}):`);
-      for (const item of plan.items) {
-        logger.log(
-          `  ${cleanupItemLabel(item)}${item.path ? `  ${item.path}` : ""}`,
+      const verb = args.dryRun ? "Would delete" : "Deleted";
+      if (plan.items.length === 0) {
+        yield* out.log(
+          "Nothing matches the selection, so nothing would be deleted.",
         );
+      } else {
+        yield* out.log(`${verb} (${plan.items.length}):`);
+        for (const item of plan.items) {
+          yield* out.log(
+            `  ${cleanupItemLabel(item)}${item.path ? `  ${item.path}` : ""}`,
+          );
+        }
       }
-    }
-    if (plan.notPresent.length) {
-      logger.dim(`Not on this video: ${plan.notPresent.join(", ")}.`);
-    }
-    const message = informativeMessage(status.message);
-    if (message) logger.dim(`API: ${message}`);
+      if (plan.notPresent.length)
+        yield* out.dim(`Not on this video: ${plan.notPresent.join(", ")}.`);
+      const message = informativeMessage(status.message);
+      if (message) yield* out.dim(`API: ${message}`);
+      if (args.dryRun) {
+        yield* out.dim(
+          "Nothing was deleted. Re-run without --dry-run to apply.",
+        );
+      } else {
+        yield* out.success(`Cleaned up ${video.title}.`);
+      }
+      return document;
+    }),
+  json: (document) => document,
+  errors: {},
+});
 
-    if (args.dryRun) {
-      logger.dim("Nothing was deleted. Re-run without --dry-run to apply.");
-    } else {
-      logger.success(`Cleaned up ${video.title}.`);
-    }
+export const streamVideoCleanupLeaf = toLeaf(streamVideoCleanupCommand, {
+  positionals: { video: videoPositional },
+  flags: {
+    lib: libFlag,
+    resolutions: flag.string(
+      "resolutions",
+      "Resolutions to delete, comma-separated (e.g. 240p,360p)",
+    ),
+    nonConfigured: flag.boolean(
+      "non-configured",
+      "Delete resolutions that are not configured on the library",
+    ),
+    all: flag.boolean("all", "Delete every encoded resolution"),
+    original: flag.boolean("original", "Delete the stored original file"),
+    outputs: flag.string(
+      "outputs",
+      `Outputs to clean: ${OUTPUT_CHOICES.join(" | ")}`,
+    ),
+    mp4: flag.boolean("mp4", "Delete the MP4 fallback files"),
+    dryRun: flag.boolean(
+      "dry-run",
+      "Report what would be deleted without deleting anything",
+    ),
+    force: forceFlag(),
   },
 });

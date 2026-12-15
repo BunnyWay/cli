@@ -1,11 +1,19 @@
 import { stat } from "node:fs/promises";
 import { basename, posix } from "node:path";
-import { SandboxError } from "@bunny.net/sandbox";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
 import { connectSandbox, parseRemoteRef } from "@/commands/sandbox/resolve.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import {
+  fromSdk,
+  refuse,
+  required,
+  sandboxCommands,
+} from "@/commands/sandbox/shared.ts";
+import { positional } from "@/core/cli-spec/spec.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
 import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
 
 interface CpArgs {
   source: string;
@@ -35,108 +43,99 @@ export async function resolveCopyDest(
     : dest;
 }
 
-export const sandboxFilesCpCommand = defineCommand<CpArgs>({
-  command: "cp <source> <dest>",
-  describe: "Copy files between your machine and a sandbox.",
-  examples: [
-    [
-      "$0 sandbox files cp ./app.js my-sandbox:/workplace/app.js",
-      "Upload a file",
+export const sandboxFilesCpLeaf = toLeaf(
+  sandboxCommands.native<CpArgs>()({
+    command: "cp <source> <dest>",
+    describe: "Copy files between your machine and a sandbox.",
+    examples: [
+      [
+        "$0 sandbox files cp ./app.js my-sandbox:/workplace/app.js",
+        "Upload a file",
+      ],
+      [
+        "$0 sandbox files cp ./app.js my-sandbox:app.js",
+        "Upload (relative to workplace)",
+      ],
+      ["$0 sandbox files cp my-sandbox:out.log ./out.log", "Download a file"],
     ],
-    [
-      "$0 sandbox files cp ./app.js my-sandbox:app.js",
-      "Upload (relative to workplace)",
-    ],
-    ["$0 sandbox files cp my-sandbox:out.log ./out.log", "Download a file"],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("source", {
-        type: "string",
-        demandOption: true,
-        describe: "Source path (local, or <sandbox>:<path>)",
-      })
-      .positional("dest", {
-        type: "string",
-        demandOption: true,
-        describe: "Destination path (local, or <sandbox>:<path>)",
-      }),
-
-  handler: async ({ source, dest, profile, apiKey, verbose, output }) => {
-    const srcRemote = parseRemoteRef(source);
-    const destRemote = parseRemoteRef(dest);
-
-    if (srcRemote && destRemote) {
-      throw new UserError(
-        "Sandbox-to-sandbox copies are not supported. One side must be a local path.",
-      );
-    }
-    const ref = srcRemote ?? destRemote;
-    if (!ref) {
-      throw new UserError(
-        "One path must reference a sandbox as <sandbox>:<path>.",
-      );
-    }
-    const sandbox = connectSandbox(ref.sandbox, profile, apiKey, verbose);
-
-    const uploading = Boolean(destRemote);
-    const spin = spinner(uploading ? "Uploading..." : "Downloading...");
-    spin.start();
-
-    let from: string;
-    let to: string;
-    try {
-      if (uploading) {
-        const local = source;
-        const info = await stat(local).catch(() => null);
-        if (!info) {
-          throw new UserError(`Local file not found: ${local}`);
-        }
-        if (info.isDirectory()) {
-          throw new UserError(
-            `${local} is a directory. Only single files can be copied.`,
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const srcRemote = parseRemoteRef(args.source);
+        const destRemote = parseRemoteRef(args.dest);
+        if (srcRemote && destRemote)
+          return yield* refuse(
+            "Sandbox-to-sandbox copies are not supported. One side must be a local path.",
           );
-        }
-        const remotePath = await resolveCopyDest(
-          ref.path,
-          basename(local),
-          async (path) => (await sandbox.stat(path))?.type === "directory",
+        const ref = srcRemote ?? destRemote;
+        if (!ref)
+          return yield* refuse(
+            "One path must reference a sandbox as <sandbox>:<path>.",
+          );
+        const sandbox = yield* fromLegacy(() =>
+          connectSandbox(ref.sandbox, args.profile, args.apiKey, args.verbose),
         );
-        const content = Buffer.from(await Bun.file(local).arrayBuffer());
-        await sandbox.writeFiles([
-          { path: remotePath, content, mode: info.mode & 0o777 },
-        ]);
-        from = local;
-        to = `${ref.sandbox}:${remotePath}`;
-      } else {
-        const content = await sandbox.readFile(ref.path);
-        if (content === null) {
-          throw new UserError(`File not found in sandbox: ${ref.path}`);
-        }
-        const localPath = await resolveCopyDest(
-          dest,
-          basename(ref.path),
-          isDirectory,
-        );
-        await Bun.write(localPath, content);
-        from = `${ref.sandbox}:${ref.path}`;
-        to = localPath;
-      }
-    } catch (err) {
-      spin.stop();
-      if (err instanceof SandboxError) throw new UserError(err.message);
-      throw err;
-    } finally {
-      sandbox.disconnect();
-    }
-
-    spin.stop();
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ from, to }, null, 2));
-      return;
-    }
-    logger.log(`Copied ${from} -> ${to}`);
+        return {
+          ref,
+          sandbox,
+          uploading: Boolean(destRemote),
+          source: args.source,
+          dest: args.dest,
+        };
+      }),
+    program: ({ ref, sandbox, uploading, source, dest }) =>
+      Progress.step(uploading ? "Uploading..." : "Downloading...")(
+        fromSdk(async () => {
+          try {
+            if (uploading) {
+              const info = await stat(source).catch(() => null);
+              if (!info) throw new UserError(`Local file not found: ${source}`);
+              if (info.isDirectory())
+                throw new UserError(
+                  `${source} is a directory. Only single files can be copied.`,
+                );
+              const remotePath = await resolveCopyDest(
+                ref.path,
+                basename(source),
+                async (path) =>
+                  (await sandbox.stat(path))?.type === "directory",
+              );
+              const content = Buffer.from(await Bun.file(source).arrayBuffer());
+              await sandbox.writeFiles([
+                { path: remotePath, content, mode: info.mode & 0o777 },
+              ]);
+              return { from: source, to: `${ref.sandbox}:${remotePath}` };
+            }
+            const content = await sandbox.readFile(ref.path);
+            if (content === null)
+              throw new UserError(`File not found in sandbox: ${ref.path}`);
+            const localPath = await resolveCopyDest(
+              dest,
+              basename(ref.path),
+              isDirectory,
+            );
+            await Bun.write(localPath, content);
+            return { from: `${ref.sandbox}:${ref.path}`, to: localPath };
+          } finally {
+            sandbox.disconnect();
+          }
+        }),
+      ),
+    render: ({ from, to }) =>
+      Effect.flatMap(Output, (output) => output.log(`Copied ${from} -> ${to}`)),
+    json: (copied) => copied,
+    errors: {},
+  }),
+  {
+    positionals: {
+      source: required(
+        positional.string("source", "Source path (local, or <sandbox>:<path>)"),
+      ),
+      dest: required(
+        positional.string(
+          "dest",
+          "Destination path (local, or <sandbox>:<path>)",
+        ),
+      ),
+    },
   },
-});
+);

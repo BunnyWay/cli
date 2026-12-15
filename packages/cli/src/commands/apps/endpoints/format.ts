@@ -1,7 +1,9 @@
-import type { components } from "@bunny.net/openapi-client/generated/magic-containers.d.ts";
+import type {
+  Application,
+  ContainerEndpoint,
+} from "@bunny.net/api-client-effect-magic-containers";
 
-export type ContainerEndpoint = components["schemas"]["ContainerEndpoint"];
-type Application = components["schemas"]["Application"];
+export type { ContainerEndpoint };
 
 /** One reachable endpoint, flattened across the app's containers. */
 export interface DeployedEndpointLine {

@@ -1,6 +1,5 @@
 import * as BunnyStorage from "@bunny.net/storage-sdk";
 import { UserError } from "@/core/errors.ts";
-import { confirm } from "@/core/ui.ts";
 import type { StorageZoneModel } from "./api.ts";
 
 export interface StorageRegion {
@@ -47,64 +46,90 @@ export function zoneTierLabel(
   return tier?.[form] ?? "-";
 }
 
-interface CatalogRegion extends StorageRegion {
-  replicaOnly?: boolean;
-  noS3?: boolean;
+/** One row of `GET /storagezone/regions`: a region as one tier offers it. */
+export interface StorageRegionRow {
+  readonly Code?: string | null;
+  readonly Name?: string | null;
+  readonly Tier?: number;
+  readonly IsMainRegionSupported?: boolean;
+  readonly IsS3Supported?: boolean;
+  readonly PricePerGigabyte?: number;
 }
-
-// TODO: Request API endpoint for these
-const REGION_CATALOG: CatalogRegion[] = [
-  { code: "DE", name: "Frankfurt" },
-  { code: "UK", name: "London" },
-  { code: "ES", name: "Madrid", replicaOnly: true },
-  { code: "CZ", name: "Prague", replicaOnly: true },
-  { code: "SE", name: "Stockholm" },
-  { code: "LA", name: "Los Angeles" },
-  { code: "MI", name: "Miami", replicaOnly: true },
-  { code: "NY", name: "New York" },
-  { code: "WA", name: "Seattle", replicaOnly: true },
-  { code: "HK", name: "Hong Kong", replicaOnly: true },
-  { code: "SG", name: "Singapore" },
-  { code: "SYD", name: "Sydney" },
-  { code: "JP", name: "Tokyo", replicaOnly: true },
-  { code: "BR", name: "Sao Paulo", noS3: true },
-  { code: "JH", name: "Johannesburg" },
-];
 
 export interface RegionScope {
   tier?: ZoneTierChoice;
   s3?: boolean;
 }
 
-function inScope(region: CatalogRegion, scope: RegionScope): boolean {
-  if (scope.s3 && region.noS3) return false;
-  if (region.replicaOnly) return scope.tier === "ssd" && !scope.s3;
-  return true;
+// Stream names its regions from this list; storage commands read the live set from the API.
+export const STORAGE_REGIONS: StorageRegion[] = [
+  { code: "DE", name: "Frankfurt" },
+  { code: "UK", name: "London" },
+  { code: "ES", name: "Madrid" },
+  { code: "CZ", name: "Prague" },
+  { code: "SE", name: "Stockholm" },
+  { code: "LA", name: "Los Angeles" },
+  { code: "MI", name: "Miami" },
+  { code: "NY", name: "New York" },
+  { code: "WA", name: "Seattle" },
+  { code: "HK", name: "Hong Kong" },
+  { code: "SG", name: "Singapore" },
+  { code: "SYD", name: "Sydney" },
+  { code: "JP", name: "Tokyo" },
+  { code: "BR", name: "Sao Paulo" },
+  { code: "JH", name: "Johannesburg" },
+];
+
+const toRegion = (row: StorageRegionRow): StorageRegion => ({
+  code: (row.Code ?? "").toUpperCase(),
+  name: row.Name ?? row.Code ?? "",
+});
+
+/** The rows of the zone's tier, S3-capable ones only when S3 is on; a zone with no tier set is Standard. */
+function tierRows(
+  rows: ReadonlyArray<StorageRegionRow>,
+  scope: RegionScope,
+): StorageRegionRow[] {
+  const tier = zoneTierValue(scope.tier ?? "hdd");
+  return rows.filter(
+    (row) => row.Tier === tier && (!scope.s3 || row.IsS3Supported === true),
+  );
 }
 
-export const STORAGE_REGIONS: StorageRegion[] = REGION_CATALOG.map(
-  ({ code, name }) => ({ code, name }),
-);
-
-export function mainRegionChoices(scope: RegionScope = {}): StorageRegion[] {
-  if (scope.tier === "ssd") {
-    return REGION_CATALOG.filter(
-      (region) => region.code === SSD_PRIMARY_REGION,
-    ).map(({ code, name }) => ({ code, name }));
+/** Every region code any tier offers, in the API's order. */
+export function allRegions(
+  rows: ReadonlyArray<StorageRegionRow>,
+): StorageRegion[] {
+  const seen = new Map<string, StorageRegion>();
+  for (const row of rows) {
+    const region = toRegion(row);
+    if (region.code && !seen.has(region.code)) seen.set(region.code, region);
   }
-  return REGION_CATALOG.filter(
-    (region) => !region.replicaOnly && inScope(region, scope),
-  ).map(({ code, name }) => ({ code, name }));
+  return [...seen.values()];
 }
 
-export function regionTierNote(code: string): string {
-  const region = REGION_CATALOG.find((r) => r.code === code.toUpperCase());
-  if (region?.replicaOnly) return "Edge (SSD), replication only";
-  if (region?.noS3) return "No S3";
+export function mainRegionChoices(
+  rows: ReadonlyArray<StorageRegionRow>,
+  scope: RegionScope = {},
+): StorageRegion[] {
+  return tierRows(rows, scope)
+    .filter((row) => row.IsMainRegionSupported === true)
+    .map(toRegion);
+}
+
+/** "Edge (SSD), replication only" for a code no Standard row offers, "No S3" for one no row offers with S3. */
+export function regionTierNote(
+  rows: ReadonlyArray<StorageRegionRow>,
+  code: string,
+): string {
+  const wanted = code.toUpperCase();
+  const mine = rows.filter((row) => (row.Code ?? "").toUpperCase() === wanted);
+  if (mine.length === 0) return "-";
+  if (!mine.some((row) => row.Tier === zoneTierValue("hdd")))
+    return "Edge (SSD), replication only";
+  if (!mine.some((row) => row.IsS3Supported)) return "No S3";
   return "-";
 }
-
-const REGION_CODES = new Set(REGION_CATALOG.map((region) => region.code));
 
 export function sdkRegionKey(
   code: string | null | undefined,
@@ -117,20 +142,24 @@ export function sdkRegionKey(
 
 // Replication spans every region the zone's tier and S3 setting allow, minus the primary itself.
 export function replicationChoices(
+  rows: ReadonlyArray<StorageRegionRow>,
   primaryCode?: string,
   scope: RegionScope = {},
 ): StorageRegion[] {
   const primary = primaryCode?.toUpperCase();
-  return REGION_CATALOG.filter(
-    (region) => region.code !== primary && inScope(region, scope),
-  ).map(({ code, name }) => ({ code, name }));
+  return tierRows(rows, scope)
+    .map(toRegion)
+    .filter((region) => region.code !== primary);
 }
 
-/** Replication regions preselected by `storage zones create`, minus any the zone can't use (MI has no S3). */
-export function suggestedReplicationRegions(scope: RegionScope = {}): string[] {
+/** Replication regions preselected by `storage zones create`, minus any the zone can't use. */
+export function suggestedReplicationRegions(
+  rows: ReadonlyArray<StorageRegionRow>,
+  scope: RegionScope = {},
+): string[] {
   const preferred = scope.tier === "ssd" ? ["NY", "MI"] : ["NY", "LA"];
   const available = new Set(
-    replicationChoices(undefined, scope).map((region) => region.code),
+    replicationChoices(rows, undefined, scope).map((region) => region.code),
   );
   return preferred.filter((code) => available.has(code));
 }
@@ -143,10 +172,11 @@ function scopeLabel(scope: RegionScope): string {
 // Uppercase, validate, and drop the primary region from a list of replication codes.
 // `existing` is what the zone already replicates to, which stays valid whether or not it is still on offer.
 export function normalizeReplicationRegions(
-  regions: string[],
+  rows: ReadonlyArray<StorageRegionRow>,
+  regions: ReadonlyArray<string>,
   primaryCode?: string,
   scope: RegionScope = {},
-  existing: string[] = [],
+  existing: ReadonlyArray<string> = [],
 ): string[] {
   const primary = primaryCode?.toUpperCase();
   const normalized = regions
@@ -154,17 +184,18 @@ export function normalizeReplicationRegions(
     .map((region) => region.trim().toUpperCase())
     .filter(Boolean);
 
+  const known = new Set(allRegions(rows).map((region) => region.code));
   const allowed = new Set([
-    ...replicationChoices(undefined, scope).map((region) => region.code),
+    ...replicationChoices(rows, undefined, scope).map((region) => region.code),
     ...existing.map((region) => region.toUpperCase()),
   ]);
   const rejected = normalized.filter((region) => !allowed.has(region));
   if (rejected.length > 0) {
-    const unknown = rejected.filter((region) => !REGION_CODES.has(region));
+    const unknown = rejected.filter((region) => !known.has(region));
     if (unknown.length > 0) {
       throw new UserError(
         `Unknown replication region(s): ${unknown.join(", ")}.`,
-        `Valid regions: ${[...REGION_CODES].join(", ")}.`,
+        `Valid regions: ${[...known].join(", ")}.`,
       );
     }
     throw new UserError(
@@ -173,15 +204,4 @@ export function normalizeReplicationRegions(
     );
   }
   return normalized.filter((region) => region !== primary);
-}
-
-export async function confirmAddedReplicationRegions(
-  added: string[],
-  opts?: { force?: boolean },
-): Promise<boolean> {
-  if (added.length === 0) return true;
-  return confirm(
-    `Add replication region(s) ${added.join(", ")}? They cannot be removed once added.`,
-    { force: opts?.force },
-  );
 }

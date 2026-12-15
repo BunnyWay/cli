@@ -1,73 +1,53 @@
-import { createMcClient } from "@bunny.net/openapi-client";
-import { getSandbox, resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { nameArg, refuse, sandboxCommands } from "@/commands/sandbox/shared.ts";
+import { getSandbox } from "@/config/index.ts";
+import { Output } from "@/core/effect/output.ts";
 import { formatTable } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { listEndpoints } from "./endpoints.ts";
 
-export const sandboxUrlListCommand = defineCommand({
-  command: "list <name>",
-  aliases: ["ls"],
-  describe: "List public endpoints for a sandbox.",
-  examples: [["$0 sandbox url list my-sandbox", "List all endpoints"]],
+const DEFAULT_ENDPOINTS = new Set(["api", "ssh"]);
 
-  builder: (yargs) =>
-    yargs.positional("name", {
-      type: "string",
-      demandOption: true,
-      describe: "Sandbox name",
-    }),
-
-  handler: async ({ name, profile, apiKey, verbose, output }: any) => {
-    const record = getSandbox(name);
-    if (!record) throw new UserError(`No sandbox named "${name}" found.`);
-
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createMcClient(clientOptions(config, verbose));
-
-    const spin = spinner("Fetching endpoints...");
-    spin.start();
-
-    const { data, error } = await client.GET("/apps/{appId}/endpoints", {
-      params: { path: { appId: record.app_id } },
-    });
-
-    spin.stop();
-
-    if (error)
-      throw new UserError(
-        `Failed to fetch endpoints: ${JSON.stringify(error)}`,
-      );
-
-    const DEFAULT_ENDPOINTS = new Set(["api", "ssh"]);
-    const items = ((data?.items ?? []) as any[]).filter(
-      (ep) => !DEFAULT_ENDPOINTS.has(ep.displayName),
-    );
-
-    if (output === "json") {
-      logger.log(JSON.stringify(items, null, 2));
-      return;
-    }
-
-    if (items.length === 0) {
-      logger.info("No endpoints found.");
-      return;
-    }
-
-    logger.log(
-      formatTable(
-        ["ID", "Name", "Type", "Port", "URL"],
-        items.map((ep) => [
-          ep.id ?? "",
-          ep.displayName ?? "",
-          ep.type ?? "",
-          String(ep.portMappings?.[0]?.containerPort ?? ""),
-          ep.publicHost ? `https://${ep.publicHost}` : "—",
-        ]),
-        output,
+export const sandboxUrlListLeaf = toLeaf(
+  sandboxCommands.native<{ name: string }>()({
+    command: "list <name>",
+    aliases: ["ls"],
+    describe: "List public endpoints for a sandbox.",
+    examples: [["$0 sandbox url list my-sandbox", "List all endpoints"]],
+    prepare: ({ name }) =>
+      Effect.gen(function* () {
+        const record = getSandbox(name);
+        if (!record) return yield* refuse(`No sandbox named "${name}" found.`);
+        return record.app_id;
+      }),
+    program: (appId) =>
+      Progress.step("Fetching endpoints...")(
+        Effect.map(listEndpoints(appId), (items) =>
+          items.filter((ep) => !DEFAULT_ENDPOINTS.has(ep.displayName ?? "")),
+        ),
       ),
-    );
-  },
-});
+    render: (items, args) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        if (items.length === 0)
+          return yield* output.info("No endpoints found.");
+        yield* output.log(
+          formatTable(
+            ["ID", "Name", "Type", "Port", "URL"],
+            items.map((ep) => [
+              ep.id ?? "",
+              ep.displayName ?? "",
+              ep.type ?? "",
+              String(ep.portMappings?.[0]?.containerPort ?? ""),
+              ep.publicHost ? `https://${ep.publicHost}` : "-",
+            ]),
+            args.output,
+          ),
+        );
+      }),
+    json: (items) => items,
+    errors: {},
+  }),
+  { positionals: { name: nameArg } },
+);

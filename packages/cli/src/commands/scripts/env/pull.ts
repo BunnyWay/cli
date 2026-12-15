@@ -1,14 +1,17 @@
 import { pullEnvironment, pulledEnvFile } from "@bunny.net/scripting";
 import { Effect, Option } from "effect";
-import { scripts } from "@/commands/scripts/family.ts";
+import { scripts } from "@/commands/scripts/define.ts";
 import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
+  LINK_FLAG,
   type ScriptSelectorArgs,
-  scriptSelectorBuilder,
+  SELECTOR_POSITIONALS,
 } from "@/commands/scripts/selector-flags.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
 import { gateUnlessForced } from "@/core/effect/confirm.ts";
 import { Declined } from "@/core/effect/define-effect-command.ts";
 import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
 
 const COMMAND = "pull [id]";
 const DESCRIPTION = "Pull environment variables to a local .env file.";
@@ -42,75 +45,81 @@ const SECRETS_WARNING =
  * bunny scripts env pull --force
  * ```
  */
-export const scriptsEnvPullCommand = scripts.staged<PullArgs>()({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 scripts env pull", "Pull for linked script"],
-    ["$0 scripts env pull 12345", "Pull by script ID"],
-    ["$0 scripts env pull --force", "Overwrite without prompting"],
-  ],
+export const scriptsEnvPullLeaf = toLeaf(
+  scripts.native<PullArgs>()({
+    command: COMMAND,
+    describe: DESCRIPTION,
+    examples: [
+      ["$0 scripts env pull", "Pull for linked script"],
+      ["$0 scripts env pull 12345", "Pull by script ID"],
+      ["$0 scripts env pull --force", "Overwrite without prompting"],
+    ],
 
-  builder: (yargs) =>
-    scriptSelectorBuilder(yargs).option(ARG_FORCE, {
-      alias: ARG_FORCE_ALIAS,
-      type: "boolean",
-      default: false,
-      describe: ARG_FORCE_DESCRIPTION,
-    }),
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const selected = yield* selectScript(args);
+        const { variables } = selected.script;
+        // Under JSON the variables are printed and nothing is written; with none there is nothing to write.
+        if (args.output === "json" || variables.length === 0) {
+          return { selected, write: false };
+        }
+        const file = yield* pulledEnvFile;
+        if (file.exists) {
+          const overwrite = yield* gateUnlessForced(
+            args[ARG_FORCE],
+            `File ${file.path} already exists. Overwrite?`,
+          );
+          if (!overwrite) return Declined;
+        }
+        return { selected, write: true };
+      }),
 
-  prepare: (args) =>
-    Effect.gen(function* () {
-      const selected = yield* selectScript(args);
-      const { variables } = selected.script;
-      // Under JSON the variables are printed and nothing is written; with none there is nothing to write.
-      if (args.output === "json" || variables.length === 0) {
-        return { selected, write: false };
-      }
-      const file = yield* pulledEnvFile;
-      if (file.exists) {
-        const overwrite = yield* gateUnlessForced(
-          args[ARG_FORCE],
-          `File ${file.path} already exists. Overwrite?`,
-        );
-        if (!overwrite) return Declined;
-      }
-      return { selected, write: true };
-    }),
+    program: ({ selected, write }) =>
+      Effect.map(
+        write ? pullEnvironment(selected.script.variables) : Effect.succeedNone,
+        (written) => ({ variables: selected.script.variables, written }),
+      ),
 
-  program: ({ selected, write }) =>
-    Effect.map(
-      write ? pullEnvironment(selected.script.variables) : Effect.succeedNone,
-      (written) => ({ variables: selected.script.variables, written }),
-    ),
+    render: ({ variables, written }) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        yield* Option.match(written, {
+          onNone: () => output.info("No environment variables found."),
+          onSome: (path) =>
+            output.success(`Wrote ${variables.length} variable(s) to ${path}`),
+        });
+        yield* output.warn(SECRETS_WARNING);
+      }),
 
-  render: ({ variables, written }) =>
-    Effect.gen(function* () {
-      const output = yield* Output;
-      yield* Option.match(written, {
-        onNone: () => output.info("No environment variables found."),
-        onSome: (path) =>
-          output.success(`Wrote ${variables.length} variable(s) to ${path}`),
-      });
-      yield* output.warn(SECRETS_WARNING);
-    }),
+    json: ({ variables }) =>
+      variables.map((variable) => ({
+        name: variable.name,
+        value: Option.getOrElse(variable.defaultValue, () => ""),
+      })),
 
-  json: ({ variables }) =>
-    variables.map((variable) => ({
-      name: variable.name,
-      value: Option.getOrElse(variable.defaultValue, () => ""),
-    })),
+    after: (_, { selected }, args) => offerLink(selected, args.link),
 
-  after: (_, { selected }, args) => offerLink(selected, args.link),
-
-  errors: {
-    PromptUnanswered: (failure) =>
-      failure.operation === "select"
-        ? { message: "A script is required." }
-        : {
-            message:
-              "Confirmation required, but stdin is not an interactive terminal.",
-            hint: "Re-run with --force to skip the confirmation.",
-          },
+    errors: {
+      PromptUnanswered: (failure) =>
+        failure.operation === "select"
+          ? { message: "A script is required." }
+          : {
+              message:
+                "Confirmation required, but stdin is not an interactive terminal.",
+              hint: "Re-run with --force to skip the confirmation.",
+            },
+    },
+  }),
+  {
+    positionals: SELECTOR_POSITIONALS,
+    flags: {
+      ...LINK_FLAG,
+      [ARG_FORCE]: {
+        ...flag.boolean(ARG_FORCE, ARG_FORCE_DESCRIPTION, {
+          alias: ARG_FORCE_ALIAS,
+        }),
+        default: false,
+      },
+    },
   },
-});
+);

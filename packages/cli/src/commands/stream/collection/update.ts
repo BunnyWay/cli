@@ -1,16 +1,25 @@
+import { Effect } from "effect";
 import {
+  type CollectionModel,
   fetchCollection,
   renameCollection,
 } from "@/commands/stream/collection-api.ts";
 import { streamLibraryContext } from "@/commands/stream/context.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
+import {
+  canPrompt,
+  refuse,
+  spinning,
+  stream,
+} from "@/commands/stream/effect.ts";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import type { GlobalArgs } from "@/core/types.ts";
-import { isInteractive, prompts, withSpinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { libFlag } from "./flags.ts";
 import { resolveCollectionInteractive } from "./interactive.ts";
 
-interface CollectionUpdateArgs {
+export interface CollectionUpdateArgs {
   collection?: string;
   lib?: string;
   name?: string;
@@ -18,97 +27,90 @@ interface CollectionUpdateArgs {
 
 /**
  * The new collection name, or undefined when the prompt was cancelled or blank.
- *
- * The name is the only mutable field, so an unattended run without `--name` has
- * nothing to do and says so.
+ * The name is the only mutable field, so an unattended run without `--name` has nothing to do.
  */
-export async function nextCollectionName(
+export const nextCollectionName = (
   current: string,
   name: string | undefined,
   interactive: boolean,
-): Promise<string | undefined> {
-  const explicit = name?.trim();
-  if (explicit) return explicit;
-
-  if (!interactive) {
-    throw new UserError(
-      "Nothing to update.",
-      "Pass the new name: bunny stream collections update <collection> --name <name>",
-    );
-  }
-
-  const { value } = await prompts({
-    type: "text",
-    name: "value",
-    message: "Collection name:",
-    initial: current,
+) =>
+  Effect.gen(function* () {
+    const explicit = name?.trim();
+    if (explicit) return explicit;
+    if (!interactive) {
+      return yield* refuse(
+        "Nothing to update.",
+        "Pass the new name: bunny stream collections update <collection> --name <name>",
+      );
+    }
+    const prompt = yield* Prompt;
+    const value = yield* prompt
+      .text({ message: "Collection name:", initial: current })
+      .pipe(Effect.catchTag("PromptUnanswered", () => Effect.succeed("")));
+    return value.trim() || undefined;
   });
-  return (value as string | undefined)?.trim() || undefined;
-}
 
-/**
- * The update itself, shared with the hidden `collections rename`, which only
- * differs in taking the new name as a positional too.
- */
-export async function runCollectionUpdate(
+/** The update itself, shared with the hidden `collections rename`. */
+export const runCollectionUpdate = (
   args: CollectionUpdateArgs &
     Pick<GlobalArgs, "profile" | "output" | "verbose" | "apiKey">,
-): Promise<void> {
-  const { collection: ref, lib, name, profile, output, verbose, apiKey } = args;
+) =>
+  Effect.gen(function* () {
+    const {
+      collection: ref,
+      lib,
+      name,
+      profile,
+      output,
+      verbose,
+      apiKey,
+    } = args;
+    const { client, libraryId } = yield* streamLibraryContext({
+      lib,
+      profile,
+      output,
+      verbose,
+      apiKey,
+      offerLink: true,
+    });
+    const collection = yield* resolveCollectionInteractive(
+      client,
+      libraryId,
+      ref,
+      { output },
+    );
 
-  const { client, libraryId } = await streamLibraryContext({
-    lib,
-    profile,
-    output,
-    verbose,
-    apiKey,
-    offerLink: true,
+    const out = yield* Output;
+    const wanted = yield* nextCollectionName(
+      collection.name ?? "",
+      name,
+      yield* canPrompt(output),
+    );
+    if (wanted === undefined) {
+      yield* out.log("Cancelled.");
+      return null;
+    }
+    if (wanted === collection.name) {
+      if (output !== "json") yield* out.log("Name unchanged.");
+      return collection;
+    }
+
+    const guid = collection.guid as string;
+    yield* spinning("Renaming collection...", () =>
+      renameCollection(client, libraryId, guid, wanted),
+    );
+    // The update endpoint answers with a status, so read the collection back.
+    const updated: CollectionModel = yield* spinning(
+      "Reading collection...",
+      () => fetchCollection(client, libraryId, guid),
+    );
+    if (output !== "json")
+      yield* out.success(`Renamed ${collection.name} to ${updated.name}.`);
+    return updated;
   });
 
-  const collection = await resolveCollectionInteractive(
-    client,
-    libraryId,
-    ref,
-    { output },
-  );
-
-  const wanted = await nextCollectionName(
-    collection.name ?? "",
-    name,
-    isInteractive(output),
-  );
-  if (wanted === undefined) {
-    logger.log("Cancelled.");
-    return;
-  }
-  if (wanted === collection.name) {
-    if (output === "json") {
-      logger.log(JSON.stringify(collection, null, 2));
-      return;
-    }
-    logger.log("Name unchanged.");
-    return;
-  }
-
-  const guid = collection.guid as string;
-  await withSpinner("Renaming collection...", () =>
-    renameCollection(client, libraryId, guid, wanted),
-  );
-
-  // The update endpoint answers with a status, so read the collection back.
-  const updated = await withSpinner("Reading collection...", () =>
-    fetchCollection(client, libraryId, guid),
-  );
-
-  if (output === "json") {
-    logger.log(JSON.stringify(updated, null, 2));
-    return;
-  }
-  logger.success(`Renamed ${collection.name} to ${updated.name}.`);
-}
-
 export const streamCollectionUpdateCommand =
-  defineCommand<CollectionUpdateArgs>({
+  stream.nativeFlow<CollectionUpdateArgs>()({
     command: "update [collection]",
     describe: "Update a collection's name.",
     examples: [
@@ -118,19 +120,20 @@ export const streamCollectionUpdateCommand =
       ],
       ["$0 stream collections update", "Pick a collection, then edit its name"],
     ],
-
-    builder: (yargs) =>
-      yargs
-        .positional("collection", { type: "string", describe: "Collection ID" })
-        .option("lib", {
-          alias: "library",
-          type: "string",
-          describe: "Video library ID (defaults to the linked library)",
-        })
-        .option("name", {
-          type: "string",
-          describe: "New collection name (prompts if omitted)",
-        }),
-
-    handler: (args) => runCollectionUpdate(args),
+    run: (args) => runCollectionUpdate(args),
+    json: (collection) => collection,
+    errors: {},
   });
+
+export const streamCollectionUpdateLeaf = toLeaf(
+  streamCollectionUpdateCommand,
+  {
+    positionals: {
+      collection: positional.string("collection", "Collection ID"),
+    },
+    flags: {
+      lib: libFlag,
+      name: flag.string("name", "New collection name (prompts if omitted)"),
+    },
+  },
+);

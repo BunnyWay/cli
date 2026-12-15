@@ -1,34 +1,46 @@
-import { defineToolCommand } from "@/core/define-tool-command.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm } from "@/core/ui.ts";
+import { Effect } from "effect";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
+import { Declined } from "@/core/effect/define-effect-command.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
 import { registriesDelete } from "@/tools/apps/index.ts";
+import { apps, confirmed, invoke } from "../shared.ts";
 
-export const registryRemoveCommand = defineToolCommand({
-  tool: registriesDelete,
-  command: "remove <registry-id>",
-  aliases: ["rm"],
-  describe: "Remove a container registry.",
-  progress: "Removing registry...",
+interface RemoveArgs {
+  registryId?: number;
+  force?: boolean;
+}
 
-  builder: (yargs) =>
-    yargs
-      .positional("registry-id", {
-        type: "number",
-        describe: "Registry ID",
-        demandOption: true,
-      })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        describe: "Skip confirmation prompt",
-      }),
-
-  prepare: async (args) => ({
-    input: { registry: args["registry-id"] },
-    confirm: () => confirm("Remove this registry?", { force: args.force }),
+export const registriesRemoveLeaf = toLeaf(
+  apps.native<RemoveArgs>()({
+    command: "remove <registry-id>",
+    aliases: ["rm"],
+    describe: "Remove a container registry.",
+    prepare: (args) =>
+      Effect.map(confirmed(args, "Remove this registry?"), (yes) =>
+        yes ? args : Declined,
+      ),
+    program: (args) =>
+      invoke(
+        args,
+        registriesDelete,
+        { registry: args.registryId ?? 0 },
+        "Removing registry...",
+      ),
+    render: () =>
+      Effect.flatMap(Output, (output) => output.success("Registry removed.")),
+    json: (result) => result,
+    errors: {},
   }),
-
-  render: () => {
-    logger.success("Registry removed.");
+  {
+    positionals: {
+      registryId: {
+        ...positional.number("registry-id", "Registry ID"),
+        required: true,
+      },
+    },
+    flags: {
+      force: flag.boolean("force", "Skip confirmation prompt", { alias: "f" }),
+    },
   },
-});
+);

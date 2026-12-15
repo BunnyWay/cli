@@ -1,14 +1,16 @@
 import { Progress } from "@bunny.net/effect-kit";
 import { type EnvEntry, listEnvironment } from "@bunny.net/scripting";
 import { Effect, Option } from "effect";
-import { scripts } from "@/commands/scripts/family.ts";
+import { scripts } from "@/commands/scripts/define.ts";
 import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
+  LINK_FLAG,
   type ScriptSelectorArgs,
-  scriptSelectorBuilder,
+  SELECTOR_POSITIONALS,
 } from "@/commands/scripts/selector-flags.ts";
 import { Output } from "@/core/effect/output.ts";
 import { formatTable } from "@/core/format.ts";
+import { toLeaf } from "@/root/native.ts";
 
 const COMMAND = "list [id]";
 const ALIASES = ["ls"] as const;
@@ -43,48 +45,51 @@ const document = (entry: EnvEntry) => ({
  * bunny scripts env list --output json
  * ```
  */
-export const scriptsEnvListCommand = scripts.staged<ScriptSelectorArgs>()({
-  command: COMMAND,
-  aliases: ALIASES,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 scripts env list", "List for linked script"],
-    ["$0 scripts env list 12345", "List by script ID"],
-    ["$0 scripts env list --output json", "JSON output"],
-  ],
+export const scriptsEnvListLeaf = toLeaf(
+  scripts.native<ScriptSelectorArgs>()({
+    command: COMMAND,
+    aliases: ALIASES,
+    describe: DESCRIPTION,
+    examples: [
+      ["$0 scripts env list", "List for linked script"],
+      ["$0 scripts env list 12345", "List by script ID"],
+      ["$0 scripts env list --output json", "JSON output"],
+    ],
 
-  builder: (yargs) => scriptSelectorBuilder(yargs),
+    prepare: (args) => selectScript(args),
 
-  prepare: (args) => selectScript(args),
+    program: ({ script }) =>
+      Progress.step("Fetching environment variables...")(
+        listEnvironment(script),
+      ),
 
-  program: ({ script }) =>
-    Progress.step("Fetching environment variables...")(listEnvironment(script)),
-
-  render: (entries, args) =>
-    Effect.flatMap(Output, (output) =>
-      entries.length === 0
-        ? output.info("No environment variables or secrets found.")
-        : output.log(
-            formatTable(
-              ["ID", "Name", "Value", "Secret"],
-              entries
-                .map(document)
-                .map((entry) => [
-                  String(entry.id),
-                  entry.name,
-                  entry.value,
-                  entry.secret ? "Yes" : "No",
-                ]),
-              args.output,
+    render: (entries, args) =>
+      Effect.flatMap(Output, (output) =>
+        entries.length === 0
+          ? output.info("No environment variables or secrets found.")
+          : output.log(
+              formatTable(
+                ["ID", "Name", "Value", "Secret"],
+                entries
+                  .map(document)
+                  .map((entry) => [
+                    String(entry.id),
+                    entry.name,
+                    entry.value,
+                    entry.secret ? "Yes" : "No",
+                  ]),
+                args.output,
+              ),
             ),
-          ),
-    ),
+      ),
 
-  json: (entries) => entries.map(document),
+    json: (entries) => entries.map(document),
 
-  after: (_, selected, args) => offerLink(selected, args.link),
+    after: (_, selected, args) => offerLink(selected, args.link),
 
-  errors: {
-    PromptUnanswered: { message: "A script is required." },
-  },
-});
+    errors: {
+      PromptUnanswered: { message: "A script is required." },
+    },
+  }),
+  { positionals: SELECTOR_POSITIONALS, flags: LINK_FLAG },
+);

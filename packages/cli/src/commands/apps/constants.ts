@@ -1,6 +1,4 @@
-import type { components } from "@bunny.net/openapi-client/generated/magic-containers.d.ts";
-
-type ApplicationStatus = components["schemas"]["ApplicationStatus"];
+import type { ApplicationStatus } from "@bunny.net/api-client-effect-magic-containers";
 
 export const STATUS_LABELS: Record<ApplicationStatus, string> = {
   unknown: "Unknown",

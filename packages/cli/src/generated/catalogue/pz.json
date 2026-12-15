@@ -1,0 +1,523 @@
+{
+  "commands": [
+    {
+      "id": "pz.delete",
+      "path": ["pz", "delete"],
+      "operationId": "PullZonePublic_Delete",
+      "api": "core",
+      "http": {
+        "method": "DELETE",
+        "path": "/pullzone/{id}"
+      },
+      "summary": "Delete a pull zone.",
+      "readOnly": false,
+      "destructive": true,
+      "params": [
+        {
+          "name": "id",
+          "flag": "id",
+          "type": "integer",
+          "required": true,
+          "description": "The ID of the Pull Zone that should be deleted",
+          "format": "int64",
+          "in": "path"
+        }
+      ],
+      "response": {
+        "shape": "none"
+      },
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Delete a pull zone.",
+        "pick": {
+          "id": {
+            "from": "pullzones.list",
+            "label": "Pull zone"
+          }
+        },
+        "confirm": "Delete pull zone {id}? Its hostnames stop serving at once.",
+        "spinner": "Deleting pull zone",
+        "success": "Pull zone {id} deleted.",
+        "examples": [
+          ["$0 pz delete", "Pick a pull zone to delete"],
+          ["$0 pz delete 12345", "Delete pull zone 12345"],
+          ["$0 pz delete 12345 --force", "Skip confirmation"]
+        ]
+      }
+    },
+    {
+      "id": "pz.list",
+      "path": ["pz", "list"],
+      "operationId": "PullZonePublic_IndexAll",
+      "api": "core",
+      "http": {
+        "method": "GET",
+        "path": "/pullzone"
+      },
+      "summary": "List all pull zones.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [
+        {
+          "name": "page",
+          "flag": "page",
+          "type": "integer",
+          "required": false,
+          "description": "The page number to return. When set to 0 (default), all items are returned as a plain array. When set to a value greater than 0, items are returned in a paginated response object.",
+          "format": "int32",
+          "in": "query"
+        },
+        {
+          "name": "perPage",
+          "flag": "per-page",
+          "type": "integer",
+          "required": false,
+          "format": "int32",
+          "in": "query"
+        },
+        {
+          "name": "search",
+          "flag": "search",
+          "type": "string",
+          "required": false,
+          "description": "The search term that will be used to filter the results",
+          "in": "query"
+        },
+        {
+          "name": "includeCertificate",
+          "flag": "include-certificate",
+          "type": "boolean",
+          "required": false,
+          "description": "Whether the result hostnames should contain the SSL certificate",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "list",
+        "model": "PullZoneModel",
+        "enums": {
+          "Hostnames.CertificateKeyType": {
+            "values": [0, 1],
+            "names": ["Ecdsa", "Rsa"]
+          },
+          "Hostnames.CertificateProvisionType": {
+            "values": [0, 1, 2, 3, 4],
+            "names": ["Unknown", "Http01", "Dns01", "Custom", "Managed"]
+          },
+          "EdgeScriptExecutionPhase": {
+            "values": [0, 1, 2],
+            "names": ["Cache", "LoadBalancer", "PreCache"]
+          },
+          "IpFamilyPolicy": {
+            "values": [0, 1, 2, 3],
+            "names": [
+              "IPv4Only",
+              "DualStack",
+              "DualStackPreferIPv6",
+              "IPv6Only"
+            ]
+          },
+          "Type": {
+            "values": [0, 1],
+            "names": ["Premium", "Volume"]
+          },
+          "EdgeRules.ActionType": {
+            "values": [
+              0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+              19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 37
+            ],
+            "names": [
+              "ForceSSL",
+              "Redirect",
+              "OriginUrl",
+              "OverrideCacheTime",
+              "BlockRequest",
+              "SetResponseHeader",
+              "SetRequestHeader",
+              "ForceDownload",
+              "DisableTokenAuthentication",
+              "EnableTokenAuthentication",
+              "OverrideCacheTimePublic",
+              "IgnoreQueryString",
+              "DisableOptimizer",
+              "ForceCompression",
+              "SetStatusCode",
+              "BypassPermaCache",
+              "OverrideBrowserCacheTime",
+              "OriginStorage",
+              "SetNetworkRateLimit",
+              "SetConnectionLimit",
+              "SetRequestsPerSecondLimit",
+              "RunEdgeScript",
+              "OriginMagicContainers",
+              "DisableWAF",
+              "RetryOrigin",
+              "OverrideBrowserCacheResponseHeader",
+              "RemoveBrowserCacheResponseHeader",
+              "DisableShieldChallenge",
+              "DisableShield",
+              "DisableShieldBotDetection",
+              "BypassAwsS3Authentication",
+              "DisableShieldAccessLists",
+              "DisableShieldRateLimiting",
+              "EnableRequestCoalescing",
+              "DisableRequestCoalescing",
+              "StripCookiesClientToOrigin"
+            ]
+          },
+          "EdgeRules.TriggerMatchingType": {
+            "values": [0, 1, 2],
+            "names": ["MatchAny", "MatchAll", "MatchNone"]
+          },
+          "LogForwardingProtocol": {
+            "values": [0, 1, 2, 3],
+            "names": ["UDP", "TCP", "TCPEncrypted", "DataDog"]
+          },
+          "OptimizerWatermarkPosition": {
+            "values": [0, 1, 2, 3, 4, 5],
+            "names": [
+              "BottomLeft",
+              "BottomRight",
+              "TopLeft",
+              "TopRight",
+              "Center",
+              "CenterStretch"
+            ]
+          },
+          "PermaCacheType": {
+            "values": [0, 1],
+            "names": ["Automatic", "Manual"]
+          },
+          "LogAnonymizationType": {
+            "values": [0, 1],
+            "names": ["OneDigit", "Drop"]
+          },
+          "LogFormat": {
+            "values": [0, 1],
+            "names": ["Plain", "JSON"]
+          },
+          "LogForwardingFormat": {
+            "values": [0, 1],
+            "names": ["Plain", "JSON"]
+          },
+          "ShieldDDosProtectionType": {
+            "values": [0, 1, 2],
+            "names": ["DetectOnly", "ActiveStandard", "ActiveAggressive"]
+          },
+          "OriginType": {
+            "values": [0, 1, 2, 3, 4, 5, 6],
+            "names": [
+              "OriginUrl",
+              "DnsAccelerate",
+              "StorageZone",
+              "LoadBalancer",
+              "EdgeScript",
+              "MagicContainers",
+              "PushZone"
+            ]
+          },
+          "PreloadingScreenTheme": {
+            "values": [0, 1],
+            "names": ["Light", "Dark"]
+          },
+          "StickySessionType": {
+            "values": [0, 1],
+            "names": ["Off", "On"]
+          }
+        }
+      },
+      "view": [
+        "Id",
+        "Name",
+        "OriginUrl",
+        "Enabled",
+        "Suspended",
+        "Hostnames.Value",
+        "StorageZoneId",
+        "EdgeScriptId",
+        "ZoneSecurityEnabled"
+      ],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "List all pull zones.",
+        "aliases": ["ls"],
+        "columns": ["Id", "Name", "OriginUrl", "Enabled", "Suspended"],
+        "spinner": "Fetching pull zones",
+        "examples": [
+          ["$0 pz list", "List all pull zones"],
+          ["$0 pz list --output json", "JSON output"]
+        ]
+      }
+    },
+    {
+      "id": "pz.purge",
+      "path": ["pz", "purge"],
+      "operationId": "PullZonePublic_PurgeCachePostByTag",
+      "api": "core",
+      "http": {
+        "method": "POST",
+        "path": "/pullzone/{id}/purgeCache"
+      },
+      "summary": "Purge cached files for a pull zone.",
+      "readOnly": false,
+      "destructive": false,
+      "params": [
+        {
+          "name": "id",
+          "flag": "id",
+          "type": "integer",
+          "required": true,
+          "description": "The ID of the Pull Zone that should be cleared",
+          "format": "int64",
+          "in": "path"
+        }
+      ],
+      "body": {
+        "required": false,
+        "fields": [
+          {
+            "name": "CacheTag",
+            "flag": "cache-tag",
+            "type": "string",
+            "required": false
+          }
+        ]
+      },
+      "response": {
+        "shape": "none"
+      },
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Purge cached files for a pull zone.",
+        "pick": {
+          "id": {
+            "from": "pullzones.list",
+            "label": "Pull zone"
+          }
+        },
+        "spinner": "Purging cache",
+        "success": "Cache purged for pull zone {id}.",
+        "examples": [
+          ["$0 pz purge 12345", "Purge cache for pull zone 12345"],
+          ["$0 pz purge 12345 --cache-tag images", "Purge one cache tag"]
+        ]
+      }
+    },
+    {
+      "id": "pz.show",
+      "path": ["pz", "show"],
+      "operationId": "PullZonePublic_Index",
+      "api": "core",
+      "http": {
+        "method": "GET",
+        "path": "/pullzone/{id}"
+      },
+      "summary": "Show pull zone details.",
+      "readOnly": true,
+      "destructive": false,
+      "params": [
+        {
+          "name": "id",
+          "flag": "id",
+          "type": "integer",
+          "required": true,
+          "description": "The ID of the Pull Zone that should be returned",
+          "format": "int64",
+          "in": "path"
+        },
+        {
+          "name": "includeCertificate",
+          "flag": "include-certificate",
+          "type": "boolean",
+          "required": false,
+          "description": "Whether the result hostnames should contain the SSL certificate",
+          "in": "query"
+        }
+      ],
+      "response": {
+        "shape": "item",
+        "model": "PullZoneModel",
+        "enums": {
+          "Hostnames.CertificateKeyType": {
+            "values": [0, 1],
+            "names": ["Ecdsa", "Rsa"]
+          },
+          "Hostnames.CertificateProvisionType": {
+            "values": [0, 1, 2, 3, 4],
+            "names": ["Unknown", "Http01", "Dns01", "Custom", "Managed"]
+          },
+          "EdgeScriptExecutionPhase": {
+            "values": [0, 1, 2],
+            "names": ["Cache", "LoadBalancer", "PreCache"]
+          },
+          "IpFamilyPolicy": {
+            "values": [0, 1, 2, 3],
+            "names": [
+              "IPv4Only",
+              "DualStack",
+              "DualStackPreferIPv6",
+              "IPv6Only"
+            ]
+          },
+          "Type": {
+            "values": [0, 1],
+            "names": ["Premium", "Volume"]
+          },
+          "EdgeRules.ActionType": {
+            "values": [
+              0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+              19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 37
+            ],
+            "names": [
+              "ForceSSL",
+              "Redirect",
+              "OriginUrl",
+              "OverrideCacheTime",
+              "BlockRequest",
+              "SetResponseHeader",
+              "SetRequestHeader",
+              "ForceDownload",
+              "DisableTokenAuthentication",
+              "EnableTokenAuthentication",
+              "OverrideCacheTimePublic",
+              "IgnoreQueryString",
+              "DisableOptimizer",
+              "ForceCompression",
+              "SetStatusCode",
+              "BypassPermaCache",
+              "OverrideBrowserCacheTime",
+              "OriginStorage",
+              "SetNetworkRateLimit",
+              "SetConnectionLimit",
+              "SetRequestsPerSecondLimit",
+              "RunEdgeScript",
+              "OriginMagicContainers",
+              "DisableWAF",
+              "RetryOrigin",
+              "OverrideBrowserCacheResponseHeader",
+              "RemoveBrowserCacheResponseHeader",
+              "DisableShieldChallenge",
+              "DisableShield",
+              "DisableShieldBotDetection",
+              "BypassAwsS3Authentication",
+              "DisableShieldAccessLists",
+              "DisableShieldRateLimiting",
+              "EnableRequestCoalescing",
+              "DisableRequestCoalescing",
+              "StripCookiesClientToOrigin"
+            ]
+          },
+          "EdgeRules.TriggerMatchingType": {
+            "values": [0, 1, 2],
+            "names": ["MatchAny", "MatchAll", "MatchNone"]
+          },
+          "LogForwardingProtocol": {
+            "values": [0, 1, 2, 3],
+            "names": ["UDP", "TCP", "TCPEncrypted", "DataDog"]
+          },
+          "OptimizerWatermarkPosition": {
+            "values": [0, 1, 2, 3, 4, 5],
+            "names": [
+              "BottomLeft",
+              "BottomRight",
+              "TopLeft",
+              "TopRight",
+              "Center",
+              "CenterStretch"
+            ]
+          },
+          "PermaCacheType": {
+            "values": [0, 1],
+            "names": ["Automatic", "Manual"]
+          },
+          "LogAnonymizationType": {
+            "values": [0, 1],
+            "names": ["OneDigit", "Drop"]
+          },
+          "LogFormat": {
+            "values": [0, 1],
+            "names": ["Plain", "JSON"]
+          },
+          "LogForwardingFormat": {
+            "values": [0, 1],
+            "names": ["Plain", "JSON"]
+          },
+          "ShieldDDosProtectionType": {
+            "values": [0, 1, 2],
+            "names": ["DetectOnly", "ActiveStandard", "ActiveAggressive"]
+          },
+          "OriginType": {
+            "values": [0, 1, 2, 3, 4, 5, 6],
+            "names": [
+              "OriginUrl",
+              "DnsAccelerate",
+              "StorageZone",
+              "LoadBalancer",
+              "EdgeScript",
+              "MagicContainers",
+              "PushZone"
+            ]
+          },
+          "PreloadingScreenTheme": {
+            "values": [0, 1],
+            "names": ["Light", "Dark"]
+          },
+          "StickySessionType": {
+            "values": [0, 1],
+            "names": ["Off", "On"]
+          }
+        }
+      },
+      "view": [
+        "Id",
+        "Name",
+        "OriginUrl",
+        "Enabled",
+        "Suspended",
+        "Hostnames.Value",
+        "StorageZoneId",
+        "EdgeScriptId",
+        "ZoneSecurityEnabled"
+      ],
+      "secretFields": [
+        "Key",
+        "Password",
+        "ReadOnlyPassword",
+        "ApiKey",
+        "AccessKey"
+      ],
+      "dx": {
+        "describe": "Show pull zone details.",
+        "pick": {
+          "id": {
+            "from": "pullzones.list",
+            "label": "Pull zone"
+          }
+        },
+        "spinner": "Fetching pull zone",
+        "examples": [
+          ["$0 pz show", "Pick a pull zone"],
+          ["$0 pz show 12345", "Show pull zone 12345"]
+        ]
+      }
+    }
+  ]
+}

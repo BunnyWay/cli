@@ -1,6 +1,9 @@
+import { Effect } from "effect";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { UserError } from "@/core/errors.ts";
-import { confirm, isInteractive } from "@/core/ui.ts";
+import type { OutputFormat } from "@/core/types.ts";
 import type { VideoLibraryModel } from "./api.ts";
+import { canPrompt, fromLegacy } from "./effect.ts";
 import { spokenLanguage } from "./smart-source.ts";
 import {
   estimateTranscription,
@@ -73,25 +76,30 @@ export function captionlessError(
  * asks, and an unattended run without `--transcribe` errors with the cost.
  * `--force` does not approve it.
  */
-export async function offerTranscription(
+export const offerTranscription = (
   video: VideoModel,
   library: Pick<VideoLibraryModel, "TranscribingCaptionLanguages">,
   body: SmartGenerateModel,
-  opts: { output?: string; transcribe?: boolean },
-): Promise<TranscribeSettings | null> {
-  const settings = transcribeSettingsForSmart(body);
-  if (opts.transcribe) return settings;
+  opts: { output?: OutputFormat; transcribe?: boolean },
+) =>
+  Effect.gen(function* () {
+    const settings = transcribeSettingsForSmart(body);
+    if (opts.transcribe) return settings;
 
-  const estimate = smartTranscriptionEstimate(
-    video,
-    library,
-    spokenLanguage(body.sourceLanguage ?? undefined),
-  );
-  if (!isInteractive(opts.output)) throw captionlessError(video, estimate);
+    const estimate = smartTranscriptionEstimate(
+      video,
+      library,
+      spokenLanguage(body.sourceLanguage ?? undefined),
+    );
+    if (!(yield* canPrompt(opts.output)))
+      return yield* fromLegacy(() => {
+        throw captionlessError(video, estimate);
+      });
 
-  const approved = await confirm(
-    `${video.title} has no captions, and smart generation needs a transcript. ${formatTranscriptionEstimate(estimate)} Transcribe it now?`,
-    { initial: false, optional: true },
-  );
-  return approved ? settings : null;
-}
+    const prompt = yield* Prompt;
+    const approved = yield* prompt.offer({
+      message: `${video.title} has no captions, and smart generation needs a transcript. ${formatTranscriptionEstimate(estimate)} Transcribe it now?`,
+      initial: false,
+    });
+    return approved ? settings : null;
+  });

@@ -6,10 +6,12 @@ import {
   HostnameNotOnZone,
 } from "@bunny.net/scripting/pullzone";
 import { Data, Effect, Either, Option } from "effect";
-import { failurePresentation, scripts } from "@/commands/scripts/family.ts";
+import { failurePresentation, scripts } from "@/commands/scripts/define.ts";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
 import { Interactivity } from "@/core/effect/interactivity.ts";
 import { Output } from "@/core/effect/output.ts";
 import type { GlobalArgs } from "@/core/types.ts";
+import { toLeaf } from "@/root/native.ts";
 import {
   type BunnyDnsFailed,
   bunnyDnsFailedMessage,
@@ -29,7 +31,8 @@ import { reportIssued } from "./https-check.ts";
 import {
   type DomainTargetArgs,
   domainGiven,
-  domainTargetBuilder,
+  TARGET_FLAGS,
+  TARGET_POSITIONALS,
   targetErrors,
   targetSuffix,
   targetZone,
@@ -281,43 +284,49 @@ export const addErrors = {
  * bunny scripts domains add shop.example.com --wait
  * ```
  */
-export const scriptsDomainsAddCommand = scripts.flow<AddArgs>()({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 scripts domains add shop.example.com", "Add a domain (no SSL)"],
-    [
-      "$0 scripts domains add shop.example.com --ssl",
-      "Add and request SSL now",
+export const scriptsDomainsAddLeaf = toLeaf(
+  scripts.nativeFlow<AddArgs>()({
+    command: COMMAND,
+    describe: DESCRIPTION,
+    examples: [
+      ["$0 scripts domains add shop.example.com", "Add a domain (no SSL)"],
+      [
+        "$0 scripts domains add shop.example.com --ssl",
+        "Add and request SSL now",
+      ],
+      [
+        "$0 scripts domains add shop.example.com --wait",
+        "Add, wait for DNS, then enable HTTPS",
+      ],
+      [
+        "$0 scripts domains add shop.example.com 12345",
+        "Target an explicit id",
+      ],
     ],
-    [
-      "$0 scripts domains add shop.example.com --wait",
-      "Add, wait for DNS, then enable HTTPS",
-    ],
-    ["$0 scripts domains add shop.example.com 12345", "Target an explicit id"],
-  ],
 
-  builder: (yargs) =>
-    domainTargetBuilder(
-      yargs
-        .positional(ARG_DOMAIN, {
-          type: "string",
-          describe: ARG_DOMAIN_DESCRIPTION,
-          demandOption: true,
-        })
-        .option(ARG_SSL, { type: "boolean", describe: ARG_SSL_DESCRIPTION })
-        .option(ARG_FORCE_SSL, {
-          type: "boolean",
-          default: true,
-          describe: ARG_FORCE_SSL_DESCRIPTION,
-        })
-        .option(ARG_WAIT, { type: "boolean", describe: ARG_WAIT_DESCRIPTION }),
-    ),
+    run: runAdd,
 
-  run: runAdd,
+    json: (result) => result.document,
+    exitCode: (result) => result.exitCode,
 
-  json: (result) => result.document,
-  exitCode: (result) => result.exitCode,
-
-  errors: addErrors,
-});
+    errors: addErrors,
+  }),
+  {
+    positionals: {
+      [ARG_DOMAIN]: {
+        ...positional.string(ARG_DOMAIN, ARG_DOMAIN_DESCRIPTION),
+        required: true,
+      },
+      ...TARGET_POSITIONALS,
+    },
+    flags: {
+      [ARG_SSL]: flag.boolean(ARG_SSL, ARG_SSL_DESCRIPTION),
+      [ARG_FORCE_SSL]: {
+        ...flag.boolean(ARG_FORCE_SSL, ARG_FORCE_SSL_DESCRIPTION),
+        default: true,
+      },
+      [ARG_WAIT]: flag.boolean(ARG_WAIT, ARG_WAIT_DESCRIPTION),
+      ...TARGET_FLAGS,
+    },
+  },
+);

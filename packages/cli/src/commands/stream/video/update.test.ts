@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import prompts from "prompts";
+import { terminal } from "@/commands/stream/test-layer.ts";
+import { CANCEL } from "@/core/effect/testing/scripted-prompt.ts";
 import {
   nextVideoTitle,
   parseJsonArrayFlag,
@@ -22,14 +23,18 @@ test("parseJsonArrayFlag rejects anything but an array of objects", () => {
 });
 
 test("no --title and no way to prompt is an error, not a silent no-op", async () => {
-  await expect(nextVideoTitle("old", "   ", false)).rejects.toThrow(
-    "Nothing to update.",
-  );
+  await expect(
+    terminal().run(nextVideoTitle("old", "   ", false)),
+  ).rejects.toThrow("Nothing to update.");
 });
 
 // Leaving the prompt blank or cancelling it must not be reported as a rename.
 test("a blank or cancelled prompt leaves the title alone", async () => {
-  prompts.inject(["", new Error("cancelled")]);
-  expect(await nextVideoTitle("old", undefined, true)).toBeUndefined();
-  expect(await nextVideoTitle("old", undefined, true)).toBeUndefined();
+  const term = terminal({ interactive: true, answers: ["", CANCEL] });
+  expect(
+    await term.run(nextVideoTitle("old", undefined, true)),
+  ).toBeUndefined();
+  expect(
+    await term.run(nextVideoTitle("old", undefined, true)),
+  ).toBeUndefined();
 });

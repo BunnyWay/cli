@@ -1,72 +1,59 @@
-import { createCoreClient } from "@bunny.net/openapi-client";
-import type { components } from "@bunny.net/openapi-client/generated/core.d.ts";
-import { resolveZoneInteractive } from "@/commands/dns/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { Output } from "@/core/effect/output.ts";
 import { formatKeyValue } from "@/core/format.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { enableDnssec } from "../../api.ts";
+import { dns } from "../../effect.ts";
+import { selectZone, zoneId } from "../../select.ts";
+import { DOMAIN_POSITIONAL } from "../../specs.ts";
 
 interface EnableArgs {
-  domain?: string;
+  readonly domain?: string;
 }
 
-export const dnsZoneDnssecEnableCommand = defineCommand<EnableArgs>({
-  command: "enable [domain]",
-  describe: "Enable DNSSEC for a zone and print its DS record.",
-  examples: [["$0 dns zones dnssec enable example.com", "Enable DNSSEC"]],
+/** `bunny dns zones dnssec enable`: turn DNSSEC on and print the DS record for the registrar. */
+export const dnssecEnableLeaf = toLeaf(
+  dns.nativeFlow<EnableArgs>()({
+    command: "enable [domain]",
+    describe: "Enable DNSSEC for a zone and print its DS record.",
+    examples: [["$0 dns zones dnssec enable example.com", "Enable DNSSEC"]],
+    run: (args) =>
+      Effect.gen(function* () {
+        const zone = yield* selectZone(args.domain, {
+          output: args.output,
+          offerLink: true,
+        });
+        const data = yield* Progress.step("Enabling DNSSEC...")(
+          enableDnssec(zoneId(zone)),
+        );
+        if (args.output === "json") return data;
 
-  builder: (yargs) =>
-    yargs.positional("domain", {
-      type: "string",
-      describe: "Domain or zone ID",
-    }),
-
-  handler: async ({ domain, profile, output, verbose, apiKey }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createCoreClient(clientOptions(config, verbose));
-
-    const zone = await resolveZoneInteractive(client, domain, {
-      output,
-      offerLink: true,
-    });
-
-    const spin = spinner("Enabling DNSSEC...");
-    spin.start();
-    let data: components["schemas"]["DnsSecDsRecordModel"] | undefined;
-    try {
-      ({ data } = await client.POST("/dnszone/{id}/dnssec", {
-        params: { path: { id: zone.Id as number } },
-      }));
-    } finally {
-      spin.stop();
-    }
-
-    if (output === "json") {
-      logger.log(JSON.stringify(data, null, 2));
-      return;
-    }
-
-    logger.success(`DNSSEC enabled for ${zone.Domain}.`);
-    if (data?.DsRecord) {
-      logger.log(
-        formatKeyValue(
-          [
-            { key: "DS Record", value: data.DsRecord ?? "" },
-            { key: "Digest", value: data.Digest ?? "" },
-            { key: "Digest Type", value: data.DigestType ?? "" },
-            { key: "Algorithm", value: String(data.Algorithm ?? "") },
-            { key: "Key Tag", value: String(data.KeyTag ?? "") },
-            { key: "Flags", value: String(data.Flags ?? "") },
-            { key: "Public Key", value: data.PublicKey ?? "" },
-          ],
-          output,
-        ),
-      );
-    }
-    logger.dim(
-      "Add the DS record above at your domain registrar to complete DNSSEC setup.",
-    );
-  },
-});
+        const output = yield* Output;
+        yield* output.success(`DNSSEC enabled for ${zone.Domain}.`);
+        if (data?.DsRecord) {
+          yield* output.log(
+            formatKeyValue(
+              [
+                { key: "DS Record", value: data.DsRecord ?? "" },
+                { key: "Digest", value: data.Digest ?? "" },
+                { key: "Digest Type", value: data.DigestType ?? "" },
+                { key: "Algorithm", value: String(data.Algorithm ?? "") },
+                { key: "Key Tag", value: String(data.KeyTag ?? "") },
+                { key: "Flags", value: String(data.Flags ?? "") },
+                { key: "Public Key", value: data.PublicKey ?? "" },
+              ],
+              args.output,
+            ),
+          );
+        }
+        yield* output.dim(
+          "Add the DS record above at your domain registrar to complete DNSSEC setup.",
+        );
+        return data;
+      }),
+    json: (data) => data ?? null,
+    errors: {},
+  }),
+  { positionals: { domain: DOMAIN_POSITIONAL } },
+);

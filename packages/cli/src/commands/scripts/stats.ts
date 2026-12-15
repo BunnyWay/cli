@@ -6,8 +6,8 @@ import {
   statisticsInstant,
 } from "@bunny.net/scripting";
 import { Effect, Option } from "effect";
+import { scripts } from "@/commands/scripts/define.ts";
 import { instant, orNull } from "@/commands/scripts/documents.ts";
-import { scripts } from "@/commands/scripts/family.ts";
 import { offerLink, selectScript } from "@/commands/scripts/select-script.ts";
 import {
   ARG_ID_DESCRIPTION,
@@ -15,12 +15,11 @@ import {
   type ScriptSelectorArgs,
 } from "@/commands/scripts/selector-flags.ts";
 import { flag, positional, type Specs } from "@/core/cli-spec/spec.ts";
-import { yargsBuilder } from "@/core/cli-spec/yargs.ts";
 import { requireLogin } from "@/core/effect/credential.ts";
-import { toYargs } from "@/core/effect/define-effect-command.ts";
 import { Output } from "@/core/effect/output.ts";
 import { formatKeyValue, formatTable } from "@/core/format.ts";
 import { formatBucketLabel, renderBarChart } from "@/core/stats.ts";
+import { toLeaf } from "@/root/native.ts";
 
 interface StatsArgs extends ScriptSelectorArgs {
   from?: string;
@@ -57,7 +56,7 @@ const given = (value: string | undefined) =>
  * bunny scripts stats 12345 --hourly --output json
  * ```
  */
-export const scriptsStats = scripts.native<StatsArgs>()({
+const scriptsStats = scripts.native<StatsArgs>()({
   command: "stats [id]",
   describe: "Show usage statistics for an Edge Script.",
   examples: [
@@ -179,8 +178,8 @@ export const scriptsStats = scripts.native<StatsArgs>()({
   },
 });
 
-/** Its flags and positional, as data: the yargs builder, the native parser and the help all come from here. */
-export const STATS_SPECS = {
+/** Its flags and positional, as data: the parser and the help both come from here. */
+const STATS_SPECS = {
   positionals: { id: positional.number("id", ARG_ID_DESCRIPTION) },
   flags: {
     link: flag.boolean("link", ARG_LINK_DESCRIPTION),
@@ -199,8 +198,4 @@ export const STATS_SPECS = {
   },
 } satisfies Specs;
 
-/** The same command on yargs, for `bunny scripts --help` and any entry that still parses with yargs. */
-export const scriptsStatsCommand = toYargs(
-  scriptsStats,
-  yargsBuilder(STATS_SPECS),
-);
+export const scriptsStatsLeaf = toLeaf(scriptsStats, STATS_SPECS);

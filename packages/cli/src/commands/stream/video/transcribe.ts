@@ -1,9 +1,10 @@
+import { Effect } from "effect";
 import {
   resolveVideoInteractive,
   streamLibraryContext,
 } from "@/commands/stream/context.ts";
+import { fromLegacy, spinning, stream } from "@/commands/stream/effect.ts";
 import { parseCsvFlag } from "@/commands/stream/library/flags.ts";
-import { checkTranscribingLanguages } from "@/commands/stream/library/language-check.ts";
 import {
   autoTranscriptionPending,
   estimateTranscription,
@@ -14,10 +15,13 @@ import {
   type TranscribeSettings,
   transcribeVideo,
 } from "@/commands/stream/videos-api.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { withSpinner } from "@/core/ui.ts";
+import { type ResolvedConfig, resolveConfig } from "@/config/index.ts";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toolContext } from "@/core/tool-context.ts";
+import { toLeaf } from "@/root/native.ts";
+import { assertLanguages, streamLanguagesList } from "@/tools/stream/index.ts";
+import { libFlag, videoPositional } from "./specs.ts";
 
 interface TranscribeArgs {
   video?: string;
@@ -62,161 +66,163 @@ export function transcribeSettings(args: TranscribeArgs): TranscribeSettings {
   return settings;
 }
 
-export const streamVideoTranscribeCommand = defineCommand<TranscribeArgs>({
-  command: "transcribe [video]",
-  describe: "Transcribe a video's audio into captions (paid).",
-  examples: [
-    [
-      "$0 stream videos transcribe 1a2b3c4d-...",
-      "Transcribe with the library defaults",
-    ],
-    [
-      "$0 stream videos transcribe 1a2b3c4d-... --target-languages en,de",
-      "Transcribe into two languages",
-    ],
-    [
-      "$0 stream videos transcribe 1a2b3c4d-... --source-language en --generate-title",
-      "Name the spoken language and generate a title",
-    ],
-    [
-      "$0 stream videos transcribe 1a2b3c4d-... --generate-description --generate-chapters --generate-moments",
-      "Also generate a description, chapters, and moments",
-    ],
-    [
-      "$0 stream videos transcribe 1a2b3c4d-... --lib 12345",
-      "A video in a specific library",
-    ],
-    [
-      "$0 stream videos transcribe 1a2b3c4d-... --overwrite",
-      "Overwrite the existing transcription, overriding the library defaults",
-    ],
-  ],
+/** Check output languages against the live list (`GET /videolibrary/languages`) before anything is billed. */
+const checkLanguages = (
+  config: ResolvedConfig,
+  codes: readonly string[] | null | undefined,
+  verbose: boolean,
+) =>
+  Effect.gen(function* () {
+    if (!codes?.length) return;
+    const languages = yield* spinning("Checking languages...", () =>
+      streamLanguagesList.invoke(toolContext(config, { verbose }), {}),
+    );
+    yield* fromLegacy(() => assertLanguages(codes, languages, "transcribing"));
+  });
 
-  builder: (yargs) =>
-    yargs
-      .positional("video", { type: "string", describe: "Video GUID" })
-      .option("lib", {
-        alias: "library",
-        type: "string",
-        describe: "Video library ID (defaults to the linked library)",
-      })
-      .option("target-languages", {
-        type: "string",
-        describe:
-          "Target languages, comma-separated ISO 639-1 codes (e.g. en,de)",
-      })
-      .option("source-language", {
-        type: "string",
-        describe: "Language spoken in the video, as an ISO 639-1 code",
-      })
-      .option("generate-title", {
-        type: "boolean",
-        describe: "Generate the video title from the transcript",
-      })
-      .option("generate-description", {
-        type: "boolean",
-        describe: "Generate the video description from the transcript",
-      })
-      .option("generate-chapters", {
-        type: "boolean",
-        describe: "Generate chapters from the transcript",
-      })
-      .option("generate-moments", {
-        type: "boolean",
-        describe: "Generate moments from the transcript",
-      })
-      .option("overwrite", {
-        type: "boolean",
-        describe:
-          "Overwrite the existing transcription and override the library's transcribing defaults (sent as the API's force flag)",
+export const streamVideoTranscribeCommand = stream.nativeFlow<TranscribeArgs>()(
+  {
+    command: "transcribe [video]",
+    describe: "Transcribe a video's audio into captions (paid).",
+    examples: [
+      [
+        "$0 stream videos transcribe 1a2b3c4d-...",
+        "Transcribe with the library defaults",
+      ],
+      [
+        "$0 stream videos transcribe 1a2b3c4d-... --target-languages en,de",
+        "Transcribe into two languages",
+      ],
+      [
+        "$0 stream videos transcribe 1a2b3c4d-... --source-language en --generate-title",
+        "Name the spoken language and generate a title",
+      ],
+      [
+        "$0 stream videos transcribe 1a2b3c4d-... --generate-description --generate-chapters --generate-moments",
+        "Also generate a description, chapters, and moments",
+      ],
+      [
+        "$0 stream videos transcribe 1a2b3c4d-... --lib 12345",
+        "A video in a specific library",
+      ],
+      [
+        "$0 stream videos transcribe 1a2b3c4d-... --overwrite",
+        "Overwrite the existing transcription, overriding the library defaults",
+      ],
+    ],
+
+    run: (args) =>
+      Effect.gen(function* () {
+        const {
+          video: ref,
+          lib,
+          overwrite,
+          profile,
+          output,
+          verbose,
+          apiKey,
+        } = args;
+        const settings = transcribeSettings(args);
+        const config = yield* fromLegacy(() =>
+          resolveConfig(profile, apiKey, verbose),
+        );
+        yield* checkLanguages(config, settings.targetLanguages, verbose);
+
+        // --overwrite re-runs a billed transcription, so both resolutions refuse instead of prompting.
+        const { client, library, libraryId } = yield* streamLibraryContext({
+          lib,
+          profile,
+          output,
+          verbose,
+          apiKey,
+          offerLink: true,
+          force: overwrite,
+        });
+        const video = yield* resolveVideoInteractive(client, libraryId, ref, {
+          output,
+          force: overwrite,
+        });
+        const out = yield* Output;
+
+        // Right after an upload, a transcribing library is about to do this itself, so say so before billing.
+        if (output !== "json" && autoTranscriptionPending(library, video)) {
+          yield* out.warn(
+            `This library transcribes automatically, and ${video.title} is still encoding. A fresh upload is transcribed on its own once encoding finishes (a re-encode only if the library's transcribing languages changed), so transcribing it now may bill the transcription twice.`,
+          );
+        }
+
+        // Text runs see the cost before the request; json output stays machine-clean.
+        if (output !== "json") {
+          const estimate = estimateTranscription(
+            video.length,
+            outputLanguages(
+              settings.targetLanguages,
+              library.TranscribingCaptionLanguages,
+            ),
+            settings.sourceLanguage,
+          );
+          yield* out.warn(
+            `${TRANSCRIBE_BILLING_NOTE} ${formatTranscriptionEstimate(estimate)}`,
+          );
+        }
+
+        const status = yield* spinning("Queueing transcription...", () =>
+          transcribeVideo(client, libraryId, video.guid, settings, {
+            force: overwrite,
+          }),
+        );
+        const document = {
+          id: video.guid,
+          title: video.title,
+          queued: true,
+          overwrite: Boolean(overwrite),
+          ...settings,
+          ...status,
+        };
+        if (output === "json") return document;
+
+        yield* out.success(`Queued transcription for ${video.title}.`);
+        yield* out.dim(
+          "Once it finishes, the Captions row of `bunny stream videos show` lists the new languages.",
+        );
+        return document;
       }),
+    json: (document) => document,
+    errors: {},
+  },
+);
 
-  handler: async (args) => {
-    const {
-      video: ref,
-      lib,
-      overwrite,
-      profile,
-      output,
-      verbose,
-      apiKey,
-    } = args;
-    const settings = transcribeSettings(args);
-
-    // Check requested output languages against the live list before anything is billed.
-    await checkTranscribingLanguages(
-      resolveConfig(profile, apiKey, verbose),
-      settings.targetLanguages,
-      verbose,
-    );
-
-    // --overwrite re-runs a billed transcription, so it must not also pick targets:
-    // both resolutions error instead of prompting.
-    const { client, library, libraryId } = await streamLibraryContext({
-      lib,
-      profile,
-      output,
-      verbose,
-      apiKey,
-      offerLink: true,
-      force: overwrite,
-    });
-
-    const video = await resolveVideoInteractive(client, libraryId, ref, {
-      output,
-      force: overwrite,
-    });
-
-    // Right after an upload, a transcribing library is about to do this itself (after a
-    // re-encode only when its transcribing languages changed), so say so before billing.
-    if (output !== "json" && autoTranscriptionPending(library, video)) {
-      logger.warn(
-        `This library transcribes automatically, and ${video.title} is still encoding. A fresh upload is transcribed on its own once encoding finishes (a re-encode only if the library's transcribing languages changed), so transcribing it now may bill the transcription twice.`,
-      );
-    }
-
-    // Text runs see the cost before the request; json output stays machine-clean.
-    if (output !== "json") {
-      const estimate = estimateTranscription(
-        video.length,
-        outputLanguages(
-          settings.targetLanguages,
-          library.TranscribingCaptionLanguages,
-        ),
-        settings.sourceLanguage,
-      );
-      logger.warn(
-        `${TRANSCRIBE_BILLING_NOTE} ${formatTranscriptionEstimate(estimate)}`,
-      );
-    }
-
-    const status = await withSpinner("Queueing transcription...", () =>
-      transcribeVideo(client, libraryId, video.guid, settings, {
-        force: overwrite,
-      }),
-    );
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          {
-            id: video.guid,
-            title: video.title,
-            queued: true,
-            overwrite: Boolean(overwrite),
-            ...settings,
-            ...status,
-          },
-          null,
-          2,
-        ),
-      );
-      return;
-    }
-
-    logger.success(`Queued transcription for ${video.title}.`);
-    logger.dim(
-      "Once it finishes, the Captions row of `bunny stream videos show` lists the new languages.",
-    );
+export const streamVideoTranscribeLeaf = toLeaf(streamVideoTranscribeCommand, {
+  positionals: { video: videoPositional },
+  flags: {
+    lib: libFlag,
+    targetLanguages: flag.string(
+      "target-languages",
+      "Target languages, comma-separated ISO 639-1 codes (e.g. en,de)",
+    ),
+    sourceLanguage: flag.string(
+      "source-language",
+      "Language spoken in the video, as an ISO 639-1 code",
+    ),
+    generateTitle: flag.boolean(
+      "generate-title",
+      "Generate the video title from the transcript",
+    ),
+    generateDescription: flag.boolean(
+      "generate-description",
+      "Generate the video description from the transcript",
+    ),
+    generateChapters: flag.boolean(
+      "generate-chapters",
+      "Generate chapters from the transcript",
+    ),
+    generateMoments: flag.boolean(
+      "generate-moments",
+      "Generate moments from the transcript",
+    ),
+    overwrite: flag.boolean(
+      "overwrite",
+      "Overwrite the existing transcription and override the library's transcribing defaults (sent as the API's force flag)",
+    ),
   },
 });

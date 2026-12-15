@@ -1,176 +1,49 @@
 import { stat } from "node:fs/promises";
 import { basename } from "node:path";
-import { createCoreClient } from "@bunny.net/openapi-client";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { StorageRefused, storage } from "@/commands/storage/commands.ts";
 import {
   connectStorageZone,
   uploadFile,
 } from "@/commands/storage/files-api.ts";
-import { resolveStorageZoneInteractive } from "@/commands/storage/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { isInteractive, prompts, spinner } from "@/core/ui.ts";
+import { resolveZone } from "@/commands/storage/zones.ts";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
+import { Interactivity } from "@/core/effect/interactivity.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
+import { toLeaf } from "@/root/native.ts";
 
 interface UploadArgs {
-  file: string;
+  file?: string;
   zone?: string;
   to?: string;
   contentType?: string;
   checksum?: boolean;
 }
 
-/**
- * The remote path to upload to, or undefined when the prompt was cancelled.
- *
- * A blank answer means the zone root, so cancelling has to be distinguished from it:
- * treating both as "no destination" would upload to the root on Ctrl-C.
- */
-export async function uploadDestination(
+/** Where a file lands: a bare path is used as-is, a trailing slash or a blank means "into this directory" under the file's name. */
+export const remotePath = (file: string, destination: string | undefined) =>
+  !destination || destination.endsWith("/")
+    ? `${destination ?? ""}${basename(file)}`
+    : destination;
+
+/** `--to`, else asked; a cancelled prompt fails rather than falling through to the zone root. */
+export const uploadDestination = (
   file: string,
   to: string | undefined,
   interactive: boolean,
-): Promise<string | undefined> {
-  let destination = to;
-  if (destination === undefined && interactive) {
-    const { value } = await prompts({
-      type: "text",
-      name: "value",
+) =>
+  Effect.gen(function* () {
+    if (to !== undefined || !interactive) return remotePath(file, to);
+    const prompt = yield* Prompt;
+    const answer = yield* prompt.text({
       message: "Upload to (blank for the zone root):",
       initial: "",
     });
-    if (value === undefined) return undefined;
-    destination = value as string;
-  }
-
-  // A bare path uses the file as-is; a trailing slash means "into this directory".
-  return !destination || destination.endsWith("/")
-    ? `${destination ?? ""}${basename(file)}`
-    : destination;
-}
-
-export const storageFileUploadCommand = defineCommand<UploadArgs>({
-  command: "upload <file>",
-  describe: "Upload a local file to a storage zone.",
-  examples: [
-    ["$0 storage files upload ./photo.png", "Upload to the linked zone's root"],
-    [
-      "$0 storage files upload ./photo.png --to images/photo.png",
-      "Upload under a different name",
-    ],
-    [
-      "$0 storage files upload ./photo.png --to images/",
-      "Upload into a directory",
-    ],
-    [
-      "$0 storage files upload ./photo.png --zone my-zone",
-      "Upload to a specific zone",
-    ],
-    [
-      "$0 storage files upload ./data.bin --content-type application/json",
-      "Override the stored content type",
-    ],
-    [
-      "$0 storage files upload ./backup.tar.gz --checksum",
-      "Verify the upload with a SHA256 checksum",
-    ],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("file", {
-        type: "string",
-        describe: "Path to the local file to upload",
-        demandOption: true,
-      })
-      .option("zone", {
-        alias: "z",
-        type: "string",
-        describe: "Storage zone name or ID (defaults to the linked zone)",
-      })
-      .option("to", {
-        type: "string",
-        describe:
-          "Remote path; a trailing slash uploads into that directory under the file's name (prompts if omitted)",
-      })
-      .option("content-type", {
-        type: "string",
-        describe: "Override the stored content type",
-      })
-      .option("checksum", {
-        type: "boolean",
-        default: false,
-        describe: "Send a SHA256 checksum so the server verifies the upload",
-      }),
-
-  handler: async ({
-    file,
-    zone: ref,
-    to,
-    contentType,
-    checksum,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const source = Bun.file(file);
-    if (!(await source.exists())) {
-      // Bun.file reports a directory as missing, which reads as the wrong problem.
-      const isDirectory = await stat(file)
-        .then((entry) => entry.isDirectory())
-        .catch(() => false);
-      if (isDirectory) {
-        throw new UserError(
-          `${file} is a directory, and upload takes a single file.`,
-          "Upload each file in turn, or use `bunny sites deploy` to publish a built directory.",
-        );
-      }
-      throw new UserError(`File not found: ${file}`);
-    }
-
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createCoreClient(clientOptions(config, verbose));
-
-    const zone = await resolveStorageZoneInteractive(client, ref, {
-      output,
-      offerLink: true,
-    });
-    const connection = connectStorageZone(zone);
-
-    const remotePath = await uploadDestination(file, to, isInteractive(output));
-    if (remotePath === undefined) {
-      logger.log("Cancelled.");
-      return;
-    }
-
-    const spin = spinner(`Uploading ${remotePath}...`);
-    spin.start();
-    try {
-      const sha256Checksum = checksum ? await sha256(source) : undefined;
-      await uploadFile(connection, remotePath, source, {
-        contentType,
-        sha256Checksum,
-      });
-    } finally {
-      spin.stop();
-    }
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          { zone: zone.Name, path: remotePath, uploaded: true },
-          null,
-          2,
-        ),
-      );
-      return;
-    }
-
-    logger.success(`Uploaded ${remotePath} to ${zone.Name}.`);
-  },
-});
+    return remotePath(file, answer);
+  });
 
 // Hash in a streaming pass to avoid buffering the whole file in memory.
 async function sha256(source: ReturnType<typeof Bun.file>): Promise<string> {
@@ -178,3 +51,118 @@ async function sha256(source: ReturnType<typeof Bun.file>): Promise<string> {
   for await (const chunk of source.stream()) hasher.update(chunk);
   return hasher.digest("hex").toUpperCase();
 }
+
+/** `bunny storage files upload <file>`: one local file, through `@bunny.net/storage-sdk`. */
+export const storageFileUploadLeaf = toLeaf(
+  storage.native<UploadArgs>()({
+    command: "upload <file>",
+    describe: "Upload a local file to a storage zone.",
+    examples: [
+      [
+        "$0 storage files upload ./photo.png",
+        "Upload to the linked zone's root",
+      ],
+      [
+        "$0 storage files upload ./photo.png --to images/photo.png",
+        "Upload under a different name",
+      ],
+      [
+        "$0 storage files upload ./photo.png --to images/",
+        "Upload into a directory",
+      ],
+      [
+        "$0 storage files upload ./photo.png --zone my-zone",
+        "Upload to a specific zone",
+      ],
+      [
+        "$0 storage files upload ./data.bin --content-type application/json",
+        "Override the stored content type",
+      ],
+      [
+        "$0 storage files upload ./backup.tar.gz --checksum",
+        "Verify the upload with a SHA256 checksum",
+      ],
+    ],
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const file = args.file ?? "";
+        const source = Bun.file(file);
+        if (!(yield* Effect.promise(() => source.exists()))) {
+          // Bun.file reports a directory as missing, which reads as the wrong problem.
+          const isDirectory = yield* Effect.promise(() =>
+            stat(file)
+              .then((entry) => entry.isDirectory())
+              .catch(() => false),
+          );
+          return yield* new StorageRefused(
+            isDirectory
+              ? {
+                  message: `${file} is a directory, and upload takes a single file.`,
+                  hint: "Upload each file in turn, or use `bunny sites deploy` to publish a built directory.",
+                }
+              : { message: `File not found: ${file}` },
+          );
+        }
+        const zone = yield* resolveZone(args.zone, {
+          output: args.output,
+          offerLink: true,
+        });
+        const interactivity = yield* Interactivity;
+        const path = yield* uploadDestination(
+          file,
+          args.to,
+          yield* interactivity.canPrompt(args.output),
+        );
+        return {
+          zone,
+          source,
+          path,
+          contentType: args.contentType,
+          checksum: args.checksum === true,
+        };
+      }),
+    program: ({ zone, source, path, contentType, checksum }) =>
+      Progress.step(`Uploading ${path}...`)(
+        fromLegacy(async () => {
+          const sha256Checksum = checksum ? await sha256(source) : undefined;
+          await uploadFile(connectStorageZone(zone), path, source, {
+            contentType,
+            sha256Checksum,
+          });
+        }),
+      ).pipe(Effect.as({ zone: zone.Name, path })),
+    render: ({ zone, path }) =>
+      Effect.flatMap(Output, (output) =>
+        output.success(`Uploaded ${path} to ${zone}.`),
+      ),
+    json: ({ zone, path }) => ({ zone, path, uploaded: true }),
+    errors: {},
+  }),
+  {
+    positionals: {
+      file: {
+        ...positional.string("file", "Path to the local file to upload"),
+        required: true,
+      },
+    },
+    flags: {
+      zone: flag.string(
+        "zone",
+        "Storage zone name or ID (defaults to the linked zone)",
+        { alias: "z" },
+      ),
+      to: flag.string(
+        "to",
+        "Remote path; a trailing slash uploads into that directory under the file's name (prompts if omitted)",
+      ),
+      contentType: flag.string(
+        "content-type",
+        "Override the stored content type",
+      ),
+      checksum: flag.boolean(
+        "checksum",
+        "Send a SHA256 checksum so the server verifies the upload",
+      ),
+    },
+  },
+);

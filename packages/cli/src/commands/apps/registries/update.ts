@@ -1,130 +1,150 @@
-import { defineToolCommand } from "@/core/define-tool-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { isInteractive, prompts } from "@/core/ui.ts";
+import { Effect } from "effect";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
+import { LegacyFailure } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
+import { toLeaf } from "@/root/native.ts";
 import { registriesGet, registriesUpdate } from "@/tools/apps/index.ts";
+import { apps, canPrompt, invoke } from "../shared.ts";
+import { valueOr } from "./ask.ts";
 
 const REGISTRY_TYPES = ["dockerHub", "gitHub"] as const;
+type RegistryType = (typeof REGISTRY_TYPES)[number];
 
-async function promptText(
-  message: string,
-  type: "text" | "password" = "text",
-  initial?: string,
-): Promise<string | undefined> {
-  const { value } = await prompts({ type, name: "value", message, initial });
-  return value;
+interface UpdateArgs {
+  registryId?: number;
+  name?: string;
+  type?: string;
+  username?: string;
+  password?: string;
 }
 
-export const registryUpdateCommand = defineToolCommand({
-  tool: registriesUpdate,
-  command: "update <registry-id>",
-  describe: "Update a container registry.",
-  examples: [
-    [
-      "$0 registries update 123 --username notrab --password $TOKEN",
-      "Rotate the credentials on registry 123",
+export const registriesUpdateLeaf = toLeaf(
+  apps.native<UpdateArgs>()({
+    command: "update <registry-id>",
+    describe: "Update a container registry.",
+    examples: [
+      [
+        "$0 registries update 123 --username notrab --password $TOKEN",
+        "Rotate the credentials on registry 123",
+      ],
+      ["$0 registries update 123 --name 'ghcr.io (notrab)'", "Rename only"],
     ],
-    ["$0 registries update 123 --name 'ghcr.io (notrab)'", "Rename only"],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("registry-id", {
-        type: "number",
-        describe: "Registry ID",
-        demandOption: true,
-      })
-      .option("name", {
-        type: "string",
-        describe: "New display name (omit to keep current)",
-      })
-      .option("type", {
-        type: "string",
-        choices: REGISTRY_TYPES,
-        describe: "Registry type (required for ghcr.io and docker.io)",
-      })
-      .option("username", {
-        type: "string",
-        describe:
-          "New registry username. Requires --password (or you'll be prompted).",
-      })
-      .option("password", {
-        type: "string",
-        describe:
-          "New registry password/token. Requires --username (or you'll be prompted).",
-      }),
-
-  progress: "Updating registry...",
-
-  prepare: async (args, ctx) => {
-    const registryId = args["registry-id"];
-    const flagsProvided = Boolean(
-      args.name ||
-        args.type ||
-        args.username !== undefined ||
-        args.password !== undefined,
-    );
-    // Without flags this command is a pure interactive editor; unattended it would keep every value and report a no-op update as success.
-    if (!flagsProvided && !isInteractive(args.output)) {
-      throw new UserError(
-        "No changes requested.",
-        "Pass --name, or --username and --password, or run in a terminal to edit interactively.",
-      );
-    }
-
-    let name = args.name;
-    let username = args.username;
-    let password = args.password;
-
-    if (args.username !== undefined || args.password !== undefined) {
-      username ??= await promptText("Username:");
-      if (!username) {
-        throw new UserError("Username is required when rotating credentials.");
-      }
-      password ??= await promptText("Password/Token:", "password");
-      if (!password) {
-        throw new UserError("Password is required when rotating credentials.");
-      }
-    }
-
-    if (!flagsProvided) {
-      const existing = await registriesGet.invoke(ctx, {
-        registry: registryId,
-      });
-
-      name = await promptText("Display name:", "text", existing.name);
-      if (!name) throw new UserError("Display name is required.");
-
-      const { value: rotate } = await prompts({
-        type: "confirm",
-        name: "value",
-        message: "Rotate credentials?",
-        initial: false,
-      });
-      if (rotate) {
-        username = await promptText(
-          "Username:",
-          "text",
-          existing.username ?? undefined,
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const registry = args.registryId ?? 0;
+        const flagsProvided = Boolean(
+          args.name ||
+            args.type ||
+            args.username !== undefined ||
+            args.password !== undefined,
         );
-        if (!username) throw new UserError("Username is required.");
-        password = await promptText("Password/Token:", "password");
-        if (!password) throw new UserError("Password is required.");
-      }
-    }
+        // Without flags this command is an interactive editor; unattended it would keep every value and report a no-op update as success.
+        if (!flagsProvided && !(yield* canPrompt(args.output))) {
+          return yield* new LegacyFailure({
+            message: "No changes requested.",
+            hint: "Pass --name, or --username and --password, or run in a terminal to edit interactively.",
+          });
+        }
 
-    return {
-      input: {
-        registry: registryId,
-        name,
-        username,
-        password,
-        type: args.type,
+        let name = args.name;
+        let username = args.username;
+        let password = args.password;
+
+        if (username !== undefined || password !== undefined) {
+          username = yield* valueOr(username, "Username:", "Username").pipe(
+            Effect.mapError(
+              () =>
+                new LegacyFailure({
+                  message: "Username is required when rotating credentials.",
+                }),
+            ),
+          );
+          password = yield* valueOr(password, "Password/Token:", "Password", {
+            secret: true,
+          }).pipe(
+            Effect.mapError(
+              () =>
+                new LegacyFailure({
+                  message: "Password is required when rotating credentials.",
+                }),
+            ),
+          );
+        }
+
+        if (!flagsProvided) {
+          const existing = yield* invoke(
+            args,
+            registriesGet,
+            { registry },
+            "Fetching registry...",
+          );
+          name = yield* valueOr(undefined, "Display name:", "Display name", {
+            initial: existing.name,
+          });
+          const prompt = yield* Prompt;
+          const rotate = yield* prompt
+            .confirm({ message: "Rotate credentials?", initial: false })
+            .pipe(Effect.orElseSucceed(() => false));
+          if (rotate) {
+            username = yield* valueOr(undefined, "Username:", "Username", {
+              initial: existing.username ?? undefined,
+            });
+            password = yield* valueOr(
+              undefined,
+              "Password/Token:",
+              "Password",
+              {
+                secret: true,
+              },
+            );
+          }
+        }
+
+        return {
+          args,
+          input: {
+            registry,
+            name,
+            username,
+            password,
+            type: args.type as RegistryType | undefined,
+          },
+        };
+      }),
+    program: ({ args, input }) =>
+      invoke(args, registriesUpdate, input, "Updating registry..."),
+    render: (registry) =>
+      Effect.flatMap(Output, (output) =>
+        output.success(`Registry "${registry.name}" updated.`),
+      ),
+    json: (registry) => registry,
+    errors: {},
+  }),
+  {
+    positionals: {
+      registryId: {
+        ...positional.number("registry-id", "Registry ID"),
+        required: true,
       },
-    };
+    },
+    flags: {
+      name: flag.string("name", "New display name (omit to keep current)"),
+      type: {
+        ...flag.string(
+          "type",
+          "Registry type (required for ghcr.io and docker.io)",
+        ),
+        choices: REGISTRY_TYPES,
+      },
+      username: flag.string(
+        "username",
+        "New registry username. Requires --password (or you'll be prompted).",
+      ),
+      password: flag.string(
+        "password",
+        "New registry password/token. Requires --username (or you'll be prompted).",
+      ),
+    },
   },
-
-  render: (registry) => {
-    logger.success(`Registry "${registry.name}" updated.`);
-  },
-});
+);

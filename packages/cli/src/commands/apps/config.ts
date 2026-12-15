@@ -1,11 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Application } from "@bunny.net/api-client-effect-magic-containers";
 import {
   type BunnyAppConfig,
   BunnyAppConfigSchema,
   normalizeRegions,
 } from "@bunny.net/config";
-import type { components } from "@bunny.net/openapi-client/generated/magic-containers.d.ts";
 import {
   CONFIG_FILENAME,
   configExists,
@@ -18,8 +18,6 @@ import { syncJsonc } from "@/core/jsonc.ts";
 import { logger } from "@/core/logger.ts";
 import { loadManifest } from "@/core/manifest.ts";
 import { APP_MANIFEST, type AppManifest } from "./constants.ts";
-
-type Application = components["schemas"]["Application"];
 
 // Re-export types and conversion functions for convenience
 export type {

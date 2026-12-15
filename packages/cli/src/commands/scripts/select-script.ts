@@ -11,7 +11,7 @@ import { requireLogin } from "@/core/effect/credential.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
 import type { OutputFormat } from "@/core/types.ts";
-import { InvalidScriptId, NoScriptsToPick } from "./family.ts";
+import { InvalidScriptId, NoScriptsToPick } from "./define.ts";
 import type { ScriptSelectorArgs } from "./selector-flags.ts";
 
 /** The script a command acts on, and how it was found. */

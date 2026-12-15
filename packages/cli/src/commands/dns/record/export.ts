@@ -1,83 +1,74 @@
-import { createCoreClient } from "@bunny.net/openapi-client";
-import { resolveZoneInteractive } from "@/commands/dns/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { flag } from "@/core/cli-spec/spec.ts";
+import { Output } from "@/core/effect/output.ts";
+import { toLeaf } from "@/root/native.ts";
+import { exportZone } from "../api.ts";
+import { dns } from "../effect.ts";
+import { selectZone, zoneId } from "../select.ts";
+import { DOMAIN_POSITIONAL } from "../specs.ts";
 
 interface ExportArgs {
-  domain?: string;
-  file?: string;
-  save?: boolean;
+  readonly domain?: string;
+  readonly file?: string;
+  readonly save?: boolean;
 }
 
-export const dnsExportCommand = defineCommand<ExportArgs>({
-  command: "export [domain]",
-  describe: "Export a zone's records as a BIND zone file.",
-  examples: [
-    ["$0 dns records export example.com", "Print the zone file to stdout"],
-    [
-      "$0 dns records export example.com --file ./example.zone",
-      "Write to a path",
+type Exported =
+  | { readonly domain: string; readonly file: string }
+  | { readonly domain: string; readonly zonefile: string };
+
+/** `bunny dns records export`: the zone as a BIND file, printed or written. */
+export const recordExportLeaf = toLeaf(
+  dns.nativeFlow<ExportArgs>()({
+    command: "export [domain]",
+    describe: "Export a zone's records as a BIND zone file.",
+    examples: [
+      ["$0 dns records export example.com", "Print the zone file to stdout"],
+      [
+        "$0 dns records export example.com --file ./example.zone",
+        "Write to a path",
+      ],
+      [
+        "$0 dns records export example.com --save",
+        "Write to ./example.com.zone",
+      ],
     ],
-    ["$0 dns records export example.com --save", "Write to ./example.com.zone"],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("domain", { type: "string", describe: "Domain or zone ID" })
-      .option("file", {
-        type: "string",
-        describe: "Write the zone file to this path instead of stdout",
-      })
-      .option("save", {
-        type: "boolean",
-        default: false,
-        describe: "Write to <domain>.zone in the current directory",
-      }),
-
-  handler: async ({ domain, file, save, profile, output, verbose, apiKey }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createCoreClient(clientOptions(config, verbose));
-
-    const zone = await resolveZoneInteractive(client, domain, {
-      output,
-      offerLink: true,
-    });
-
-    const spin = spinner("Exporting zone...");
-    spin.start();
-    let data: unknown;
-    try {
-      ({ data } = await client.GET("/dnszone/{id}/export", {
-        params: { path: { id: zone.Id as number } },
-        parseAs: "text",
-      }));
-    } finally {
-      spin.stop();
-    }
-
-    const zonefile = (data as string) ?? "";
-
-    const outPath = file ?? (save ? `${zone.Domain}.zone` : undefined);
-    if (outPath) {
-      await Bun.write(outPath, zonefile);
-      if (output === "json") {
-        logger.log(
-          JSON.stringify({ domain: zone.Domain, file: outPath }, null, 2),
+    run: (args) =>
+      Effect.gen(function* () {
+        const zone = yield* selectZone(args.domain, {
+          output: args.output,
+          offerLink: true,
+        });
+        const zonefile = yield* Progress.step("Exporting zone...")(
+          exportZone(zoneId(zone)),
         );
-        return;
-      }
-      logger.success(`Exported ${zone.Domain} to ${outPath}.`);
-      return;
-    }
-
-    if (output === "json") {
-      logger.log(JSON.stringify({ domain: zone.Domain, zonefile }, null, 2));
-      return;
-    }
-
-    logger.log(zonefile);
+        const domain = zone.Domain ?? "";
+        const output = yield* Output;
+        const outPath = args.file ?? (args.save ? `${domain}.zone` : undefined);
+        if (outPath) {
+          yield* Effect.promise(() => Bun.write(outPath, zonefile));
+          if (args.output !== "json")
+            yield* output.success(`Exported ${domain} to ${outPath}.`);
+          return { domain, file: outPath } as Exported;
+        }
+        if (args.output !== "json") yield* output.log(zonefile);
+        return { domain, zonefile } as Exported;
+      }),
+    json: (result) => result,
+    errors: {},
+  }),
+  {
+    positionals: { domain: DOMAIN_POSITIONAL },
+    flags: {
+      file: flag.string(
+        "file",
+        "Write the zone file to this path instead of stdout",
+      ),
+      save: flag.boolean(
+        "save",
+        "Write to <domain>.zone in the current directory",
+      ),
+    },
   },
-});
+);

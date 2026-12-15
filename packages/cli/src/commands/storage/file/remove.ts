@@ -1,130 +1,107 @@
-import { createCoreClient } from "@bunny.net/openapi-client";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
+import { storage } from "@/commands/storage/commands.ts";
 import {
   connectStorageZone,
   deleteFile,
   isZoneRoot,
 } from "@/commands/storage/files-api.ts";
-import { resolveStorageZoneInteractive } from "@/commands/storage/interactive.ts";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { logger } from "@/core/logger.ts";
-import {
-  confirm,
-  confirmTyped,
-  requireConfirmable,
-  spinner,
-} from "@/core/ui.ts";
+import { resolveZone } from "@/commands/storage/zones.ts";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
+import { requireConfirmable } from "@/core/effect/confirm.ts";
+import { Declined } from "@/core/effect/define-effect-command.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
+import { toLeaf } from "@/root/native.ts";
 
 interface RemoveArgs {
-  path: string;
+  path?: string;
   zone?: string;
   force?: boolean;
 }
 
-export const storageFileRemoveCommand = defineCommand<RemoveArgs>({
-  command: "remove <path>",
-  aliases: ["rm"],
-  describe: "Delete a file or directory from a storage zone.",
-  examples: [
-    ["$0 storage files remove images/photo.png", "Delete a file"],
-    [
-      "$0 storage files remove images/ --force",
-      "Delete a directory without confirmation",
+/** `bunny storage files remove <path>`: a trailing slash deletes a directory; the root also needs the zone's name typed. */
+export const storageFileRemoveLeaf = toLeaf(
+  storage.native<RemoveArgs>()({
+    command: "remove <path>",
+    aliases: ["rm"],
+    describe: "Delete a file or directory from a storage zone.",
+    examples: [
+      ["$0 storage files remove images/photo.png", "Delete a file"],
+      [
+        "$0 storage files remove images/ --force",
+        "Delete a directory without confirmation",
+      ],
+      [
+        "$0 storage files remove images/photo.png --zone my-zone",
+        "Delete from a specific zone",
+      ],
+      ["$0 storage files remove /", "Delete every file in the zone"],
     ],
-    [
-      "$0 storage files remove images/photo.png --zone my-zone",
-      "Delete from a specific zone",
-    ],
-    ["$0 storage files remove /", "Delete every file in the zone"],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("path", {
-        type: "string",
-        describe: "Path to the file or directory within the zone",
-        demandOption: true,
-      })
-      .option("zone", {
-        alias: "z",
-        type: "string",
-        describe: "Storage zone name or ID (defaults to the linked zone)",
-      })
-      .option("force", {
-        alias: "f",
-        type: "boolean",
-        default: false,
-        describe: "Skip confirmation prompt",
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const path = args.path ?? "";
+        // Destructive: --force must not silently delete from a picked zone, and no link offer.
+        const zone = yield* resolveZone(args.zone, {
+          output: args.output,
+          force: args.force,
+        });
+        const isRoot = isZoneRoot(path);
+        yield* requireConfirmable(args, {
+          message: isRoot
+            ? `Emptying ${zone.Name} needs a confirmation prompt.`
+            : `Deleting "${path}" needs a confirmation prompt.`,
+          hint: "Re-run with --force to delete non-interactively.",
+        });
+        if (!args.force) {
+          const prompt = yield* Prompt;
+          const confirmed = yield* prompt.gate({
+            message: isRoot
+              ? `Delete every file in ${zone.Name}? This cannot be undone.`
+              : path.endsWith("/")
+                ? `Delete directory ${path} and all of its contents from ${zone.Name}?`
+                : `Delete ${path} from ${zone.Name}?`,
+          });
+          if (!confirmed) return Declined;
+          // Emptying the zone root is as destructive as deleting the zone, so match its typed confirmation.
+          if (isRoot && !(yield* prompt.typedGate(zone.Name ?? "")))
+            return Declined;
+        }
+        return { zone, path, isRoot };
       }),
-
-  handler: async ({
-    path,
-    zone: ref,
-    force,
-    profile,
-    output,
-    verbose,
-    apiKey,
-  }) => {
-    const config = resolveConfig(profile, apiKey, verbose);
-    const client = createCoreClient(clientOptions(config, verbose));
-
-    // Destructive: --force must not silently delete from a picked zone, and no link offer.
-    const zone = await resolveStorageZoneInteractive(client, ref, {
-      output,
-      force,
-    });
-    const connection = connectStorageZone(zone);
-
-    // A trailing slash deletes a directory and everything under it, recursively.
-    const isDirectory = path.endsWith("/");
-    const isRoot = isZoneRoot(path);
-    requireConfirmable(output, {
-      force,
-      message: isRoot
-        ? `Emptying ${zone.Name} needs a confirmation prompt.`
-        : `Deleting "${path}" needs a confirmation prompt.`,
-      hint: "Re-run with --force to delete non-interactively.",
-    });
-    const confirmed = await confirm(
-      isRoot
-        ? `Delete every file in ${zone.Name}? This cannot be undone.`
-        : isDirectory
-          ? `Delete directory ${path} and all of its contents from ${zone.Name}?`
-          : `Delete ${path} from ${zone.Name}?`,
-      { force },
-    );
-    if (!confirmed) {
-      logger.log("Cancelled.");
-      return;
-    }
-
-    // Emptying the zone root is as destructive as deleting the zone, so match its typed confirmation.
-    if (isRoot && !(await confirmTyped(zone.Name ?? "", { force }))) {
-      logger.log("Cancelled.");
-      return;
-    }
-
-    const spin = spinner("Deleting...");
-    spin.start();
-    try {
-      await deleteFile(connection, path);
-    } finally {
-      spin.stop();
-    }
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify({ zone: zone.Name, path, removed: true }, null, 2),
-      );
-      return;
-    }
-
-    logger.success(
-      isRoot
-        ? `Deleted all files from ${zone.Name}.`
-        : `Deleted ${path} from ${zone.Name}.`,
-    );
+    program: ({ zone, path, isRoot }) =>
+      Progress.step("Deleting...")(
+        fromLegacy(() => deleteFile(connectStorageZone(zone), path)),
+      ).pipe(Effect.as({ zone: zone.Name, path, isRoot })),
+    render: ({ zone, path, isRoot }) =>
+      Effect.flatMap(Output, (output) =>
+        output.success(
+          isRoot
+            ? `Deleted all files from ${zone}.`
+            : `Deleted ${path} from ${zone}.`,
+        ),
+      ),
+    json: ({ zone, path }) => ({ zone, path, removed: true }),
+    errors: {},
+  }),
+  {
+    positionals: {
+      path: {
+        ...positional.string(
+          "path",
+          "Path to the file or directory within the zone",
+        ),
+        required: true,
+      },
+    },
+    flags: {
+      zone: flag.string(
+        "zone",
+        "Storage zone name or ID (defaults to the linked zone)",
+        { alias: "z" },
+      ),
+      force: flag.boolean("force", "Skip confirmation prompt", { alias: "f" }),
+    },
   },
-});
+);

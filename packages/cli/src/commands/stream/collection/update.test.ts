@@ -1,16 +1,20 @@
 import { expect, test } from "bun:test";
-import prompts from "prompts";
+import { terminal } from "@/commands/stream/test-layer.ts";
+import { CANCEL } from "@/core/effect/testing/scripted-prompt.ts";
 import { nextCollectionName } from "./update.ts";
 
 test("no --name and no way to prompt is an error", async () => {
-  await expect(nextCollectionName("old", undefined, false)).rejects.toThrow(
-    "Nothing to update.",
-  );
+  await expect(
+    terminal().run(nextCollectionName("old", undefined, false)),
+  ).rejects.toThrow("Nothing to update.");
 });
 
 test("a blank answer or a cancel leaves the name alone", async () => {
-  prompts.inject([""]);
-  expect(await nextCollectionName("old", undefined, true)).toBeUndefined();
-  prompts.inject([new Error("cancelled")]);
-  expect(await nextCollectionName("old", undefined, true)).toBeUndefined();
+  const term = terminal({ interactive: true, answers: ["", CANCEL] });
+  expect(
+    await term.run(nextCollectionName("old", undefined, true)),
+  ).toBeUndefined();
+  expect(
+    await term.run(nextCollectionName("old", undefined, true)),
+  ).toBeUndefined();
 });

@@ -1,14 +1,15 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
-import { createComputeClient } from "@bunny.net/openapi-client";
-import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect, Either } from "effect";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
+import { Interactivity } from "@/core/effect/interactivity.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import { saveManifestAt } from "@/core/manifest.ts";
 import { pickPackageManager } from "@/core/package-manager.ts";
-import { confirm, isInteractive, prompts, spinner } from "@/core/ui.ts";
+import { toLeaf } from "@/root/native.ts";
+import { dns, failureMessage, refuse } from "../effect.ts";
 import { createDnsScript } from "./api.ts";
 import {
   DEFAULT_ENTRY,
@@ -22,24 +23,11 @@ import {
   TYPES_PACKAGE_VERSION,
 } from "./constants.ts";
 
-const COMMAND = "init [name]";
-const DESCRIPTION = "Scaffold a new Scriptable DNS script project.";
-
-const ARG_NAME = "name";
-const ARG_NAME_DESCRIPTION = "Project directory name";
-const ARG_EXAMPLE = "example";
-const ARG_EXAMPLE_DESCRIPTION = `Starter example: ${EXAMPLES.map((e) => e.key).join(", ")}`;
-const ARG_DEPLOY = "deploy";
-const ARG_DEPLOY_DESCRIPTION =
-  "Create the script on bunny.net after scaffolding";
-const ARG_SKIP_INSTALL = "skip-install";
-const ARG_SKIP_INSTALL_DESCRIPTION = "Skip installing editor type dependencies";
-
 interface InitArgs {
-  [ARG_NAME]?: string;
-  [ARG_EXAMPLE]?: string;
-  [ARG_DEPLOY]?: boolean;
-  [ARG_SKIP_INSTALL]?: boolean;
+  readonly name?: string;
+  readonly example?: string;
+  readonly deploy?: boolean;
+  readonly skipInstall?: boolean;
 }
 
 function packageJson(name: string): string {
@@ -59,202 +47,200 @@ function packageJson(name: string): string {
   )}\n`;
 }
 
-/**
- * Scaffold a Scriptable DNS script project.
- *
- * Writes a `handleQuery` entry file from a chosen example, a tsconfig and
- * package.json wired to the ambient runtime types for editor autocomplete,
- * and a `.bunny/dns-script.json` manifest. Optionally creates the script on
- * bunny.net so it is ready for `bunny dns scripts deploy`.
- *
- * @example
- * ```bash
- * # Interactive wizard
- * bunny dns scripts init
- *
- * # Non-interactive: geo example, create on bunny.net
- * bunny dns scripts init geo-router --example geo --deploy
- * ```
- */
-export const dnsScriptsInitCommand = defineCommand<InitArgs>({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 dns scripts init", "Interactive wizard"],
-    [
-      "$0 dns scripts init geo-router --example geo --deploy",
-      "Scaffold the geo example and create the script",
-    ],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional(ARG_NAME, {
-        type: "string",
-        describe: ARG_NAME_DESCRIPTION,
-      })
-      .option(ARG_EXAMPLE, {
-        type: "string",
-        choices: EXAMPLES.map((e) => e.key),
-        describe: ARG_EXAMPLE_DESCRIPTION,
-      })
-      .option(ARG_DEPLOY, {
-        type: "boolean",
-        describe: ARG_DEPLOY_DESCRIPTION,
-      })
-      .option(ARG_SKIP_INSTALL, {
-        type: "boolean",
-        describe: ARG_SKIP_INSTALL_DESCRIPTION,
-      }),
-
-  handler: async (args) => {
-    const { profile, output, verbose, apiKey } = args;
-    const interactive = isInteractive(output);
-
-    let dirName = args[ARG_NAME];
-    if (!dirName && interactive) {
-      const { value } = await prompts({
-        type: "text",
-        name: "value",
-        message: "Project directory name:",
-        initial: "my-dns-script",
-      });
-      dirName = value;
-    }
-    if (!dirName) throw new UserError("Directory name is required.");
-
-    const dirPath = resolve(dirName);
-    if (existsSync(dirPath)) {
-      throw new UserError(`Directory "${dirName}" already exists.`);
-    }
-
-    let example: DnsScriptExample | undefined = args[ARG_EXAMPLE]
-      ? EXAMPLES.find((e) => e.key === args[ARG_EXAMPLE])
-      : undefined;
-    if (!example && interactive) {
-      const { value } = await prompts({
-        type: "select",
-        name: "value",
-        message: "What should this script do?",
-        choices: EXAMPLES.map((e) => ({ title: e.title, value: e })),
-      });
-      example = value;
-    }
-    example ??= EXAMPLES[0];
-    if (!example) throw new UserError("An example is required.");
-
-    mkdirSync(dirPath, { recursive: true });
-    await Bun.write(`${dirPath}/${DEFAULT_ENTRY}`, example.code);
-    await Bun.write(`${dirPath}/tsconfig.json`, TSCONFIG);
-    await Bun.write(`${dirPath}/package.json`, packageJson(basename(dirPath)));
-    await Bun.write(`${dirPath}/.gitignore`, ".bunny/\nnode_modules/\n");
-    saveManifestAt<DnsScriptManifest>(dirPath, DNS_SCRIPT_MANIFEST, {
-      scriptType: SCRIPT_TYPE_DNS,
-      entry: DEFAULT_ENTRY,
-    });
-
-    logger.success(`Scaffolded "${example.title}" in ${dirName}.`);
-
-    if (args[ARG_SKIP_INSTALL] !== true) {
-      const install = interactive
-        ? await confirm("Install editor type dependencies?", { optional: true })
-        : false;
-      if (install) {
-        const pm = await pickPackageManager(dirPath);
-        if (!pm) {
-          logger.warn(
-            "No package manager found on PATH. Install bun, npm, pnpm, or yarn, then install dependencies in the new project.",
-          );
-        } else {
-          const spin = spinner(`Installing dependencies (${pm})...`);
-          spin.start();
-          let code = 1;
-          try {
-            const proc = Bun.spawn([pm, "install"], {
-              cwd: dirPath,
-              stdout: "ignore",
-              stderr: "ignore",
-            });
-            code = await proc.exited;
-          } catch {
-            // Binary vanished between detection and spawn; warn below.
-          }
-          spin.stop();
-          if (code === 0) {
-            logger.success("Dependencies installed.");
-          } else {
-            logger.warn(
-              `Could not install dependencies. Run \`${pm} install\` later.`,
-            );
-          }
-        }
-      }
-    }
-
-    let created: { id: number; name: string } | undefined;
-    const deployExplicit = args[ARG_DEPLOY] === true;
-    const shouldDeploy =
-      args[ARG_DEPLOY] !== undefined
-        ? args[ARG_DEPLOY]
-        : interactive
-          ? await confirm("Create the DNS script on bunny.net?", {
-              optional: true,
-            })
-          : false;
-
-    if (shouldDeploy) {
-      try {
-        const config = resolveConfig(profile, apiKey, verbose);
-        const client = createComputeClient(clientOptions(config, verbose));
-        const spin = spinner("Creating DNS script...");
-        spin.start();
-        try {
-          created = await createDnsScript(client, basename(dirPath));
-        } finally {
-          spin.stop();
-        }
-        saveManifestAt<DnsScriptManifest>(dirPath, DNS_SCRIPT_MANIFEST, {
-          id: created.id,
-          name: created.name,
-          scriptType: SCRIPT_TYPE_DNS,
-          entry: DEFAULT_ENTRY,
-        });
-        logger.success(`Created DNS script "${created.name}" (${created.id}).`);
-      } catch (err: unknown) {
-        // An explicit --deploy is a hard requirement; only the interactive opt-in degrades to a warning.
-        if (deployExplicit) throw err;
-        const message = err instanceof Error ? err.message : "";
-        logger.warn(
-          message
-            ? `Could not create the script: ${message}`
-            : "Could not create the script.",
-        );
-        logger.dim(
-          "  Run `bunny dns scripts create` from the project to retry.",
-        );
-      }
-    }
-
-    if (output === "json") {
-      logger.log(
-        JSON.stringify(
-          {
-            directory: dirName,
-            example: example.key,
-            entry: DEFAULT_ENTRY,
-            ...(created && { script: created }),
-          },
-          null,
-          2,
-        ),
+/** Install the editor type dependencies with the package manager found on PATH; a failure is a warning. */
+const installTypes = (dirPath: string) =>
+  Effect.gen(function* () {
+    const output = yield* Output;
+    const pm = yield* Effect.promise(() => pickPackageManager(dirPath));
+    if (!pm) {
+      yield* output.warn(
+        "No package manager found on PATH. Install bun, npm, pnpm, or yarn, then install dependencies in the new project.",
       );
       return;
     }
+    const code = yield* Progress.step(`Installing dependencies (${pm})...`)(
+      Effect.promise(async () => {
+        try {
+          const proc = Bun.spawn([pm, "install"], {
+            cwd: dirPath,
+            stdout: "ignore",
+            stderr: "ignore",
+          });
+          return await proc.exited;
+        } catch {
+          // Binary vanished between detection and spawn; warned below.
+          return 1;
+        }
+      }),
+    );
+    if (code === 0) yield* output.success("Dependencies installed.");
+    else
+      yield* output.warn(
+        `Could not install dependencies. Run \`${pm} install\` later.`,
+      );
+  });
 
-    logger.log();
-    logger.dim(`  cd ${dirName}`);
-    if (!created) logger.dim("  Create:   bunny dns scripts create");
-    logger.dim("  Deploy:   bunny dns scripts deploy");
-    logger.dim("  Attach:   bunny dns scripts attach");
+/**
+ * `bunny dns scripts init`: a `handleQuery` entry from an example, a tsconfig
+ * and package.json wired to the runtime types, and `.bunny/dns-script.json`;
+ * optionally the script on bunny.net, ready for `deploy`.
+ */
+export const scriptsInitLeaf = toLeaf(
+  dns.nativeFlow<InitArgs>()({
+    command: "init [name]",
+    describe: "Scaffold a new Scriptable DNS script project.",
+    examples: [
+      ["$0 dns scripts init", "Interactive wizard"],
+      [
+        "$0 dns scripts init geo-router --example geo --deploy",
+        "Scaffold the geo example and create the script",
+      ],
+    ],
+    run: (args) =>
+      Effect.gen(function* () {
+        const interactivity = yield* Interactivity;
+        const interactive = yield* interactivity.canPrompt(args.output);
+        const prompt = yield* Prompt;
+        const output = yield* Output;
+        const text = args.output !== "json";
+
+        let dirName = args.name;
+        if (!dirName && interactive) {
+          dirName = yield* prompt.text({
+            message: "Project directory name:",
+            initial: "my-dns-script",
+          });
+        }
+        if (!dirName) return yield* refuse("Directory name is required.");
+        const directory = dirName;
+        const dirPath = resolve(directory);
+        if (existsSync(dirPath))
+          return yield* refuse(`Directory "${directory}" already exists.`);
+
+        let example: DnsScriptExample | undefined = args.example
+          ? EXAMPLES.find((entry) => entry.key === args.example)
+          : undefined;
+        if (!example && interactive) {
+          example = yield* prompt.select({
+            message: "What should this script do?",
+            choices: EXAMPLES.map((entry) => ({
+              title: entry.title,
+              value: entry,
+            })),
+          });
+        }
+        example ??= EXAMPLES[0];
+        if (!example) return yield* refuse("An example is required.");
+        const chosen = example;
+
+        yield* Effect.promise(async () => {
+          mkdirSync(dirPath, { recursive: true });
+          await Bun.write(`${dirPath}/${DEFAULT_ENTRY}`, chosen.code);
+          await Bun.write(`${dirPath}/tsconfig.json`, TSCONFIG);
+          await Bun.write(
+            `${dirPath}/package.json`,
+            packageJson(basename(dirPath)),
+          );
+          await Bun.write(`${dirPath}/.gitignore`, ".bunny/\nnode_modules/\n");
+          saveManifestAt<DnsScriptManifest>(dirPath, DNS_SCRIPT_MANIFEST, {
+            scriptType: SCRIPT_TYPE_DNS,
+            entry: DEFAULT_ENTRY,
+          });
+        });
+        if (text)
+          yield* output.success(
+            `Scaffolded "${chosen.title}" in ${directory}.`,
+          );
+
+        if (args.skipInstall !== true && interactive) {
+          const install = yield* prompt.offer({
+            message: "Install editor type dependencies?",
+          });
+          if (install) yield* installTypes(dirPath);
+        }
+
+        const shouldDeploy =
+          args.deploy !== undefined
+            ? args.deploy
+            : interactive
+              ? yield* prompt.offer({
+                  message: "Create the DNS script on bunny.net?",
+                })
+              : false;
+
+        let created: { id: number; name: string } | undefined;
+        if (shouldDeploy) {
+          const attempted = yield* Effect.either(
+            Progress.step("Creating DNS script...")(
+              createDnsScript(basename(dirPath)),
+            ),
+          );
+          if (Either.isRight(attempted)) {
+            created = attempted.right;
+            const script = created;
+            yield* Effect.sync(() =>
+              saveManifestAt<DnsScriptManifest>(dirPath, DNS_SCRIPT_MANIFEST, {
+                id: script.id,
+                name: script.name,
+                scriptType: SCRIPT_TYPE_DNS,
+                entry: DEFAULT_ENTRY,
+              }),
+            );
+            if (text)
+              yield* output.success(
+                `Created DNS script "${script.name}" (${script.id}).`,
+              );
+          } else if (args.deploy === true) {
+            // An explicit --deploy is a hard requirement; only the interactive opt-in degrades to a warning.
+            return yield* Effect.fail(attempted.left);
+          } else {
+            yield* output.warn(
+              `Could not create the script: ${failureMessage(attempted.left)}`,
+            );
+            yield* output.dim(
+              "  Run `bunny dns scripts create` from the project to retry.",
+            );
+          }
+        }
+
+        if (text) {
+          yield* output.log();
+          yield* output.dim(`  cd ${directory}`);
+          if (!created)
+            yield* output.dim("  Create:   bunny dns scripts create");
+          yield* output.dim("  Deploy:   bunny dns scripts deploy");
+          yield* output.dim("  Attach:   bunny dns scripts attach");
+        }
+        return {
+          directory,
+          example: chosen.key,
+          entry: DEFAULT_ENTRY,
+          ...(created && { script: created }),
+        };
+      }),
+    json: (result) => result,
+    errors: {},
+  }),
+  {
+    positionals: {
+      name: positional.string("name", "Project directory name"),
+    },
+    flags: {
+      example: {
+        ...flag.string(
+          "example",
+          `Starter example: ${EXAMPLES.map((entry) => entry.key).join(", ")}`,
+        ),
+        choices: EXAMPLES.map((entry) => entry.key),
+      },
+      deploy: flag.boolean(
+        "deploy",
+        "Create the script on bunny.net after scaffolding",
+      ),
+      skipInstall: flag.boolean(
+        "skip-install",
+        "Skip installing editor type dependencies",
+      ),
+    },
   },
-});
+);

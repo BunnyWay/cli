@@ -17,6 +17,7 @@ import {
   PullZoneId,
 } from "@bunny.net/scripting/pullzone";
 import { Data, Effect, Either, Option } from "effect";
+import { flag, positional } from "@/core/cli-spec/spec.ts";
 import { requireLogin } from "@/core/effect/credential.ts";
 import { Interactivity } from "@/core/effect/interactivity.ts";
 import { Output } from "@/core/effect/output.ts";
@@ -24,14 +25,15 @@ import { Prompt } from "@/core/effect/prompt.ts";
 import { formatKeyValue } from "@/core/format.ts";
 import type { GlobalArgs } from "@/core/types.ts";
 import { offerToOpen } from "./browser-offer.ts";
+import { failureMessage, scripts } from "./define.ts";
 import { createdDocument, kindLabel } from "./documents.ts";
 import {
   addedButUnreadMessage,
   setupFailureMessage,
   setupHostname,
 } from "./domains/flow.ts";
-import { failureMessage, scripts } from "./family.ts";
 import { askKind, kindNamed } from "./kind-question.ts";
+import { scriptLeaf } from "./leaf.ts";
 import {
   type FlagGivenTwice,
   flagGivenTwiceError,
@@ -383,57 +385,50 @@ export const createErrors = {
  * bunny scripts create my-script --no-link
  * ```
  */
-export const scriptsCreateCommand = scripts.flow<CreateArgs>()({
-  command: COMMAND,
-  describe: DESCRIPTION,
-  examples: [
-    ["$0 scripts create", "Create using current directory name"],
-    [
-      "$0 scripts create my-script --type middleware",
-      "Create a middleware script with an explicit name",
+export const scriptsCreateLeaf = scriptLeaf(
+  scripts.nativeFlow<CreateArgs>()({
+    command: COMMAND,
+    describe: DESCRIPTION,
+    examples: [
+      ["$0 scripts create", "Create using current directory name"],
+      [
+        "$0 scripts create my-script --type middleware",
+        "Create a middleware script with an explicit name",
+      ],
+      [
+        "$0 scripts create my-script --no-pull-zone --no-link",
+        "Skip pull zone creation and directory linking",
+      ],
+      [
+        "$0 scripts create my-script --domain shop.example.com",
+        "Create and attach a custom domain",
+      ],
     ],
-    [
-      "$0 scripts create my-script --no-pull-zone --no-link",
-      "Skip pull zone creation and directory linking",
-    ],
-    [
-      "$0 scripts create my-script --domain shop.example.com",
-      "Create and attach a custom domain",
-    ],
-  ],
 
-  builder: (yargs) =>
-    yargs
-      .positional(ARG_NAME, {
-        type: "string",
-        describe: ARG_NAME_DESCRIPTION,
-      })
-      .option(ARG_TYPE, {
-        type: "string",
+    run: (args) => runCreate(args, basename(resolve(process.cwd()))),
+
+    json: (result) => result.document,
+    exitCode: (result) => result.exitCode,
+
+    errors: createErrors,
+  }),
+  {
+    positionals: {
+      [ARG_NAME]: positional.string(ARG_NAME, ARG_NAME_DESCRIPTION),
+    },
+    flags: {
+      [ARG_TYPE]: {
+        ...flag.string(ARG_TYPE, ARG_TYPE_DESCRIPTION),
         choices: CREATABLE_KINDS,
-        describe: ARG_TYPE_DESCRIPTION,
-      })
-      .option(ARG_PULL_ZONE, {
-        type: "boolean",
-        describe: ARG_PULL_ZONE_DESCRIPTION,
-      })
-      .option(ARG_PULL_ZONE_NAME, {
-        type: "string",
-        describe: ARG_PULL_ZONE_NAME_DESCRIPTION,
-      })
-      .option(ARG_LINK, {
-        type: "boolean",
-        describe: ARG_LINK_DESCRIPTION,
-      })
-      .option(ARG_DOMAIN, {
-        type: "string",
-        describe: ARG_DOMAIN_DESCRIPTION,
-      }),
-
-  run: (args) => runCreate(args, basename(resolve(process.cwd()))),
-
-  json: (result) => result.document,
-  exitCode: (result) => result.exitCode,
-
-  errors: createErrors,
-});
+      },
+      [ARG_PULL_ZONE]: flag.boolean(ARG_PULL_ZONE, ARG_PULL_ZONE_DESCRIPTION),
+      [ARG_PULL_ZONE_NAME]: flag.string(
+        ARG_PULL_ZONE_NAME,
+        ARG_PULL_ZONE_NAME_DESCRIPTION,
+      ),
+      [ARG_LINK]: flag.boolean(ARG_LINK, ARG_LINK_DESCRIPTION),
+      [ARG_DOMAIN]: flag.string(ARG_DOMAIN, ARG_DOMAIN_DESCRIPTION),
+    },
+  },
+  [ARG_NAME, ARG_TYPE, ARG_PULL_ZONE_NAME, ARG_DOMAIN],
+);

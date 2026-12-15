@@ -2,12 +2,12 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ArgumentsCamelCase } from "yargs";
 import { STREAM_MANIFEST } from "@/commands/stream/constants.ts";
 import { writeStreamManifest } from "@/commands/stream/interactive.ts";
+import { runLeaf } from "@/commands/stream/test-layer.ts";
 import { logger } from "@/core/logger.ts";
 import { loadManifest } from "@/core/manifest.ts";
-import { streamLibraryDeleteCommand } from "./delete.ts";
+import { streamLibraryDeleteLeaf } from "./delete.ts";
 
 const originalFetch = globalThis.fetch;
 let logSpy: ReturnType<typeof spyOn>;
@@ -33,16 +33,10 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-function deleteLibrary(library: string): Promise<unknown> {
-  return (
-    streamLibraryDeleteCommand.handler as (args: unknown) => Promise<unknown>
-  )({
-    library,
-    force: true,
-    apiKey: "test-key",
-    profile: "default",
+function deleteLibrary(library: string): Promise<void> {
+  return runLeaf(streamLibraryDeleteLeaf, [library, "--force"], {
     output: "json",
-  } as unknown as ArgumentsCamelCase);
+  });
 }
 
 test("deleting a library removes the link only when it points at that library", async () => {

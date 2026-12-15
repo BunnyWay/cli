@@ -1,10 +1,9 @@
-import { createCoreClient } from "@bunny.net/openapi-client";
+import { Effect } from "effect";
 import { resolveConfig } from "@/config/index.ts";
-import { clientOptions } from "@/core/client-options.ts";
-import { UserError } from "@/core/errors.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
 import type { GlobalArgs, OutputFormat } from "@/core/types.ts";
-import { isInteractive, prompts, withSpinner } from "@/core/ui.ts";
 import type { VideoLibraryModel } from "./api.ts";
+import { canPrompt, fromLegacy, orRefuse, refuse, spinning } from "./effect.ts";
 import { resolveLibraryInteractive } from "./interactive.ts";
 import {
   connectStreamLibrary,
@@ -22,82 +21,81 @@ export interface StreamLibraryContext {
 }
 
 /**
- * The preamble every video, collection, caption, and paid command shares: resolve the library the same way
- * `stream video upload` does (`--lib`, then the linked directory, then a picker), then
- * open a Stream client authenticated with that library's own API key.
+ * The preamble every video, collection, caption, and paid command shares: resolve the library
+ * (`--lib`, then the linked directory, then a picker), then open a Stream client authenticated
+ * with that library's own API key.
  */
-export async function streamLibraryContext(
+export const streamLibraryContext = (
   args: Pick<GlobalArgs, "profile" | "output" | "verbose" | "apiKey"> & {
     lib?: string;
     offerLink?: boolean;
     /** Destructive commands pass their --force so it disables the picker. */
     force?: boolean;
   },
-): Promise<StreamLibraryContext> {
-  const config = resolveConfig(args.profile, args.apiKey, args.verbose);
-  const coreClient = createCoreClient(clientOptions(config, args.verbose));
-
-  const library = await resolveLibraryInteractive(coreClient, args.lib, {
-    output: args.output,
-    offerLink: args.offerLink,
-    force: args.force,
+) =>
+  Effect.gen(function* () {
+    const config = yield* fromLegacy(() =>
+      resolveConfig(args.profile, args.apiKey, args.verbose),
+    );
+    const library = yield* resolveLibraryInteractive(args.lib, {
+      output: args.output,
+      offerLink: args.offerLink,
+      force: args.force,
+    });
+    const client = yield* fromLegacy(() =>
+      connectStreamLibrary(library, { config, verbose: args.verbose }),
+    );
+    return {
+      library,
+      libraryId: library.Id as number,
+      client,
+    } satisfies StreamLibraryContext;
   });
 
-  return {
-    library,
-    libraryId: library.Id as number,
-    client: connectStreamLibrary(library, { config, verbose: args.verbose }),
-  };
-}
-
 /**
- * Resolve a video by GUID, or prompt the user to pick one from the library when
- * no reference is given. Manages its own spinner so it never spins over a prompt.
- *
- * Never prompts non-interactively (json output, no TTY, or `force`): errors
- * instead, so a destructive command with --force can't delete a picked video.
+ * Resolve a video by GUID, or let the person pick one from the library when no
+ * reference is given. Never prompts unattended, under JSON or with `force`.
  */
-export async function resolveVideoInteractive(
+export const resolveVideoInteractive = (
   client: StreamClient,
   libraryId: number,
   ref: string | undefined,
   opts: { output?: OutputFormat; force?: boolean } = {},
-): Promise<VideoModel> {
-  if (ref) {
-    return withSpinner("Resolving video...", () =>
-      fetchVideo(client, libraryId, ref),
-    );
-  }
+) =>
+  Effect.gen(function* () {
+    if (ref) {
+      return yield* spinning("Resolving video...", () =>
+        fetchVideo(client, libraryId, ref),
+      );
+    }
 
-  if (opts.force || !isInteractive(opts.output)) {
-    throw new UserError(
-      "A video is required.",
-      "Pass the video GUID, which `bunny stream videos list` prints.",
-    );
-  }
+    if (opts.force || !(yield* canPrompt(opts.output))) {
+      return yield* refuse(
+        "A video is required.",
+        "Pass the video GUID, which `bunny stream videos list` prints.",
+      );
+    }
 
-  const videos = await withSpinner("Fetching videos...", () =>
-    fetchVideos(client, libraryId),
-  );
-  if (videos.length === 0) {
-    throw new UserError(
-      "No videos found in this library.",
-      'Add one with "bunny stream videos upload <file>".',
+    const videos = yield* spinning("Fetching videos...", () =>
+      fetchVideos(client, libraryId),
     );
-  }
+    if (videos.length === 0) {
+      return yield* refuse(
+        "No videos found in this library.",
+        'Add one with "bunny stream videos upload <file>".',
+      );
+    }
 
-  const { guid } = await prompts({
-    type: "select",
-    name: "guid",
-    message: "Video:",
-    choices: videos.map((video) => ({
-      title: `${video.title} (${videoStatusLabel(video.status)})`,
-      value: video.guid,
-    })),
+    const prompt = yield* Prompt;
+    const picked: VideoModel = yield* prompt
+      .select({
+        message: "Video:",
+        choices: videos.map((video) => ({
+          title: `${video.title} (${videoStatusLabel(video.status)})`,
+          value: video,
+        })),
+      })
+      .pipe(orRefuse("A video is required."));
+    // The listing returns full video models, so the picked one needs no re-fetch.
+    return picked;
   });
-  if (guid === undefined) throw new UserError("A video is required.");
-
-  // The listing returns full video models, so the picked one needs no re-fetch.
-  const picked = videos.find((video) => video.guid === guid);
-  return picked ?? (await fetchVideo(client, libraryId, guid));
-}

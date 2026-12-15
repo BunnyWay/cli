@@ -25,10 +25,13 @@ const BUILDERS = {
     apiClient(BunnyDatabase, accountAccess(`${BUNNY_API_URL}/database`)),
 } as const;
 
+// `apiClient` answers with the effect that builds the client, so the client is the success of that inner effect.
 type Built = {
-  readonly [K in ApiName]: Effect.Effect.Success<
-    ReturnType<(typeof BUILDERS)[K]>
-  >;
+  readonly [K in ApiName]: ReturnType<
+    (typeof BUILDERS)[K]
+  > extends Effect.Effect<Effect.Effect<infer S, any>, any, any>
+    ? S
+    : never;
 };
 
 export interface ClientsService {
@@ -60,13 +63,15 @@ export const clientsLayer: Layer.Layer<
         let built = cache.get(api);
         if (!built) {
           built = memoized(
-            Effect.provide(
-              BUILDERS[api]() as Effect.Effect<
-                unknown,
-                CredentialFailure,
-                ApiCredential | HttpClient.HttpClient
-              >,
-              context,
+            Effect.flatten(
+              Effect.provide(
+                BUILDERS[api]() as Effect.Effect<
+                  Effect.Effect<unknown, CredentialFailure>,
+                  never,
+                  ApiCredential | HttpClient.HttpClient
+                >,
+                context,
+              ),
             ),
           );
           cache.set(api, built);

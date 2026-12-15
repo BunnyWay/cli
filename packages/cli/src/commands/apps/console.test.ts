@@ -2,9 +2,14 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import promptsLib from "prompts";
+import {
+  CANCEL,
+  type ScriptedAnswer,
+  scriptedPrompt,
+} from "@/core/effect/testing/scripted-prompt.ts";
 import { logger } from "@/core/logger.ts";
 import { createToolContext, type McClient } from "@/tools/context.ts";
+import { installPrompt } from "./bridge.ts";
 import { endedNormally, resolveApp, resolveTarget } from "./console.ts";
 
 // The repo itself is linked to an app, so app resolution runs from an empty directory.
@@ -14,7 +19,13 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "apps-console-"));
   process.chdir(dir);
 });
+let restorePrompt = () => {};
+const answer = (answers: ReadonlyArray<ScriptedAnswer>) => {
+  restorePrompt = installPrompt(scriptedPrompt(answers).prompt);
+};
 afterEach(() => {
+  restorePrompt();
+  restorePrompt = () => {};
   process.chdir(originalCwd);
   rmSync(dir, { recursive: true, force: true });
 });
@@ -57,7 +68,7 @@ test("uses the linked app without an API call", async () => {
 
 test("prompts for an app when none is linked", async () => {
   const { ctx } = appsStub(APPS);
-  promptsLib.inject(["app-z"]);
+  answer(["app-z"]);
   expect(await resolveApp(ctx, undefined, true)).toBe("app-z");
 });
 
@@ -78,7 +89,7 @@ test("fails when the account has no apps", async () => {
 
 test("a cancelled app prompt stops the command", async () => {
   const { ctx } = appsStub(APPS);
-  promptsLib.inject([new Error("cancelled")]);
+  answer([CANCEL]);
   await expect(resolveApp(ctx, undefined, true)).rejects.toThrow(
     "An app is required.",
   );
@@ -153,7 +164,7 @@ test("warns when the only pod isn't ready yet", async () => {
 
 test("prompts for the pod, then the container", async () => {
   const { mc } = mcWith(TWO_PODS);
-  promptsLib.inject(["pod-a", "ct-worker"]);
+  answer(["pod-a", "ct-worker"]);
   expect(await resolveTarget(mc, "app1", {}, true)).toEqual({
     pod: "pod-a",
     container: "ct-worker",
@@ -162,7 +173,7 @@ test("prompts for the pod, then the container", async () => {
 
 test("takes the only container without prompting", async () => {
   const { mc } = mcWith(TWO_PODS);
-  promptsLib.inject(["pod-b"]);
+  answer(["pod-b"]);
   expect(await resolveTarget(mc, "app1", {}, true)).toEqual({
     pod: "pod-b",
     container: "ct-api",
@@ -171,7 +182,7 @@ test("takes the only container without prompting", async () => {
 
 test("prompts only for the container when the pod is given", async () => {
   const { mc } = mcWith(TWO_PODS);
-  promptsLib.inject(["ct-api"]);
+  answer(["ct-api"]);
   expect(await resolveTarget(mc, "app1", { pod: "pod-a" }, true)).toEqual({
     pod: "pod-a",
     container: "ct-api",
@@ -180,7 +191,7 @@ test("prompts only for the container when the pod is given", async () => {
 
 test("resolves a container name to its ID", async () => {
   const { mc } = mcWith(TWO_PODS);
-  promptsLib.inject(["pod-a"]);
+  answer(["pod-a"]);
   expect(
     await resolveTarget(mc, "app1", { container: "worker" }, true),
   ).toEqual({
@@ -198,7 +209,7 @@ test("fails when the app has no pods", async () => {
 
 test("a cancelled pod prompt stops the command", async () => {
   const { mc } = mcWith(TWO_PODS);
-  promptsLib.inject([new Error("cancelled")]);
+  answer([CANCEL]);
   await expect(resolveTarget(mc, "app1", {}, true)).rejects.toThrow(
     "A pod is required.",
   );

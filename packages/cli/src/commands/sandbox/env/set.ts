@@ -1,79 +1,78 @@
-import { SandboxError } from "@bunny.net/sandbox";
-import { collectEnv } from "@/commands/sandbox/env-args.ts";
+import { Progress } from "@bunny.net/effect-kit";
+import { Effect } from "effect";
 import { sandboxFromName } from "@/commands/sandbox/resolve.ts";
-import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { spinner } from "@/core/ui.ts";
+import {
+  fromSdk,
+  nameArg,
+  refuse,
+  sandboxCommands,
+} from "@/commands/sandbox/shared.ts";
+import { flag, list } from "@/core/cli-spec/spec.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
+import { Output } from "@/core/effect/output.ts";
+import { collectEnv } from "@/core/env.ts";
+import { toLeaf } from "@/root/native.ts";
 
 interface SetArgs {
   name: string;
-  pairs?: string[];
+  pairs?: ReadonlyArray<string>;
   envFile?: string;
 }
 
-export const sandboxEnvSetCommand = defineCommand<SetArgs>({
-  command: "set <name> [pairs..]",
-  describe: "Persist environment variables on a sandbox.",
-  examples: [
-    ["$0 sandbox env set my-sandbox NODE_ENV=production", "Set a variable"],
-    ["$0 sandbox env set my-sandbox A=1 B=2", "Set multiple variables"],
-    [
-      "$0 sandbox env set my-sandbox --env-file .env",
-      "Load variables from a dotenv file",
+export const sandboxEnvSetLeaf = toLeaf(
+  sandboxCommands.native<SetArgs>()({
+    command: "set <name> [pairs..]",
+    describe: "Persist environment variables on a sandbox.",
+    examples: [
+      ["$0 sandbox env set my-sandbox NODE_ENV=production", "Set a variable"],
+      ["$0 sandbox env set my-sandbox A=1 B=2", "Set multiple variables"],
+      [
+        "$0 sandbox env set my-sandbox --env-file .env",
+        "Load variables from a dotenv file",
+      ],
     ],
-  ],
-
-  builder: (yargs) =>
-    yargs
-      .positional("name", {
-        type: "string",
-        demandOption: true,
-        describe: "Sandbox name",
-      })
-      .positional("pairs", {
-        type: "string",
-        array: true,
-        describe: "Variables as KEY=VALUE",
-      })
-      .option("env-file", {
-        type: "string",
-        describe: "Load environment variables from a dotenv file",
+    prepare: (args) =>
+      Effect.gen(function* () {
+        const vars = yield* fromLegacy(() =>
+          collectEnv([...(args.pairs ?? [])], args.envFile),
+        );
+        if (Object.keys(vars).length === 0)
+          return yield* refuse(
+            "Provide at least one KEY=VALUE pair or --env-file.",
+          );
+        const sandbox = yield* fromLegacy(() =>
+          sandboxFromName(args.name, args.profile, args.apiKey, args.verbose),
+        );
+        return { sandbox, vars };
       }),
-
-  handler: async ({
-    name,
-    pairs,
-    envFile,
-    profile,
-    apiKey,
-    verbose,
-    output,
-  }) => {
-    const vars = await collectEnv(pairs, envFile);
-    if (Object.keys(vars).length === 0) {
-      throw new UserError("Provide at least one KEY=VALUE pair or --env-file.");
-    }
-
-    const sandbox = sandboxFromName(name, profile, apiKey, verbose);
-
-    const spin = spinner("Updating environment...");
-    spin.start();
-    try {
-      await sandbox.setEnv(vars);
-    } catch (err) {
-      spin.stop();
-      if (err instanceof SandboxError) throw new UserError(err.message);
-      throw err;
-    }
-    spin.stop();
-
-    const keys = Object.keys(vars);
-    if (output === "json") {
-      logger.log(JSON.stringify({ updated: keys }, null, 2));
-      return;
-    }
-    logger.log(`Persisted ${keys.length} variable(s): ${keys.join(", ")}`);
-    logger.info("The sandbox is redeploying to apply the change.");
+    program: ({ sandbox, vars }) =>
+      Progress.step("Updating environment...")(
+        Effect.as(
+          fromSdk(() => sandbox.setEnv(vars)),
+          Object.keys(vars),
+        ),
+      ),
+    render: (keys) =>
+      Effect.gen(function* () {
+        const output = yield* Output;
+        yield* output.log(
+          `Persisted ${keys.length} variable(s): ${keys.join(", ")}`,
+        );
+        yield* output.info("The sandbox is redeploying to apply the change.");
+      }),
+    json: (keys) => ({ updated: keys }),
+    errors: {},
+  }),
+  {
+    positionals: {
+      name: nameArg,
+      pairs: list.positional("pairs", "Variables as KEY=VALUE"),
+    },
+    flags: {
+      envFile: flag.string(
+        "env-file",
+        "Load environment variables from a dotenv file",
+      ),
+    },
   },
-});
+);
