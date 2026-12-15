@@ -3,11 +3,13 @@ scenario: outside/help-pz
 --- stdout
 bunny pz
 
+Manage pull zones.
+
 Commands:
-  bunny pz list                    List all pull zones.            [aliases: ls]
   bunny pz create <name> <origin>  Create a new pull zone.
   bunny pz delete [id]             Delete a pull zone.
   bunny pz link [id]               Link the current directory to a pull zone.
+  bunny pz list                    List all pull zones.  [aliases: ls]
   bunny pz purge [id]              Purge cached files for a pull zone.
   bunny pz show [id]               Show pull zone details.
   bunny pz unlink                  Unlink the current directory from its pull

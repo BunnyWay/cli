@@ -37,7 +37,7 @@ Examples:
   bunny storage zones domains add           Add, wait for DNS, then enable HTTPS
   shop.example.com --wait
   bunny storage zones domains add           Target an explicit zone
-  shop.example.com 12345
+  shop.example.com my-zone
 
 --- stderr
 

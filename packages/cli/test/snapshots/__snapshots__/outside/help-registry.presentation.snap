@@ -3,11 +3,13 @@ scenario: outside/help-registry
 --- stdout
 bunny registry
 
+Push and list images in the bunny.net registry.
+
 Commands:
+  bunny registry list               List repositories in the bunny.net registry.
+                                    [aliases: ls]
   bunny registry push <image>       Push a local image to the bunny.net
                                     registry.
-  bunny registry list               List repositories in the bunny.net registry.
-                                                                   [aliases: ls]
   bunny registry tags <repository>  List tags for a repository in the bunny.net
                                     registry.
 

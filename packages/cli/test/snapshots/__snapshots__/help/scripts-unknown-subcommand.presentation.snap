@@ -3,8 +3,7 @@ scenario: help/scripts-unknown-subcommand
 --- stdout
 
 --- stderr
-✖ Unknown command: lst
-Did you mean list?
+✖ Unknown command: lst. Did you mean "list"?
 Run `bunny scripts --help` for usage.
 
 --- end

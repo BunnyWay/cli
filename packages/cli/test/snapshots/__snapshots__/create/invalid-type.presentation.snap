@@ -3,8 +3,7 @@ scenario: create/invalid-type
 --- stdout
 
 --- stderr
-✖ Invalid values:
-  Argument: type, Given: "worker", Choices: "standalone", "middleware"
+✖ Invalid value for --type: "worker". Choose from: standalone, middleware.
 Run `bunny scripts create --help` for usage.
 
 --- end

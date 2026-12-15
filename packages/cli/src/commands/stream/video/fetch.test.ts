@@ -29,10 +29,3 @@ test("fetchUrlArg asks for a missing URL interactively", async () => {
     "https://example.com/video.mp4",
   );
 });
-
-// The parser splits list flags on commas, so a header value with a comma is put back together.
-test("parseFetchHeaders keeps a comma inside a header value", () => {
-  expect(
-    parseFetchHeaders(["Accept: text/html", " application/json", "X-A: 1"]),
-  ).toEqual({ Accept: "text/html, application/json", "X-A": "1" });
-});

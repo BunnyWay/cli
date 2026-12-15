@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { join, posix } from "node:path";
-import { LEGACY_IMPORTS, type LegacyImport } from "./legacy-imports.ts";
 
 /**
  * The boundaries of the Effect mechanism, checked on the imports each file
@@ -239,7 +238,8 @@ const isTestingEntry = (module: string): boolean =>
   module.startsWith(`${SCRIPTING_SRC}/testing/`);
 const isKitApi = (module: string): boolean =>
   module === "@bunny.net/effect-kit/api";
-const isEdge = (module: string): boolean => module.startsWith("@/core/effect/");
+const _isEdge = (module: string): boolean =>
+  module.startsWith("@/core/effect/");
 const isBuiltin = (module: string): boolean =>
   module.startsWith("node:") || builtinModules.includes(module);
 
@@ -661,132 +661,6 @@ const portContractRule = (
 // The legacy list
 // ---------------------------------------------------------------------------
 
-/**
- * The commands on the Effect bridge: those that import the edge or a
- * family's package, and those that import such a command file, so a command
- * that takes its family from a sibling file is on the bridge too.
- */
-const bridgeCommands = (
-  files: ReadonlyArray<SourceFile>,
-): ReadonlyArray<SourceFile> => {
-  const on = new Set(
-    files
-      .filter((file) =>
-        scan(file).some(({ module }) => isEdge(module) || isScripting(module)),
-      )
-      .map((file) => file.path),
-  );
-  for (let grew = true; grew; ) {
-    grew = false;
-    for (const file of files) {
-      if (on.has(file.path)) continue;
-      const reaches = scan(file).some(({ module }) => {
-        const target = targetOf(file, module);
-        return target !== undefined && on.has(target);
-      });
-      if (reaches) {
-        on.add(file.path);
-        grew = true;
-      }
-    }
-  }
-  return files.filter((file) => on.has(file.path));
-};
-
-/** The names of `module` that belong to the old stack, among those a statement takes. */
-const guardedNames = (statement: Statement): ReadonlyArray<string> => {
-  const { module, names } = statement;
-  if (
-    module.startsWith("@/core/hostnames/") ||
-    module.startsWith("@/commands/dns/") ||
-    isOldScriptingHelper(module)
-  ) {
-    return names;
-  }
-  if (isOldClientPackage(module)) return names.filter(isClientFactory);
-  if (module === "@/core/client-options.ts") {
-    return names.filter((name) => name === "clientOptions");
-  }
-  return [];
-};
-
-/** The old helpers of the scripting commands. Both files are gone, `interactive.ts` since every command that picked a script moved and `api.ts` since `init` did; their names stay guarded so that they do not come back. */
-const isOldScriptingHelper = (module: string): boolean =>
-  module === "@/commands/scripts/api.ts" ||
-  module === "@/commands/scripts/interactive.ts";
-
-const isGuardedModule = (module: string): boolean =>
-  isOldScriptingHelper(module) ||
-  module.startsWith("@/core/hostnames/") ||
-  module.startsWith("@/commands/dns/") ||
-  isOldClientPackage(module) ||
-  module === "@/core/client-options.ts";
-
-const key = (entry: Pick<LegacyImport, "file" | "module" | "symbol">) =>
-  `${entry.file} imports ${entry.symbol} from ${entry.module}`;
-
-/** Compare what bridge commands import from the old stack with the checked-in list, both ways. */
-const legacyRule = (
-  files: ReadonlyArray<SourceFile>,
-  list: ReadonlyArray<LegacyImport>,
-): ReadonlyArray<string> => {
-  const found: string[] = [];
-  const listed = new Set<string>();
-  for (const entry of list) {
-    if (listed.has(key(entry)))
-      found.push(`LEGACY_IMPORTS lists twice: ${key(entry)}`);
-    listed.add(key(entry));
-  }
-  const seen = new Set<string>();
-  for (const file of bridgeCommands(files)) {
-    const relative = file.path.slice(CLI_SRC.length + 1);
-    const read = statements(file);
-    if (hasComputedImport(file)) {
-      found.push(`${file.path}: a dynamic import with a computed specifier`);
-    }
-    for (const { module, dynamic } of scan(file)) {
-      if (!isGuardedModule(module)) continue;
-      if (dynamic) {
-        found.push(
-          `${file.path}: imports ${module} dynamically, so its names cannot be listed`,
-        );
-      } else if (!read.some((statement) => statement.module === module)) {
-        found.push(
-          `${file.path}: imports ${module} in a form whose names cannot be read`,
-        );
-      }
-    }
-    for (const statement of read) {
-      if (statement.everything && isGuardedModule(statement.module)) {
-        found.push(
-          `${file.path}: imports everything from ${statement.module}; name what is used so it can be listed`,
-        );
-      }
-      for (const symbol of guardedNames(statement)) {
-        const entry = { file: relative, module: statement.module, symbol };
-        seen.add(key(entry));
-        if (!listed.has(key(entry))) {
-          found.push(
-            `${key(entry)}, which is on the old stack and not in LEGACY_IMPORTS`,
-          );
-        } else if (!statement.marked) {
-          found.push(
-            `${key(entry)} without a // TODO(effect-migration): comment on the line above`,
-          );
-        }
-      }
-    }
-  }
-  for (const entry of list) {
-    if (!seen.has(key(entry))) {
-      found.push(
-        `LEGACY_IMPORTS lists an import that is gone, remove the entry: ${key(entry)}`,
-      );
-    }
-  }
-  return found;
-};
-
 // ---------------------------------------------------------------------------
 // The process guard
 // ---------------------------------------------------------------------------
@@ -802,8 +676,7 @@ const legacyRule = (
  * is not one of the CLI's own files (`SPAWNING_MODULES` is a list by
  * name; a test below holds it to every file of the CLI outside this family
  * that calls `Bun.spawn`, so a new one fails until it is listed, but a
- * package from the registry that spawns is not seen); and whatever reaches `Bun` or `process` through `any`. A command on the
- * bridge that imports the old stack is caught by `legacyRule` first.
+ * package from the registry that spawns is not seen); and whatever reaches `Bun` or `process` through `any`.
  */
 const SPAWNING_MODULES: ReadonlyArray<string> = [
   "@/core/package-manager.ts",
@@ -892,13 +765,6 @@ const processRule = (file: SourceFile): ReadonlyArray<string> => {
     )
   ) {
     found.push(`${file.path}: imports a way to start a process from "bun"`);
-  }
-  if (
-    taken("@/core/ui.ts").some((name) => name === "openBrowser" || name === "*")
-  ) {
-    found.push(
-      `${file.path}: imports openBrowser from @/core/ui.ts, which gives the browser the credentials`,
-    );
   }
   return found;
 };
@@ -1021,7 +887,7 @@ describe("the tree", () => {
     ).toEqual([]);
   });
 
-  test("a redacted value is revealed in two files: the adapter that sends a script secret, and the seam that hands the account key to the old client", () => {
+  test("a redacted value is revealed in one file: the adapter that sends a script secret", () => {
     expect(
       [
         ...filesUnder(SCRIPTING_SRC),
@@ -1029,25 +895,7 @@ describe("the tree", () => {
       ].flatMap(revealRule),
     ).toEqual([
       `${SCRIPTING_SRC}/environment/adapters/http-environment-repository.ts: reveals a redacted value`,
-      `${CLI_SRC}/commands/scripts/hostnames/index.ts: reveals a redacted value`,
     ]);
-  });
-
-  test("the seam reveals once, and the legacy list names it as the one file that takes a client factory", () => {
-    const seam = `${CLI_SRC}/commands/scripts/hostnames/index.ts`;
-    const source = filesUnder(`${CLI_SRC}/commands/scripts`).find(
-      (file) => file.path === seam,
-    );
-    expect(revealsIn(source ?? { path: seam, source: "" })).toBe(1);
-    expect(
-      LEGACY_IMPORTS.filter((entry) =>
-        /^create\w+Client$/.test(entry.symbol),
-      ).map((entry) => entry.file),
-    ).toEqual(["commands/scripts/hostnames/index.ts"]);
-  });
-
-  test("bridge commands import from the old stack exactly what LEGACY_IMPORTS lists", () => {
-    expect(legacyRule(commandFiles(), LEGACY_IMPORTS)).toEqual([]);
   });
 
   test("nothing in the scripting commands or the scripting package starts a process or opens a browser itself in a spelling the guard knows", () => {
@@ -1260,18 +1108,6 @@ describe("processRule", () => {
       `import { docker } from "@/core/docker.ts";\nexport const run = docker;`,
       "@/core/docker.ts",
     ],
-    [
-      `import { confirm, openBrowser } from "@/core/ui.ts";\nexport const run = [confirm, openBrowser];`,
-      "openBrowser",
-    ],
-    [
-      `import * as ui from "@/core/ui.ts";\nexport const run = ui;`,
-      "openBrowser",
-    ],
-    [
-      `export const run = async () => (await import("@/core/ui.ts")).openBrowser("x");`,
-      "openBrowser",
-    ],
   ])("fails %p", (source, reason) => {
     const found = processRule(command(source));
     expect(found.join("\n")).toContain(reason);
@@ -1289,14 +1125,6 @@ describe("processRule", () => {
     [
       `import { gitInit } from "../../core/git";\nexport const run = gitInit;`,
       "@/core/git.ts",
-    ],
-    [
-      `import { openBrowser } from "@/core/ui";\nexport const run = openBrowser;`,
-      "openBrowser",
-    ],
-    [
-      `import { openBrowser } from "@/core/ui.js";\nexport const run = openBrowser;`,
-      "openBrowser",
     ],
     [
       `import { build } from "@/commands/sites/build.ts";\nexport const run = build;`,
@@ -1330,24 +1158,8 @@ describe("processRule", () => {
 
   test.each([
     [
-      `import { openBrowser } from "@/core/../core/ui.ts";\nexport const run = openBrowser;`,
-      "openBrowser",
-    ],
-    [
-      `import { openBrowser } from "@/core//ui.ts";\nexport const run = openBrowser;`,
-      "openBrowser",
-    ],
-    [
-      `import { openBrowser } from "@/./core/ui";\nexport const run = openBrowser;`,
-      "openBrowser",
-    ],
-    [
       `import { gitInit } from "@/commands/../core/git.ts";\nexport const run = gitInit;`,
       "@/core/git.ts",
-    ],
-    [
-      `import { openBrowser } from "@bunny.net/cli/src/core/ui.ts";\nexport const run = openBrowser;`,
-      "openBrowser",
     ],
     [
       `import { gitInit } from "@bunny.net/cli/src/core/git";\nexport const run = gitInit;`,
@@ -1391,8 +1203,7 @@ describe("processRule", () => {
     expect(spawning.length).toBeGreaterThan(5);
     expect(
       spawning.filter((module) => !SPAWNING_MODULES.includes(module)),
-      // `core/ui.ts` starts the browser, and is refused by the one export that does it, not as a whole: its prompts are what every command asks with.
-    ).toEqual(["@/core/ui.ts"]);
+    ).toEqual([]);
   });
 
   test("reads the scripting package as it reads the commands", () => {
@@ -2113,315 +1924,6 @@ describe("contractRunRule", () => {
     expect(
       contractRunRule(planted(contract.path, `export const thing = 1;`), []),
     ).toEqual([`${contract.path}: exports no contract`]);
-  });
-});
-
-describe("legacyRule, on the scripting commands' own old helpers", () => {
-  const FILE = "commands/scripts/show.ts";
-  const moved = (source: string) =>
-    planted(
-      `${CLI_SRC}/${FILE}`,
-      `import { scripts } from "@/commands/scripts/family.ts";\nimport { effectCommands } from "@/core/effect/define-effect-command.ts";\n${source}\nexport const used = [scripts, effectCommands];`,
-    );
-
-  test.each([
-    ["@/commands/scripts/api.ts", "fetchScript"],
-    ["./api.ts", "fetchScript"],
-    ["@/commands/scripts/interactive.ts", "selectScript"],
-    ["./interactive.ts", "scriptSelectorBuilder"],
-  ])("fails a command on the bridge that takes %s's %s without listing it", (module, symbol) => {
-    expect(
-      legacyRule(
-        [
-          moved(
-            `import { ${symbol} } from "${module}";\nexport const x = ${symbol};`,
-          ),
-        ],
-        [],
-      ).join("\n"),
-    ).toContain(`imports ${symbol} from @/commands/scripts/`);
-  });
-
-  test.each([
-    [
-      `import * as old from "./api.ts";\nexport const x = old;`,
-      "imports everything from",
-    ],
-    [`export const x = () => import("./interactive.ts");`, "dynamically"],
-  ])("fails a form of import whose names cannot be listed: %s", (source, expected) => {
-    expect(legacyRule([moved(source)], []).join("\n")).toContain(expected);
-  });
-
-  test("passes a type taken from them, which is not code that runs", () => {
-    expect(
-      legacyRule(
-        [
-          moved(
-            `import type { ScriptSelectorArgs } from "./interactive.ts";\nexport type A = ScriptSelectorArgs;`,
-          ),
-        ],
-        [],
-      ),
-    ).toEqual([]);
-  });
-});
-
-describe("legacyRule", () => {
-  const FILE = "commands/things/add.ts";
-  const bridge = `import { effectCommands } from "@/core/effect/define-effect-command.ts";\n`;
-  const command = (source: string) =>
-    planted(
-      `${CLI_SRC}/${FILE}`,
-      `${bridge}${source}\nexport const used = effectCommands;`,
-    );
-  const listed = (module: string, symbol: string): LegacyImport => ({
-    file: FILE,
-    module,
-    symbol,
-    reason: "planted",
-  });
-  const DNS = "@/core/hostnames/bunny-dns.ts";
-  const TODO =
-    "// TODO(effect-migration): Bunny DNS stays on the old client.\n";
-
-  test("passes a listed import that carries its comment", () => {
-    expect(
-      legacyRule(
-        [command(`${TODO}import { findZone } from "${DNS}";`)],
-        [listed(DNS, "findZone")],
-      ),
-    ).toEqual([]);
-  });
-
-  test("ignores a command that is not on the bridge, whatever it imports", () => {
-    expect(
-      legacyRule(
-        [
-          planted(
-            `${CLI_SRC}/commands/storage/domains.ts`,
-            `import { setupHostname } from "@/core/hostnames/flow.ts";\nexport const x = setupHostname;`,
-          ),
-        ],
-        [],
-      ),
-    ).toEqual([]);
-  });
-
-  test("ignores a type-only import from the old stack", () => {
-    expect(
-      legacyRule(
-        [
-          command(
-            `import type { CoreClient } from "@/core/hostnames/client.ts";\nimport { type Zone } from "${DNS}";`,
-          ),
-        ],
-        [],
-      ),
-    ).toEqual([]);
-  });
-
-  test.each([
-    ["@/core/hostnames/bunny-dns", "@/core/hostnames/bunny-dns.ts"],
-    ["@/core/hostnames/bunny-dns.js", "@/core/hostnames/bunny-dns.ts"],
-    ["@/core/hostnames", "@/core/hostnames/index.ts"],
-    ["@/core/client-options", "@/core/client-options.ts"],
-    ["@/core/../core/client-options.ts", "@/core/client-options.ts"],
-    ["@/core//hostnames/bunny-dns.ts", "@/core/hostnames/bunny-dns.ts"],
-    ["@bunny.net/cli/src/core/client-options.ts", "@/core/client-options.ts"],
-  ])("fails an unlisted import written as %p, read as the file it loads", (written, loaded) => {
-    const name = loaded.endsWith("client-options.ts")
-      ? "clientOptions"
-      : "findBunnyDnsZone";
-    const found = legacyRule(
-      [command(`${TODO}import { ${name} } from "${written}";`)],
-      [],
-    );
-    expect(found.join("\n")).toContain(
-      `imports ${name} from ${loaded}, which is on the old stack`,
-    );
-  });
-
-  test("fails an import that is not listed", () => {
-    expect(
-      legacyRule([command(`${TODO}import { findZone } from "${DNS}";`)], []),
-    ).toEqual([
-      `${FILE} imports findZone from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
-    ]);
-  });
-
-  test("fails a listed import that is gone", () => {
-    expect(legacyRule([command(``)], [listed(DNS, "findZone")])).toEqual([
-      `LEGACY_IMPORTS lists an import that is gone, remove the entry: ${FILE} imports findZone from ${DNS}`,
-    ]);
-  });
-
-  test("fails a second name added to an import line that is already listed", () => {
-    expect(
-      legacyRule(
-        [command(`${TODO}import { findZone, createRecord } from "${DNS}";`)],
-        [listed(DNS, "findZone")],
-      ),
-    ).toEqual([
-      `${FILE} imports createRecord from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
-    ]);
-  });
-
-  test("reads an aliased import by the name the module exports", () => {
-    expect(
-      legacyRule(
-        [command(`${TODO}import {\n  findZone as lookup,\n} from "${DNS}";`)],
-        [listed(DNS, "lookup")],
-      ),
-    ).toEqual([
-      `${FILE} imports findZone from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
-      `LEGACY_IMPORTS lists an import that is gone, remove the entry: ${FILE} imports lookup from ${DNS}`,
-    ]);
-  });
-
-  test("reads a re-export like an import", () => {
-    expect(
-      legacyRule([command(`export { findZone } from "${DNS}";`)], []),
-    ).toEqual([
-      `${FILE} imports findZone from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
-    ]);
-  });
-
-  test("refuses an import of everything", () => {
-    expect(
-      legacyRule(
-        [command(`import * as dns from "${DNS}";\nexport const d = dns;`)],
-        [],
-      ),
-    ).toEqual([
-      `${CLI_SRC}/${FILE}: imports everything from ${DNS}; name what is used so it can be listed`,
-    ]);
-  });
-
-  test("refuses a dynamic import", () => {
-    expect(
-      legacyRule([command(`export const load = () => import("${DNS}");`)], []),
-    ).toEqual([
-      `${CLI_SRC}/${FILE}: imports ${DNS} dynamically, so its names cannot be listed`,
-    ]);
-  });
-
-  test("fails a listed import whose comment is missing", () => {
-    expect(
-      legacyRule(
-        [command(`import { findZone } from "${DNS}";`)],
-        [listed(DNS, "findZone")],
-      ),
-    ).toEqual([
-      `${FILE} imports findZone from ${DNS} without a // TODO(effect-migration): comment on the line above`,
-    ]);
-  });
-
-  test("guards the old client factories, clientOptions and the dns commands, and nothing else of those modules", () => {
-    expect(
-      legacyRule(
-        [
-          command(
-            `import { ApiError, createCoreClient } from "@bunny.net/openapi-client";\nimport { clientOptions } from "@/core/client-options.ts";\nimport { autoLinkDnsZone } from "@/commands/dns/zone/link.ts";\nimport { logger } from "@/core/logger.ts";`,
-          ),
-        ],
-        [],
-      ),
-    ).toEqual([
-      `${FILE} imports createCoreClient from @bunny.net/openapi-client, which is on the old stack and not in LEGACY_IMPORTS`,
-      `${FILE} imports clientOptions from @/core/client-options.ts, which is on the old stack and not in LEGACY_IMPORTS`,
-      `${FILE} imports autoLinkDnsZone from @/commands/dns/zone/link.ts, which is on the old stack and not in LEGACY_IMPORTS`,
-    ]);
-  });
-
-  test("sees an old module and the edge under a relative spelling", () => {
-    expect(
-      legacyRule(
-        [
-          planted(
-            `${CLI_SRC}/${FILE}`,
-            `import { effectCommands } from "../../core/effect/define-effect-command.ts";\nimport { findZone } from "../../core/hostnames/bunny-dns.ts";\nexport const x = [effectCommands, findZone];`,
-          ),
-        ],
-        [],
-      ),
-    ).toEqual([
-      `${FILE} imports findZone from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
-    ]);
-  });
-
-  test("counts a command that reaches the bridge only through its family's file", () => {
-    const family = planted(
-      `${CLI_SRC}/commands/things/family.ts`,
-      `${bridge}export const family = effectCommands;`,
-    );
-    const viaFamily = (specifier: string) =>
-      planted(
-        `${CLI_SRC}/${FILE}`,
-        `import { family } from "${specifier}";\nimport { findZone } from "${DNS}";\nexport const x = [family, findZone];`,
-      );
-    for (const specifier of ["./family.ts", "@/commands/things/family.ts"]) {
-      expect(legacyRule([family, viaFamily(specifier)], [])).toEqual([
-        `${FILE} imports findZone from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
-      ]);
-    }
-    // The control: the same command beside a family file that is not on the bridge.
-    expect(
-      legacyRule(
-        [
-          planted(
-            `${CLI_SRC}/commands/things/family.ts`,
-            `export const family = 1;`,
-          ),
-          viaFamily("./family.ts"),
-        ],
-        [],
-      ),
-    ).toEqual([]);
-  });
-
-  test("counts a command that imports a family's package and not the edge", () => {
-    expect(
-      legacyRule(
-        [
-          planted(
-            `${CLI_SRC}/${FILE}`,
-            `import { show } from "@bunny.net/scripting";\nimport { findZone } from "${DNS}";\nexport const x = [show, findZone];`,
-          ),
-        ],
-        [],
-      ),
-    ).toEqual([
-      `${FILE} imports findZone from ${DNS}, which is on the old stack and not in LEGACY_IMPORTS`,
-    ]);
-  });
-
-  test("refuses an import of an old module for its side effects, and a computed import", () => {
-    expect(legacyRule([command(`import "${DNS}";`)], [])).toEqual([
-      `${CLI_SRC}/${FILE}: imports ${DNS} in a form whose names cannot be read`,
-    ]);
-    expect(
-      legacyRule(
-        [
-          command(
-            `export const load = (n: string) => import("@/core/hostnames/" + n);`,
-          ),
-        ],
-        [],
-      ),
-    ).toEqual([
-      `${CLI_SRC}/${FILE}: a dynamic import with a computed specifier`,
-    ]);
-  });
-
-  test("fails an entry listed twice", () => {
-    expect(
-      legacyRule(
-        [command(`${TODO}import { findZone } from "${DNS}";`)],
-        [listed(DNS, "findZone"), listed(DNS, "findZone")],
-      ),
-    ).toEqual([
-      `LEGACY_IMPORTS lists twice: ${FILE} imports findZone from ${DNS}`,
-    ]);
   });
 });
 

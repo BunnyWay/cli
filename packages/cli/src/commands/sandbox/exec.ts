@@ -10,7 +10,6 @@ import {
   missingSandbox,
   nameArg,
   refuse,
-  rejoinPairs,
   sandboxCommands,
 } from "./shared.ts";
 import { envPrefix, sshArgs, WORKPLACE, withSshEnv } from "./ssh-exec.ts";
@@ -95,7 +94,7 @@ const leaf = toLeaf(
           );
         const prefix = envPrefix(
           yield* fromLegacy(() =>
-            collectEnv(rejoinPairs(args.env), args.envFile),
+            collectEnv([...(args.env ?? [])], args.envFile),
           ),
         );
         const remoteCmd = `cd ${JSON.stringify(cwd)} && ${prefix}${command

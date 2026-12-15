@@ -7,8 +7,8 @@ Install agent skills for AI coding tools.
 
 Commands:
   bunny skills install  Install the bunny agent skill so AI coding tools know
-                        how to use the CLI.               [aliases: add, update]
-  bunny skills remove   Remove the bunny agent skill.   [aliases: rm, uninstall]
+                        how to use the CLI.  [aliases: add, update]
+  bunny skills remove   Remove the bunny agent skill.  [aliases: rm, uninstall]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

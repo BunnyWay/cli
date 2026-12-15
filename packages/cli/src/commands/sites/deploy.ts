@@ -11,8 +11,7 @@ import { collectEnv } from "@/core/env.ts";
 import { errorMessage, UserError } from "@/core/errors.ts";
 import { formatBytes } from "@/core/format.ts";
 import { normalizeHostname } from "@/core/hostnames/index.ts";
-import type { GlobalArgs } from "@/core/types.ts";
-import { type NativeLeaf, toLeaf } from "@/root/native.ts";
+import { toLeaf } from "@/root/native.ts";
 import {
   deleteDeployFiles,
   fetchSystemHostname,
@@ -49,7 +48,7 @@ import {
   pruneDeploys,
   resolveKeepCount,
 } from "./deployments/prune.ts";
-import { setupSiteDomain } from "./domains/index.ts";
+import { setupSiteDomain, siteDomainFailure } from "./domains/index.ts";
 import {
   linkOption,
   type SiteSelectorArgs,
@@ -660,17 +659,14 @@ const sitesDeploy = sites.nativeFlow<DeployArgs>()({
             handled = true;
             // The domain flow writes state, so it needs the etag from this deploy's writes, not the stale read.
             site.etag = etag;
-            const failed = yield* Effect.promise(() =>
+            const failed = yield* siteDomainFailure(
               setupSiteDomain({
                 coreClient,
                 site,
                 domain,
                 interactive: true,
                 verbose,
-              }).then(
-                () => undefined,
-                (err: unknown) => errorMessage(err),
-              ),
+              }),
             );
             if (failed !== undefined) {
               yield* output.warn(
@@ -692,7 +688,7 @@ const sitesDeploy = sites.nativeFlow<DeployArgs>()({
   errors: {},
 });
 
-const deployLeaf = toLeaf(sitesDeploy, {
+export const sitesDeployLeaf = toLeaf(sitesDeploy, {
   positionals: {
     dir: positional.string(
       "dir",
@@ -702,11 +698,17 @@ const deployLeaf = toLeaf(sitesDeploy, {
   flags: {
     site: siteOption,
     link: linkOption,
-    build: flag.string(
-      "build",
-      "Run a build first. Pass a command, or use the bare flag to run `sites.build` from bunny.jsonc (else the detected framework's build)",
-    ),
-    env: list.flag("env", "Build-time env override (KEY=VALUE, repeatable)"),
+    build: {
+      ...flag.string(
+        "build",
+        "Run a build first. Pass a command, or use the bare flag to run `sites.build` from bunny.jsonc (else the detected framework's build)",
+      ),
+      bare: "",
+    },
+    env: {
+      ...list.flag("env", "Build-time env override (KEY=VALUE, repeatable)"),
+      whole: true,
+    },
     envFile: flag.string(
       "env-file",
       "Read build-time env overrides from a dotenv-style file",
@@ -729,56 +731,6 @@ const deployLeaf = toLeaf(sitesDeploy, {
     ),
   },
 });
-
-/** The words of a deploy command line with `--env` taken out whole (a value may hold commas) and a bare `--build` given an empty value. */
-export function deployWords(args: ReadonlyArray<string>): {
-  words: string[];
-  env: string[];
-} {
-  const words: string[] = [];
-  const env: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    const word = args[i] ?? "";
-    if (word === "--") {
-      words.push(...args.slice(i));
-      break;
-    }
-    if (word.startsWith("--env=")) {
-      env.push(word.slice("--env=".length));
-      continue;
-    }
-    if (word === "--env") {
-      const value = args[i + 1];
-      if (value !== undefined) {
-        env.push(value);
-        i++;
-        continue;
-      }
-    }
-    if (word === "--build") {
-      const next = args[i + 1];
-      if (next === undefined || (next.startsWith("-") && next !== "-")) {
-        words.push("--build=");
-        continue;
-      }
-    }
-    words.push(word);
-  }
-  return { words, env };
-}
-
-/** `bunny sites deploy`: the bare `--build` and comma-safe `--env` are read here, the rest by the leaf's own parser. */
-export const sitesDeployLeaf: NativeLeaf = {
-  ...deployLeaf,
-  run: (path, args, globals) => {
-    const { words, env } = deployWords(args);
-    // Globals are spread under the parsed values, so `env` reaches the handler when the parser saw no `--env` itself.
-    const withEnv = (
-      env.length > 0 ? { ...globals, env } : globals
-    ) as GlobalArgs;
-    return deployLeaf.run(path, words, withEnv);
-  },
-};
 
 const pruneWithKeep = (
   connection: StorageZone,

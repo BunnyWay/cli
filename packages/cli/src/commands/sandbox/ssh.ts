@@ -8,7 +8,6 @@ import {
   missingSandbox,
   nameArg,
   refuse,
-  rejoinPairs,
   sandboxCommands,
 } from "./shared.ts";
 import { envPrefix, sshArgs, WORKPLACE, withSshEnv } from "./ssh-exec.ts";
@@ -39,7 +38,7 @@ const leaf = toLeaf(
             `Sandbox "${name}" has no SSH endpoint recorded. Re-create it.`,
           );
         const prefix = envPrefix(
-          yield* fromLegacy(() => collectEnv(rejoinPairs(env), envFile)),
+          yield* fromLegacy(() => collectEnv([...(env ?? [])], envFile)),
         );
         const code = yield* fromLegacy(() =>
           withSshEnv(

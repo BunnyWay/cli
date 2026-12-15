@@ -78,13 +78,29 @@ const shapeItem = (
   return stripEmpty(visible);
 };
 
+/** `value` with every key named in `secrets` removed, at any depth. */
+const withoutSecrets = (
+  value: unknown,
+  secrets: ReadonlyArray<string>,
+): unknown => {
+  if (Array.isArray(value))
+    return value.map((item) => withoutSecrets(item, secrets));
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => !secrets.includes(key))
+      .map(([key, inner]) => [key, withoutSecrets(inner, secrets)]),
+  );
+};
+
 /** What a command's answer becomes in JSON output, for every response shape. */
 export const shape = (
   meta: CommandMeta,
   value: unknown,
   options: ShapeOptions = {},
 ): unknown => {
-  if (options.full) return value;
+  // The whole answer still leaves secrets out; `--fields` is how one is asked for.
+  if (options.full) return withoutSecrets(value, meta.secretFields);
   switch (meta.response.shape) {
     case "none":
       return value;

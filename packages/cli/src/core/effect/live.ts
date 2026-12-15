@@ -1,7 +1,7 @@
 import { Effect, Layer, Redacted } from "effect";
 import { logger } from "@/core/logger.ts";
 import type { Answer, Question } from "@/core/terminal/ask.ts";
-import { isInteractive } from "@/core/ui.ts";
+import { isInteractive } from "@/core/terminal/interactive.ts";
 import { Browser, browserLaunch } from "./browser.ts";
 import { Interactivity } from "./interactivity.ts";
 import { Output } from "./output.ts";

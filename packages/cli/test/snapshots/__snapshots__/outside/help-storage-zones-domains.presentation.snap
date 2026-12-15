@@ -8,12 +8,12 @@ Manage custom domains for a storage zone's pull zone.
 Commands:
   bunny storage zones domains add <domain>  Add a custom domain to a pull zone.
   [zone]
+  bunny storage zones domains list [zone]   List the domains on a pull zone.
+                                            [aliases: ls]
+  bunny storage zones domains remove        Remove a custom domain from a pull
+  <domain> [zone]                           zone.  [aliases: rm]
   bunny storage zones domains ssl <domain>  Request a free SSL certificate for a
   [zone]                                    custom domain.
-  bunny storage zones domains list [zone]   List the domains on a pull zone.
-                                                                   [aliases: ls]
-  bunny storage zones domains remove        Remove a custom domain from a pull
-  <domain> [zone]                           zone.                  [aliases: rm]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

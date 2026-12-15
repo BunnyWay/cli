@@ -23,17 +23,17 @@ import { Interactivity } from "@/core/effect/interactivity.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
 import { formatKeyValue } from "@/core/format.ts";
-import type { GlobalArgs } from "@/core/types.ts";
-import { offerToOpen } from "./browser-offer.ts";
-import { failureMessage, scripts } from "./define.ts";
-import { createdDocument, kindLabel } from "./documents.ts";
 import {
   addedButUnreadMessage,
   setupFailureMessage,
   setupHostname,
-} from "./domains/flow.ts";
+} from "@/core/hostnames/flow.ts";
+import type { GlobalArgs } from "@/core/types.ts";
+import { toLeaf } from "@/root/native.ts";
+import { offerToOpen } from "./browser-offer.ts";
+import { failureMessage, scripts } from "./define.ts";
+import { createdDocument, kindLabel } from "./documents.ts";
 import { askKind, kindNamed } from "./kind-question.ts";
-import { scriptLeaf } from "./leaf.ts";
 import {
   type FlagGivenTwice,
   flagGivenTwiceError,
@@ -385,7 +385,7 @@ export const createErrors = {
  * bunny scripts create my-script --no-link
  * ```
  */
-export const scriptsCreateLeaf = scriptLeaf(
+export const scriptsCreateLeaf = toLeaf(
   scripts.nativeFlow<CreateArgs>()({
     command: COMMAND,
     describe: DESCRIPTION,
@@ -430,5 +430,4 @@ export const scriptsCreateLeaf = scriptLeaf(
       [ARG_DOMAIN]: flag.string(ARG_DOMAIN, ARG_DOMAIN_DESCRIPTION),
     },
   },
-  [ARG_NAME, ARG_TYPE, ARG_PULL_ZONE_NAME, ARG_DOMAIN],
 );

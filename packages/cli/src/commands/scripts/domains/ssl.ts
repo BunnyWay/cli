@@ -9,9 +9,9 @@ import { Data, Effect } from "effect";
 import { failureMessage, scripts } from "@/commands/scripts/define.ts";
 import { flag, positional } from "@/core/cli-spec/spec.ts";
 import { Output } from "@/core/effect/output.ts";
+import { certificateErrors } from "@/core/hostnames/flow.ts";
+import { checkHttps, issuedLine } from "@/core/hostnames/https-check.ts";
 import { toLeaf } from "@/root/native.ts";
-import { certificateErrors } from "./flow.ts";
-import { checkHttps, issuedLine } from "./https-check.ts";
 import {
   type DomainTargetArgs,
   domainGiven,

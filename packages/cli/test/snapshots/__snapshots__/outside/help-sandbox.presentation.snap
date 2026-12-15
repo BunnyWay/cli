@@ -7,19 +7,19 @@ Manage sandboxes.
 
 Commands:
   bunny sandbox create [name]            Create and start a new sandbox.
-  bunny sandbox list                     List all sandboxes.       [aliases: ls]
   bunny sandbox delete <name>            Delete a sandbox and its MC app.
-                                                                   [aliases: rm]
+                                         [aliases: rm]
+  bunny sandbox env                      Manage persistent environment variables
+                                         for a sandbox.
   bunny sandbox exec <name> [command..]  Run a shell command inside a sandbox
                                          via SSH.
   bunny sandbox files                    Manage files inside a sandbox: list,
-                                         copy.                   [aliases: file]
+                                         copy.  [aliases: file]
+  bunny sandbox list                     List all sandboxes.  [aliases: ls]
   bunny sandbox ssh <name>               Open an interactive SSH session inside
                                          a sandbox.
   bunny sandbox url                      Manage public URL endpoints for a
                                          sandbox.
-  bunny sandbox env                      Manage persistent environment variables
-                                         for a sandbox.
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

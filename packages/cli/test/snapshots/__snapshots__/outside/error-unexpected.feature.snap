@@ -3,7 +3,7 @@ harness: spawned
 argv: dns zones list
 declared changes: (none)
 
-exit: 2
+exit: 1
 
 writes, in order: (none)
 reads, as a set:

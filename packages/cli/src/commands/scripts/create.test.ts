@@ -47,14 +47,14 @@ import {
   scriptedPrompt,
 } from "@/core/effect/testing/scripted-prompt.ts";
 import { TlsProbe } from "@/core/effect/tls-probe.ts";
-import { type CreateArgs, createErrors, runCreate } from "./create.ts";
 import {
   BunnyDns,
   BunnyDnsFailed,
   BunnyDnsUnavailable,
   DnsZoneLinkFailed,
   type FoundDnsZone,
-} from "./domains/bunny-dns.ts";
+} from "@/core/hostnames/bunny-dns.ts";
+import { type CreateArgs, createErrors, runCreate } from "./create.ts";
 
 /**
  * `scripts create` as a whole, on in-memory ports sharing one store (a

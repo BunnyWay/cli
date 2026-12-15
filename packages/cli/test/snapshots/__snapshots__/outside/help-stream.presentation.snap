@@ -6,21 +6,21 @@ bunny stream
 Manage Stream video libraries and videos (preview).
 
 Commands:
-  bunny stream libraries       Manage Stream video libraries.
-                                                         [aliases: library, lib]
-  bunny stream videos          Manage the videos in a Stream video library.
-                                                                [aliases: video]
   bunny stream collections     Group a library's videos into collections.
-                                                           [aliases: collection]
+                               [aliases: collection]
   bunny stream import          Import videos into a Stream library from Vimeo,
                                S3, Wistia, Mux, Cloudflare Stream, JW Player, or
                                Brightcove.
+  bunny stream libraries       Manage Stream video libraries.  [aliases:
+                               library, lib]
   bunny stream link [library]  Link the current directory to a Stream video
                                library.
-  bunny stream unlink          Remove .bunny/stream.json, unlinking this
-                               directory from its video library.
   bunny stream regions         List the regions a video library can replicate
                                to.
+  bunny stream unlink          Remove .bunny/stream.json, unlinking this
+                               directory from its video library.
+  bunny stream videos          Manage the videos in a Stream video library.
+                               [aliases: video]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

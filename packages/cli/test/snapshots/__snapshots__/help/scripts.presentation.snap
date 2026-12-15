@@ -13,6 +13,7 @@ Commands:
   bunny scripts docs                Open Edge Scripts documentation in the
                                     browser.
   bunny scripts domains             Manage custom domains for an Edge Script.
+                                    [aliases: hostnames]
   bunny scripts env                 Manage environment variables and secrets.
   bunny scripts init                Create a new Edge Script project.
   bunny scripts link                Link the current directory to an Edge

@@ -42,6 +42,15 @@ export default {
         "FilesStored",
         "StorageUsed",
       ],
+      labels: {
+        Id: "ID",
+        ZoneTier: "Tier",
+        StorageZoneType: "S3",
+        FilesStored: "Files",
+        StorageUsed: "Used",
+      },
+      sort: "Name",
+      bytes: ["StorageUsed"],
       spinner: "Fetching storage zones",
       examples: [
         ["$0 storage zones list", "List all storage zones"],

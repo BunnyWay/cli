@@ -13,11 +13,7 @@ import {
   pullZoneLayer,
 } from "@bunny.net/scripting/pullzone";
 import { Data, Layer } from "effect";
-import {
-  DnsResolverLive,
-  TlsProbeLive,
-} from "@/commands/scripts/domains/live.ts";
-import { bunnyDnsLive } from "@/commands/scripts/hostnames/index.ts";
+import { bunnyDnsLive } from "@/commands/dns/bunny-dns.ts";
 import {
   type SharedFailure,
   sharedErrorsFor,
@@ -31,6 +27,7 @@ import {
 } from "@/core/effect/define-effect-command.ts";
 import { edgeLayer } from "@/core/effect/layer.ts";
 import type { LegacyFailure } from "@/core/effect/legacy.ts";
+import { DnsResolverLive, TlsProbeLive } from "@/core/hostnames/live.ts";
 
 /** The id given for a script is not one a script can have. Nothing was asked of the API. */
 export class InvalidScriptId extends Data.TaggedError("InvalidScriptId")<{
@@ -96,7 +93,7 @@ export const scripts = effectCommands({
         projectLayer(process.env.npm_config_user_agent),
         TlsProbeLive,
         DnsResolverLive,
-        bunnyDnsLive(args),
+        bunnyDnsLive,
       ),
       edgeLayer(args, { withhold: WITHHELD }),
     ),

@@ -36,17 +36,29 @@ export const parseArgs = (
   specs: Specs,
 ): Parsed => {
   const byName = new Map<string, [string, Spec<unknown>]>();
-  for (const [key, spec] of Object.entries(specs.flags)) {
+  // A positional may also be given as a flag (`--name x`, `--no-name`), as yargs allowed.
+  for (const [key, spec] of [
+    ...Object.entries(specs.positionals),
+    ...Object.entries(specs.flags),
+  ]) {
     for (const name of spec.names) byName.set(name, [key, spec]);
   }
   const values: Record<string, unknown> = {};
   const words: string[] = [];
   const unknown: string[] = [];
   const set = (key: string, spec: Spec<unknown>, value: unknown) => {
-    if (!spec.array) values[key] = value;
-    else {
+    if (!spec.array) {
+      // Given twice, a single-valued flag holds both, as yargs did; the command decides what that means.
+      const before = values[key];
+      values[key] =
+        before === undefined
+          ? value
+          : [...(Array.isArray(before) ? before : [before]), value];
+    } else {
       const parts =
-        typeof value === "string" ? value.split(",").filter(Boolean) : [value];
+        typeof value === "string" && !spec.whole
+          ? value.split(",").filter(Boolean)
+          : [value];
       values[key] = [
         ...((values[key] as unknown[] | undefined) ?? []),
         ...parts,
@@ -76,7 +88,7 @@ export const parseArgs = (
       const negated = flag.startsWith("no-")
         ? byName.get(flag.slice(3))
         : undefined;
-      if (negated && negated[1].type === "boolean") {
+      if (negated && !byName.has(flag)) {
         values[negated[0]] = false;
         continue;
       }
@@ -91,7 +103,12 @@ export const parseArgs = (
           inline === undefined ? true : !["false", "0", "no"].includes(inline);
         continue;
       }
-      const raw = inline ?? args[++i];
+      const next = args[i + 1];
+      const bare =
+        inline === undefined &&
+        spec.bare !== undefined &&
+        (next === undefined || (next.startsWith("-") && next !== "-"));
+      const raw = bare ? spec.bare : (inline ?? args[++i]);
       if (raw === undefined) throw `Not enough arguments following: ${flag}`;
       set(key, spec, typed(spec, raw, `--${spec.names[0]}`));
     }
@@ -99,7 +116,7 @@ export const parseArgs = (
       const known = Object.values(specs.flags).flatMap((spec) => {
         const long =
           spec.names.find((name) => name.length > 1) ?? spec.names[0] ?? "";
-        return spec.type === "boolean" ? [long, `no-${long}`] : [long];
+        return [long, `no-${long}`];
       });
       return { ok: false, kind: "unknown", flags: unknown, known };
     }
@@ -115,7 +132,7 @@ export const parseArgs = (
       }
       const word = words.shift();
       if (word !== undefined)
-        values[key] = typed(spec, word, spec.names[0] ?? key);
+        set(key, spec, typed(spec, word, spec.names[0] ?? key));
     });
     if (words.length > 0)
       throw `Unknown argument${words.length > 1 ? "s" : ""}: ${words.join(", ")}`;

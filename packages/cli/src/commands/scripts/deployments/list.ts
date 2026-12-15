@@ -8,7 +8,6 @@ import {
 import { Data, Effect, Option } from "effect";
 import { scripts } from "@/commands/scripts/define.ts";
 import { instant, orNull } from "@/commands/scripts/documents.ts";
-import { scriptLeaf } from "@/commands/scripts/leaf.ts";
 import {
   NO_HOSTNAMES,
   printLiveAt,
@@ -24,6 +23,7 @@ import { flag } from "@/core/cli-spec/spec.ts";
 import { requireLogin } from "@/core/effect/credential.ts";
 import { Output } from "@/core/effect/output.ts";
 import { formatDateTime, formatTable } from "@/core/format.ts";
+import { toLeaf } from "@/root/native.ts";
 
 const COMMAND = "list [id]";
 const ALIASES = ["ls"] as const;
@@ -83,7 +83,7 @@ const releaseDocument = (release: Release) => ({
  * bunny scripts deployments list --output json
  * ```
  */
-export const scriptsDeploymentsListLeaf = scriptLeaf(
+export const scriptsDeploymentsListLeaf = toLeaf(
   scripts.native<ListArgs>()({
     command: COMMAND,
     aliases: ALIASES,
@@ -185,5 +185,4 @@ export const scriptsDeploymentsListLeaf = scriptLeaf(
       ),
     },
   },
-  ["limit"],
 );

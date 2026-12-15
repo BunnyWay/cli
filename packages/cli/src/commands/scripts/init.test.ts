@@ -73,7 +73,7 @@ import {
   BunnyDnsFailed,
   BunnyDnsUnavailable,
   type FoundDnsZone,
-} from "./domains/bunny-dns.ts";
+} from "@/core/hostnames/bunny-dns.ts";
 import {
   DirectoryNameRequired,
   type InitArgs,

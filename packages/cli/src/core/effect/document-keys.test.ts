@@ -1,17 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { Data, Effect, Layer, Option } from "effect";
 import type { GlobalArgs } from "@/core/types.ts";
+import { type NativeLeaf, toLeaf } from "@/root/native.ts";
+import { group } from "@/root/tree.ts";
 import { effectCommands, pascalKeys } from "./define-effect-command.ts";
+import { runFixture } from "./fixture/main.ts";
 import { liveOutput } from "./live.ts";
 import { Output } from "./output.ts";
 import { runInProcess } from "./testing/run-in-process.ts";
-
-const ARGS: GlobalArgs = {
-  profile: "default",
-  verbose: false,
-  output: "json",
-  apiKey: "canary-key-0000",
-};
 
 describe("pascalKeys", () => {
   test("puts the first letter of every key in capitals, at every depth, and leaves the rest of the key alone", () => {
@@ -96,13 +92,21 @@ const outcomeOf = (
         ? Effect.die(new TypeError("a bug"))
         : Effect.succeed(DOCUMENT);
 
+const runProbe = (leaf: NativeLeaf, output: GlobalArgs["output"]) =>
+  runInProcess(() =>
+    runFixture(
+      ["probe", "--output", output, "--api-key", "canary-key-0000"],
+      group("fixture", { probe: async () => leaf }),
+    ),
+  );
+
 const runFlow = (
   commands: ReturnType<typeof family>,
   outcome: Outcome,
   output: GlobalArgs["output"] = "json",
   jsonStyle?: "compact",
 ) => {
-  const command = commands.flow()({
+  const command = commands.nativeFlow()({
     command: "probe",
     describe: "probe",
     run: () => outcomeOf(outcome),
@@ -110,13 +114,11 @@ const runFlow = (
     ...(jsonStyle === undefined ? {} : { jsonStyle }),
     errors: {},
   });
-  return runInProcess(async () => {
-    await command.handler({ ...ARGS, output, _: [], $0: "bunny" });
-  });
+  return runProbe(toLeaf(command), output);
 };
 
 const runStaged = (commands: ReturnType<typeof family>, outcome: Outcome) => {
-  const command = commands.staged()({
+  const command = commands.native()({
     command: "probe",
     describe: "probe",
     prepare: () => Effect.succeed({}),
@@ -125,9 +127,7 @@ const runStaged = (commands: ReturnType<typeof family>, outcome: Outcome) => {
     json: (result) => result,
     errors: {},
   });
-  return runInProcess(async () => {
-    await command.handler({ ...ARGS, _: [], $0: "bunny" });
-  });
+  return runProbe(toLeaf(command), "json");
 };
 
 const PASCAL = { Id: 7, PullZones: [{ Hostname: "a.test" }] };
@@ -170,7 +170,7 @@ describe("a family's documentKeys", () => {
     ["a flow", runFlow],
     ["a staged command", runStaged],
   ] as const) {
-    test(`pascal: an error document of ${name} keeps defineCommand's lower-case keys, at every depth, and is the one a family without the option prints`, async () => {
+    test(`pascal: an error document of ${name} keeps the root's lower-case keys, at every depth, and is the one a family without the option prints`, async () => {
       const refused = await run(family("pascal"), "refused");
       expect(refused.stdout).toBe('{"error":"Refused.","hint":"Do this."}\n');
       expect(refused.exitCode).toBe(1);

@@ -9,8 +9,6 @@ import {
 } from "@/tools/stream/index.ts";
 import { parseCsvFlag } from "../flags.ts";
 
-const CONTROLS_OFF = "controls-off";
-
 export interface PlayerFlags {
   language?: string;
   font?: string;
@@ -47,13 +45,12 @@ export const PLAYER_FLAGS = {
     "Caption background colour, e.g. #000000",
   ),
   captionSize: flag.number("caption-size", "Caption font size"),
-  controls: flag.string(
-    "controls",
-    `Controls to show, comma-separated (${PLAYER_CONTROLS.join(", ")}). Alone, restores the defaults; --no-controls turns every control off`,
-  ),
-  noControls: {
-    ...flag.boolean(CONTROLS_OFF, "Turn every control off"),
-    hidden: true as const,
+  controls: {
+    ...flag.string(
+      "controls",
+      `Controls to show, comma-separated (${PLAYER_CONTROLS.join(", ")}). Alone, restores the defaults; --no-controls turns every control off`,
+    ),
+    bare: "",
   },
   speeds: flag.string(
     "speeds",
@@ -88,34 +85,6 @@ export const PLAYER_FLAGS = {
     "Signal captions in the HLS master playlist for third-party players",
   ),
 };
-
-/**
- * `--controls` alone means "the defaults" and `--no-controls` "none", which a
- * string flag cannot say: the words are rewritten before parsing.
- */
-export function rewriteControlsArgs(
-  args: ReadonlyArray<string>,
-): ReadonlyArray<string> {
-  return args.flatMap((word, index) => {
-    if (word === "--no-controls") return [`--${CONTROLS_OFF}`];
-    if (word !== "--controls") return [word];
-    const next = args[index + 1];
-    return next === undefined || next.startsWith("-")
-      ? ["--controls="]
-      : [word];
-  });
-}
-
-/** The flags as the parser hands them over, folded into {@link PlayerFlags}. */
-export function playerFlagsFrom(
-  values: Omit<PlayerFlags, "controls"> & {
-    controls?: string;
-    noControls?: boolean;
-  },
-): PlayerFlags {
-  const { noControls, ...rest } = values;
-  return noControls ? { ...rest, controls: false } : rest;
-}
 
 function parseControls(value: string | false): PlayerChanges["controls"] {
   if (value === false) return false;

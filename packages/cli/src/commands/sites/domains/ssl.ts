@@ -1,9 +1,9 @@
 import { Effect } from "effect";
 import { sites, step } from "@/commands/sites/runtime.ts";
 import { flag, positional } from "@/core/cli-spec/spec.ts";
-import { fromLegacy } from "@/core/effect/legacy.ts";
 import { errorMessage, UserError } from "@/core/errors.ts";
-import { enableSsl, reportIssuedCertificate } from "@/core/hostnames/index.ts";
+import { reportIssued } from "@/core/hostnames/https-check.ts";
+import { enableSsl } from "@/core/hostnames/index.ts";
 import { toLeaf } from "@/root/native.ts";
 import {
   type DomainTargetArgs,
@@ -50,7 +50,7 @@ export const sitesDomainsSslLeaf = toLeaf(
         });
 
         if (args.output !== "json") {
-          yield* fromLegacy(() => reportIssuedCertificate(hostname, force));
+          yield* reportIssued(hostname, force);
         }
         return { hostname, pullZoneId, ssl: true, forceSSL: force };
       }),

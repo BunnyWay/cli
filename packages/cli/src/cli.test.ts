@@ -30,7 +30,7 @@ describe("small mistakes", () => {
   test("top-level typo suggests the command and points at help", () => {
     const { code, stderr } = run("storgae", "list");
     expect(code).toBe(1);
-    expect(stderr).toContain("Did you mean storage?");
+    expect(stderr).toContain('Did you mean "storage"?');
     expect(stderr).toContain("Run `bunny --help` for usage.");
     expect(stderr).not.toContain("Commands:");
   });

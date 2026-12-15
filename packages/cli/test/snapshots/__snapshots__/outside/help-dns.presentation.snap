@@ -6,10 +6,11 @@ bunny dns
 Manage DNS zones and records.
 
 Commands:
-  bunny dns records  Manage the DNS records within a zone.[aliases: record, rec]
-  bunny dns zones    Manage DNS zones — settings, DNSSEC, logging, stats,
-                     nameservers.                                [aliases: zone]
-  bunny dns scripts  Manage Scriptable DNS scripts.            [aliases: script]
+  bunny dns record   Manage the DNS records within a zone.  [aliases: records,
+                     rec]
+  bunny dns scripts  Manage Scriptable DNS scripts.  [aliases: script]
+  bunny dns zone     Manage DNS zones: settings, DNSSEC, logging, stats,
+                     nameservers.  [aliases: zones, domain, domains]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

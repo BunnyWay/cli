@@ -20,16 +20,11 @@ export class CommandLineRejected extends Data.TaggedError(
   readonly message: string;
 }> {}
 
-/** A family still on yargs threw; yargs has printed it unless it is a defect. */
-export class BridgedDefect extends Data.TaggedError("BridgedDefect")<{
-  readonly cause: unknown;
-}> {}
-
 /** What the root refuses itself, each presented by `rootErrors`. */
 export type RootFailure = UnknownFlags | CommandLineRejected;
 
 const usage = (command: string): string =>
-  `Run \`bunny ${command} --help\` for usage.`;
+  `Run \`${["bunny", command].filter(Boolean).join(" ")} --help\` for usage.`;
 
 /** One entry per root failure; the hint's lines join with a space in a JSON document, as yargs joined them. */
 export const rootErrors = (invocation: Invocation): ErrorTable<RootFailure> => {

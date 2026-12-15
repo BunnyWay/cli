@@ -3,13 +3,19 @@ import { type SiteContext, writeRemoteState } from "@/commands/sites/api.ts";
 import { selectSite } from "@/commands/sites/interactive.ts";
 import { coreClientFor, refuse } from "@/commands/sites/runtime.ts";
 import { positional } from "@/core/cli-spec/spec.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
 import { errorMessage } from "@/core/errors.ts";
+import {
+  hostnameTarget,
+  type SetupFailure,
+  setupFailureMessage,
+  setupHostname,
+} from "@/core/hostnames/flow.ts";
 import {
   addHostname,
   type CoreClient,
   fetchPullZoneHostnames,
   normalizeHostname,
-  setupHostname,
 } from "@/core/hostnames/index.ts";
 import { logger } from "@/core/logger.ts";
 import type { GlobalArgs } from "@/core/types.ts";
@@ -64,44 +70,55 @@ export async function recordSiteDomain(
   }
 }
 
-// Full custom-domain setup for a site (used by `sites create --domain` and deploy's first-run offer): interactive runs get the DNS-wait/SSL flow, JSON runs just attach and report. The domain is recorded as soon as the hostname is on the zone.
-export async function setupSiteDomain(opts: {
+// Full custom-domain setup for a site (used by `sites create --domain` and deploy's first-run offer): interactive runs get the DNS-wait/SSL flow, JSON runs just attach and report.
+export const setupSiteDomain = (opts: {
   coreClient: CoreClient;
   site: SiteContext;
   domain: string;
   interactive: boolean;
   verbose: boolean;
   json?: boolean;
-}): Promise<void> {
-  const { coreClient, site, domain } = opts;
-  const pullZoneId = site.state.pullZoneId;
-  const name = site.state.name;
+}) =>
+  Effect.gen(function* () {
+    const { coreClient, site, domain } = opts;
+    const pullZoneId = site.state.pullZoneId;
+    const name = site.state.name;
 
-  let attached: boolean;
-  if (opts.json) {
-    await addHostname(coreClient, pullZoneId, domain);
-    attached = true;
-  } else {
-    await setupHostname({
-      coreClient,
-      pullZoneId,
-      domain,
-      sslHint: `bunny sites domains ssl ${domain} ${name}`,
-      retryHint: `bunny sites domains add ${domain} ${name}`,
-      forceSsl: true,
-      interactive: opts.interactive,
-      verbose: opts.verbose,
-    });
-    // setupHostname's return means "certificate issued", not "attached", so read the zone: a domain that never attached must not be recorded as the production URL.
-    const hostnames = await fetchPullZoneHostnames(
-      coreClient,
-      pullZoneId,
-    ).catch(() => null);
-    attached =
-      hostnames?.some(
-        (h) => (h.Value ?? "").toLowerCase() === domain.toLowerCase(),
-      ) ?? false;
-  }
+    let attached: boolean;
+    if (opts.json) {
+      yield* fromLegacy(() => addHostname(coreClient, pullZoneId, domain));
+      attached = true;
+    } else {
+      yield* setupHostname({
+        ...hostnameTarget(pullZoneId, domain),
+        sslHint: `bunny sites domains ssl ${domain} ${name}`,
+        retryHint: `bunny sites domains add ${domain} ${name}`,
+        interactive: opts.interactive,
+        verbose: opts.verbose,
+        linkDirectory: false,
+      });
+      // setupHostname's return means "certificate issued", not "attached", so read the zone: a domain that never attached must not be recorded as the production URL.
+      const hostnames = yield* Effect.orElseSucceed(
+        fromLegacy(() => fetchPullZoneHostnames(coreClient, pullZoneId)),
+        () => null,
+      );
+      attached =
+        hostnames?.some(
+          (h) => (h.Value ?? "").toLowerCase() === domain.toLowerCase(),
+        ) ?? false;
+    }
 
-  if (attached) await recordSiteDomain(site, domain);
-}
+    if (attached) yield* Effect.promise(() => recordSiteDomain(site, domain));
+  });
+
+/** A failed domain setup in one sentence, for a command that reports it and goes on. */
+export const siteDomainFailure = <A, R>(
+  effect: Effect.Effect<A, SetupFailure, R>,
+): Effect.Effect<string | undefined, never, R> =>
+  effect.pipe(
+    Effect.match({
+      onFailure: setupFailureMessage,
+      onSuccess: () => undefined,
+    }),
+    Effect.catchAllDefect((defect) => Effect.succeed(errorMessage(defect))),
+  );

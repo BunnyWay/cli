@@ -1,7 +1,4 @@
-import { Effect } from "effect";
-import { logger } from "@/core/logger.ts";
-import type { NativeLeaf } from "@/root/native.ts";
-import { type Group, group, isGroup, type Loader } from "@/root/tree.ts";
+import { type Group, group, type Loader } from "@/root/tree.ts";
 
 /** Leaves of the family, by file. */
 const library = {
@@ -41,40 +38,10 @@ const hidden =
   () =>
     load().then((leaf) => ({ ...leaf, hidden: true as const }));
 
-const PREVIEW =
-  "The `bunny stream` commands are in Public Preview and may change. Report feedback and bugs at https://github.com/BunnyWay/cli/issues";
-
-/** Every leaf first says the family is in preview, except under JSON. */
-const previewed = (node: Group): Group => ({
-  ...node,
-  commands: Object.fromEntries(
-    Object.entries(node.commands).map(([key, entry]) => [
-      key,
-      isGroup(entry) ? previewed(entry) : withNotice(entry),
-    ]),
-  ),
-  ...(node.default ? { default: withNotice(node.default) } : {}),
-});
-
-const withNotice =
-  (load: Loader): Loader =>
-  () =>
-    load().then(
-      (leaf): NativeLeaf => ({
-        ...leaf,
-        run: (path, args, globals) =>
-          Effect.zipRight(
-            Effect.sync(() => {
-              if (globals.output !== "json") logger.info(PREVIEW);
-            }),
-            leaf.run(path, args, globals),
-          ),
-      }),
-    );
-
 /** `bunny stream`: video libraries, their videos, collections, captions and imports. */
-export const family: Group = previewed(
-  group("Manage Stream video libraries and videos (preview).", {
+export const family: Group = group(
+  "Manage Stream video libraries and videos (preview).",
+  {
     libraries: group(
       "Manage Stream video libraries.",
       {
@@ -205,5 +172,5 @@ export const family: Group = previewed(
       hidden: true,
       aliases: ["caption"],
     }),
-  }),
+  },
 );

@@ -1,17 +1,18 @@
-import { Effect } from "effect";
+import { Effect, Either, Option } from "effect";
 import { canPrompt, refuse, sites, step } from "@/commands/sites/runtime.ts";
 import { flag, positional } from "@/core/cli-spec/spec.ts";
-import { fromLegacy } from "@/core/effect/legacy.ts";
 import { Output } from "@/core/effect/output.ts";
 import { errorMessage } from "@/core/errors.ts";
 import {
-  addHostname,
-  enableSsl,
+  hostnameErrors,
+  hostnameTarget,
   offerBunnyDnsThenSsl,
-  offerDnsWaitAndSsl,
+  offerWaitThenSsl,
   printSslHint,
-  reportIssuedCertificate,
-} from "@/core/hostnames/index.ts";
+  setupFailureMessage,
+} from "@/core/hostnames/flow.ts";
+import { reportIssued } from "@/core/hostnames/https-check.ts";
+import { addHostname, enableSsl } from "@/core/hostnames/index.ts";
 import { toLeaf } from "@/root/native.ts";
 import {
   type DomainTargetArgs,
@@ -107,6 +108,12 @@ export const sitesDomainsAddLeaf = toLeaf(
           }
 
           const sslHint = `bunny sites domains ssl ${hostname}${siteSuffix(args)}`;
+          const waitFor = (target: string) => ({
+            ...hostnameTarget(pullZoneId, hostname),
+            forceSsl: force,
+            sslHint,
+            cnameTarget: target,
+          });
           // A requested certificate that failed to issue is a command error, like `ssl`.
           const sslFailed = requestSsl && sslError != null;
 
@@ -126,32 +133,19 @@ export const sitesDomainsAddLeaf = toLeaf(
           if (json) {
             // With --wait, finish the DNS/SSL flow first so the JSON reflects the real certificate outcome.
             if (cnameTarget && args.wait === true && !sslIssued) {
-              const waited = yield* fromLegacy(() =>
-                offerDnsWaitAndSsl({
-                  coreClient,
-                  pullZoneId,
-                  hostname,
-                  cnameTarget,
-                  forceSsl: force,
-                  sslHint,
+              const waited = yield* Effect.either(
+                offerWaitThenSsl({
+                  ...waitFor(cnameTarget),
                   assumeYes: true,
                   json: true,
                 }),
-              ).pipe(
-                Effect.map((issued) => ({ issued, error: undefined })),
-                Effect.catchAll((failure) =>
-                  Effect.succeed({ issued: false, error: failure.message }),
-                ),
-                Effect.catchAllDefect((defect) =>
-                  Effect.succeed({
-                    issued: false,
-                    error: errorMessage(defect),
-                  }),
-                ),
               );
-              sslIssued = waited.issued;
-              if (waited.issued) sslError = undefined;
-              else if (waited.error !== undefined) sslError = waited.error;
+              if (Either.isRight(waited)) {
+                sslIssued = waited.right;
+                if (sslIssued) sslError = undefined;
+              } else {
+                sslError = setupFailureMessage(waited.left);
+              }
             }
             return result();
           }
@@ -168,7 +162,7 @@ export const sitesDomainsAddLeaf = toLeaf(
 
           if (sslIssued) {
             yield* output.log();
-            yield* fromLegacy(() => reportIssuedCertificate(hostname, force));
+            yield* reportIssued(hostname, force);
             return result();
           }
 
@@ -183,18 +177,11 @@ export const sitesDomainsAddLeaf = toLeaf(
 
           // If the domain is on Bunny DNS, offer to add the record (prompted) so SSL can issue right away.
           if (cnameTarget && interactive) {
-            const issued = yield* fromLegacy(() =>
-              offerBunnyDnsThenSsl({
-                coreClient,
-                hostname,
-                pullZoneId,
-                cnameTarget,
-                forceSsl: force,
-                sslHint,
-                verbose: args.verbose,
-              }),
-            );
-            if (issued !== null) return result();
+            const issued = yield* offerBunnyDnsThenSsl({
+              ...waitFor(cnameTarget),
+              verbose: args.verbose,
+            });
+            if (Option.isSome(issued)) return result();
           }
 
           if (cnameTarget) {
@@ -205,17 +192,10 @@ export const sitesDomainsAddLeaf = toLeaf(
           yield* output.log();
 
           if (cnameTarget && offerWait) {
-            yield* fromLegacy(() =>
-              offerDnsWaitAndSsl({
-                coreClient,
-                pullZoneId,
-                hostname,
-                cnameTarget,
-                forceSsl: force,
-                sslHint,
-                assumeYes: args.wait === true,
-              }),
-            );
+            yield* offerWaitThenSsl({
+              ...waitFor(cnameTarget),
+              assumeYes: args.wait === true,
+            });
             return result();
           }
 
@@ -226,7 +206,7 @@ export const sitesDomainsAddLeaf = toLeaf(
             );
           }
 
-          printSslHint(sslHint);
+          yield* printSslHint(sslHint);
           return result();
         });
 
@@ -235,7 +215,7 @@ export const sitesDomainsAddLeaf = toLeaf(
     json: ({ sslMissing: _, ...result }) => result,
     // Emit the full result for agents and CI, then signal a missing certificate with a non-zero exit.
     exitCode: (result) => (result.sslMissing ? 1 : 0),
-    errors: {},
+    errors: hostnameErrors,
   }),
   {
     positionals: {

@@ -6,15 +6,15 @@ bunny storage
 Manage Storage zones and files.
 
 Commands:
-  bunny storage zones        Manage storage zones: create, list, inspect,
-                             delete.                             [aliases: zone]
+  bunny storage docs         Open storage documentation in the browser.
   bunny storage files        Manage files within a storage zone: list, upload,
-                             download, delete.                   [aliases: file]
+                             download, delete.  [aliases: file]
   bunny storage link [zone]  Link the current directory to a storage zone.
+  bunny storage regions      List available storage regions.
   bunny storage unlink       Remove .bunny/storage.json, unlinking this
                              directory from its storage zone.
-  bunny storage regions      List available storage regions.
-  bunny storage docs         Open storage documentation in the browser.
+  bunny storage zones        Manage storage zones: create, list, inspect,
+                             delete.  [aliases: zone, bucket, buckets]
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

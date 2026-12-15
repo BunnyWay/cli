@@ -3,6 +3,6 @@ scenario: outside/error-unexpected
 --- stdout
 
 --- stderr
-✖ An unexpected error occurred.
+✖ API returned a 200 response that is not valid JSON.
 
 --- end

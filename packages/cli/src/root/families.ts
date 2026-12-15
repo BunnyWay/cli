@@ -1,21 +1,20 @@
-import type { CommandModule } from "yargs";
 import { withCatalogue } from "@/catalogue/families.ts";
 import type { NativeLeaf } from "./native.ts";
 import type { Group } from "./tree.ts";
 
 /** A top-level command, known by name without importing it, so a run loads only the family it calls. */
 export interface Family {
-  /** The yargs command string, positionals included. */
+  /** The command as help shows it, positionals included. */
   readonly command: string;
   readonly describe: string;
   /** Registered and runnable, but left out of help and the landing page. */
   readonly hidden?: true;
+  /** In root help, but not on the landing page. */
+  readonly offLanding?: true;
   /** The family's commands: a group, or one leaf for a top-level command such as `whoami`. */
-  readonly tree?: () => Promise<Group | NativeLeaf>;
-  /** Until a family moves: the family on yargs, bridged; every subcommand not in `native` runs here. */
-  readonly load?: () => Promise<CommandModule>;
-  /** Until a family moves: subcommands, aliases included, that the root runs itself. */
-  readonly native?: Readonly<Record<string, () => Promise<NativeLeaf>>>;
+  readonly tree: () => Promise<Group | NativeLeaf>;
+  /** In Public Preview: every run says so first, except under JSON; a string adds a note below. */
+  readonly preview?: true | string;
 }
 
 const handWritten: ReadonlyArray<Family> = [
@@ -62,11 +61,14 @@ const handWritten: ReadonlyArray<Family> = [
   },
   {
     command: "sites",
+    preview:
+      "Sites is a starting point: it sets up a pull zone, storage zone, and edge rules for you. If you already manage those yourself, or want more control, eject and manage them directly.",
     describe: "Host static sites (preview).",
     tree: () => import("@/commands/sites/family.ts").then((m) => m.family),
   },
   {
     command: "stream",
+    preview: true,
     describe: "Manage Stream video libraries and videos (preview).",
     tree: () => import("@/commands/stream/family.ts").then((m) => m.family),
   },
@@ -102,6 +104,7 @@ const handWritten: ReadonlyArray<Family> = [
   },
   {
     command: "completion [shell]",
+    offLanding: true,
     describe: "Generate shell completion script",
     tree: () =>
       import("@/commands/completion/family.ts").then((m) => m.completionLeaf),

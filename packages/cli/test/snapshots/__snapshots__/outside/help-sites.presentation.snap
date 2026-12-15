@@ -6,20 +6,21 @@ bunny sites
 Host static sites (preview).
 
 Commands:
+  bunny sites ci             Set up CI deployments for a site.
   bunny sites create [name]  Create a new static site.
-  bunny sites list           List your sites.                      [aliases: ls]
-  bunny sites show [site]    Show a site's resources, domains, and current
-                             deploy.
-  bunny sites open [site]    Open a site's live URL in the browser.
+  bunny sites delete [site]  Delete a site and its resources.
   bunny sites deploy [dir]   Deploy a directory to a site.
   bunny sites deployments    Manage a site's deploys; list, publish (roll back),
                              prune, delete.
-  bunny sites domains        Manage custom domains for a site.
-  bunny sites ssl [site]     Force HTTPS on a site's <name>.b-cdn.net address.
-  bunny sites ci             Set up CI deployments for a site.
+  bunny sites domains        Manage custom domains for a site.  [aliases:
+                             hostnames]
   bunny sites link [site]    Link the current directory to a site.
+  bunny sites list           List your sites.  [aliases: ls]
+  bunny sites open [site]    Open a site's live URL in the browser.
+  bunny sites show [site]    Show a site's resources, domains, and current
+                             deploy.
+  bunny sites ssl [site]     Force HTTPS on a site's <name>.b-cdn.net address.
   bunny sites unlink         Unlink the current directory from its site.
-  bunny sites delete [site]  Delete a site and its resources.
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]
@@ -30,6 +31,10 @@ Global Options:
   -v, --verbose  Enable verbose output                [boolean] [default: false]
       --help     Show help                                             [boolean]
       --version  Show version number                                   [boolean]
+
+Sites is a starting point: it sets up a pull zone, storage zone, and edge rules
+for you. If you already manage those yourself, or want more control, eject and
+manage them directly.
 
 --- stderr
 

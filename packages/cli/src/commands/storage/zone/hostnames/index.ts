@@ -1,7 +1,7 @@
 import { Progress } from "@bunny.net/effect-kit";
 // TODO(effect-migration): the hostname helpers below take the old core client.
 import { createCoreClient } from "@bunny.net/openapi-client";
-import { Effect, Either } from "effect";
+import { Effect, Either, Option } from "effect";
 import type { StorageZoneModel } from "@/commands/storage/api.ts";
 import { StorageRefused, storage } from "@/commands/storage/commands.ts";
 import { resolveZone } from "@/commands/storage/zones.ts";
@@ -15,6 +15,7 @@ import { Interactivity } from "@/core/effect/interactivity.ts";
 import { fromLegacy } from "@/core/effect/legacy.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
+import { UserError } from "@/core/errors.ts";
 import { formatTable } from "@/core/format.ts";
 // TODO(effect-migration): the pull zone hostname calls shared with sites; they go when core/hostnames moves to Effect.
 import {
@@ -25,13 +26,15 @@ import {
   normalizeHostname,
   toSafeHostname,
 } from "@/core/hostnames/client.ts";
-// TODO(effect-migration): the DNS and SSL follow-ups, which ask and print through the old stack.
 import {
+  hostnameErrors,
+  hostnameTarget,
   offerBunnyDnsThenSsl,
-  offerDnsWaitAndSsl,
+  offerWaitThenSsl,
   printSslHint,
-  reportIssuedCertificate,
+  setupFailureMessage,
 } from "@/core/hostnames/flow.ts";
+import { reportIssued } from "@/core/hostnames/https-check.ts";
 import type { GlobalArgs } from "@/core/types.ts";
 import { toLeaf } from "@/root/native.ts";
 
@@ -200,6 +203,12 @@ export const storageDomainAddLeaf = toLeaf(
         }
 
         const sslHint = `bunny ${COMMAND_PATH} ssl ${hostname}${targetSuffix(args)}`;
+        const waitFor = (target: string) => ({
+          ...hostnameTarget(pullZoneId, hostname),
+          forceSsl: force,
+          sslHint,
+          cnameTarget: target,
+        });
         // A requested certificate that failed to issue is a command error, like `ssl`.
         const sslFailed = requestSsl && sslError != null;
 
@@ -222,24 +231,17 @@ export const storageDomainAddLeaf = toLeaf(
           // With --wait, finish the DNS/SSL flow first so the JSON reflects the real certificate outcome.
           if (cnameTarget && args.wait === true && !sslIssued) {
             const waited = yield* Effect.either(
-              attempt(() =>
-                offerDnsWaitAndSsl({
-                  coreClient,
-                  pullZoneId,
-                  hostname,
-                  cnameTarget,
-                  forceSsl: force,
-                  sslHint,
-                  assumeYes: true,
-                  json: true,
-                }),
-              ),
+              offerWaitThenSsl({
+                ...waitFor(cnameTarget),
+                assumeYes: true,
+                json: true,
+              }),
             );
             if (Either.isRight(waited)) {
               sslIssued = waited.right;
               if (sslIssued) sslError = undefined;
             } else {
-              sslError = waited.left;
+              sslError = setupFailureMessage(waited.left);
             }
           }
           return document(true);
@@ -253,7 +255,7 @@ export const storageDomainAddLeaf = toLeaf(
 
         if (sslIssued) {
           yield* output.log();
-          yield* fromLegacy(() => reportIssuedCertificate(hostname, force));
+          yield* reportIssued(hostname, force);
           return document();
         }
 
@@ -267,18 +269,11 @@ export const storageDomainAddLeaf = toLeaf(
 
         // If the domain is on Bunny DNS, offer to add the record (prompted) so SSL can issue right away.
         if (cnameTarget && interactive) {
-          const issued = yield* fromLegacy(() =>
-            offerBunnyDnsThenSsl({
-              coreClient,
-              hostname,
-              pullZoneId,
-              cnameTarget,
-              forceSsl: force,
-              sslHint,
-              verbose: args.verbose,
-            }),
-          );
-          if (issued !== null) return document();
+          const issued = yield* offerBunnyDnsThenSsl({
+            ...waitFor(cnameTarget),
+            verbose: args.verbose,
+          });
+          if (Option.isSome(issued)) return document();
         }
 
         if (cnameTarget) {
@@ -289,17 +284,10 @@ export const storageDomainAddLeaf = toLeaf(
         yield* output.log();
 
         if (cnameTarget && offerWait) {
-          yield* fromLegacy(() =>
-            offerDnsWaitAndSsl({
-              coreClient,
-              pullZoneId,
-              hostname,
-              cnameTarget,
-              forceSsl: force,
-              sslHint,
-              assumeYes: args.wait === true,
-            }),
-          );
+          yield* offerWaitThenSsl({
+            ...waitFor(cnameTarget),
+            assumeYes: args.wait === true,
+          });
           return document();
         }
 
@@ -309,13 +297,13 @@ export const storageDomainAddLeaf = toLeaf(
             hint: `This is normal until DNS propagates. Once it's live, run: ${sslHint}`,
           });
         }
-        yield* Effect.sync(() => printSslHint(sslHint));
+        yield* printSslHint(sslHint);
         return document();
       }),
     json: ({ failed: _failed, ...document }) => document,
     // Under JSON the whole result prints, then a wanted certificate that did not issue exits 1.
     exitCode: (document) => (document.failed ? 1 : 0),
-    errors: {},
+    errors: hostnameErrors,
   }),
   {
     positionals: {
@@ -377,21 +365,24 @@ export const storageDomainSslLeaf = toLeaf(
       }),
     program: ({ coreClient, pullZoneId, hostname, force }) =>
       Progress.step("Requesting free SSL certificate...")(
-        attempt(() => enableSsl(coreClient, pullZoneId, hostname, force)),
-      ).pipe(
-        Effect.catchAll(
-          (message) =>
-            new StorageRefused({
-              message: `Couldn't issue a certificate for ${hostname}: ${message}`,
-              hint: "Make sure the domain's DNS points at bunny.net, then try again.",
-            }),
-        ),
-        Effect.as({ hostname, pullZoneId, ssl: true, forceSSL: force }),
-      ),
-    render: (result) =>
-      fromLegacy(() =>
-        reportIssuedCertificate(result.hostname, result.forceSSL),
-      ).pipe(Effect.orDie),
+        Effect.tryPromise({
+          try: () => enableSsl(coreClient, pullZoneId, hostname, force),
+          // A refusal of ours (not on the zone) keeps its own words; anything else is a failed issue.
+          catch: (err) =>
+            err instanceof UserError
+              ? new StorageRefused({
+                  message: err.message,
+                  ...(err.hint ? { hint: err.hint } : {}),
+                })
+              : new StorageRefused({
+                  message: `Couldn't issue a certificate for ${hostname}: ${errorText(err)}`,
+                  hint: "Make sure the domain's DNS points at bunny.net, then try again.",
+                }),
+        }),
+      ).pipe(Effect.as({ hostname, pullZoneId, ssl: true, forceSSL: force })),
+    render: () => Effect.void,
+    // The HTTPS check runs a spinner, which `render` cannot.
+    after: (result) => reportIssued(result.hostname, result.forceSSL),
     json: (result) => result,
     errors: {},
   }),

@@ -4,7 +4,7 @@ import { join } from "node:path";
 /**
  * Each file of the `domains` commands loads when it is the first module
  * imported. The family's layer takes the live Bunny DNS service from the
- * seam, which takes its tag from here: a cycle between them would show
+ * DNS family, which takes its tag from core: a cycle between them would show
  * only when one of these files happens to be loaded before the rest, as a
  * value that is `undefined` at import. So each is imported alone, in a
  * process of its own, where nothing else has been loaded yet.
@@ -16,10 +16,6 @@ const FILES = [
   "ssl.ts",
   "../define.ts",
   "../family.ts",
-  "flow.ts",
-  "live.ts",
-  "bunny-dns.ts",
-  "../hostnames/index.ts",
   "../create.ts",
   "../init.ts",
   "../browser-offer.ts",

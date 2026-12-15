@@ -6,16 +6,16 @@ bunny apps
 Deploy container apps (preview).
 
 Commands:
+  bunny apps console         Open an interactive shell in a running container,
+                             or run one command with `-- <command>`.
   bunny apps delete          Delete an app.
   bunny apps deploy [image]  Deploy an app.
   bunny apps endpoints       Manage app endpoints.
   bunny apps env             Manage environment variables.
-  bunny apps console         Open an interactive shell in a running container,
-                             or run one command with `-- <command>`.
   bunny apps init [image]    Initialize a new app config (no deploy).
   bunny apps link [app-id]   Link this directory to an existing MC app (writes
                              .bunny/app.json).
-  bunny apps list            List all apps.                        [aliases: ls]
+  bunny apps list            List all apps.  [aliases: ls]
   bunny apps pull            Write the live app's settings to bunny.jsonc.
   bunny apps regions         Manage app regions.
   bunny apps restart         Restart an app.

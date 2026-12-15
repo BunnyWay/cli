@@ -26,18 +26,6 @@ interface FetchArgs {
   header?: ReadonlyArray<string>;
 }
 
-/** The parser splits list flags on commas; a piece that does not start with a header name belongs to the one before. */
-function rejoinHeaders(values: ReadonlyArray<string>): string[] {
-  const joined: string[] = [];
-  for (const value of values) {
-    const last = joined.length - 1;
-    if (last >= 0 && !/^\s*[A-Za-z0-9!#$%&'*+.^_`|~-]+\s*:/.test(value))
-      joined[last] = `${joined[last]},${value}`;
-    else joined.push(value);
-  }
-  return joined;
-}
-
 /**
  * Turn repeated `--header "Name: value"` flags into the fetch request's header map.
  *
@@ -49,7 +37,7 @@ export function parseFetchHeaders(
   if (!values || values.length === 0) return undefined;
 
   const headers: Record<string, string> = {};
-  for (const raw of rejoinHeaders(values)) {
+  for (const raw of values) {
     const separator = raw.indexOf(":");
     // A missing colon, or one at position 0, leaves no header name to send.
     if (separator <= 0) {
@@ -212,9 +200,12 @@ export const streamVideoFetchLeaf = toLeaf(streamVideoFetchCommand, {
       "thumbnail-time",
       "Video time in milliseconds to grab the main thumbnail from at ingest",
     ),
-    header: list.flag(
-      "header",
-      'Header to send with the fetch as "Name: value" (repeatable)',
-    ),
+    header: {
+      ...list.flag(
+        "header",
+        'Header to send with the fetch as "Name: value" (repeatable)',
+      ),
+      whole: true,
+    },
   },
 });

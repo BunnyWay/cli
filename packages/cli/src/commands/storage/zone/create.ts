@@ -47,7 +47,7 @@ import { flag, list, positional } from "@/core/cli-spec/spec.ts";
 import { clientOptions } from "@/core/client-options.ts";
 import { gateUnlessForced } from "@/core/effect/confirm.ts";
 import { Interactivity } from "@/core/effect/interactivity.ts";
-import { fromLegacy, type LegacyFailure } from "@/core/effect/legacy.ts";
+import { fromLegacy } from "@/core/effect/legacy.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
 import { examplesUrl } from "@/core/examples.ts";
@@ -59,8 +59,12 @@ import {
   normalizeHostname,
   systemHostname,
 } from "@/core/hostnames/client.ts";
-// TODO(effect-migration): the interactive custom domain flow (DNS, SSL) shared with sites.
-import { setupHostname } from "@/core/hostnames/flow.ts";
+import {
+  hostnameErrors,
+  hostnameTarget,
+  type SetupFailure,
+  setupHostname,
+} from "@/core/hostnames/flow.ts";
 import type { GlobalArgs } from "@/core/types.ts";
 import { toLeaf } from "@/root/native.ts";
 import { zoneDetailRows } from "./details.ts";
@@ -468,7 +472,7 @@ export const storageZoneCreateLeaf = toLeaf(
           }
         }
 
-        let domainFailure: LegacyFailure | undefined;
+        let domainFailure: SetupFailure | undefined;
         const pullZoneId = pullZone?.id;
         if (pullZoneId) {
           let customDomain = domain;
@@ -481,22 +485,17 @@ export const storageZoneCreateLeaf = toLeaf(
               message: "Domain (e.g. cdn.example.com):",
             });
           }
-          if (customDomain) {
-            const host = normalizeHostname(customDomain);
-            const client = yield* legacyClient(args);
+          const host = normalizeHostname(customDomain ?? "");
+          if (host) {
             const outcome = yield* Effect.either(
-              fromLegacy(() =>
-                setupHostname({
-                  coreClient: client,
-                  pullZoneId,
-                  domain: host,
-                  sslHint: `bunny storage zones domains ssl ${host} ${zoneName}`,
-                  retryHint: `bunny storage zones domains add ${host} ${zoneName}`,
-                  forceSsl: true,
-                  interactive,
-                  verbose: args.verbose,
-                }),
-              ),
+              setupHostname({
+                ...hostnameTarget(pullZoneId, host),
+                sslHint: `bunny storage zones domains ssl ${host} ${zoneName}`,
+                retryHint: `bunny storage zones domains add ${host} ${zoneName}`,
+                interactive,
+                verbose: args.verbose,
+                linkDirectory: false,
+              }),
             );
             // The zone is already created, so finish the requested follow-ups before failing.
             if (Either.isLeft(outcome)) domainFailure = outcome.left;
@@ -558,7 +557,7 @@ export const storageZoneCreateLeaf = toLeaf(
         return { created: true };
       }),
     json: (document) => document,
-    errors: {},
+    errors: hostnameErrors,
   }),
   {
     positionals: {

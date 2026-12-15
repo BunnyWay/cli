@@ -33,8 +33,10 @@ import {
 } from "@/core/effect/testing/scripted-prompt.ts";
 import { logger } from "@/core/logger.ts";
 import type { GlobalArgs } from "@/core/types.ts";
-import { fixtureCli } from "./main.ts";
-import { widgetsNamespace } from "./widgets.ts";
+import { toLeaf } from "@/root/native.ts";
+import { group } from "@/root/tree.ts";
+import { runFixture } from "./main.ts";
+import { widgetsGroup } from "./widgets.ts";
 
 /**
  * The reuse fixture: a family that is not scripting, run through the same
@@ -91,10 +93,10 @@ const inProcess = async (
       ),
     );
   const run = await runInProcess(() =>
-    fixtureCli(
+    runFixture(
       ["widgets", ...argv, "--api-key", API_KEY],
-      [
-        widgetsNamespace({
+      group("fixture", {
+        widgets: widgetsGroup({
           edge,
           zoneAccess: Effect.succeed({
             credential: Redacted.make(ZONE_PASSWORD),
@@ -104,9 +106,8 @@ const inProcess = async (
             layers += 1;
           },
         }),
-      ],
-      false,
-    ).parseAsync(),
+      }),
+    ),
   );
   return {
     ...run,
@@ -450,7 +451,7 @@ describe("the bridge", () => {
         }),
       },
     });
-    const command = family.staged()({
+    const command = family.native()({
       command: "x",
       describe: "x",
       prepare: () => Effect.succeed("input"),
@@ -459,8 +460,9 @@ describe("the bridge", () => {
       json: () => null,
       errors: {},
     });
+    const leaf = toLeaf(command);
     const run = await runInProcess(() =>
-      fixtureCli(["x"], [command], false).parseAsync(),
+      runFixture(["x"], group("fixture", { x: async () => leaf })),
     );
     expect(run).toEqual({
       exitCode: 1,
@@ -570,27 +572,27 @@ describe("the error table", () => {
       json: () => null,
     } as const;
 
-    family.staged()({
+    family.native()({
       ...shape,
       program: () => Effect.fail(new Uncovered()),
       // @ts-expect-error no entry for Uncovered
       errors: {},
     });
 
-    family.staged()({
+    family.native()({
       ...shape,
       program: () => Effect.fail(new Uncovered()),
       errors: { Uncovered: { message: "Covered." } },
     });
 
-    family.staged()({
+    family.native()({
       ...shape,
       // @ts-expect-error a failure that is not a tagged error cannot be mapped
       program: () => Effect.fail(new Error("untagged")),
       errors: {},
     });
 
-    family.staged()({
+    family.native()({
       ...shape,
       prepare: () => Effect.fail(new Uncovered()),
       program: () => Effect.succeed("result"),
@@ -598,7 +600,7 @@ describe("the error table", () => {
       errors: {},
     });
 
-    family.staged()({
+    family.native()({
       ...shape,
       program: () => Effect.succeed("result"),
       after: () => Effect.fail(new Uncovered()),
@@ -606,7 +608,7 @@ describe("the error table", () => {
       errors: {},
     });
 
-    family.flow()({
+    family.nativeFlow()({
       command: "x",
       describe: "x",
       run: () => Effect.fail(new Uncovered()),
@@ -622,14 +624,14 @@ describe("the error table", () => {
       },
     });
     // @ts-expect-error the family's entry for Uncovered takes another failure
-    mistyped.staged()({
+    mistyped.native()({
       ...shape,
       program: () => Effect.fail(new Uncovered()),
       errors: {},
     });
 
     // @ts-expect-error the same when the command has a second failure beside it, as most commands do
-    mistyped.staged()({
+    mistyped.native()({
       ...shape,
       prepare: () => Effect.fail(new Beside()),
       program: () => Effect.fail(new Uncovered()),
@@ -637,7 +639,7 @@ describe("the error table", () => {
     });
 
     // @ts-expect-error and in a flow that can fail two ways
-    mistyped.flow()({
+    mistyped.nativeFlow()({
       command: "x",
       describe: "x",
       run: () =>
@@ -650,20 +652,20 @@ describe("the error table", () => {
     });
 
     // @ts-expect-error a failure whose tag is any string cannot be mapped: build it with Data.TaggedError
-    family.staged()({
+    family.native()({
       ...shape,
       program: () => Effect.fail({ _tag: "NotFound" }),
       errors: {},
     });
 
-    family.staged()({
+    family.native()({
       ...shape,
       program: () => Effect.succeed("result"),
       // @ts-expect-error an entry for a tag the command cannot fail with, here a misspelt one
       errors: { Uncoverd: { message: "Never used." } },
     });
 
-    family.staged()({
+    family.native()({
       ...shape,
       program: () => Effect.succeed("result"),
       // @ts-expect-error an entry the family already holds would shadow it unchecked
@@ -685,7 +687,7 @@ describe("the error table", () => {
         ),
       errors: sharedErrors,
     });
-    terminal.staged()({
+    terminal.native()({
       ...shape,
       // The same effect is accepted where a stage may prompt.
       prepare: () =>
@@ -693,14 +695,14 @@ describe("the error table", () => {
       program: () => Effect.succeed("result"),
       errors: {},
     });
-    terminal.staged()({
+    terminal.native()({
       ...shape,
       program: () =>
         // @ts-expect-error a use case cannot prompt
         Effect.flatMap(Prompt, (prompt) => prompt.offer({ message: "?" })),
       errors: {},
     });
-    terminal.staged()({
+    terminal.native()({
       ...shape,
       // @ts-expect-error a use case cannot print
       program: () => Effect.flatMap(Output, (output) => output.log("x")),

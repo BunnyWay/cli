@@ -22,6 +22,12 @@ export interface Dx {
   readonly success?: string;
   /** Shown while the request runs. */
   readonly spinner?: string;
+  /** Column headings for people, by field: `{ StorageUsed: "Used" }`. */
+  readonly labels?: Readonly<Record<string, string>>;
+  /** Rows sorted by this field, ascending. */
+  readonly sort?: string;
+  /** Fields shown as a byte size (`1.2 GB`) in tables. */
+  readonly bytes?: ReadonlyArray<string>;
   readonly examples?: ReadonlyArray<readonly [string, string]>;
 }
 

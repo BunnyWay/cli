@@ -6,17 +6,25 @@ bunny storage zones
 Manage storage zones: create, list, inspect, delete.
 
 Commands:
-  bunny storage zones list                List all storage zones.  [aliases: ls]
-  bunny storage zones create [name]       Create a new storage zone.
-                                                                  [aliases: add]
-  bunny storage zones show [zone]         Show details for a storage zone.
-  bunny storage zones update [zone]       Update a storage zone's settings.
-  bunny storage zones delete [zone]       Delete a storage zone and all of its
-                                          files.           [aliases: remove, rm]
-  bunny storage zones credentials [zone]  Show connection credentials for a
-                                          storage zone.         [aliases: creds]
-  bunny storage zones domains             Manage custom domains for a storage
-                                          zone's pull zone.
+  bunny storage zones create [name]         Create a new storage zone.
+                                            [aliases: add]
+  bunny storage zones credentials [zone]    Show connection credentials for a
+                                            storage zone.  [aliases: creds]
+  bunny storage zones delete [zone]         Delete a storage zone and all of its
+                                            files.  [aliases: remove, rm]
+  bunny storage zones domains               Manage custom domains for a storage
+                                            zone's pull zone.  [aliases:
+                                            hostnames]
+  bunny storage zones list                  List all storage zones.  [aliases:
+                                            ls]
+  bunny storage zones reset-password [id]   Reset a storage zone's read-write
+                                            password.
+  bunny storage zones                       Reset a storage zone's read-only
+  reset-read-only-password [id]             password.
+  bunny storage zones show [zone]           Show details for a storage zone.
+  bunny storage zones statistics [id]       Show storage used and file count
+                                            over time for a zone.
+  bunny storage zones update [zone]         Update a storage zone's settings.
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

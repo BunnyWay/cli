@@ -4,12 +4,12 @@ import {
   runContract,
 } from "@bunny.net/effect-kit/testing";
 import { Effect } from "effect";
-import { trackedSpinners } from "@/core/ui.ts";
+import { runningSpinners } from "@/core/terminal/spinner.ts";
 import { liveProgress } from "./progress.ts";
 
 const spinners: Effect.Effect<ProgressSubject> = Effect.succeed({
   progress: liveProgress,
-  running: trackedSpinners,
+  running: runningSpinners,
 });
 
 runContract(progressContract, { "the CLI's spinner": spinners });

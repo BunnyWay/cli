@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { createFakeApi, type FakeApi } from "@bunny.net/scripting/testing";
 import chalk from "chalk";
 // The real library, captured before it is wrapped below. Imported directly, against the house rule for `src/`, because the harness stands in for it.
-import promptsImport from "prompts";
 import {
   type Answer,
   type Question as AskQuestion,
@@ -249,7 +248,6 @@ mock.module("node:os", () => ({
 }));
 
 // Copied before the module is replaced below: replacing it also rebinds the import above.
-const realPrompts = promptsImport;
 
 /** Answers and observations of the prompts of the run in progress. */
 interface PromptSession {
@@ -328,12 +326,8 @@ function snapshotPrompts(
   options?: { onCancel?: (question: Question, answers: object) => unknown },
 ): Promise<Record<string, unknown>> {
   const active = session;
-  if (!active) {
-    return (realPrompts as unknown as typeof snapshotPrompts)(
-      questions,
-      options,
-    );
-  }
+  if (!active)
+    throw new Error("snapshot harness: a prompt opened outside a scenario");
   const answers: Record<string, unknown> = {};
   for (const question of Array.isArray(questions) ? questions : [questions]) {
     active.asked.push({
@@ -359,23 +353,6 @@ function snapshotPrompts(
   }
   return Promise.resolve(answers);
 }
-for (const key of Object.keys(realPrompts)) {
-  if (key === "_injected") continue;
-  Object.defineProperty(snapshotPrompts, key, {
-    get: () => (realPrompts as unknown as Record<string, unknown>)[key],
-  });
-}
-// `core/ui.ts` reads this to know that a prompt can be answered without a terminal.
-Object.defineProperty(snapshotPrompts, "_injected", {
-  get: () =>
-    session
-      ? session.queue
-      : (realPrompts as unknown as { _injected?: unknown[] })._injected,
-  set: (value: unknown[] | undefined) => {
-    (realPrompts as unknown as { _injected?: unknown[] })._injected = value;
-  },
-});
-mock.module("prompts", () => ({ default: snapshotPrompts }));
 
 /** The same scenario answers, for questions asked through `core/terminal/ask.ts`. */
 const answerFromScenario = async (question: AskQuestion): Promise<Answer> => {

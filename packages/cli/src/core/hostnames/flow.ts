@@ -1,395 +1,511 @@
-import { UserError } from "@/core/errors.ts";
-import { logger } from "@/core/logger.ts";
-import { confirm, spinner, withSpinner } from "@/core/ui.ts";
-import {
-  type BunnyDnsMatch,
-  findBunnyDnsZone,
-  findDelegatedZoneCandidate,
-  offerBunnyDnsRecord,
-  offerBunnyDnsZone,
-} from "./bunny-dns.ts";
+import { Progress } from "@bunny.net/effect-kit";
 import {
   addHostname,
-  type CoreClient,
+  type CertificateNotIssued,
+  type DomainName,
+  domainNameFrom,
   enableSsl,
-  hostnameUrl,
-  probeTlsCertificate,
-} from "./client.ts";
-import { anyResolverPointsAt, defaultResolvers } from "./dns.ts";
+  findAttached,
+  type HostnameAddedZoneUnread,
+  type HostnameNotOnZone,
+  PullZoneId,
+  type PullZoneNotFound,
+} from "@bunny.net/scripting/pullzone";
+import { Clock, Data, Effect, Either, Option } from "effect";
+import {
+  type SharedFailure,
+  sharedErrors,
+} from "@/core/effect/api-failures.ts";
+import {
+  type ErrorPresentation,
+  messageOf,
+  presentedBy,
+} from "@/core/effect/define-effect-command.ts";
+import { DnsResolver } from "@/core/effect/dns-resolver.ts";
+import { Output } from "@/core/effect/output.ts";
+import { Prompt } from "@/core/effect/prompt.ts";
+import {
+  BunnyDns,
+  type BunnyDnsFailed,
+  type BunnyDnsRefused,
+  bunnyDnsFailedMessage,
+  type DnsZoneLinkFailed,
+  dnsZoneLinkFailedMessage,
+  type FoundDnsZone,
+} from "./bunny-dns.ts";
+import { reportIssued } from "./https-check.ts";
 
-const DNS_TIMEOUT_MS = 10 * 60 * 1000;
-const POLL_INTERVAL_MS = 5_000;
-// Try issuing every ~30s even before DNS looks live here — bunny's resolvers may see the record first.
-const OPPORTUNISTIC_EVERY_TICKS = 6;
-const SSL_ATTEMPTS = 3;
-const SSL_RETRY_DELAY_MS = 10_000;
-
-function formatElapsed(ms: number): string {
-  const s = Math.round(ms / 1000);
-  return s >= 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${s}s`;
-}
-
-export interface DnsSslFlowOptions {
-  coreClient: CoreClient;
-  pullZoneId: number;
-  hostname: string;
-  /** The system hostname the user's CNAME should point at. */
-  cnameTarget: string;
-  /** Force HTTP→HTTPS once the certificate is issued. */
-  forceSsl: boolean;
-  /** Copy-paste command for issuing SSL later, shown when declining or giving up. */
-  sslHint: string;
-  /** Skip the confirmation prompt and start waiting immediately (e.g. --wait). */
-  assumeYes?: boolean;
-  /** Skip the wait prompt and DNS poll, issuing SSL right away (record already live on bunny's resolvers). */
-  dnsAlreadyLive?: boolean;
-  /** Suppress the human-readable summary on stdout (the caller emits JSON instead). */
-  json?: boolean;
-}
-
-/** Print the manual follow-up for enabling HTTPS once DNS propagates. */
-export function printSslHint(sslHint: string): void {
-  logger.log("Then enable HTTPS once DNS is live:");
-  logger.accent(`  ${sslHint}`);
-}
-
-// One retry: a certificate issued a moment ago can still be rolling out to the edge.
-const TLS_PROBE_RETRY_DELAY_MS = 5_000;
+/** A pull zone id and a hostname the caller has already checked, as the pull-zone context types them. */
+export const hostnameTarget = (zone: number, name: string) => ({
+  zone: PullZoneId.make(zone),
+  name: Option.getOrThrow(domainNameFrom(name)),
+});
 
 /**
- * Print the issued-certificate summary, but verify the edge actually answers
- * with a valid certificate first (best effort). Issuance can succeed while
- * serving stays broken, e.g. when a single-label wildcard hostname elsewhere
- * on the account shadows a deeper subdomain; that must warn, not claim "Live".
+ * What follows a custom domain being put on a pull zone: the wait for its
+ * DNS and the certificate, and the offer to set the record in Bunny DNS.
  */
-export async function reportIssuedCertificate(
-  hostname: string,
-  forceSsl: boolean,
-): Promise<void> {
-  logger.success(
-    forceSsl
-      ? `SSL certificate issued for ${hostname} and HTTPS forced.`
-      : `SSL certificate issued for ${hostname}.`,
+
+/** The wait gives up when this much time has passed, checks and attempts included. */
+export const DNS_TIMEOUT_MS = 10 * 60 * 1000;
+/** Between two looks at DNS. */
+export const POLL_INTERVAL_MS = 5_000;
+/** How often a certificate is tried though DNS was not seen: after this many looks, then after every this many more. bunny.net's resolvers may see the record before this machine does. */
+export const EARLY_ATTEMPT_EVERY = 6;
+/** Once DNS is seen, how many times a certificate is asked for. */
+export const SSL_ATTEMPTS = 3;
+/** Between two of those. */
+export const SSL_RETRY_DELAY_MS = 10_000;
+
+/** How two failures a certificate attempt has of its own read, wherever a `domains` command reports them. */
+export const certificateErrors = {
+  HostnameNotOnZone: (failure: HostnameNotOnZone) => ({
+    message: `"${failure.name}" is not on pull zone ${failure.zone}.`,
+    hint: "Add it first, then request a certificate.",
+  }),
+  CertificateNotIssued: (failure: CertificateNotIssued) => ({
+    message: `bunny.net accepted the request, but no certificate is active on "${failure.name}" yet.`,
+    hint: "Retry in a minute; if it keeps happening, check for a wildcard hostname on another pull zone that overlaps this name.",
+  }),
+};
+
+/** How a pull zone that is gone reads. */
+const pullZoneErrors = {
+  PullZoneNotFound: (failure: PullZoneNotFound) => ({
+    message: `Pull zone ${failure.zone} not found.`,
+    status: 404,
+    ...(failure.field === undefined ? {} : { field: failure.field }),
+  }),
+};
+
+const requestErrors = { ...sharedErrors, ...pullZoneErrors };
+
+/** A failed request in one sentence. */
+const failureMessage = (failure: SharedFailure | PullZoneNotFound): string =>
+  messageOf(requestErrors, failure);
+
+interface CertificateTarget {
+  readonly zone: PullZoneId;
+  readonly name: DomainName;
+  readonly forceSsl: boolean;
+}
+
+/** One attempt at a certificate: the zone is read and the name looked up on it each time, then the certificate, then force SSL. */
+const attempt = (target: CertificateTarget) =>
+  Effect.flatMap(findAttached(target.zone, target.name), (attached) =>
+    enableSsl(attached, target.forceSsl),
   );
 
-  // A wildcard has no probeable name; trust issuance for it.
-  if (hostname.includes("*")) return;
+/** How an attempt fails. */
+export type AttemptFailure = Effect.Effect.Error<ReturnType<typeof attempt>>;
 
-  const probe = await withSpinner("Verifying HTTPS...", async () => {
-    const first = await probeTlsCertificate(hostname);
-    if (first !== "bad-certificate") return first;
-    await Bun.sleep(TLS_PROBE_RETRY_DELAY_MS);
-    return probeTlsCertificate(hostname);
-  });
-
-  if (probe === "bad-certificate") {
-    logger.warn(`HTTPS for ${hostname} isn't serving a valid certificate yet.`);
-    logger.dim(
-      "  Fresh certificates can take a minute to reach the edge. If this persists, another hostname (often a wildcard on a different pull zone) may be answering for this name.",
-    );
-    logger.dim(`  Check again with: curl -vI https://${hostname}`);
-    return;
+/** An attempt's failure in one sentence, for a command that reports it inside a sentence of its own or as `sslError`. */
+export const attemptMessage = (failure: AttemptFailure): string => {
+  switch (failure._tag) {
+    case "HostnameNotOnZone":
+      return certificateErrors.HostnameNotOnZone(failure).message;
+    case "CertificateNotIssued":
+      return certificateErrors.CertificateNotIssued(failure).message;
+    default:
+      return failureMessage(failure);
   }
+};
 
-  logger.log(`  Live at: ${hostnameUrl(hostname, { hasCertificate: true })}`);
+/**
+ * Whether the wait ends on this failure instead of trying again: a key
+ * that is refused, an answer in a form this version of the CLI does not
+ * expect, an input the client refuses, a hostname or a zone that is gone.
+ * Every other refusal of the API's is what a certificate asked for too
+ * early looks like, and is tried again, as are no certificate landing, an
+ * API that cannot be reached and JSON that does not parse.
+ */
+export const stopsTheWait = (failure: AttemptFailure): boolean => {
+  switch (failure._tag) {
+    case "ApiRejected":
+      return failure.status === 401 || failure.status === 403;
+    case "CertificateNotIssued":
+    case "ApiUnreachable":
+    case "ApiGarbled":
+      return false;
+    default:
+      return true;
+  }
+};
+
+/** Ten minutes passed and DNS was never seen pointing at bunny.net, nor a certificate issued. */
+export class DnsNotPropagated extends Data.TaggedError("DnsNotPropagated")<{
+  readonly name: string;
+  readonly sslHint: string;
+}> {}
+
+/** DNS points at bunny.net and the certificate was still not issued after every attempt. `reason` is the last attempt's failure. */
+export class CertificateNotIssuedOnceLive extends Data.TaggedError(
+  "CertificateNotIssuedOnceLive",
+)<{
+  readonly reason: string;
+  readonly sslHint: string;
+}> {}
+
+/** How the wait's two endings without a certificate read. */
+export const waitErrors = {
+  DnsNotPropagated: (failure: DnsNotPropagated) => ({
+    message: `DNS for ${failure.name} hasn't propagated yet (gave up after 10 minutes).`,
+    hint: `Once it's live, run: ${failure.sslHint}`,
+  }),
+  CertificateNotIssuedOnceLive: (failure: CertificateNotIssuedOnceLive) => ({
+    message: `DNS is live, but the certificate couldn't be issued: ${failure.reason}`,
+    hint: `Try again in a minute: ${failure.sslHint}`,
+  }),
+};
+
+const formatElapsed = (ms: number): string => {
+  const seconds = Math.round(ms / 1000);
+  return seconds >= 60
+    ? `${Math.floor(seconds / 60)}m ${seconds % 60}s`
+    : `${seconds}s`;
+};
+
+export interface WaitInput extends CertificateTarget {
+  /** The zone's system hostname, which the domain's CNAME should point at. */
+  readonly cnameTarget: string;
+  /** The command to run later for the certificate, shown when the wait is declined or gives up. */
+  readonly sslHint: string;
 }
 
 /**
- * Offer to wait for the domain's DNS to point at bunny.net, then issue a
- * free SSL certificate automatically. Polls DNS every few seconds (system
- * and public resolvers) for up to 10 minutes, and periodically attempts
- * issuance outright — bunny's resolvers decide validation, and may see the
- * record before or after this machine's caches do.
+ * Waits for the domain's DNS to point at bunny.net, then has the
+ * certificate issued. DNS is looked at every five seconds for ten minutes;
+ * now and then a certificate is tried without DNS being seen. Once DNS is
+ * seen, three attempts ten seconds apart. With `dnsAlreadyLive` nothing is
+ * looked at and the three attempts start at once.
  *
- * Returns `true` when a certificate was issued, `false` when the user
- * declined to wait. Throws a UserError on timeout or issuance failure.
+ * It succeeds when a certificate was issued, and says nothing itself.
  */
-export async function offerDnsWaitAndSsl(
-  opts: DnsSslFlowOptions,
-): Promise<boolean> {
-  const shouldWait =
-    opts.dnsAlreadyLive ||
-    opts.assumeYes ||
-    (await confirm("Wait for DNS and enable HTTPS now?", {
-      initial: true,
-      optional: true,
-    }));
+export const waitForCertificate = (
+  input: WaitInput & { readonly dnsAlreadyLive: boolean },
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const progress = yield* Progress;
+      const resolver = yield* DnsResolver;
+      const waitText = `Waiting for DNS (${input.name} → ${input.cnameTarget})...`;
+      const step = yield* progress.start(
+        input.dnsAlreadyLive ? "Requesting free SSL certificate..." : waitText,
+      );
+      const tryIssue = Effect.either(attempt(input));
+      const startedAt = yield* Clock.currentTimeMillis;
+      const elapsed = Effect.map(
+        Clock.currentTimeMillis,
+        (now) => now - startedAt,
+      );
 
-  if (!shouldWait) {
-    printSslHint(opts.sslHint);
-    return false;
-  }
-
-  if (!opts.dnsAlreadyLive) {
-    logger.dim("  Checking every 5s — Ctrl+C to stop and finish later.");
-  }
-
-  const waitText = `Waiting for DNS (${opts.hostname} → ${opts.cnameTarget})...`;
-  const spin = spinner(
-    opts.dnsAlreadyLive ? "Requesting free SSL certificate..." : waitText,
-  );
-  spin.start();
-
-  const tryIssue = () =>
-    enableSsl(opts.coreClient, opts.pullZoneId, opts.hostname, opts.forceSsl);
-
-  const resolvers = defaultResolvers();
-  const startedAt = Date.now();
-  let dnsLive = opts.dnsAlreadyLive ?? false;
-  let issued = false;
-  let lastError: unknown;
-
-  for (
-    let tick = 0;
-    !dnsLive && Date.now() - startedAt < DNS_TIMEOUT_MS;
-    tick++
-  ) {
-    if (await anyResolverPointsAt(opts.hostname, opts.cnameTarget, resolvers)) {
-      dnsLive = true;
-      break;
-    }
-
-    if (tick > 0 && tick % OPPORTUNISTIC_EVERY_TICKS === 0) {
-      try {
-        await tryIssue();
-        issued = true;
-        break;
-      } catch (err) {
-        lastError = err;
-      }
-    }
-
-    spin.text = `${waitText} ${formatElapsed(Date.now() - startedAt)}`;
-    await Bun.sleep(POLL_INTERVAL_MS);
-  }
-
-  if (!dnsLive && !issued) {
-    spin.stop();
-    throw new UserError(
-      `DNS for ${opts.hostname} hasn't propagated yet (gave up after 10 minutes).`,
-      `Once it's live, run: ${opts.sslHint}`,
-    );
-  }
-
-  if (!issued) {
-    spin.text = "DNS is live. Requesting free SSL certificate...";
-
-    for (let attempt = 1; attempt <= SSL_ATTEMPTS; attempt++) {
-      try {
-        await tryIssue();
-        issued = true;
-        lastError = undefined;
-        break;
-      } catch (err) {
-        lastError = err;
-        if (attempt < SSL_ATTEMPTS) {
-          spin.text = `Certificate not ready yet (attempt ${attempt}/${SSL_ATTEMPTS}) — retrying...`;
-          await Bun.sleep(SSL_RETRY_DELAY_MS);
+      let dnsLive = input.dnsAlreadyLive;
+      let issued = false;
+      // The deadline is tested before each look: a look or an attempt that starts in time runs to its end.
+      for (
+        let tick = 0;
+        !dnsLive && (yield* elapsed) < DNS_TIMEOUT_MS;
+        tick++
+      ) {
+        if (yield* resolver.pointsAt(input.name, input.cnameTarget)) {
+          dnsLive = true;
+          break;
         }
+        if (tick > 0 && tick % EARLY_ATTEMPT_EVERY === 0) {
+          const tried = yield* tryIssue;
+          if (Either.isRight(tried)) {
+            issued = true;
+            break;
+          }
+          if (stopsTheWait(tried.left)) return yield* Effect.fail(tried.left);
+        }
+        yield* step.relabel(`${waitText} ${formatElapsed(yield* elapsed)}`);
+        yield* Effect.sleep(POLL_INTERVAL_MS);
       }
-    }
-  }
 
-  spin.stop();
+      if (issued) return;
+      if (!dnsLive) {
+        return yield* Effect.fail(
+          new DnsNotPropagated({ name: input.name, sslHint: input.sslHint }),
+        );
+      }
 
-  if (!issued) {
-    const message =
-      lastError instanceof Error ? lastError.message : String(lastError);
-    throw new UserError(
-      `DNS is live, but the certificate couldn't be issued: ${message}`,
-      `Try again in a minute: ${opts.sslHint}`,
-    );
-  }
+      yield* step.relabel("DNS is live. Requesting free SSL certificate...");
+      for (let made = 1; ; made++) {
+        const tried = yield* tryIssue;
+        if (Either.isRight(tried)) return;
+        if (stopsTheWait(tried.left)) return yield* Effect.fail(tried.left);
+        if (made === SSL_ATTEMPTS) {
+          return yield* Effect.fail(
+            new CertificateNotIssuedOnceLive({
+              reason: attemptMessage(tried.left),
+              sslHint: input.sslHint,
+            }),
+          );
+        }
+        yield* step.relabel(
+          `Certificate not ready yet (attempt ${made}/${SSL_ATTEMPTS}) — retrying...`,
+        );
+        yield* Effect.sleep(SSL_RETRY_DELAY_MS);
+      }
+    }),
+  );
 
-  if (!opts.json) {
-    logger.success("DNS is live.");
-    await reportIssuedCertificate(opts.hostname, opts.forceSsl);
-  }
-  return true;
-}
-
-/**
- * When the domain is on Bunny DNS, offer (prompted) to point a record at the
- * pull zone, then run the wait/SSL flow. Returns whether a certificate was
- * issued, or null when the domain isn't on Bunny DNS or the user declined — in
- * which case the caller should fall back to manual CNAME instructions.
- *
- * Only zone detection is wrapped: an unreachable Bunny DNS API degrades to
- * manual setup. Once a zone matches, the record offer and wait/SSL flow run
- * outside the catch, so a write the user just confirmed (or a propagation
- * timeout) surfaces instead of being mistaken for a detection hiccup.
- *
- * When the matched zone isn't delegated, the just-added PULLZONE record can't
- * resolve publicly (only bunny's nameservers serve it), so we point the user at
- * their registrar instead of starting a poll that would time out after 10 min.
- */
-/**
- * Add a hostname to a pull zone, then wire up DNS and a free SSL certificate.
- * Tries the Bunny DNS auto-record path first (when the domain is on Bunny DNS),
- * otherwise prints the CNAME to set and offers to wait for propagation.
- *
- * Returns `true` when a certificate was issued. Resource-agnostic: the caller
- * supplies the copy-paste `sslHint`/`retryHint` for its own command surface.
- */
-export async function setupHostname(opts: {
-  coreClient: CoreClient;
-  pullZoneId: number;
-  domain: string;
-  /** Copy-paste command to issue SSL later (shown when declining or on manual DNS). */
-  sslHint: string;
-  /** Copy-paste command to retry adding the hostname (shown if the add fails). */
-  retryHint?: string;
-  forceSsl: boolean;
-  interactive: boolean;
-  verbose: boolean;
-  onBunnyDnsZone?: (zone: {
-    id: number;
-    domain: string;
-  }) => void | Promise<void>;
-}): Promise<boolean> {
-  const spin = spinner(`Adding ${opts.domain}...`);
-  spin.start();
-
-  let cnameTarget: string | undefined;
-  let alreadyAttached = false;
-  try {
-    ({ cnameTarget, alreadyAttached } = await addHostname(
-      opts.coreClient,
-      opts.pullZoneId,
-      opts.domain,
-    ));
-  } catch (err) {
-    spin.stop();
-    const message = err instanceof Error ? err.message : String(err);
-    logger.warn(`Couldn't add ${opts.domain}: ${message}`);
-    if (opts.retryHint) logger.dim(`  Retry: ${opts.retryHint}`);
-    return false;
-  }
-
-  spin.stop();
-  if (alreadyAttached) {
-    logger.info(
-      `${opts.domain} is already on pull zone ${opts.pullZoneId}; finishing setup.`,
-    );
-  } else {
-    logger.success(`Added ${opts.domain} to pull zone ${opts.pullZoneId}.`);
-  }
-  if (!cnameTarget) return false;
-
-  if (opts.interactive) {
-    const issued = await offerBunnyDnsThenSsl({
-      coreClient: opts.coreClient,
-      hostname: opts.domain,
-      pullZoneId: opts.pullZoneId,
-      cnameTarget,
-      forceSsl: opts.forceSsl,
-      sslHint: opts.sslHint,
-      verbose: opts.verbose,
-      onBunnyDnsZone: opts.onBunnyDnsZone,
-    });
-    if (issued !== null) return issued;
-  }
-
-  logger.log();
-  logger.log("Point your DNS at bunny.net to activate it:");
-  logger.accent(`  CNAME  ${opts.domain}  ->  ${cnameTarget}`);
-  logger.log();
-
-  if (!opts.interactive) {
-    printSslHint(opts.sslHint);
-    return false;
-  }
-
-  return offerDnsWaitAndSsl({
-    coreClient: opts.coreClient,
-    pullZoneId: opts.pullZoneId,
-    hostname: opts.domain,
-    cnameTarget,
-    forceSsl: opts.forceSsl,
-    sslHint: opts.sslHint,
+/** The command to run for the certificate once DNS is live. */
+export const printSslHint = (sslHint: string) =>
+  Effect.gen(function* () {
+    const output = yield* Output;
+    yield* output.log("Then enable HTTPS once DNS is live:");
+    yield* output.accent(`  ${sslHint}`);
   });
-}
 
-export async function offerBunnyDnsThenSsl(opts: {
-  coreClient: CoreClient;
-  hostname: string;
-  pullZoneId: number;
-  cnameTarget: string;
-  forceSsl: boolean;
-  sslHint: string;
-  verbose: boolean;
-  /** Invoked with the owning zone when the hostname is on Bunny DNS — lets the caller link the directory. */
-  onBunnyDnsZone?: (zone: {
-    id: number;
-    domain: string;
-  }) => void | Promise<void>;
-}): Promise<boolean | null> {
-  let match: BunnyDnsMatch | null;
-  let zoneCandidate: string | null = null;
-  try {
-    match = await findBunnyDnsZone(opts.coreClient, opts.hostname);
-    if (!match) {
-      zoneCandidate = await withSpinner("Checking nameservers...", () =>
-        findDelegatedZoneCandidate(opts.hostname),
+/**
+ * Offers to wait for DNS and finish HTTPS in one go, and does it. True
+ * when a certificate was issued; false when the person declined, after the
+ * hint. `assumeYes` starts the wait unasked (`--wait`); `dnsAlreadyLive`
+ * also skips the look at DNS; `json` keeps the summary off the output.
+ */
+export const offerWaitThenSsl = (
+  input: WaitInput & {
+    readonly assumeYes?: boolean;
+    readonly dnsAlreadyLive?: boolean;
+    readonly json?: boolean;
+  },
+) =>
+  Effect.gen(function* () {
+    const output = yield* Output;
+    const dnsAlreadyLive = input.dnsAlreadyLive === true;
+    const wait =
+      dnsAlreadyLive ||
+      input.assumeYes === true ||
+      (yield* Effect.flatMap(Prompt, (prompt) =>
+        prompt.offer({
+          message: "Wait for DNS and enable HTTPS now?",
+          initial: true,
+        }),
+      ));
+    if (!wait) {
+      yield* printSslHint(input.sslHint);
+      return false;
+    }
+    if (!dnsAlreadyLive) {
+      yield* output.dim(
+        "  Checking every 5s — Ctrl+C to stop and finish later.",
       );
     }
-  } catch (err) {
-    // Detecting the zone failed (API unreachable, etc.) — fall back to manual DNS.
-    if (opts.verbose) {
-      const message = err instanceof Error ? err.message : String(err);
-      logger.dim(`  Bunny DNS check skipped: ${message}`);
+    yield* waitForCertificate({ ...input, dnsAlreadyLive });
+    if (input.json !== true) {
+      yield* output.success("DNS is live.");
+      yield* reportIssued(input.name, input.forceSsl);
     }
-    return null;
-  }
-  // Outside the try on purpose: a failed zone write must surface, not fall back to manual DNS.
-  if (!match && zoneCandidate) {
-    match = await offerBunnyDnsZone({
-      client: opts.coreClient,
-      hostname: opts.hostname,
-      domain: zoneCandidate,
+    return true;
+  });
+
+/**
+ * When the domain is on Bunny DNS, offers to point a record at the pull
+ * zone and then has the certificate issued, with no wait for DNS: the
+ * record is live on bunny.net's nameservers at once.
+ *
+ * None means "go on with the CNAME instructions": the domain is not on
+ * Bunny DNS, looking for it failed, or the person declined the zone or
+ * the record.
+ * Otherwise whether a certificate was issued, and the caller is done.
+ *
+ * Only looking for the zone falls back. Once the person has confirmed a
+ * write, its failure is the command's, not a reason to print a CNAME.
+ */
+export const offerBunnyDnsThenSsl = (
+  input: WaitInput & {
+    readonly verbose: boolean;
+    /** Link the working directory to the zone as soon as one is found, before the record is offered. */
+    readonly linkDirectory?: boolean;
+  },
+) =>
+  Effect.gen(function* () {
+    const output = yield* Output;
+    const dns = yield* BunnyDns;
+    const looked = yield* Effect.either(
+      Effect.gen(function* () {
+        const zone = yield* dns.findZone(input.name);
+        if (Option.isSome(zone)) {
+          return { zone, candidate: Option.none<string>() };
+        }
+        const candidate = yield* Progress.step("Checking nameservers...")(
+          dns.findDelegatedCandidate(input.name),
+        );
+        return { zone, candidate };
+      }),
+    );
+    if (Either.isLeft(looked)) {
+      if (input.verbose) {
+        yield* output.dim(`  Bunny DNS check skipped: ${looked.left.reason}`);
+      }
+      return Option.none<boolean>();
+    }
+    const zone = Option.isSome(looked.right.zone)
+      ? looked.right.zone
+      : Option.isSome(looked.right.candidate)
+        ? yield* dns.offerZone({
+            hostname: input.name,
+            domain: looked.right.candidate.value,
+          })
+        : Option.none<FoundDnsZone>();
+    if (Option.isNone(zone)) return Option.none<boolean>();
+
+    if (input.linkDirectory === true) yield* dns.linkDirectory(zone.value);
+
+    const record = yield* dns.offerRecord({
+      hostname: input.name,
+      pullZone: input.zone,
+      zone: zone.value,
     });
-  }
-  if (!match) return null;
+    if (record === "declined") return Option.none<boolean>();
 
-  await opts.onBunnyDnsZone?.({ id: match.zoneId, domain: match.zoneDomain });
+    // A zone that is not delegated serves its record to nobody yet: no wait that could only time out.
+    if (!zone.value.delegated) {
+      yield* output.log();
+      yield* output.warn(
+        `${zone.value.domain} isn't delegated to bunny.net's nameservers yet.`,
+      );
+      yield* output.dim(
+        "  The record is set, but won't resolve (or get a certificate) until your registrar points at bunny.net.",
+      );
+      yield* output.log();
+      yield* output.log("Set these nameservers at your registrar:");
+      for (const nameserver of zone.value.nameservers) {
+        yield* output.accent(`  ${nameserver}`);
+      }
+      yield* output.log();
+      yield* output.dim(
+        `Check delegation later with:\n  bunny dns zones ns ${zone.value.domain}`,
+      );
+      yield* printSslHint(input.sslHint);
+      return Option.some(false);
+    }
 
-  const dnsResult = await offerBunnyDnsRecord({
-    client: opts.coreClient,
-    hostname: opts.hostname,
-    pullZoneId: opts.pullZoneId,
-    match,
+    yield* output.log();
+    return Option.some(
+      yield* offerWaitThenSsl({ ...input, dnsAlreadyLive: true }),
+    );
   });
-  if (dnsResult === "declined") return null;
 
-  // An undelegated zone's PULLZONE record never reaches public resolvers, so
-  // skip the doomed poll and tell the user to delegate at their registrar.
-  if (!match.delegated) {
-    logger.log();
-    logger.warn(
-      `${match.zoneDomain} isn't delegated to bunny.net's nameservers yet.`,
-    );
-    logger.dim(
-      "  The record is set, but won't resolve (or get a certificate) until your registrar points at bunny.net.",
-    );
-    logger.log();
-    logger.log("Set these nameservers at your registrar:");
-    for (const ns of match.nameservers) logger.accent(`  ${ns}`);
-    logger.log();
-    logger.dim(
-      `Check delegation later with:\n  bunny dns zones ns ${match.zoneDomain}`,
-    );
-    printSslHint(opts.sslHint);
-    return false;
-  }
+/** How the setup flow, the wait or the Bunny DNS branch can fail once the name is on the zone. */
+export type SetupFailure = Effect.Effect.Error<
+  ReturnType<typeof offerBunnyDnsThenSsl>
+>;
 
-  logger.log();
-  return offerDnsWaitAndSsl({
-    coreClient: opts.coreClient,
-    pullZoneId: opts.pullZoneId,
-    hostname: opts.hostname,
-    cnameTarget: opts.cnameTarget,
-    forceSsl: opts.forceSsl,
-    sslHint: opts.sslHint,
-    dnsAlreadyLive: true,
+/** How the setup's own failures read, beside the ones every family shares, for a command that lets one through: the wait's, a certificate attempt's and a Bunny DNS write's. */
+export const hostnameErrors = {
+  ...pullZoneErrors,
+  ...certificateErrors,
+  ...waitErrors,
+  BunnyDnsRefused: (failure: BunnyDnsRefused) => ({
+    message: failure.message,
+    hint: failure.hint,
+  }),
+  // A thrown exception on the old stack, which exits 2; the exit code stays.
+  BunnyDnsFailed: (failure: BunnyDnsFailed) => ({
+    message: bunnyDnsFailedMessage(failure),
+    unexpected: true as const,
+  }),
+  DnsZoneLinkFailed: (failure: DnsZoneLinkFailed) => ({
+    message: dnsZoneLinkFailedMessage(failure),
+    unexpected: true as const,
+  }),
+};
+
+/** A failure of the setup as a command would present it: its sentence and hint. */
+export const setupFailurePresentation = (
+  failure: SetupFailure,
+): ErrorPresentation =>
+  presentedBy({ ...sharedErrors, ...hostnameErrors }, failure);
+
+/** A failure of the setup in one sentence, for the command that reports it as a warning and goes on. */
+export const setupFailureMessage = (failure: SetupFailure): string =>
+  setupFailurePresentation(failure).message;
+
+/** A name that is on the zone, and whose zone could not be read afterwards, in one sentence: the same in the setup's warning and in a document. */
+export const addedButUnreadMessage = (
+  failure: HostnameAddedZoneUnread,
+): string =>
+  `Added ${failure.name} to pull zone ${failure.zone}, but couldn't read the zone afterwards: ${failureMessage(failure.cause)}`;
+
+/**
+ * The custom-domain setup of a resource just created (a script, a site, a
+ * storage zone): puts the name on its pull zone, then wires up DNS and a
+ * certificate. It is not
+ * `domains add`: a failed add is a warning and ends the setup, the CNAME
+ * line is written with `->`, and without a terminal it prints the hint and
+ * stops.
+ *
+ * True when a certificate was issued. What fails after the add (the wait,
+ * a Bunny DNS write) fails this effect: the caller turns it into its own
+ * warning.
+ */
+export const setupHostname = (input: {
+  readonly zone: PullZoneId;
+  readonly name: DomainName;
+  /** The command to run later for the certificate. */
+  readonly sslHint: string;
+  /** The command to run again when the add fails. */
+  readonly retryHint: string;
+  /** Someone reads the output: Bunny DNS is looked at and the wait is offered. */
+  readonly interactive: boolean;
+  readonly verbose: boolean;
+  /** Link the working directory to the Bunny DNS zone, when one is found. */
+  readonly linkDirectory: boolean;
+}) =>
+  Effect.gen(function* () {
+    const output = yield* Output;
+    const added = yield* Effect.either(
+      Progress.step(`Adding ${input.name}...`)(
+        addHostname(input.zone, input.name),
+      ),
+    );
+    if (Either.isLeft(added)) {
+      const failure = added.left;
+      // The name is on the zone when only the read after the add failed: said as that, not as an add that failed.
+      yield* output.warn(
+        failure._tag === "HostnameAddedZoneUnread"
+          ? addedButUnreadMessage(failure)
+          : `Couldn't add ${input.name}: ${failureMessage(failure)}`,
+      );
+      yield* output.dim(`  Retry: ${input.retryHint}`);
+      return false;
+    }
+    if (added.right.alreadyAttached) {
+      yield* output.info(
+        `${input.name} is already on pull zone ${input.zone}; finishing setup.`,
+      );
+    } else {
+      yield* output.success(`Added ${input.name} to pull zone ${input.zone}.`);
+    }
+    if (Option.isNone(added.right.cnameTarget)) return false;
+
+    const wait = {
+      zone: input.zone,
+      name: input.name,
+      forceSsl: true,
+      sslHint: input.sslHint,
+      cnameTarget: added.right.cnameTarget.value,
+    };
+    if (input.interactive) {
+      const viaBunnyDns = yield* offerBunnyDnsThenSsl({
+        ...wait,
+        verbose: input.verbose,
+        linkDirectory: input.linkDirectory,
+      });
+      if (Option.isSome(viaBunnyDns)) return viaBunnyDns.value;
+    }
+
+    yield* output.log();
+    yield* output.log("Point your DNS at bunny.net to activate it:");
+    yield* output.accent(`  CNAME  ${input.name}  ->  ${wait.cnameTarget}`);
+    yield* output.log();
+
+    if (!input.interactive) {
+      yield* printSslHint(input.sslHint);
+      return false;
+    }
+    return yield* offerWaitThenSsl(wait);
   });
-}

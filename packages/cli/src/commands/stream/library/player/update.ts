@@ -22,8 +22,6 @@ import {
   PLAYER_FLAGS,
   type PlayerFlags,
   playerChangesFromFlags,
-  playerFlagsFrom,
-  rewriteControlsArgs,
 } from "./flags.ts";
 import { formatPlayerSettings } from "./render.ts";
 
@@ -108,7 +106,7 @@ export const streamLibraryPlayerUpdateCommand =
     run: (args) =>
       Effect.gen(function* () {
         const fromFlags = yield* fromLegacy(() =>
-          playerChangesFromFlags(playerFlagsFrom(args)),
+          playerChangesFromFlags(args as PlayerFlags),
         );
         const hasFlags = Object.keys(fromFlags).length > 0;
         if (!hasFlags && !(yield* canPrompt(args.output))) {
@@ -145,15 +143,12 @@ export const streamLibraryPlayerUpdateCommand =
     errors: {},
   });
 
-const leaf = toLeaf(streamLibraryPlayerUpdateCommand, {
-  positionals: {
-    library: positional.string("library", "Video library name or ID"),
+export const streamLibraryPlayerUpdateLeaf: NativeLeaf = toLeaf(
+  streamLibraryPlayerUpdateCommand,
+  {
+    positionals: {
+      library: positional.string("library", "Video library name or ID"),
+    },
+    flags: PLAYER_FLAGS,
   },
-  flags: PLAYER_FLAGS,
-});
-
-export const streamLibraryPlayerUpdateLeaf: NativeLeaf = {
-  ...leaf,
-  run: (path, args, globals) =>
-    leaf.run(path, rewriteControlsArgs(args), globals),
-};
+);

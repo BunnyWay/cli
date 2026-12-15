@@ -213,10 +213,13 @@ export const recordPresetLeaf = toLeaf(
       domain: DOMAIN_POSITIONAL,
     },
     flags: {
-      param: list.flag(
-        "param",
-        "Preset value as key=value (repeatable), e.g. --param did=did:plc:...",
-      ),
+      param: {
+        ...list.flag(
+          "param",
+          "Preset value as key=value (repeatable), e.g. --param did=did:plc:...",
+        ),
+        whole: true,
+      },
     },
   },
 );

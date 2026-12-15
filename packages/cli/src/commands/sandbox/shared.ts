@@ -52,30 +52,19 @@ export const forceFlag = (describe: string) =>
 
 /** The shared `--env`/`--env-file` flags; `-e` is left off where argv is forwarded to a remote process. */
 export const envFlags = ({ shortAlias = true } = {}) => ({
-  env: list.flag(
-    "env",
-    "Set an environment variable as KEY=VALUE (repeatable)",
-    shortAlias ? { alias: "e" } : {},
-  ),
+  env: {
+    ...list.flag(
+      "env",
+      "Set an environment variable as KEY=VALUE (repeatable)",
+      shortAlias ? { alias: "e" } : {},
+    ),
+    whole: true as const,
+  },
   envFile: flag.string(
     "env-file",
     "Load environment variables from a dotenv file",
   ),
 });
-
-/** The parser splits list values on commas; put back the commas that sat inside a value. */
-export const rejoinPairs = (
-  parts: ReadonlyArray<string> | undefined,
-): string[] => {
-  const pairs: string[] = [];
-  for (const part of parts ?? []) {
-    const last = pairs.length - 1;
-    if (last >= 0 && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(part))
-      pairs[last] = `${pairs[last]},${part}`;
-    else pairs.push(part);
-  }
-  return pairs;
-};
 
 /** Fail the command with a message and an optional hint, as a thrown `UserError` read. */
 export const refuse = (message: string, hint?: string) =>

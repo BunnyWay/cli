@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { DeployRecord } from "./constants.ts";
 import {
-  deployWords,
   looksLikeSpa,
   resolveDeployDir,
   resolveDeployTarget,
@@ -175,16 +174,4 @@ test("not-found mode: sites.spa wins, detection needs a root index.html, 404.htm
   expect(looksLikeSpa(["index.html", "about/index.html", "app.js"])).toBe(
     false,
   );
-});
-
-test("deployWords gives a bare --build an empty value and keeps --env values whole", () => {
-  expect(deployWords(["--build"])).toEqual({ words: ["--build="], env: [] });
-  expect(deployWords(["--build", "--env", "A=1,2", "./dist"])).toEqual({
-    words: ["--build=", "./dist"],
-    env: ["A=1,2"],
-  });
-  expect(deployWords(["--build", "npm run build", "--env=B=x"])).toEqual({
-    words: ["--build", "npm run build"],
-    env: ["B=x"],
-  });
 });

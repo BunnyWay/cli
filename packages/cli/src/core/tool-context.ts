@@ -3,7 +3,7 @@ import { createToolContext, type ToolContext } from "@/tools/index.ts";
 import { registryUrl } from "./bunny-registry.ts";
 import { clientOptions } from "./client-options.ts";
 import { logger } from "./logger.ts";
-import { aboveSpinners } from "./ui.ts";
+import { aboveSpinners } from "./terminal/spinner.ts";
 import { VERSION } from "./version.ts";
 
 export interface ToolContextOpts {

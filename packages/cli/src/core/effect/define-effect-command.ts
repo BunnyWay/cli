@@ -3,17 +3,7 @@ import {
   describeCauseWithStack,
   describeKnownCause,
 } from "@bunny.net/effect-kit/api";
-import {
-  Cause,
-  Data,
-  Effect,
-  Exit,
-  type Layer,
-  Option,
-  type Scope,
-} from "effect";
-import type { Argv, CommandModule } from "yargs";
-import { defineCommand } from "@/core/define-command.ts";
+import { Cause, Data, Effect, type Layer, Option, type Scope } from "effect";
 import { ApiError, UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
 import type { GlobalArgs } from "@/core/types.ts";
@@ -76,14 +66,13 @@ export type Declined = typeof Declined;
 const isDeclined = <Input>(prepared: Input | Declined): prepared is Declined =>
   prepared === Declined;
 
-interface CommandShape<A> {
+interface CommandShape {
   readonly command: string;
   readonly aliases?: readonly string[];
   readonly describe: string;
   readonly hidden?: boolean;
   readonly examples?: ReadonlyArray<readonly [string, string]>;
   readonly epilogue?: string;
-  readonly builder?: (yargs: Argv) => Argv<A>;
 }
 
 interface Presented<Result> {
@@ -111,7 +100,7 @@ export interface StagedCommand<
   EA extends Tagged,
   R,
   Missing extends Tagged,
-> extends CommandShape<A>,
+> extends CommandShape,
     Presented<Result> {
   /**
    * Turn flags into the use case's input. May prompt and may read; what it
@@ -152,7 +141,7 @@ export interface FlowCommand<
   E extends Tagged,
   R,
   Missing extends Tagged,
-> extends CommandShape<A>,
+> extends CommandShape,
     Presented<Result> {
   readonly run: (args: A & GlobalArgs) => Effect.Effect<Result, E, R>;
   readonly errors: ErrorTable<Missing>;
@@ -172,7 +161,7 @@ export interface EffectFamily<R, EL extends Tagged, Table extends AnyTable> {
   /**
    * How the keys of the documents the family prints under `--output json`
    * are written. Left out, a document is printed as built. An error
-   * document is `defineCommand`'s either way, with its lower-case keys
+   * document is the root's either way, with its lower-case keys
    * (`error`, `hint`, `status`, `field`, `validationErrors`): errors read
    * the same across the CLI.
    */
@@ -234,7 +223,7 @@ type Checked<E extends Tagged, Table> = FamilyTableFits<E, Table> &
   LiteralTags<E> &
   OnlyMissing<Table>;
 
-/** What `staged` takes: the command, and the checks on its error table. */
+/** What `native` takes: the command, and the checks on its error table. */
 export type StagedDefinition<
   A,
   Input,
@@ -257,7 +246,7 @@ export type StagedDefinition<
 > &
   Checked<EP | EU | EA | EL, Table>;
 
-/** What `flow` takes: the command, and the checks on its error table. */
+/** What `nativeFlow` takes: the command, and the checks on its error table. */
 export type FlowDefinition<
   A,
   Result,
@@ -279,21 +268,7 @@ export type NoArguments = Record<never, never>;
 
 /** What a family defines its commands with. */
 export interface EffectCommands<R, EL extends Tagged, Table> {
-  /** A command that is one use case. Call it with the argument type, then the definition. */
-  readonly staged: <A = NoArguments>() => <
-    Input,
-    Result,
-    EP extends Tagged = never,
-    EU extends Tagged = never,
-    EA extends Tagged = never,
-  >(
-    def: StagedDefinition<A, Input, Result, EP, EU, EA, R, EL, Table>,
-  ) => CommandModule;
-  /** A command that interleaves prompts, output and several use cases. */
-  readonly flow: <A = NoArguments>() => <Result, E extends Tagged = never>(
-    def: FlowDefinition<A, Result, E, R, EL, Table>,
-  ) => CommandModule;
-  /** A staged command with no parser attached, for the Effect root to run under any parser. */
+  /** A command that is one use case, for the Effect root to run. Call it with the argument type, then the definition. */
   readonly native: <A = NoArguments>() => <
     Input,
     Result,
@@ -303,7 +278,7 @@ export interface EffectCommands<R, EL extends Tagged, Table> {
   >(
     def: StagedDefinition<A, Input, Result, EP, EU, EA, R, EL, Table>,
   ) => NativeCommand<A>;
-  /** A flow with no parser attached, for the Effect root to run under any parser. */
+  /** A command that interleaves prompts, output and several use cases, for the Effect root to run. */
   readonly nativeFlow: <A = NoArguments>() => <
     Result,
     E extends Tagged = never,
@@ -361,7 +336,7 @@ const presentationOf = (
     : entry;
 };
 
-/** The error `defineCommand` already knows how to print, for one presentation. */
+/** The error the root's `reportError` already knows how to print, for one presentation. */
 export const toThrown = (presentation: ErrorPresentation): Error => {
   if (presentation.unexpected) return new Error(presentation.message);
   if (presentation.status === undefined) {
@@ -417,7 +392,7 @@ const KEYS: Readonly<
 const UNEXPECTED = "An unexpected error occurred.";
 
 /**
- * A defect as the error `defineCommand` prints.
+ * A defect as the error the root's `reportError` prints.
  *
  * Under `--output json` the error's message is the document, printed on
  * stdout whether or not anyone asked for detail. So there it is
@@ -425,7 +400,7 @@ const UNEXPECTED = "An unexpected error occurred.";
  * is a cause the kit knows the structure of, and the fixed sentence with
  * the error's name otherwise.
  *
- * In text mode `defineCommand` prints the fixed sentence itself and shows
+ * In text mode `reportError` prints the fixed sentence itself and shows
  * the error only under `--verbose`: there the message is the kit's
  * best-effort description and the stack is the frames alone.
  */
@@ -448,60 +423,6 @@ const toDefect = (cause: Cause.Cause<unknown>, json: boolean): Error => {
   return error;
 };
 
-const INTERRUPTED = 130;
-
-/**
- * Run one command's effect to its end. A failure is thrown as the error
- * `defineCommand` prints; a defect is thrown as an unexpected error; an
- * interrupt exits 130 here and never reaches `defineCommand`.
- */
-const run = async <E extends Tagged, R>(
-  effect: Effect.Effect<0 | 1, E, R | Scope.Scope>,
-  layer: Layer.Layer<R, Tagged>,
-  table: AnyTable,
-  mode: { readonly verbose: boolean; readonly json: boolean },
-): Promise<void> => {
-  const interrupt = new AbortController();
-  const onSigint = () => {
-    // A second Ctrl-C does not wait for the finalizers of the first.
-    if (interrupt.signal.aborted) process.exit(INTERRUPTED);
-    interrupt.abort();
-  };
-  process.on("SIGINT", onSigint);
-  const exit = await Effect.runPromiseExit(
-    // One scope for the whole command: what it acquires is released before the process exits, on Ctrl-C too.
-    Effect.provide(Effect.scoped(effect), layer),
-    { signal: interrupt.signal },
-  ).finally(() => process.off("SIGINT", onSigint));
-
-  if (Exit.isSuccess(exit)) {
-    // Set, not exited: the output just printed stays the only output, and the process ends as it would on 0.
-    if (exit.value === 1) process.exitCode = 1;
-    return;
-  }
-  if (interrupt.signal.aborted || Cause.isInterruptedOnly(exit.cause)) {
-    process.exit(INTERRUPTED);
-  }
-  const failure = Cause.failureOption(exit.cause);
-  if (Option.isSome(failure)) {
-    const presentation = presentationOf(table, failure.value);
-    if (presentation.detail !== undefined) {
-      logger.debug(presentation.detail, mode.verbose);
-    }
-    throw toThrown(presentation);
-  }
-  // Under JSON with `--verbose`, the best-effort description goes to stderr as a debug line, never into the document.
-  if (mode.json) {
-    logger.debug(
-      describeCause(
-        Option.getOrElse(Cause.dieOption(exit.cause), () => exit.cause),
-      ),
-      mode.verbose,
-    );
-  }
-  throw toDefect(exit.cause, mode.json);
-};
-
 /** Provide a command's layer and scope, and word whatever fails, for a caller that owns the runtime. */
 const worded = <E extends Tagged, R>(
   effect: Effect.Effect<0 | 1, E, R | Scope.Scope>,
@@ -520,6 +441,13 @@ const worded = <E extends Tagged, R>(
         }
         return Effect.fail(
           new WordedFailure({ error: toThrown(presentation) }),
+        );
+      }
+      // Under JSON with `--verbose`, the best-effort description goes to stderr as a debug line, never into the document.
+      if (mode.json) {
+        logger.debug(
+          describeCause(Option.getOrElse(Cause.dieOption(cause), () => cause)),
+          mode.verbose,
         );
       }
       return Effect.fail(
@@ -543,17 +471,17 @@ const print = <Result>(
   });
 
 /**
- * The bridge from a yargs command to an Effect program, for one command
- * family. It is built on `defineCommand`, unchanged, so help, flag
- * grouping and the way an error is printed are the CLI's, under
- * `--output json` too. One thing a family may set apart is `documentKeys`:
- * its documents are then printed with the keys the family asks for.
+ * The commands of one family as Effect programs the root runs. Every
+ * failure leaves worded by the family's table, so the root prints it as
+ * the CLI prints any error, under `--output json` too. One thing a family
+ * may set apart is `documentKeys`: its documents are then printed with
+ * the keys the family asks for.
  *
  * A command's effects run in one scope, closed when the command ends, so
  * a stage may acquire what a later stage uses.
  *
- * `staged` and `flow` take the argument type first and the definition
- * second (`family.staged<Args>()({...})`), so the argument type is written
+ * `native` and `nativeFlow` take the argument type first and the definition
+ * second (`family.native<Args>()({...})`), so the argument type is written
  * and everything else is inferred.
  */
 export const effectCommands = <
@@ -568,75 +496,6 @@ export const effectCommands = <
       ? (document) => document
       : KEYS[family.documentKeys];
   return {
-    staged:
-      <A = NoArguments>() =>
-      <
-        Input,
-        Result,
-        EP extends Tagged = never,
-        EU extends Tagged = never,
-        EA extends Tagged = never,
-      >(
-        def: StagedDefinition<A, Input, Result, EP, EU, EA, R, EL, Table>,
-      ): CommandModule =>
-        defineCommand<A>({
-          command: def.command,
-          aliases: def.aliases,
-          describe: def.describe,
-          hidden: def.hidden,
-          examples: def.examples,
-          epilogue: def.epilogue,
-          builder: def.builder,
-          handler: (args) =>
-            run(
-              Effect.gen(function* () {
-                const prepared = yield* def.prepare(args);
-                if (isDeclined(prepared)) {
-                  const output = yield* Output;
-                  yield* output.log("Cancelled.");
-                  return 0;
-                }
-                const result = yield* def.program(prepared);
-                if (args.output === "json") {
-                  yield* print(def, result, written);
-                } else {
-                  yield* def.render(result, args);
-                  if (def.after) yield* def.after(result, prepared, args);
-                }
-                return def.exitCode?.(result) ?? 0;
-              }),
-              family.layer(args),
-              { ...family.errors, ...def.errors },
-              { verbose: args.verbose, json: args.output === "json" },
-            ),
-        }),
-
-    flow:
-      <A = NoArguments>() =>
-      <Result, E extends Tagged = never>(
-        def: FlowDefinition<A, Result, E, R, EL, Table>,
-      ): CommandModule =>
-        defineCommand<A>({
-          command: def.command,
-          aliases: def.aliases,
-          describe: def.describe,
-          hidden: def.hidden,
-          examples: def.examples,
-          epilogue: def.epilogue,
-          builder: def.builder,
-          handler: (args) =>
-            run(
-              Effect.gen(function* () {
-                const result = yield* def.run(args);
-                if (args.output === "json") yield* print(def, result, written);
-                return def.exitCode?.(result) ?? 0;
-              }),
-              family.layer(args),
-              { ...family.errors, ...def.errors },
-              { verbose: args.verbose, json: args.output === "json" },
-            ),
-        }),
-
     native:
       <A = NoArguments>() =>
       <
@@ -701,38 +560,3 @@ export const effectCommands = <
       }),
   };
 };
-
-/**
- * A native command, mounted on yargs as well while its family is bridged,
- * so the family's help lists it and an old entry can still run it.
- */
-export const toYargs = <A>(
-  native: NativeCommand<A>,
-  builder?: CommandShape<A>["builder"],
-): CommandModule =>
-  defineCommand<A>({
-    command: native.command,
-    aliases: native.aliases,
-    describe: native.describe,
-    examples: native.examples,
-    epilogue: native.epilogue,
-    builder,
-    handler: async (args) => {
-      const interrupt = new AbortController();
-      const onSigint = () => {
-        if (interrupt.signal.aborted) process.exit(INTERRUPTED);
-        interrupt.abort();
-      };
-      process.on("SIGINT", onSigint);
-      const exit = await Effect.runPromiseExit(native.run(args), {
-        signal: interrupt.signal,
-      }).finally(() => process.off("SIGINT", onSigint));
-      if (Exit.isSuccess(exit)) {
-        if (exit.value === 1) process.exitCode = 1;
-        return;
-      }
-      const failure = Cause.failureOption(exit.cause);
-      if (Option.isSome(failure)) throw failure.value.error;
-      process.exit(INTERRUPTED);
-    },
-  });

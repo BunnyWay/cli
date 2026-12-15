@@ -1,10 +1,12 @@
-import { Data } from "effect";
+import { Data, Layer } from "effect";
 import { withClients } from "@/catalogue/clients.ts";
 import type { CatalogueInputError } from "@/catalogue/operation.ts";
+import { bunnyDnsLive } from "@/commands/dns/bunny-dns.ts";
 import { sharedErrors } from "@/core/effect/api-failures.ts";
 import type { ConfirmationNeedsForce } from "@/core/effect/confirm.ts";
 import { effectCommands } from "@/core/effect/define-effect-command.ts";
 import type { PromptUnanswered } from "@/core/effect/prompt.ts";
+import { hostnameServicesLayer } from "@/core/hostnames/live.ts";
 import type { StorageZoneNotFound } from "./zones.ts";
 
 /** A command refuses its input before sending anything: conflicting flags, a missing value. */
@@ -13,9 +15,13 @@ export class StorageRefused extends Data.TaggedError("StorageRefused")<{
   readonly hint?: string;
 }> {}
 
-/** Every hand-written storage command runs on this: the edge, the generated clients, and how storage failures read. */
+/** Every hand-written storage command runs on this: the edge, the generated clients, the custom-domain flow's services, and how storage failures read. */
 export const storage = effectCommands({
-  layer: withClients,
+  layer: (args) =>
+    Layer.provideMerge(
+      Layer.mergeAll(hostnameServicesLayer, bunnyDnsLive),
+      withClients(args),
+    ),
   errors: {
     ...sharedErrors,
     CatalogueInputError: (failure: CatalogueInputError) => ({

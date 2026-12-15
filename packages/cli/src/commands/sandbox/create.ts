@@ -10,13 +10,7 @@ import { Prompt } from "@/core/effect/prompt.ts";
 import { collectEnv } from "@/core/env.ts";
 import { toLeaf } from "@/root/native.ts";
 import { sandboxAuth } from "./resolve.ts";
-import {
-  envFlags,
-  fromSdk,
-  refuse,
-  rejoinPairs,
-  sandboxCommands,
-} from "./shared.ts";
+import { envFlags, fromSdk, refuse, sandboxCommands } from "./shared.ts";
 
 const DEFAULT_REGION = "AMS";
 
@@ -49,7 +43,7 @@ export const sandboxCreateLeaf = toLeaf(
           resolveConfig(args.profile, args.apiKey, args.verbose),
         );
         const env = yield* fromLegacy(() =>
-          collectEnv(rejoinPairs(args.env), args.envFile),
+          collectEnv([...(args.env ?? [])], args.envFile),
         );
         let name = args.name;
         // JSON output stays non-interactive; the name must come from the positional.

@@ -10,14 +10,13 @@ import { failurePresentation, scripts } from "@/commands/scripts/define.ts";
 import { flag, positional } from "@/core/cli-spec/spec.ts";
 import { Interactivity } from "@/core/effect/interactivity.ts";
 import { Output } from "@/core/effect/output.ts";
-import type { GlobalArgs } from "@/core/types.ts";
-import { toLeaf } from "@/root/native.ts";
 import {
   type BunnyDnsFailed,
+  type BunnyDnsRefused,
   bunnyDnsFailedMessage,
   type DnsZoneLinkFailed,
   dnsZoneLinkFailedMessage,
-} from "./bunny-dns.ts";
+} from "@/core/hostnames/bunny-dns.ts";
 import {
   type AttemptFailure,
   attemptMessage,
@@ -26,8 +25,10 @@ import {
   offerWaitThenSsl,
   printSslHint,
   waitErrors,
-} from "./flow.ts";
-import { reportIssued } from "./https-check.ts";
+} from "@/core/hostnames/flow.ts";
+import { reportIssued } from "@/core/hostnames/https-check.ts";
+import type { GlobalArgs } from "@/core/types.ts";
+import { toLeaf } from "@/root/native.ts";
 import {
   type DomainTargetArgs,
   domainGiven,
@@ -265,6 +266,10 @@ export const addErrors = {
   DnsZoneLinkFailed: (failure: DnsZoneLinkFailed) => ({
     message: dnsZoneLinkFailedMessage(failure),
     unexpected: true as const,
+  }),
+  BunnyDnsRefused: (failure: BunnyDnsRefused) => ({
+    message: failure.message,
+    hint: failure.hint,
   }),
   // A thrown exception on the old stack, which exits 2; the exit code stays.
   BunnyDnsFailed: (failure: BunnyDnsFailed) => ({

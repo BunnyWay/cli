@@ -32,7 +32,7 @@ export const landing = (families: ReadonlyArray<Family>, columns: number) =>
 
     yield* output.log(bunny.bold("  Commands:\n"));
     for (const family of families) {
-      if (family.hidden) continue;
+      if (family.hidden || family.offLanding) continue;
       yield* output.dim(
         `    ${chalk.reset.bold(familyName(family).padEnd(12))}${family.describe}`,
       );

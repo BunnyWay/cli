@@ -11,6 +11,10 @@ export interface Help {
   readonly array?: true;
   /** Parsed but left out of help. */
   readonly hidden?: true;
+  /** A list flag whose values keep their commas instead of splitting on them. */
+  readonly whole?: true;
+  /** A text flag that may be given bare: the value it takes then. */
+  readonly bare?: string;
 }
 
 /** A flag or positional of one command, as plain data: every parser and the help are derived from it. */

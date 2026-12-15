@@ -9,8 +9,7 @@ import {
 } from "@bunny.net/effect-kit/api";
 import { ExampleApi, type Widget } from "@bunny.net/effect-kit/testing";
 import { Context, Data, Effect, Layer } from "effect";
-import type { CommandModule } from "yargs";
-import { defineNamespace } from "@/core/define-namespace.ts";
+import { flag, list, positional } from "@/core/cli-spec/spec.ts";
 import { sharedErrors } from "@/core/effect/api-failures.ts";
 import {
   accountAccess,
@@ -27,6 +26,8 @@ import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
 import { ApiError, UserError } from "@/core/errors.ts";
 import type { GlobalArgs } from "@/core/types.ts";
+import { toLeaf } from "@/root/native.ts";
+import { type Group, group } from "@/root/tree.ts";
 
 /**
  * A command family that is not scripting, on the same bridge, credential,
@@ -43,7 +44,7 @@ import type { GlobalArgs } from "@/core/types.ts";
  *
  * It exists to show that the shared pieces are not scripting's: if this
  * family needs an edit to the shared code to work, the shared code is not
- * shared. It is mounted by `main.ts` and by its test, never by the CLI.
+ * shared. It is run by `main.ts` and by its test, never by the CLI.
  */
 
 export class WidgetNotFound extends Data.TaggedError("WidgetNotFound")<{
@@ -149,9 +150,7 @@ const CONFIRMATION_REQUIRED = {
   hint: "Re-run with --force to skip the confirmation.",
 } as const;
 
-export const widgetCommands = (
-  options: WidgetFixtureOptions,
-): ReadonlyArray<CommandModule> => {
+export const widgetsGroup = (options: WidgetFixtureOptions): Group => {
   const family = effectCommands({
     layer: (args) => {
       options.onLayerBuilt?.();
@@ -169,13 +168,9 @@ export const widgetCommands = (
     },
   });
 
-  const show = family.staged<{ id: number; zone: boolean }>()({
+  const show = family.native<{ id: number; zone: boolean }>()({
     command: "show <id>",
     describe: "Show a widget.",
-    builder: (yargs) =>
-      yargs
-        .positional("id", { type: "number", demandOption: true })
-        .option("zone", { type: "boolean", default: false }),
     prepare: (args) => Effect.as(requireLogin, args),
     program: ({ id, zone }) =>
       Effect.flatMap(Widgets, (widgets) =>
@@ -190,7 +185,7 @@ export const widgetCommands = (
     errors: {},
   });
 
-  const both = family.staged()({
+  const both = family.native()({
     command: "both",
     describe: "Read one widget through each client.",
     prepare: () => requireLogin,
@@ -206,13 +201,9 @@ export const widgetCommands = (
     errors: {},
   });
 
-  const add = family.staged<{ name: string; secret: string }>()({
+  const add = family.native<{ name: string; secret: string }>()({
     command: "add <name>",
     describe: "Add a widget.",
-    builder: (yargs) =>
-      yargs
-        .positional("name", { type: "string", demandOption: true })
-        .option("secret", { type: "string", default: "" }),
     prepare: (args) => Effect.as(requireLogin, args),
     program: ({ name, secret }) =>
       Effect.flatMap(Widgets, (widgets) => widgets.add(name, secret)),
@@ -224,13 +215,9 @@ export const widgetCommands = (
     errors: {},
   });
 
-  const remove = family.staged<{ id?: number; force: boolean }>()({
+  const remove = family.native<{ id?: number; force: boolean }>()({
     command: "remove [id]",
     describe: "Remove a widget.",
-    builder: (yargs) =>
-      yargs
-        .positional("id", { type: "number" })
-        .option("force", { type: "boolean", default: false }),
     prepare: (args) =>
       Effect.gen(function* () {
         yield* requireLogin;
@@ -275,12 +262,10 @@ export const widgetCommands = (
     },
   });
 
-  const check = family.staged<{ ids: number[] }>()({
+  const check = family.native<{ ids?: number[] }>()({
     command: "check <ids..>",
     describe: "Report which widgets exist. Exits 1 when one is missing.",
-    builder: (yargs) =>
-      yargs.positional("ids", { type: "number", array: true, default: [] }),
-    prepare: (args) => Effect.as(requireLogin, args.ids),
+    prepare: (args) => Effect.as(requireLogin, args.ids ?? []),
     program: (ids) =>
       Effect.flatMap(Widgets, (widgets) =>
         Effect.forEach(
@@ -309,7 +294,7 @@ export const widgetCommands = (
 
   type Legacy = "none" | "user-error" | "api-error" | "throws";
 
-  const wizard = family.flow<{
+  const wizard = family.nativeFlow<{
     legacy: Legacy;
     die: "no" | "bug" | "drift" | "wrapped" | "interrupt";
     hang?: string;
@@ -317,18 +302,6 @@ export const widgetCommands = (
   }>()({
     command: "wizard",
     describe: "Ask for a name, then add the widget.",
-    builder: (yargs) =>
-      yargs
-        .option("legacy", {
-          choices: ["none", "user-error", "api-error", "throws"] as const,
-          default: "none" as const,
-        })
-        .option("die", {
-          choices: ["no", "bug", "drift", "wrapped", "interrupt"] as const,
-          default: "no" as const,
-        })
-        .option("hang", { type: "string" })
-        .option("stuck", { type: "boolean", default: false }),
     run: (args) =>
       Effect.gen(function* () {
         const output = yield* Output;
@@ -389,12 +362,67 @@ export const widgetCommands = (
     errors: { PromptUnanswered: { message: "Cancelled." } },
   });
 
-  return [show, both, add, remove, check, wizard];
-};
+  const leaves = {
+    show: toLeaf(show, {
+      positionals: {
+        id: { ...positional.number("id", "Widget ID"), required: true },
+      },
+      flags: {
+        zone: {
+          ...flag.boolean("zone", "Read through the zone's client"),
+          default: false,
+        },
+      },
+    }),
+    both: toLeaf(both),
+    add: toLeaf(add, {
+      positionals: {
+        name: { ...positional.string("name", "Widget name"), required: true },
+      },
+      flags: {
+        secret: { ...flag.string("secret", "Widget secret"), default: "" },
+      },
+    }),
+    remove: toLeaf(remove, {
+      positionals: { id: positional.number("id", "Widget ID") },
+      flags: {
+        force: {
+          ...flag.boolean("force", "Skip the confirmation"),
+          default: false,
+        },
+      },
+    }),
+    check: toLeaf(check, {
+      positionals: {
+        ids: {
+          ...list.positional("ids", "Widget IDs"),
+          type: "number",
+          required: true,
+        },
+      },
+    }),
+    wizard: toLeaf(wizard, {
+      flags: {
+        legacy: {
+          ...flag.string("legacy", "What the old code does"),
+          choices: ["none", "user-error", "api-error", "throws"],
+          default: "none",
+        },
+        die: {
+          ...flag.string("die", "How the flow dies"),
+          choices: ["no", "bug", "drift", "wrapped", "interrupt"],
+          default: "no",
+        },
+        hang: flag.string("hang", "Hang after writing a marker on release"),
+        stuck: { ...flag.boolean("stuck", "Never release"), default: false },
+      },
+    }),
+  };
 
-export const widgetsNamespace = (
-  options: WidgetFixtureOptions,
-): CommandModule =>
-  defineNamespace("widgets", "A fixture family on the Effect edge.", [
-    ...widgetCommands(options),
-  ]);
+  return group(
+    "A fixture family on the Effect edge.",
+    Object.fromEntries(
+      Object.entries(leaves).map(([name, leaf]) => [name, async () => leaf]),
+    ),
+  );
+};

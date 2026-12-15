@@ -475,7 +475,9 @@ test("createSite provisions storage zone → pull zone → edge rules → state"
     .filter((c) => c.path === "/pullzone/{pullZoneId}/edgerules/addOrUpdate")
     .map((c) => c.body as EdgeRule);
   expect(rules).toHaveLength(6);
-  const rewrite = rules.find((r: EdgeRule) => r.Description === REWRITE_RULE_DESC);
+  const rewrite = rules.find(
+    (r: EdgeRule) => r.Description === REWRITE_RULE_DESC,
+  );
   expect(rewrite).toMatchObject({
     ActionType: 17,
     ActionParameter1: "10",
@@ -507,7 +509,9 @@ test("createSite re-run after a crash upserts the same native Storage rules", as
 
   await createSite({ coreClient, name: "my-site", region: "DE" });
   const originOf = (rules: EdgeRule[]) => {
-    const rule = rules.find((r: EdgeRule) => r.Description === REWRITE_RULE_DESC);
+    const rule = rules.find(
+      (r: EdgeRule) => r.Description === REWRITE_RULE_DESC,
+    );
     return [
       rule?.ActionType,
       rule?.ActionParameter1,
@@ -706,7 +710,9 @@ test("promoteDeploy retargets the rewrite rule, probes the edge, and purges twic
   const upserts = coreCalls
     .filter((c) => c.path === "/pullzone/{pullZoneId}/edgerules/addOrUpdate")
     .map((c) => c.body as EdgeRule);
-  const rewrite = upserts.find((r: EdgeRule) => r.Description === REWRITE_RULE_DESC);
+  const rewrite = upserts.find(
+    (r: EdgeRule) => r.Description === REWRITE_RULE_DESC,
+  );
   expect(rewrite).toMatchObject({
     ActionType: 17,
     ActionParameter1: "10",
@@ -969,9 +975,12 @@ test("migrateSite detaches the router, rules the zone, and rewrites state as ver
     })
   ).data?.EdgeRules;
   expect(
-    rules?.find((r: EdgeRule) => r.Description === REWRITE_RULE_DESC)?.ActionParameter3,
+    rules?.find((r: EdgeRule) => r.Description === REWRITE_RULE_DESC)
+      ?.ActionParameter3,
   ).toBe("/deploys/abc123/");
-  expect(rules?.some((r: EdgeRule) => r.Description === GATE_RULE_DESC)).toBe(true);
+  expect(rules?.some((r: EdgeRule) => r.Description === GATE_RULE_DESC)).toBe(
+    true,
+  );
 });
 
 test("migrateSite aborts rather than clobber state that changed mid-migration", async () => {

@@ -49,7 +49,11 @@ export const listing = async (
   const rows = await Promise.all(
     Object.entries(node.commands).map(async ([key, entry]) => {
       if (isGroup(entry)) {
-        return entry.hidden ? undefined : ([key, entry.describe] as const);
+        if (entry.hidden) return undefined;
+        const aliases = entry.aliases?.length
+          ? `  [aliases: ${entry.aliases.join(", ")}]`
+          : "";
+        return [key, `${entry.describe}${aliases}`] as const;
       }
       const leaf = await entry();
       if (leaf.hidden) return undefined;

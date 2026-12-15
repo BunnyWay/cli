@@ -45,14 +45,14 @@ import {
   scriptedPrompt,
 } from "@/core/effect/testing/scripted-prompt.ts";
 import { TlsProbe } from "@/core/effect/tls-probe.ts";
-import { type AddArgs, addErrors, runAdd } from "./add.ts";
 import {
   BunnyDns,
   BunnyDnsFailed,
   BunnyDnsUnavailable,
   type DnsRecordOutcome,
   type FoundDnsZone,
-} from "./bunny-dns.ts";
+} from "@/core/hostnames/bunny-dns.ts";
+import { type AddArgs, addErrors, runAdd } from "./add.ts";
 
 /**
  * `domains add` as a whole, on in-memory ports and scripted services: what

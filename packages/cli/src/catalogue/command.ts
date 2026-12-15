@@ -14,7 +14,7 @@ import { Interactivity } from "@/core/effect/interactivity.ts";
 import { edgeLayer } from "@/core/effect/layer.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt, type PromptUnanswered } from "@/core/effect/prompt.ts";
-import { formatKeyValue, formatTable } from "@/core/format.ts";
+import { formatBytes, formatKeyValue, formatTable } from "@/core/format.ts";
 import type { GlobalArgs } from "@/core/types.ts";
 import sources from "@/generated/catalogue/sources.json";
 import { type NativeLeaf, nativeLeaf } from "@/root/native.ts";
@@ -121,7 +121,8 @@ export const specsFor = (meta: CommandMeta): Specs => {
     });
     own("full", {
       type: "boolean",
-      describe: "Print the whole answer as the API sent it",
+      describe:
+        "Print the whole answer, secrets left out (name one with --fields)",
     });
   }
   if (meta.destructive || meta.dx.confirm) {
@@ -333,12 +334,30 @@ const render = (meta: CommandMeta) => (result: Result, args: Args) =>
       return yield* output.log(JSON.stringify(shaped, null, 2));
     const rows = rowsOf(meta, shaped);
     const columns = columnsOf(meta, rows, result.options.fields);
+    const heading = (column: string) => meta.dx.labels?.[column] ?? column;
+    // Sizes read as bytes only in text: JSON keeps the number.
+    const shown = (row: unknown, column: string) => {
+      const value = valueAt(row, column);
+      return args.output !== "json" &&
+        meta.dx.bytes?.includes(column) &&
+        typeof value === "number"
+        ? formatBytes(value)
+        : cell(value);
+    };
+    const by = meta.dx.sort;
+    const sorted = by
+      ? [...rows].sort((a, b) =>
+          cell(valueAt(a, by)).localeCompare(cell(valueAt(b, by)), undefined, {
+            numeric: true,
+          }),
+        )
+      : rows;
     if (meta.response.shape === "item") {
       yield* output.log(
         formatKeyValue(
           columns.map((column) => ({
-            key: column,
-            value: cell(valueAt(rows[0], column)),
+            key: heading(column),
+            value: shown(rows[0], column),
           })),
           args.output,
         ),
@@ -348,10 +367,8 @@ const render = (meta: CommandMeta) => (result: Result, args: Args) =>
     } else {
       yield* output.log(
         formatTable(
-          [...columns],
-          rows.map((row) =>
-            columns.map((column) => cell(valueAt(row, column))),
-          ),
+          columns.map(heading),
+          sorted.map((row) => columns.map((column) => shown(row, column))),
           args.output,
         ),
       );

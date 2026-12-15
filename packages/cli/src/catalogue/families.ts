@@ -33,21 +33,6 @@ export const withLeaves = (family: FamilyIndex, base: Group): Group => {
   );
 };
 
-/** A family still on yargs: its generated leaves by path, aliases included, for the root to run. */
-const bridgedLeaves = (
-  family: FamilyIndex,
-): Record<string, () => Promise<NativeLeaf>> => {
-  const entries: Record<string, () => Promise<NativeLeaf>> = {};
-  for (const { leaf, aliases } of family.leaves) {
-    const load = () =>
-      import("./leaf.ts").then((m) => m.loadLeaf(family.name, leaf));
-    entries[leaf] = load;
-    for (const alias of aliases)
-      entries[[...leaf.split(" ").slice(0, -1), alias].join(" ")] = load;
-  }
-  return entries;
-};
-
 /** The hand-written families with the catalogue's leaves mounted in them, then each family the catalogue generates whole. */
 export const withCatalogue = (
   handWritten: ReadonlyArray<Family>,
@@ -59,11 +44,6 @@ export const withCatalogue = (
     );
     const tree = family.tree;
     if (!generated) return family;
-    if (!tree)
-      return {
-        ...family,
-        native: { ...bridgedLeaves(generated), ...family.native },
-      };
     return {
       ...family,
       tree: () =>

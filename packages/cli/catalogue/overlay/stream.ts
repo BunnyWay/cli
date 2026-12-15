@@ -49,7 +49,10 @@ export default {
       describe: "Show how many DRM licenses a video library has issued.",
       pick: { id: { from: "stream.libraries", label: "Video library" } },
       examples: [
-        ["$0 stream libraries drm-stats 12345", "Licenses over the last 14 days"],
+        [
+          "$0 stream libraries drm-stats 12345",
+          "Licenses over the last 14 days",
+        ],
       ],
     },
   },

@@ -7,24 +7,24 @@ Manage databases.
 
 Commands:
   bunny db create                       Create a new database.
-  bunny db list                         List all databases.        [aliases: ls]
-  bunny db show [database-id]           Show database details.
-  bunny db usage [database-id]          Show usage statistics for a database.
-  bunny db shell [database-id] [query]  Open an interactive SQL shell for a
-                                        database.
-  bunny db studio [database-id]         Open a visual database explorer in your
-                                        browser.
-  bunny db quickstart [database-id]     Get started with a database in your
-                                        project.
-  bunny db link [database-id]           Link the current directory to a
-                                        database.
-  bunny db tokens                       Manage database auth tokens.
-  bunny db migrations                   Create and apply SQL migrations.
-                                        (experimental)
-  bunny db regions                      Manage database regions.
+  bunny db delete [database-id]         Delete a database.  [aliases: rm]
   bunny db docs                         Open database documentation in the
                                         browser.
-  bunny db delete [database-id]         Delete a database.         [aliases: rm]
+  bunny db link [database-id]           Link the current directory to a
+                                        database.
+  bunny db list                         List all databases.  [aliases: ls]
+  bunny db migrations                   Create and apply SQL migrations.
+                                        (experimental)
+  bunny db quickstart [database-id]     Get started with a database in your
+                                        project.
+  bunny db regions                      Manage database regions.
+  bunny db shell [database-id] [query]  Open an interactive SQL shell for a
+                                        database.
+  bunny db show [database-id]           Show database details.
+  bunny db studio [database-id]         Open a visual database explorer in your
+                                        browser.
+  bunny db tokens                       Manage database auth tokens.
+  bunny db usage [database-id]          Show usage statistics for a database.
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

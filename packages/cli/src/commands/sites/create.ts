@@ -11,7 +11,6 @@ import { requireConfirmable } from "@/core/effect/confirm.ts";
 import { fromLegacy } from "@/core/effect/legacy.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
-import { errorMessage } from "@/core/errors.ts";
 import { examplesUrl } from "@/core/examples.ts";
 import { formatKeyValue } from "@/core/format.ts";
 import { normalizeHostname } from "@/core/hostnames/index.ts";
@@ -27,7 +26,7 @@ import {
 } from "./ci/scaffold.ts";
 import { loadSiteConfig } from "./config.ts";
 import { isValidSiteName } from "./constants.ts";
-import { setupSiteDomain } from "./domains/index.ts";
+import { setupSiteDomain, siteDomainFailure } from "./domains/index.ts";
 import { saveSiteLink } from "./interactive.ts";
 import { createSiteWithProgress, promptSiteName } from "./provision.ts";
 import { canPrompt, coreClientFor, refuse, sites, step } from "./runtime.ts";
@@ -50,12 +49,10 @@ const attachDomainToCreatedSite = (opts: {
   interactive: boolean;
   verbose: boolean;
   json?: boolean;
-}): Effect.Effect<{ error?: string }> =>
-  Effect.promise(() =>
-    setupSiteDomain(opts).then(
-      () => ({}),
-      (err: unknown) => ({ error: errorMessage(err) }),
-    ),
+}) =>
+  Effect.map(
+    siteDomainFailure(setupSiteDomain(opts)),
+    (error): { error?: string } => (error === undefined ? {} : { error }),
   );
 
 // Adopt an existing storage zone and its pull zone as a site, keeping its hostnames; routing and caching only change on the first deploy.

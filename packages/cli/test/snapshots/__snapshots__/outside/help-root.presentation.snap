@@ -20,6 +20,7 @@ Commands:
   bunny docs                 Open bunny.net documentation in the browser.
   bunny open                 Open the bunny.net dashboard in the browser.
   bunny api <method> [path]  Make a raw API request to bunny.net.
+  bunny completion [shell]   Generate shell completion script
   bunny api-keys             List the account's API keys.
   bunny audit-log            Read the account audit log.
   bunny billing              Read billing details and charges.
@@ -28,7 +29,6 @@ Commands:
   bunny purge                Purge URLs from the CDN cache.
   bunny regions              List CDN regions and their pricing.
   bunny statistics           Read traffic statistics.
-  bunny completion           Generate shell completion script
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]

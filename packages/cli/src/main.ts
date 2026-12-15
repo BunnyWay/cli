@@ -1,6 +1,5 @@
 import { Cause, Effect, Exit, Option } from "effect";
 import { renderHelp } from "@/core/cli-spec/help.ts";
-import { reportError } from "@/core/define-command.ts";
 import {
   presentedBy,
   toThrown,
@@ -12,7 +11,6 @@ import { suggest } from "@/core/suggest.ts";
 import { getLatestVersion } from "@/core/update-check.ts";
 import { VERSION } from "@/core/version.ts";
 import {
-  BridgedDefect,
   CommandLineRejected,
   type RootFailure,
   rootErrors,
@@ -22,6 +20,7 @@ import { GLOBAL_HELP } from "@/root/global-flags.ts";
 import { type Invocation, readInvocation } from "@/root/globals.ts";
 import { landing } from "@/root/landing.ts";
 import type { NativeLeaf } from "@/root/native.ts";
+import { reportError } from "@/root/report.ts";
 import { child, type Group, isGroup, listing } from "@/root/tree.ts";
 
 const OUTPUT_FORMATS = new Set(["text", "json", "table", "csv", "markdown"]);
@@ -37,20 +36,6 @@ const version = Effect.gen(function* () {
     );
   }
 });
-
-/** The leaf the root runs itself in a family still on yargs, when the command line names one. */
-const bridgedLeaf = (family: Family, invocation: Invocation) => {
-  const words = invocation.positionals.slice(1);
-  // The longest path the family runs natively that the command line starts with: `zone check-availability` before `zone`.
-  const match = Object.keys(family.native ?? {})
-    .map((key) => key.split(" "))
-    .filter((path) => path.every((word, index) => words[index] === word))
-    .sort((a, b) => b.length - a.length)[0];
-  const load = match && family.native?.[match.join(" ")];
-  return match && load
-    ? { path: [familyName(family), ...match.slice(0, -1)], words: match, load }
-    : undefined;
-};
 
 /** Walk a family's tree along the command line: a leaf to run, or the group to explain. */
 const walk = async (
@@ -70,6 +55,8 @@ const walk = async (
     if (word === "--") break;
     if (word.startsWith("-")) continue;
     const found = await child(node, word);
+    // A group with a default command hands it the words it does not know.
+    if (!found && node.default) break;
     if (!found) return { kind: "unknown" as const, group: node, path, word };
     used.add(index);
     const [key, entry] = found;
@@ -106,7 +93,7 @@ const groupHelp = (node: Group, path: ReadonlyArray<string>) =>
     }),
   );
 
-/** One run of the CLI: the root walks to a leaf and runs it; a family still on yargs goes to the router. */
+/** One run of the CLI: the root walks the family's tree to a leaf and runs it. */
 const program = (argv: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const invocation = readInvocation(argv);
@@ -131,10 +118,20 @@ const program = (argv: ReadonlyArray<string>) =>
       );
     }
     const family = families.find((entry) => familyName(entry) === name);
-    const tree = family?.tree;
-
-    if (family && name && tree) {
-      const root = yield* Effect.promise(tree);
+    if (!family) {
+      const match = suggest(
+        name,
+        families.filter((entry) => !entry.hidden).map(familyName),
+      );
+      return yield* Effect.fail(
+        new CommandLineRejected({
+          command: "",
+          message: `Unknown command: ${name}${match ? `. Did you mean "${match}"?` : ""}`,
+        }),
+      );
+    }
+    {
+      const root = yield* Effect.promise(family.tree);
       const found = yield* Effect.promise(() =>
         walk(root, name, invocation.rest),
       );
@@ -161,38 +158,15 @@ const program = (argv: ReadonlyArray<string>) =>
           }),
         );
       }
-      return yield* found.leaf.run(
-        where,
-        found.args,
-        invocation.globals,
-      );
-    }
-
-    const bridged =
-      family && OUTPUT_FORMATS.has(invocation.globals.output)
-        ? bridgedLeaf(family, invocation)
-        : undefined;
-    if (bridged) {
-      const leaf = yield* Effect.promise(bridged.load);
-      const where = bridged.path.join(" ");
-      if (invocation.help)
-        return yield* output.log(renderHelp(leaf.help(where)));
-      const path = [name, ...bridged.words];
-      const args = [...invocation.rest];
-      for (const word of path) {
-        const at = args.indexOf(word);
-        if (at !== -1) args.splice(at, 1);
+      if (family.preview && invocation.globals.output !== "json") {
+        yield* output.info(
+          `The \`bunny ${name}\` commands are in Public Preview and may change. Report feedback and bugs at https://github.com/BunnyWay/cli/issues`,
+        );
+        if (typeof family.preview === "string")
+          yield* output.dim(family.preview);
       }
-      return yield* leaf.run(where, args, invocation.globals);
+      return yield* found.leaf.run(where, found.args, invocation.globals);
     }
-
-    const { legacyRouter } = yield* Effect.promise(
-      () => import("@/root/router.ts"),
-    );
-    yield* Effect.tryPromise({
-      try: () => legacyRouter(argv).parseAsync(),
-      catch: (cause) => new BridgedDefect({ cause }),
-    });
   }).pipe(
     Effect.catchTags({
       UnknownFlags: (failure) => worded(argv, failure),
@@ -226,11 +200,7 @@ export const runCli = async (argv: ReadonlyArray<string>): Promise<void> => {
 
   const failure = Cause.failureOption(exit.cause);
   if (Option.isSome(failure)) {
-    if (failure.value._tag === "WordedFailure") {
-      reportError(failure.value.error, readInvocation(argv).globals);
-    }
-    // yargs has printed what it threw, and the harness stops a run by throwing from `process.exit`: rethrow it untouched.
-    throw failure.value.cause;
+    reportError(failure.value.error, readInvocation(argv).globals);
   }
   throw Cause.squash(exit.cause);
 };

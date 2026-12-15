@@ -1,6 +1,7 @@
 import { Progress } from "@bunny.net/effect-kit";
 import { createCoreClient } from "@bunny.net/openapi-client";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { bunnyDnsLive } from "@/commands/dns/bunny-dns.ts";
 import type { CoreClient } from "@/commands/storage/api.ts";
 import { type ResolvedConfig, resolveConfig } from "@/config/index.ts";
 import { clientOptions } from "@/core/client-options.ts";
@@ -11,13 +12,16 @@ import { Interactivity } from "@/core/effect/interactivity.ts";
 import { edgeLayer } from "@/core/effect/layer.ts";
 import { fromLegacy, LegacyFailure } from "@/core/effect/legacy.ts";
 import type { PromptUnanswered } from "@/core/effect/prompt.ts";
-import { logger } from "@/core/logger.ts";
+import { hostnameServicesLayer } from "@/core/hostnames/live.ts";
 import type { GlobalArgs, OutputFormat } from "@/core/types.ts";
-import type { NativeLeaf } from "@/root/native.ts";
 
-/** `bunny sites` on Effect: its commands run on the edge layer and call the API through the openapi client. */
+/** `bunny sites` on Effect: its commands run on the edge layer, with the custom-domain flow's services, and call the API through the openapi client. */
 export const sites = effectCommands({
-  layer: edgeLayer,
+  layer: (args) =>
+    Layer.provideMerge(
+      Layer.mergeAll(hostnameServicesLayer, bunnyDnsLive),
+      edgeLayer(args),
+    ),
   errors: {
     ...sharedErrors,
     ConfirmationNeedsForce: (failure: ConfirmationNeedsForce) => ({
@@ -88,26 +92,3 @@ export const canPrompt = (output: OutputFormat) =>
   Effect.flatMap(Interactivity, (interactivity) =>
     interactivity.canPrompt(output),
   );
-
-const PREVIEW_NOTE =
-  "Sites is a starting point: it sets up a pull zone, storage zone, and edge rules for you. If you already manage those yourself, or want more control, eject and manage them directly.";
-
-/** A leaf that prints the Public Preview notice on stderr first, as before, unless the output is JSON. */
-export const previewed =
-  (load: () => Promise<NativeLeaf>) => async (): Promise<NativeLeaf> => {
-    const leaf = await load();
-    return {
-      ...leaf,
-      run: (path, args, globals) =>
-        Effect.zipRight(
-          Effect.sync(() => {
-            if (globals.output === "json") return;
-            logger.info(
-              "The `bunny sites` commands are in Public Preview and may change. Report feedback and bugs at https://github.com/BunnyWay/cli/issues",
-            );
-            logger.dim(PREVIEW_NOTE);
-          }),
-          leaf.run(path, args, globals),
-        ),
-    };
-  };

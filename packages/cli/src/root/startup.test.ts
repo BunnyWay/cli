@@ -30,27 +30,18 @@ const eagerPackages = (entry: string): Map<string, string> => {
 };
 
 describe("the root", () => {
-  test("loads neither parser until it dispatches: yargs and @effect/cli are imported lazily", () => {
+  test("never loads @effect/cli until a prompt opens", () => {
     const eager = eagerPackages("main.ts");
     const parsers = [...eager].filter(([module]) =>
-      /^(yargs|@effect\/cli)(\/|$)/.test(module),
+      /^@effect\/cli(\/|$)/.test(module),
     );
     expect(parsers).toEqual([]);
-  });
-
-  test("a native leaf parses through root/native.ts, never @effect/cli itself", async () => {
-    const offenders: string[] = [];
-    for await (const rel of new Bun.Glob("commands/**/*.cli.ts").scan(SRC)) {
-      const source = readFileSync(join(SRC, rel), "utf8");
-      if (/from "@effect\/cli/.test(source)) offenders.push(rel);
-    }
-    expect(offenders).toEqual([]);
   });
 
   test("the walk sees a package imported at runtime and skips a type-only one", () => {
     expect(
       importsOf(
-        'import type { Argv } from "yargs";\nimport { Effect } from "effect";\nconst m = await import("@effect/cli");',
+        'import type { Terminal } from "@effect/platform";\nimport { Effect } from "effect";\nconst m = await import("@effect/cli");',
       ),
     ).toEqual(["effect"]);
   });

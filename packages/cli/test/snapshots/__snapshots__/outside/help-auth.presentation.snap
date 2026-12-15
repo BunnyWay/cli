@@ -3,6 +3,8 @@ scenario: outside/help-auth
 --- stdout
 bunny auth
 
+Manage authentication.
+
 Commands:
   bunny auth login   Authenticate with bunny.net via the browser.
   bunny auth logout  Remove a stored authentication profile.

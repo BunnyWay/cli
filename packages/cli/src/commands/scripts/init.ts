@@ -44,13 +44,13 @@ import { Interactivity } from "@/core/effect/interactivity.ts";
 import type { LegacyFailure } from "@/core/effect/legacy.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
+import { setupFailureMessage, setupHostname } from "@/core/hostnames/flow.ts";
 import type { GlobalArgs } from "@/core/types.ts";
+import { toLeaf } from "@/root/native.ts";
 import { offerToOpen } from "./browser-offer.ts";
 import { failureMessage, scripts } from "./define.ts";
 import { initDocument } from "./documents.ts";
-import { setupFailureMessage, setupHostname } from "./domains/flow.ts";
 import { askKind, kindNamed } from "./kind-question.ts";
-import { scriptLeaf } from "./leaf.ts";
 import {
   type FlagGivenTwice,
   flagGivenTwiceError,
@@ -600,7 +600,7 @@ export const initErrors = {
  * bunny scripts init --repo user/my-template
  * ```
  */
-export const scriptsInitLeaf = scriptLeaf(
+export const scriptsInitLeaf = toLeaf(
   scripts.nativeFlow<InitArgs>()({
     command: COMMAND,
     describe: DESCRIPTION,
@@ -644,5 +644,4 @@ export const scriptsInitLeaf = scriptLeaf(
       [ARG_INSTALL]: flag.boolean(ARG_INSTALL, ARG_INSTALL_DESCRIPTION),
     },
   },
-  [ARG_NAME, ARG_TYPE, ARG_TEMPLATE, ARG_TEMPLATE_REPO],
 );

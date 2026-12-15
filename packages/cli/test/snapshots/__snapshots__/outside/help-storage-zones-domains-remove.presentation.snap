@@ -10,7 +10,7 @@ Positionals:
   zone    Storage zone name or ID                                       [string]
 
 Options:
-  -f, --force      Skip confirmation prompt           [boolean] [default: false]
+  -f, --force      Skip confirmation prompt                            [boolean]
       --pull-zone  Pull zone ID (required if the storage zone has multiple)
                                                                         [number]
 

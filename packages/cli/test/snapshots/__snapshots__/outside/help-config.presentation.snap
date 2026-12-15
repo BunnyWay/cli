@@ -7,8 +7,8 @@ Manage CLI configuration.
 
 Commands:
   bunny config init     Initialize configuration with an API key.
-  bunny config show     Show the loaded configuration.
   bunny config profile  Manage configuration profiles.
+  bunny config show     Show the loaded configuration.
 
 Global Options:
   -p, --profile  Configuration profile to use      [string] [default: "default"]
