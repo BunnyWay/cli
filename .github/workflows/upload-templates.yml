@@ -18,7 +18,7 @@ jobs:
     name: Upload to Bunny Storage
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # A later push that changed templates has its own queued run, so this one (or a re-run of an old commit) must not sync.
       - name: Skip if main has newer templates
         id: tip
