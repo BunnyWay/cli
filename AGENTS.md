@@ -32,7 +32,7 @@ Platform primitives: `Bun.serve()` (auth callback server), `Bun.spawn()` (browse
 - No `dotenv`: Bun loads `.env` automatically.
 - No `execa`: use `Bun.spawn()` or `Bun.$`.
 - No `express` or `node:http`: use `Bun.serve()`.
-- No `ink` or `react`: prompts and progress on Effect commands are `@clack/prompts`; the old stack's are `prompts` + `ora`; colour is `chalk`.
+- No `ink` or `react`: the stack is `ora` + `prompts` + `chalk`.
 - No `commander` or `clipanion`: a native leaf is parsed by `@effect/cli`, everything else by `yargs` until its family moves.
 - No `cosmiconfig`: config resolution is hand-rolled to match the Go CLI's behaviour.
 - No `@libsql/client`: `@bunny.net/database-client` is our own and everything database-related goes through it.
@@ -485,8 +485,6 @@ All of this lives in `core/ui.ts`. The rules here are load-bearing.
 | `confirmTyped(...)`                                    | Type-the-name confirmation for destructive actions                                                                                                                                                                                                                                                    |
 | `requireConfirmable(output, { force, message, hint })` | Guard called immediately before a `confirm()` that gates a destructive action. Returns silently under `force` or when interactive; otherwise throws with `hint`. Without it an unattended run blocks forever on a prompt nobody can answer, and the prompt lands on stdout ahead of the JSON payload. |
 | `spinner(text)`                                        | `ora` spinner, auto-silenced when stdout is not a TTY                                                                                                                                                                                                                                                 |
-
-**Effect commands are drawn by Clack.** `ask` and `clackSpinner` in `ui.ts` wrap `@clack/prompts` behind the same terminal and EOF guards, on stderr; `livePrompt` and `liveProgress` use them, and fall back to the `prompts` library only while a test has injected answers. `ui.ts` stays the one file that imports either library. A spinner leaves stdin in cooked mode, so Ctrl-C is a SIGINT the root interrupts on, not a keypress Clack would answer with exit 0.
 
 ---
 
