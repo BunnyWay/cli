@@ -1,5 +1,6 @@
 import { Progress } from "@bunny.net/effect-kit";
 import { Cause, Effect, Exit, Layer } from "effect";
+import { Clients } from "@/catalogue/clients.ts";
 import { Interactivity } from "@/core/effect/interactivity.ts";
 import { Output } from "@/core/effect/output.ts";
 import { Prompt } from "@/core/effect/prompt.ts";
@@ -8,7 +9,6 @@ import {
   type ScriptedAnswer,
   scriptedPrompt,
 } from "@/core/effect/testing/scripted-prompt.ts";
-import { Clients } from "@/catalogue/clients.ts";
 import type { GlobalArgs } from "@/core/types.ts";
 import type { NativeLeaf } from "@/root/native.ts";
 

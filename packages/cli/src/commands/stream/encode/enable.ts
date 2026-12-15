@@ -6,7 +6,7 @@ import {
   toSafeVideoLibrary,
   type VideoLibraryUpdateModel,
 } from "@/commands/stream/api.ts";
-import { fromLegacy, spinning, stream } from "@/commands/stream/effect.ts";
+import { fromLegacy, stream } from "@/commands/stream/effect.ts";
 import { resolveLibraryInteractive } from "@/commands/stream/interactive.ts";
 import {
   CODEC_CHOICES,
@@ -58,7 +58,7 @@ export const streamEncodeEnableCommand = stream.nativeFlow<EncodeEnableArgs>()({
 
   run: (args) =>
     Effect.gen(function* () {
-      const { lib, profile, output, verbose, apiKey } = args;
+      const { lib, output } = args;
       // Validate the flags before any network call.
       const body = yield* fromLegacy(() => encodeEnableBody(args));
 

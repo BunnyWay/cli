@@ -15,9 +15,9 @@ import {
   type RootFailure,
   rootErrors,
 } from "@/root/failures.ts";
-import { type Family, families, familyName } from "@/root/families.ts";
+import { families, familyName } from "@/root/families.ts";
 import { GLOBAL_HELP } from "@/root/global-flags.ts";
-import { type Invocation, readInvocation } from "@/root/globals.ts";
+import { readInvocation } from "@/root/globals.ts";
 import { landing } from "@/root/landing.ts";
 import type { NativeLeaf } from "@/root/native.ts";
 import { reportError } from "@/root/report.ts";

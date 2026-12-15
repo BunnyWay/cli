@@ -2,7 +2,7 @@ import { Cause, type Context, Effect, Exit, Option, Redacted } from "effect";
 import type { Clients } from "@/catalogue/clients.ts";
 import type { CatalogueInputError } from "@/catalogue/operation.ts";
 import type { SharedFailure } from "@/core/effect/api-failures.ts";
-import { type LegacyFailure, legacyFailureFrom } from "@/core/effect/legacy.ts";
+import { legacyFailureFrom } from "@/core/effect/legacy.ts";
 import { livePrompt } from "@/core/effect/live.ts";
 import {
   Prompt,

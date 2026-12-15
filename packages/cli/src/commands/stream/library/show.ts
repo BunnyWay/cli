@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { toSafeVideoLibrary } from "@/commands/stream/api.ts";
-import { fromLegacy, stream } from "@/commands/stream/effect.ts";
+import { stream } from "@/commands/stream/effect.ts";
 import { resolveLibraryInteractive } from "@/commands/stream/interactive.ts";
 import { positional } from "@/core/cli-spec/spec.ts";
 import { Output } from "@/core/effect/output.ts";
@@ -20,7 +20,7 @@ export const streamLibraryShowCommand = stream.nativeFlow<LibraryShowArgs>()({
     ["$0 stream libraries show my-library --output json", "JSON output"],
   ],
 
-  run: ({ library, profile, output, verbose, apiKey }) =>
+  run: ({ library, output }) =>
     Effect.gen(function* () {
       const lib = yield* resolveLibraryInteractive(library, {
         output,

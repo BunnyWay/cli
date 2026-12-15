@@ -12,7 +12,6 @@ import {
   fromLegacy,
   orRefuse,
   refuse,
-  spinning,
   stream,
 } from "@/commands/stream/effect.ts";
 import { resolveConfig } from "@/config/index.ts";

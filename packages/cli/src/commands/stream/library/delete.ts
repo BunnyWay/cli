@@ -5,12 +5,7 @@ import {
   STREAM_MANIFEST,
   type StreamLibraryManifest,
 } from "@/commands/stream/constants.ts";
-import {
-  confirmUnlessForced,
-  fromLegacy,
-  spinning,
-  stream,
-} from "@/commands/stream/effect.ts";
+import { confirmUnlessForced, stream } from "@/commands/stream/effect.ts";
 import { resolveLibraryInteractive } from "@/commands/stream/interactive.ts";
 import { flag, positional } from "@/core/cli-spec/spec.ts";
 import { Output } from "@/core/effect/output.ts";
@@ -32,7 +27,7 @@ export const streamLibraryDeleteCommand =
       ["$0 stream libraries delete my-library --force", "Skip confirmation"],
       ["$0 stream libraries delete", "Pick a library interactively"],
     ],
-    run: ({ library, force, profile, output, verbose, apiKey }) =>
+    run: ({ library, force, output }) =>
       Effect.gen(function* () {
         // Destructive: --force must not silently delete a picked library, so it disables the picker.
         const lib = yield* resolveLibraryInteractive(library, {

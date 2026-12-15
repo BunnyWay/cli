@@ -5,7 +5,7 @@ import {
   toSafeVideoLibrary,
   type VideoLibraryModel,
 } from "@/commands/stream/api.ts";
-import { fromLegacy, spinning, stream } from "@/commands/stream/effect.ts";
+import { stream } from "@/commands/stream/effect.ts";
 import { Output } from "@/core/effect/output.ts";
 import { formatBytes, formatTable } from "@/core/format.ts";
 import { toLeaf } from "@/root/native.ts";
@@ -18,7 +18,7 @@ export const streamLibraryListCommand = stream.nativeFlow()({
     ["$0 stream libraries list", "List all video libraries"],
     ["$0 stream libraries list --output json", "JSON output"],
   ],
-  run: ({ profile, output, verbose, apiKey }) =>
+  run: ({ output }) =>
     Effect.gen(function* () {
       const libraries: VideoLibraryModel[] = yield* Progress.step(
         "Fetching video libraries...",

@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { fromLegacy, stream } from "@/commands/stream/effect.ts";
+import { stream } from "@/commands/stream/effect.ts";
 import {
   resolveLibraryInteractive,
   writeStreamManifest,
@@ -19,7 +19,7 @@ export const streamLibraryLinkCommand = stream.nativeFlow<LinkArgs>()({
     ["$0 stream libraries link", "Interactive selection"],
     ["$0 stream libraries link my-library", "Direct link by name or ID"],
   ],
-  run: ({ library: ref, profile, output, verbose, apiKey }) =>
+  run: ({ library: ref, output }) =>
     Effect.gen(function* () {
       // Always re-pick: linking is how the manifest changes, so the existing one must not short-circuit.
       const lib = yield* resolveLibraryInteractive(ref, {

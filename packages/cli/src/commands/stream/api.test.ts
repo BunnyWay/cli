@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { type FakeCore, terminal } from "./test-layer.ts";
 import {
   fetchLibraries,
   resolveLibrary,
   toSafeVideoLibrary,
   type VideoLibraryModel,
 } from "./api.ts";
+import { type FakeCore, terminal } from "./test-layer.ts";
 
 interface Call {
   method: string;
