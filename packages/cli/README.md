@@ -743,7 +743,8 @@ The section also accepts `name`, `type`, `engine`, `pullZones` and `assets` (see
 - **Which script.** The ID you type, else `scripts.id` of the nearest `bunny.jsonc` (the working directory, then each directory above it), else the linked script, else the command's picker or error. A nearer `bunny.jsonc` without a `scripts` section hides one further up.
 - **`scripts.id` and a link that names a script are not used together.** When both are found, the command stops before calling the API: `bunny.jsonc names script 12345 (scripts.id) and .bunny/script.json links script 67890; using both is not supported yet.` Remove one of them. A typed ID skips the check. `link`, and `create` unless `--no-link`, refuse to write a link beside a `bunny.jsonc` that names a script.
 - **A file that cannot be used stops the command**: one that does not parse (comments and trailing commas are fine), or an invalid `scripts` section, whose issues are listed. With a typed ID the file is not read, except by `deploy` when no file is typed.
-- `bunny scripts env pull` writes `.bunny/.env` beside the `bunny.jsonc` that has the section.
+- **`--config <path>` (`-c`)** reads that file instead of the nearest `bunny.jsonc`, whatever its name, on every command that takes a script ID and on `deploy`. `.bunny/script.json` is not read then, a missing file is an error (an ID typed included), and a file that names no script is an error too. `scripts.main` stays relative to the file.
+- `bunny scripts env pull` writes `.bunny/.env` beside the `bunny.jsonc` (or `--config` file) that has the section.
 - `bunny apps` and `bunny sites` keep the section when they save the file.
 
 #### `bunny scripts init`
@@ -831,9 +832,10 @@ bunny scripts deploy
 
 With no file, `deploy` uploads `scripts.main` of `bunny.jsonc` (see [the `scripts` section](#the-scripts-section-of-bunnyjsonc)); a missing one is an error that names the key. A single argument is always the file: to deploy `scripts.main` to another script, type both.
 
-| Flag             | Description                    |
-| ---------------- | ------------------------------ |
-| `--skip-publish` | Upload code without publishing |
+| Flag             | Description                                                      |
+| ---------------- | ---------------------------------------------------------------- |
+| `--skip-publish` | Upload code without publishing                                   |
+| `--config`, `-c` | Use this configuration file instead of the nearest `bunny.jsonc` |
 
 Prints the live URL and custom domains. The last deployment wins.
 

@@ -284,6 +284,14 @@ describe("envDirectory", () => {
     expect(envDirectory()).toBe(join(dir, ".bunny"));
   });
 
+  test("beside the file --config names", () => {
+    writeConfig({ id: 1 });
+    writeConfig({ id: 2 }, "deploy/staging.jsonc");
+    expect(envDirectory("deploy/staging.jsonc")).toBe(
+      join(dir, "deploy/.bunny"),
+    );
+  });
+
   test("the link's directory otherwise", () => {
     writeLink(777);
     mkdirSync(join(dir, "src"));

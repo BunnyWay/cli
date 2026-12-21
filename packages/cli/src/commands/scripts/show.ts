@@ -52,7 +52,15 @@ export const scriptsShowCommand = defineCommand<ShowArgs>({
 
   builder: (yargs) => scriptSelectorBuilder(yargs),
 
-  handler: async ({ id: rawId, link, profile, output, verbose, apiKey }) => {
+  handler: async ({
+    id: rawId,
+    link,
+    config: configFile,
+    profile,
+    output,
+    verbose,
+    apiKey,
+  }) => {
     const config = resolveConfig(profile, apiKey, verbose);
     const options = clientOptions(config, verbose);
     const client = createComputeClient(options);
@@ -60,6 +68,7 @@ export const scriptsShowCommand = defineCommand<ShowArgs>({
     const { script, offerLink } = await selectScript(client, {
       id: rawId,
       link,
+      config: configFile,
       output,
     });
 

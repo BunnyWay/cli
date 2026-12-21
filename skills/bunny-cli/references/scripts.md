@@ -9,6 +9,8 @@ All Edge Script commands live under `bunny scripts`. Most accept an optional `SC
 
 A `bunny.jsonc` that sets `scripts.id` beside a `.bunny/script.json` that names a script is an error ("using both is not supported yet"): remove one of them. `link`, and `create` unless `--no-link`, refuse to write a link beside a `bunny.jsonc` that sets `scripts.id`.
 
+`--config <path>` (`-c`) reads that file instead of the nearest `bunny.jsonc` (any name, e.g. `deploy/staging.jsonc`); `.bunny/script.json` is then not read.
+
 `bunny.jsonc` (experimental) can also set `scripts.main`, the built file `deploy` uploads when no file is typed, relative to `bunny.jsonc`:
 
 ```jsonc

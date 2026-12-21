@@ -80,6 +80,7 @@ export const scriptsEnvRemoveCommand = defineCommand<RemoveArgs>({
     id: rawId,
     [ARG_FORCE]: force,
     link,
+    config: configFile,
     profile,
     output,
     verbose,
@@ -91,6 +92,7 @@ export const scriptsEnvRemoveCommand = defineCommand<RemoveArgs>({
     const { id, offerLink } = await selectScript(client, {
       id: rawId,
       link,
+      config: configFile,
       output,
     });
 

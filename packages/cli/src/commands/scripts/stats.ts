@@ -71,6 +71,7 @@ export const scriptsStatsCommand = defineCommand<StatsArgs>({
     to,
     hourly,
     link,
+    config: configFile,
     profile,
     output,
     verbose,
@@ -82,6 +83,7 @@ export const scriptsStatsCommand = defineCommand<StatsArgs>({
     const { script, id, offerLink } = await selectScript(client, {
       id: rawId,
       link,
+      config: configFile,
       output,
     });
 

@@ -73,7 +73,15 @@ export const scriptsDeploymentsListCommand = defineCommand<ListArgs>({
 
   builder: (yargs) => scriptSelectorBuilder(yargs),
 
-  handler: async ({ id: rawId, link, profile, output, verbose, apiKey }) => {
+  handler: async ({
+    id: rawId,
+    link,
+    config: configFile,
+    profile,
+    output,
+    verbose,
+    apiKey,
+  }) => {
     const config = resolveConfig(profile, apiKey, verbose);
     const options = clientOptions(config, verbose);
     const client = createComputeClient(options);
@@ -81,6 +89,7 @@ export const scriptsDeploymentsListCommand = defineCommand<ListArgs>({
     const { script, id, offerLink } = await selectScript(client, {
       id: rawId,
       link,
+      config: configFile,
       output,
     });
 

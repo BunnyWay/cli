@@ -30,9 +30,9 @@ interface ResolveResult {
 async function resolveScriptInteractive(
   client: ComputeClient,
   id: number | undefined,
-  opts: { output: OutputFormat },
+  opts: { output: OutputFormat; config?: string },
 ): Promise<ResolveResult> {
-  const linkedId = findScriptId(id);
+  const linkedId = findScriptId(id, opts.config);
   if (linkedId) {
     const spin = spinner("Fetching Edge Script...");
     spin.start();
@@ -107,15 +107,23 @@ const ARG_ID_DESCRIPTION =
 const ARG_LINK_DESCRIPTION =
   "Link the directory to the picked script (use --no-link to skip the prompt)";
 
+/** The `--config` option of every scripts command that reads `bunny.jsonc`. */
+export const CONFIG_OPTION = {
+  alias: "c",
+  type: "string",
+  describe: "Use this configuration file instead of the nearest bunny.jsonc",
+} as const;
+
 /** Args contributed by {@link scriptSelectorBuilder}. Extend a command's args with this. */
 export interface ScriptSelectorArgs {
   id?: number;
   link?: boolean;
+  config?: string;
 }
 
 /**
  * Shared yargs fragment for commands that act on a single Edge Script: the
- * optional `[id]` positional and the `--link` flag. Chainable, so a command
+ * optional `[id]` positional, the `--link` flag and `--config`. Chainable, so a command
  * can add its own options afterwards.
  *
  * Pair it with the `[id]` positional in the command string, e.g.
@@ -129,7 +137,8 @@ export function scriptSelectorBuilder<T>(
     .option("link", {
       type: "boolean",
       describe: ARG_LINK_DESCRIPTION,
-    }) as Argv<T & ScriptSelectorArgs>;
+    })
+    .option("config", CONFIG_OPTION) as Argv<T & ScriptSelectorArgs>;
 }
 
 /**
@@ -145,7 +154,8 @@ export function scriptIdOptionBuilder<T>(
     .option("link", {
       type: "boolean",
       describe: ARG_LINK_DESCRIPTION,
-    }) as Argv<T & ScriptSelectorArgs>;
+    })
+    .option("config", CONFIG_OPTION) as Argv<T & ScriptSelectorArgs>;
 }
 
 interface SelectedScript {
@@ -173,6 +183,7 @@ export async function selectScript(
 ): Promise<SelectedScript> {
   const { script, picked } = await resolveScriptInteractive(client, args.id, {
     output: args.output,
+    config: args.config,
   });
 
   return {

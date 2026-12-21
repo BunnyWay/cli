@@ -13,6 +13,7 @@ import {
   resolveDeployFile,
   resolveScriptId,
 } from "./config.ts";
+import { CONFIG_OPTION } from "./interactive.ts";
 
 const COMMAND = "deploy [file] [id]";
 const DESCRIPTION = "Deploy code to an Edge Script.";
@@ -30,6 +31,7 @@ interface DeployArgs {
   [ARG_FILE]?: string;
   [ARG_ID]?: number;
   [ARG_SKIP_PUBLISH]?: boolean;
+  config?: string;
 }
 
 /**
@@ -80,22 +82,24 @@ export const scriptsDeployCommand = defineCommand<DeployArgs>({
       .option(ARG_SKIP_PUBLISH, {
         type: "boolean",
         describe: ARG_SKIP_PUBLISH_DESCRIPTION,
-      }),
+      })
+      .option("config", CONFIG_OPTION),
 
   handler: async ({
     [ARG_FILE]: file,
     [ARG_ID]: rawId,
     [ARG_SKIP_PUBLISH]: skipPublish,
+    config: configFile,
     profile,
     output,
     verbose,
     apiKey,
   }) => {
-    const id = resolveScriptId(rawId);
+    const id = resolveScriptId(rawId, configFile);
     // The file is read only when no file is typed: it names the one to deploy.
     const { absPath, file: deployed } = resolveDeployFile(
       file,
-      file ? null : loadScriptsProject(),
+      file ? null : loadScriptsProject(configFile),
     );
 
     const code = await Bun.file(absPath).text();

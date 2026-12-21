@@ -207,7 +207,7 @@ export function resolveDeployFile(
   if (!project || !main) {
     throw new UserError(
       "No file to deploy.",
-      `Pass a file, or set scripts.main in ${CONFIG_FILENAME}.`,
+      `Pass a file, or set scripts.main in ${project ? displayPath(project.path) : CONFIG_FILENAME}.`,
     );
   }
 

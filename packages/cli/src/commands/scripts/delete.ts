@@ -7,6 +7,7 @@ import { logger } from "@/core/logger.ts";
 import { confirm, confirmTyped, spinner } from "@/core/ui.ts";
 import { fetchScript } from "./api.ts";
 import { resolveScriptId } from "./config.ts";
+import { CONFIG_OPTION } from "./interactive.ts";
 
 type EdgeScript = components["schemas"]["EdgeScriptModel"];
 
@@ -19,6 +20,7 @@ const ARG_FORCE = "force";
 interface DeleteArgs {
   [ARG_ID]?: EdgeScript["Id"];
   [ARG_FORCE]?: boolean;
+  config?: string;
 }
 
 /**
@@ -68,17 +70,19 @@ export const scriptsDeleteCommand = defineCommand<DeleteArgs>({
         type: "boolean",
         default: false,
         describe: "Skip confirmation prompts",
-      }),
+      })
+      .option("config", CONFIG_OPTION),
 
   handler: async ({
     [ARG_ID]: rawId,
     force,
+    config: configFile,
     profile,
     output,
     verbose,
     apiKey,
   }) => {
-    const id = resolveScriptId(rawId);
+    const id = resolveScriptId(rawId, configFile);
     const config = resolveConfig(profile, apiKey, verbose);
     const client = createComputeClient(clientOptions(config, verbose));
 

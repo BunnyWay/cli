@@ -66,6 +66,7 @@ export const scriptsEnvPullCommand = defineCommand<PullArgs>({
     id: rawId,
     [ARG_FORCE]: force,
     link,
+    config: configFile,
     profile,
     output,
     verbose,
@@ -77,6 +78,7 @@ export const scriptsEnvPullCommand = defineCommand<PullArgs>({
     const { script, offerLink } = await selectScript(client, {
       id: rawId,
       link,
+      config: configFile,
       output,
     });
 
@@ -105,7 +107,7 @@ export const scriptsEnvPullCommand = defineCommand<PullArgs>({
       return;
     }
 
-    const dir = envDirectory();
+    const dir = envDirectory(configFile);
     const envPath = join(dir, ".env");
 
     if (existsSync(envPath)) {
