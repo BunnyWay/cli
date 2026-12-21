@@ -1,0 +1,56 @@
+{
+  "command": "db.get",
+  "operationId": "getDatabaseV3",
+  "client": "database",
+  "request": {
+    "method": "GET",
+    "path": "/database/v3/databases/db_01KBHT023B5V2FN37S044S4GXE"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "Db": {
+        "Name": "db-1",
+        "Id": "db_01KBHT023B5V2FN37S044S4GXE",
+        "Url": "libsql://01KBHT01R37QPT1X1Z2F1TDWV7-db-1.lite.bunnydb.net/",
+        "BlockReads": false,
+        "BlockWrites": false,
+        "SizeMaxBytes": 1024000000,
+        "CurrentSizeBytes": 32768,
+        "StorageRegion": "eu-west-1",
+        "PrimaryRegions": [
+          "AMS",
+          "AT",
+          "BU",
+          "CZ",
+          "DE",
+          "DK",
+          "ES",
+          "FR",
+          "GR",
+          "IT",
+          "PL",
+          "SE",
+          "UK"
+        ],
+        "ReplicasRegions": [
+          "AT",
+          "BU",
+          "CZ",
+          "DE",
+          "DK",
+          "ES",
+          "FR",
+          "GR",
+          "HR",
+          "IT",
+          "PL",
+          "SE",
+          "UK"
+        ]
+      }
+    },
+    "json": true
+  },
+  "recordedAt": "2026-12-16"
+}

@@ -1,0 +1,20 @@
+{
+  "command": "pullzones.tags.list-all",
+  "operationId": "ListPullZoneTagsEndpoint_ListTags",
+  "client": "core",
+  "request": {
+    "method": "GET",
+    "path": "/pullzone/tags"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "Items": [],
+      "CurrentPage": 1,
+      "TotalItems": 0,
+      "HasMoreItems": false
+    },
+    "json": true
+  },
+  "recordedAt": "2026-12-16"
+}

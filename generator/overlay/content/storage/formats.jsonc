@@ -1,0 +1,21 @@
+// Client configs `bunny storage connection --format` prints, in the order
+// `--format` lists them: adding a client is an entry here and its template,
+// a file in formats/. `s3` ones need the zone to have S3 (it can't be
+// turned on later). In a template: {zone}, {username}, {password},
+// {endpoint}, {endpointHost}, {region}, {hostname}, {sdkRegion}; with
+// `shellQuote`, each value is single-quoted for `eval`. The shape is
+// `ConnectionArgs` in packages/domain/src/storage/model.ts.
+//
+// Owner: the Storage team (see .github/CODEOWNERS).
+[
+  { "id": "rclone", "label": "an rclone remote for rclone.conf", "needs": "s3", "template": "rclone.conf" },
+  { "id": "aws", "label": "an AWS CLI profile for ~/.aws/credentials", "needs": "s3", "template": "aws.ini" },
+  { "id": "s3cmd", "label": "an s3cmd config for ~/.s3cfg", "needs": "s3", "template": "s3cmd.cfg" },
+  { "id": "env", "label": "S3 variables for a .env file", "needs": "s3", "shellQuote": true, "template": "env.sh" },
+  {
+    "id": "sdk",
+    "label": "a @bunny.net/storage-sdk snippet that reads BUNNY_STORAGE_* from the environment",
+    "needs": "http",
+    "template": "sdk.ts"
+  }
+]

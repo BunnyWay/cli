@@ -1,0 +1,222 @@
+# bunny.net OpenAPI rules: what a spec must get right before the CLI, the MCP
+# server and the SDKs are generated from it.
+#
+#   pnpm lint:specs                                   # all three specs + docs/spec-quality.md
+#   npx spectral lint path/to/spec.json -r specs/rules/bunny.spectral.yaml
+#
+# error: breaks or misleads a generated client. Fix before merging.
+# warn:  wrong or vague, but generators cope. Fix when touching the area.
+#
+# Procedure for teams: docs/spec-procedure.md.
+
+extends:
+  - [spectral:oas, recommended]
+
+functionsDir: ./functions
+functions:
+  - copiedDescription
+  - datetimeOffset
+  - enumNames
+  - paramNamesDistinct
+  - resourceFieldNames
+  - secretMarked
+  - sentinelReference
+  - successResponseBody
+  - summaryUnique
+
+aliases:
+  Operations:
+    - "$.paths[*][get,put,post,delete,patch]"
+  Schemas:
+    - "$.components.schemas[*]"
+  QueryParameters:
+    - "$.paths[*][get,put,post,delete,patch].parameters[?(@.in == 'query')]"
+    - "$.paths[*].parameters[?(@.in == 'query')]"
+
+rules:
+  # --- spectral:oas, tuned ------------------------------------------------
+  # Kept at their default (error): path-params (catches `scripts publish`
+  # declaring `uuid` that /compute/script/{id}/publish doesn't have),
+  # operation-operationId-unique, oas3-schema, array-items,
+  # oas3-valid-schema-example, duplicated-entry-in-enum, no-$ref-siblings.
+  operation-operationId: error
+  operation-parameters: error
+  operation-success-response: error
+  # The specs list role names as scopes on apiKey schemes. Valid in 3.1, and
+  # a few hundred findings that say nothing about the interface.
+  oas3-operation-security-defined: off
+  info-contact: off
+  info-license: off
+  license-url: off
+  tag-description: off
+  openapi-tags-alphabetical: off
+  # Descriptions matter, but the summary names the command; see below.
+  operation-description: off
+  oas3-parameter-description: warn
+  operation-tag-defined: warn
+  operation-singular-tag: warn
+
+  # --- Names: the generator turns these into commands --------------------
+  bunny-operation-summary:
+    description: Every operation has a summary. The generator names the command after it.
+    severity: error
+    given: "#Operations"
+    then:
+      field: summary
+      function: truthy
+
+  bunny-operation-summary-unique:
+    description: Summaries are unique within a tag, or two operations become one command and generation fails.
+    severity: error
+    given: "$.paths"
+    message: "{{error}}"
+    then:
+      function: summaryUnique
+
+  bunny-param-names-distinct:
+    description: An operation's parameter names stay distinct ignoring case, or two become the same CLI flag.
+    severity: error
+    given: "$.paths"
+    message: "{{error}}"
+    then:
+      function: paramNamesDistinct
+
+  bunny-operation-id-convention:
+    description: >-
+      operationId is `Resource_Action` in PascalCase (`PullZone_Add`), with no
+      framework class names (`...Endpoint_`) or API versions (`V3`), so it
+      survives a refactor. SDK method names come from it.
+    message: "{{value}} is not Resource_Action (PascalCase, no Endpoint/version suffix)."
+    severity: warn
+    given: "#Operations.operationId"
+    then:
+      - function: pattern
+        functionOptions:
+          match: "^[A-Z][A-Za-z0-9]*_[A-Z][A-Za-z0-9]*$"
+      - function: pattern
+        functionOptions:
+          notMatch: "(Endpoint_|V[0-9]+$|V[0-9]+_)"
+
+  # --- Shapes: what the API sends and takes ------------------------------
+  bunny-success-response-body:
+    description: GET 200 and 201 Created declare the body they return.
+    severity: error
+    given: "$.paths"
+    message: "{{error}}"
+    then:
+      function: successResponseBody
+
+  bunny-success-response-body-or-204:
+    description: Other 200s declare a body, or become 204 if nothing comes back.
+    severity: warn
+    given: "$.paths"
+    message: "{{error}}"
+    then:
+      function: successResponseBody
+      functionOptions:
+        mode: loose
+
+  bunny-resource-field-names:
+    description: Create, update and read use the same name for the same field.
+    severity: error
+    given: "$.paths"
+    message: "{{error}}"
+    then:
+      function: resourceFieldNames
+
+  bunny-copied-description:
+    description: No two fields of a schema share a description (one was copied and not edited).
+    severity: warn
+    given: "#Schemas"
+    resolved: false
+    message: "{{error}}"
+    then:
+      function: copiedDescription
+
+  bunny-pagination-optional:
+    description: Pagination parameters are optional, with a documented default.
+    message: "Pagination parameter is required: make it optional with a default, so callers can ask for the first page without saying so."
+    severity: error
+    given:
+      - "$.paths[*][get,put,post,delete,patch].parameters[?(@.in == 'query' && @.name.match(/^(page|perPage|per_page|pageSize|page_size|limit|offset|cursor|continuationToken|itemsPerPage)$/i))]"
+    then:
+      field: required
+      function: falsy
+
+  bunny-pagination-default:
+    description: Pagination parameters document their default.
+    severity: warn
+    given:
+      - "$.paths[*][get,put,post,delete,patch].parameters[?(@.in == 'query' && @.name.match(/^(page|perPage|per_page|pageSize|page_size|limit)$/i))].schema"
+    then:
+      field: default
+      function: defined
+
+  bunny-enum-names:
+    description: Integer enums name every value (x-enumNames, one per value).
+    severity: error
+    given:
+      - "$.components.schemas[?(@.enum)]"
+      - "$.components.schemas[*].properties[?(@.enum)]"
+      - "$.paths[*][*].parameters[*].schema[?(@.enum)]"
+    resolved: false
+    message: "{{error}}"
+    then:
+      function: enumNames
+
+  bunny-secret-marked:
+    description: >-
+      Credentials are marked writeOnly (sent only), format: password
+      (also returned) or x-sensitive, so every generator masks them.
+    severity: error
+    given:
+      - "$.components.schemas[*].properties[?(@property.match(/(password|secret|signingkey|securitykey|accesskey|apikey|privatekey|certificatekey)$/i) || @property.match(/^(token|key)$/i))]"
+    resolved: false
+    message: "{{error}}"
+    then:
+      function: secretMarked
+
+  bunny-script-code-sensitive:
+    description: Script code is user content nobody wants in logs or agent context; mark it x-sensitive.
+    severity: warn
+    given:
+      - "$.components.schemas[?(@property.match(/Script/))].properties.Code"
+    resolved: false
+    message: "{{error}}"
+    then:
+      function: secretMarked
+
+  # --- Values: what the fields mean ---------------------------------------
+  bunny-date-format:
+    description: Fields named like dates declare format date or date-time.
+    message: "Looks like a date: declare format: date-time (or date)."
+    severity: error
+    given:
+      - "$.components.schemas[*].properties[?(@property.match(/(Date|Time|At)$|^Date[A-Z]/) && @.type == 'string')]"
+    resolved: false
+    then:
+      - field: format
+        function: defined
+      - field: format
+        function: enumeration
+        functionOptions:
+          values: [date, date-time]
+
+  bunny-datetime-offset:
+    description: date-time fields state their zone (example ending in Z, or UTC in the description).
+    severity: warn
+    given:
+      - "$.components.schemas[*].properties[?(@.format == 'date-time')]"
+    resolved: false
+    message: "{{error}}"
+    then:
+      function: datetimeOffset
+
+  bunny-no-sentinel-references:
+    description: Optional integer references are nullable, not -1/0 when absent.
+    severity: warn
+    given: "#Schemas"
+    resolved: false
+    message: "{{error}}"
+    then:
+      function: sentinelReference

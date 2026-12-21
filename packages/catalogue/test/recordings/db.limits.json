@@ -1,0 +1,18 @@
+{
+  "command": "db.limits",
+  "operationId": "getLimitsV3",
+  "client": "database",
+  "request": {
+    "method": "GET",
+    "path": "/database/v3/config/limits"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "CurrentDatabases": 61,
+      "MaxDatabases": 100
+    },
+    "json": true
+  },
+  "recordedAt": "2026-12-16"
+}

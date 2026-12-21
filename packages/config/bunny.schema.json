@@ -1,0 +1,754 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "account": {
+      "type": "string"
+    },
+    "env": {
+      "type": "string"
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string",
+            "description": "Main region code, e.g. DE"
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "hdd",
+              "ssd"
+            ],
+            "description": "hdd (Standard) or ssd (Edge, Falkenstein only). Default: hdd"
+          },
+          "replicas": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Regions to replicate the files to, e.g. NY and LA. Can be added to later, never removed"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "pullzones": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string"
+          },
+          "origin": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "storage": {
+                    "type": "string",
+                    "description": "The name of a storage entry"
+                  }
+                },
+                "required": [
+                  "storage"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "script": {
+                    "type": "string",
+                    "description": "The name of a scripts entry"
+                  }
+                },
+                "required": [
+                  "script"
+                ],
+                "additionalProperties": true
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "description": "Fetch from this URL"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "additionalProperties": true
+              }
+            ]
+          },
+          "domains": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Custom hostnames to add. Hostnames already there are left alone"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "scripts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "standalone",
+              "middleware",
+              "dns"
+            ],
+            "description": "standalone answers requests; middleware runs in front of an origin; dns answers DNS queries for the records that name it"
+          },
+          "pullZone": {
+            "type": "boolean",
+            "description": "Give the script a pull zone of its own, and so an address. Default: yes, but never for a dns script"
+          },
+          "entry": {
+            "type": "string",
+            "description": "The script's code, from a file. Publishes a release"
+          },
+          "vars": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Variables by name, set to these values"
+          },
+          "secrets": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "Secrets by name, set to these values. They can't be read back"
+          },
+          "assets": {
+            "type": "object",
+            "properties": {
+              "directory": {
+                "type": "string",
+                "description": "A directory of static files to serve beside the script: synced into a storage zone its pull zone serves, with the script answering what no file does, and every POST. Names starting with a dot stay behind, but for .well-known"
+              },
+              "binding": {
+                "type": "string",
+                "description": "The storage zone the assets go in, by name: made in DE if it's missing. Default: sz-<8 hex of the account>-<script name>, as the released CLI names it"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "databases": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "regions": {
+            "type": "object",
+            "properties": {
+              "primary": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Regions the primaries run in, e.g. DE and NY. At least one"
+              },
+              "replicas": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Regions with read replicas"
+              }
+            },
+            "additionalProperties": true
+          },
+          "storageRegion": {
+            "type": "string",
+            "description": "Where the data is kept at rest. Default: the one nearest the first primary region"
+          },
+          "migrations": {
+            "type": "string",
+            "description": "The default for bunny db migrations create --dir, bunny db migrations list --dir, bunny db migrations apply --dir"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "apps": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "containers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "image": {
+                  "type": "string",
+                  "description": "The image it runs, e.g. ghcr.io/acme/api:v1.2. Needed to add the container; leave it out of one `bunny apps deploy` builds, so deploy doesn't roll a build back"
+                },
+                "registry": {
+                  "type": "string",
+                  "description": "The registry it's pulled through and pushed to, by id, or bunny. Default: the one connected for the image's host"
+                },
+                "dockerfile": {
+                  "type": "string",
+                  "description": "The Dockerfile `bunny apps deploy` builds it from, relative to bunny.jsonc"
+                },
+                "context": {
+                  "type": "string",
+                  "description": "The directory `bunny apps deploy` builds in. Default: ."
+                },
+                "port": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "The port it listens on, served over HTTPS by a CDN endpoint. Set when it's added (change it with bunny apps endpoints)"
+                },
+                "command": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The command it runs instead of the image's, as words: [\"node\", \"server.js\"]"
+                },
+                "env": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Environment variables by name, set to these values; others the container has are kept"
+                }
+              },
+              "additionalProperties": true
+            },
+            "description": "The app's containers, by name"
+          },
+          "regions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Regions it always runs in, e.g. DE,UK (bunny apps regions list)"
+          },
+          "scaling": {
+            "type": "object",
+            "properties": {
+              "min": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "The fewest instances it runs. Default: 1"
+              },
+              "max": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991,
+                "description": "The most instances it scales to. Default: its minimum"
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "sites": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string"
+          },
+          "dir": {
+            "type": "string",
+            "description": "A path relative to this file: the default for bunny sites deploy [dir]"
+          },
+          "spa": {
+            "type": "boolean",
+            "description": "The default for bunny sites deploy --spa"
+          },
+          "build": {
+            "type": "string",
+            "description": "The default for bunny sites deploy --build-command"
+          },
+          "keep": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The default for bunny sites deployments prune --keep"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "stream": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "environments": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "env": {
+            "type": "string"
+          },
+          "storage": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "name": {
+                  "type": "string"
+                },
+                "region": {
+                  "type": "string",
+                  "description": "Main region code, e.g. DE"
+                },
+                "tier": {
+                  "type": "string",
+                  "enum": [
+                    "hdd",
+                    "ssd"
+                  ],
+                  "description": "hdd (Standard) or ssd (Edge, Falkenstein only). Default: hdd"
+                },
+                "replicas": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Regions to replicate the files to, e.g. NY and LA. Can be added to later, never removed"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "pullzones": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "name": {
+                  "type": "string"
+                },
+                "origin": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "storage": {
+                          "type": "string",
+                          "description": "The name of a storage entry"
+                        }
+                      },
+                      "required": [
+                        "storage"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "script": {
+                          "type": "string",
+                          "description": "The name of a scripts entry"
+                        }
+                      },
+                      "required": [
+                        "script"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "description": "Fetch from this URL"
+                        }
+                      },
+                      "required": [
+                        "url"
+                      ],
+                      "additionalProperties": true
+                    }
+                  ]
+                },
+                "domains": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Custom hostnames to add. Hostnames already there are left alone"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "scripts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "name": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "standalone",
+                    "middleware",
+                    "dns"
+                  ],
+                  "description": "standalone answers requests; middleware runs in front of an origin; dns answers DNS queries for the records that name it"
+                },
+                "pullZone": {
+                  "type": "boolean",
+                  "description": "Give the script a pull zone of its own, and so an address. Default: yes, but never for a dns script"
+                },
+                "entry": {
+                  "type": "string",
+                  "description": "The script's code, from a file. Publishes a release"
+                },
+                "vars": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "description": "Variables by name, set to these values"
+                },
+                "secrets": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  ],
+                  "description": "Secrets by name, set to these values. They can't be read back"
+                },
+                "assets": {
+                  "type": "object",
+                  "properties": {
+                    "directory": {
+                      "type": "string",
+                      "description": "A directory of static files to serve beside the script: synced into a storage zone its pull zone serves, with the script answering what no file does, and every POST. Names starting with a dot stay behind, but for .well-known"
+                    },
+                    "binding": {
+                      "type": "string",
+                      "description": "The storage zone the assets go in, by name: made in DE if it's missing. Default: sz-<8 hex of the account>-<script name>, as the released CLI names it"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "databases": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "regions": {
+                  "type": "object",
+                  "properties": {
+                    "primary": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Regions the primaries run in, e.g. DE and NY. At least one"
+                    },
+                    "replicas": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Regions with read replicas"
+                    }
+                  },
+                  "additionalProperties": true
+                },
+                "storageRegion": {
+                  "type": "string",
+                  "description": "Where the data is kept at rest. Default: the one nearest the first primary region"
+                },
+                "migrations": {
+                  "type": "string",
+                  "description": "The default for bunny db migrations create --dir, bunny db migrations list --dir, bunny db migrations apply --dir"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "apps": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "containers": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "object",
+                    "properties": {
+                      "image": {
+                        "type": "string",
+                        "description": "The image it runs, e.g. ghcr.io/acme/api:v1.2. Needed to add the container; leave it out of one `bunny apps deploy` builds, so deploy doesn't roll a build back"
+                      },
+                      "registry": {
+                        "type": "string",
+                        "description": "The registry it's pulled through and pushed to, by id, or bunny. Default: the one connected for the image's host"
+                      },
+                      "dockerfile": {
+                        "type": "string",
+                        "description": "The Dockerfile `bunny apps deploy` builds it from, relative to bunny.jsonc"
+                      },
+                      "context": {
+                        "type": "string",
+                        "description": "The directory `bunny apps deploy` builds in. Default: ."
+                      },
+                      "port": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991,
+                        "description": "The port it listens on, served over HTTPS by a CDN endpoint. Set when it's added (change it with bunny apps endpoints)"
+                      },
+                      "command": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "The command it runs instead of the image's, as words: [\"node\", \"server.js\"]"
+                      },
+                      "env": {
+                        "type": "object",
+                        "additionalProperties": {
+                          "type": "string"
+                        },
+                        "description": "Environment variables by name, set to these values; others the container has are kept"
+                      }
+                    },
+                    "additionalProperties": true
+                  },
+                  "description": "The app's containers, by name"
+                },
+                "regions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Regions it always runs in, e.g. DE,UK (bunny apps regions list)"
+                },
+                "scaling": {
+                  "type": "object",
+                  "properties": {
+                    "min": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The fewest instances it runs. Default: 1"
+                    },
+                    "max": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The most instances it scales to. Default: its minimum"
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "sites": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "name": {
+                  "type": "string"
+                },
+                "dir": {
+                  "type": "string",
+                  "description": "A path relative to this file: the default for bunny sites deploy [dir]"
+                },
+                "spa": {
+                  "type": "boolean",
+                  "description": "The default for bunny sites deploy --spa"
+                },
+                "build": {
+                  "type": "string",
+                  "description": "The default for bunny sites deploy --build-command"
+                },
+                "keep": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "The default for bunny sites deployments prune --keep"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "stream": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "required": [
+    "version",
+    "name"
+  ],
+  "additionalProperties": true,
+  "$defs": {}
+}

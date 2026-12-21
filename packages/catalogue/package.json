@@ -1,0 +1,21 @@
+{
+  "name": "@bunny.net/catalogue",
+  "version": "0.0.0",
+  "description": "Every bunny.net API operation, generated from the OpenAPI specs: metadata, execution, response shaping and search",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "dependencies": {
+    "@bunny.net/api-client-effect-v4-compute": "^1.4.202612150610",
+    "@bunny.net/api-client-effect-v4-core": "^1.6.202612030613",
+    "@bunny.net/api-client-effect-v4-database": "^1.0.202611301935",
+    "@bunny.net/api-client-effect-v4-magic-containers": "^1.5.202611300846",
+    "@bunny.net/api-client-effect-v4-runtime": "^1.3.0",
+    "@bunny.net/api-client-effect-v4-storage": "^1.2.202611231408",
+    "@bunny.net/ir": "workspace:*",
+    "effect": "^4.2.1"
+  }
+}

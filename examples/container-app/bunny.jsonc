@@ -1,0 +1,39 @@
+{
+  // A Dockerfile app on Magic Containers, keeping its data in a Bunny Database.
+  // First run: `bunny apps init --deploy --name web` builds the image, pushes it
+  // and makes the app; `bunny deploy` then makes the database and sets the
+  // variables that name it. After that, `bunny apps deploy` ships code changes.
+  "$schema": "../../packages/config/bunny.schema.json",
+  "version": "2026-12-15",
+  "name": "guestbook",
+
+  "databases": {
+    "main": {
+      // Writes go to the primary in DE; reads can also come from a replica in NY.
+      "regions": { "primary": ["DE"], "replicas": ["NY"] }
+    }
+  },
+
+  "apps": {
+    "web": {
+      "regions": ["DE"],
+      "scaling": { "min": 1, "max": 3 },
+      "containers": {
+        "web": {
+          // Built from this directory. Nothing to add an image for.
+          "dockerfile": "Dockerfile",
+          // bunny.net's registry is in preview. Without it, use the id of a
+          // registry you can push to (bunny apps registries list).
+          "registry": "bunny",
+          // Served over HTTPS at the app's address. Can't change once added.
+          "port": 8080,
+          "env": {
+            "BUNNY_DATABASE_URL": "${databases.main.url}",
+            // Deploy mints a token for the database when something uses one.
+            "BUNNY_DATABASE_AUTH_TOKEN": "${databases.main.token}"
+          }
+        }
+      }
+    }
+  }
+}

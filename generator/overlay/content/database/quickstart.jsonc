@@ -1,0 +1,12 @@
+// `bunny db quickstart`'s languages: what to install, and `code`, a file in
+// quickstart/ that connects, reading BUNNY_DATABASE_URL and
+// BUNNY_DATABASE_AUTH_TOKEN from the environment. A new client is an entry
+// here and its snippet.
+//
+// Owner: the Database team (see .github/CODEOWNERS).
+{
+  "typescript": { "title": "TypeScript", "install": "npm install @bunny.net/database-client", "code": "typescript.ts" },
+  "go": { "title": "Go", "install": "go get github.com/tursodatabase/libsql-client-go/libsql", "code": "go.go" },
+  "rust": { "title": "Rust", "install": "cargo add libsql", "code": "rust.rs" },
+  "dotnet": { "title": ".NET", "install": "dotnet add package Bunny.LibSql.Client", "code": "dotnet.cs" }
+}

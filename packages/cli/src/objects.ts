@@ -1,0 +1,550 @@
+/**
+ * Business objects as commands: one per action, at the object's path
+ * (`bunny scripts status <id>`, `bunny storage zones create`,
+ * `bunny stream libraries security tokens enable <library>`). Nothing here
+ * knows about any object. Every action runs the same stages:
+ *
+ * 1. Gather: flags given, plus answers to the action's questions when a
+ *    terminal can prompt.
+ * 2. Decode: the id and the input, through the object's Schemas.
+ * 3. Decide: `--dry-run` runs the use case over the planning `Api` port
+ *    instead (reads go through, writes are recorded, not sent), prints the
+ *    writes and what would be saved locally, and stops. Otherwise
+ *    destructive actions ask, or need --force.
+ * 4. Run: the use case, over the live `Api` port.
+ * 5. Encode: the result, through the action's output Schema, into a document.
+ * 6. Present: the document as text or JSON (output.ts), then any local
+ *    side effect the action offers (saving connection details to .env).
+ */
+import {
+  CommandInputError,
+  describeFilesPlan,
+  describeLookup,
+  describePlan,
+  idOf,
+  lookupBrand,
+  makeFilesPlan,
+  makePlan,
+  type PlannedWrite,
+} from "@bunny.net/catalogue";
+import {
+  type Action,
+  type BusinessObject,
+  type Choice,
+  type Field,
+  formatRef,
+  makeLocalPlan,
+  type Vault,
+  vaultWith,
+} from "@bunny.net/domain";
+import { Console, Effect, type Layer, Option, Redacted, Schema, SchemaIssue } from "effect";
+import { Argument, Command, Flag, Prompt, TerminalCapabilities } from "effect/cli";
+import { withApi, withPlan } from "./api.ts";
+import { optionalEnv } from "./config-file.ts";
+import { gate, gateable } from "./confirm.ts";
+import { existingKeys, writeEnv } from "./env-file.ts";
+import { nameToId } from "./names.ts";
+import {
+  at,
+  fieldArgument,
+  fromLink,
+  idInput,
+  idIsLocal,
+  linkFlag,
+  plannedLink,
+  plannedUnlink,
+  printable,
+  readLocalFields,
+  removeLink,
+  resolveId,
+  soleLink,
+  typedId,
+  writeLink,
+  writeLocalFiles,
+} from "./object-local.ts";
+import { ExitCode, handled, outputMode, printFailure, printResult, say } from "./output.ts";
+import { select } from "./prompts.ts";
+import { nextEntry, Stdin } from "./session.ts";
+
+const canPrompt = Effect.gen(function* () {
+  return (yield* TerminalCapabilities.TerminalCapabilities).canPrompt;
+});
+
+/** Run a use case over the live port, with the CLI's credentials. */
+const live = <A, E, R>(effect: Effect.Effect<A, E, R>) => withApi(effect);
+
+// 1. Gather
+
+/** The question for one field. Choices that can't be loaded (no key, offline) fall back to typing. */
+const question = (field: Field, answers: Readonly<Record<string, unknown>>) =>
+  Effect.gen(function* () {
+    const ask = field.ask as NonNullable<Field["ask"]>;
+    const source = typeof ask.choices === "function" ? ask.choices(answers) : ask.choices;
+    const choices: ReadonlyArray<Choice> = Array.isArray(source)
+      ? (source as ReadonlyArray<Choice>)
+      : source
+        ? yield* live(source as Effect.Effect<ReadonlyArray<Choice>, unknown, never>).pipe(
+            Effect.catch(() =>
+              Console.error(`Couldn't load choices for --${field.flag}, so type it.`).pipe(
+                Effect.as([] as ReadonlyArray<Choice>),
+              ),
+            ),
+          )
+        : [];
+    if (choices.length > 0) return select(ask.message, choices);
+    if (field.type === "boolean")
+      return Prompt.Confirm({ message: ask.message, initial: ask.initial ?? true }) as Prompt.Prompt<unknown>;
+    if (field.type === "integer") return Prompt.Int({ message: ask.message }) as Prompt.Prompt<unknown>;
+    if (field.type === "number") return Prompt.Number({ message: ask.message }) as Prompt.Prompt<unknown>;
+    // A credential isn't echoed as it's typed.
+    if (field.secret) {
+      return Prompt.Password({ message: ask.message }).pipe(
+        Prompt.map((text) => Redacted.value(text).trim()),
+      ) as Prompt.Prompt<unknown>;
+    }
+
+    return Prompt.String({ message: ask.message }).pipe(Prompt.map((text) => text.trim())) as Prompt.Prompt<unknown>;
+  });
+
+/**
+ * Flags first; then the environment for a field that names variables (a
+ * credential for another service); then, in a terminal, the action's
+ * questions for anything still missing.
+ */
+const gather = (action: Action, given: Readonly<Record<string, unknown>>) =>
+  Effect.gen(function* () {
+    const answers: Record<string, unknown> = { ...given };
+    for (const field of action.fields) {
+      if (answers[field.key] !== undefined || !field.env) continue;
+      for (const name of field.env) {
+        const value = (yield* optionalEnv(name))?.trim();
+        if (value) {
+          answers[field.key] = field.type === "integer" || field.type === "number" ? Number(value) : value;
+          break;
+        }
+      }
+    }
+    if (!(yield* canPrompt)) return answers;
+    for (const field of action.fields) {
+      if (answers[field.key] !== undefined || !field.ask) continue;
+      if (field.ask.when && !field.ask.when(answers)) continue;
+      const answer = yield* Prompt.run(yield* question(field, answers));
+      // An empty answer to an optional question means "skip".
+      if (answer !== "") answers[field.key] = answer;
+    }
+
+    return answers;
+  });
+
+// 2. Decode
+
+const formatter = SchemaIssue.makeFormatterStandardSchemaV1();
+
+/** `--region: is required`, `--tier: Expected "hdd" | "ssd"`, or a rule's own message. */
+const describeIssue = (action: Action, issue: SchemaIssue.Issue) =>
+  formatter(issue)
+    .issues.map(({ path, message }) => {
+      const first = (path ?? [])[0];
+      const key = String(typeof first === "object" && first !== null ? first.key : (first ?? ""));
+      const flag = action.fields.find((field) => field.key === key)?.flag;
+      const what = message === "Missing key" ? "is required" : message;
+
+      return flag ? `--${flag}: ${what}` : what;
+    })
+    .join("; ");
+
+const decodeInput = (action: Action, answers: Readonly<Record<string, unknown>>) =>
+  Schema.decodeUnknownEffect(action.input as Schema.Decoder<unknown>)(answers).pipe(
+    Effect.mapError((error) => new CommandInputError({ message: describeIssue(action, error.issue) })),
+  );
+
+const decodeId = (object: BusinessObject, raw: number | string) =>
+  Schema.decodeUnknownEffect(object.id.schema as Schema.Decoder<unknown>)(raw).pipe(
+    Effect.mapError(
+      () =>
+        new CommandInputError({
+          message: `${raw} isn't a valid ${object.singular} id${object.id.type === "integer" ? ": a positive whole number" : ""}`,
+        }),
+    ),
+  );
+
+// 2b. A connection for this run: credentials as flags or variables, never saved
+
+/** The name a connection held for one run goes by: `vimeo:this-run`. */
+const RUN_CONNECTION = "this-run";
+
+/** The action that saves a field's connection, and its credential fields (those with `env` or `secret`). */
+const connectionSaver = (object: BusinessObject, field: Field) => {
+  const saver = field.connection ? object.actions.find((each) => each.name === field.connection?.savedBy) : undefined;
+  return saver
+    ? { saver, credentials: saver.fields.filter((each) => each.env !== undefined || each.secret === true) }
+    : undefined;
+};
+
+/** The flag config key a saver's credential field takes on the action that names a connection. */
+const credentialKey = (field: Field) => `credential:${field.key}`;
+
+/**
+ * A field naming a connection that's given a bare source (`--connection
+ * vimeo`) instead of `source:name`: the source's credentials are gathered as
+ * the saving action would (its flags, then its variables, then, at a
+ * terminal, its questions), checked by its rules, and held for this run
+ * only, as `vimeo:this-run`, over the vault. Nothing is saved; the action
+ * still only names a connection.
+ */
+const connectionForRun = (
+  object: BusinessObject,
+  action: Action,
+  answers: Record<string, unknown>,
+  parsed: Readonly<Record<string, unknown>>,
+) =>
+  Effect.gen(function* () {
+    let held: Layer.Layer<Vault, never, Vault> | undefined;
+    for (const field of action.fields) {
+      const value = answers[field.key];
+      const found = connectionSaver(object, field);
+      if (!found || typeof value !== "string") continue;
+      const { saver, credentials } = found;
+      const flagged = credentials.filter((credential) => {
+        const flag = parsed[credentialKey(credential)] as Option.Option<unknown> | undefined;
+        return flag !== undefined && Option.isSome(flag);
+      });
+      if (value.includes(":")) {
+        if (flagged.length === 0) continue;
+        return yield* new CommandInputError({
+          message: `--${flagged[0]?.flag} is for --${field.flag} <source> alone: ${value} has its own credentials`,
+        });
+      }
+      const choice = saver.fields.find((each) => each.type === "choice");
+      if (!choice || !(choice.values ?? []).includes(value)) {
+        return yield* new CommandInputError({
+          message: `--${field.flag}: "${value}" is neither a saved connection (source:name) nor a source (${(choice?.values ?? []).join(", ")})`,
+          hint: "See the saved ones with `bunny stream import connections list`.",
+        });
+      }
+      const given: Record<string, unknown> = { [choice.key]: value };
+      for (const credential of flagged) {
+        given[credential.key] = Option.getOrUndefined(parsed[credentialKey(credential)] as Option.Option<unknown>);
+      }
+      const input = (yield* decodeInput(saver, yield* gather(saver, given))) as Readonly<Record<string, unknown>>;
+      const values: Record<string, string> = {};
+      for (const credential of credentials) {
+        const each = input[credential.key];
+        if (each !== undefined && each !== "") values[credential.key] = String(each);
+      }
+      const ref = { source: value, name: RUN_CONNECTION };
+      answers[field.key] = formatRef(ref);
+      held = vaultWith(ref, Redacted.make(values));
+    }
+    return held;
+  });
+
+// 5. Encode. The value came out of the same Schema, so encoding can't fail; if it does, that's a bug.
+const encode = (schema: Schema.Top, value: unknown) =>
+  Schema.encodeUnknownEffect(schema as Schema.Codec<unknown, unknown, never, never>)(value).pipe(Effect.orDie);
+
+// 6. Present: the action's local side effect, after the document is printed.
+
+/** Offer to save the action's variables to .env: `--save-env` does, `--no-save-env` doesn't, no flag asks. */
+const offerEnv = (action: Action, document: unknown, flag: Option.Option<boolean>) =>
+  Effect.gen(function* () {
+    const secrets = new Set(action.secrets ?? []);
+    const found = Object.entries(action.env ?? {}).flatMap(([name, path]) => {
+      const value = at(document, path);
+      return value === undefined || value === null || value === "" ? [] : [{ name, path, value: String(value) }];
+    });
+    const values = found.map(({ name, value }) => [name, value] as const);
+    if (values.length === 0 || Option.contains(flag, false)) return;
+    const prompting = yield* canPrompt;
+    if (Option.isNone(flag)) {
+      if (!prompting) return;
+      const wanted = yield* Prompt.run(
+        Prompt.Confirm({ message: "Save the connection details to .env?", initial: true }),
+      );
+      if (!wanted) return;
+    }
+    const clashing = yield* existingKeys(values.map(([name]) => name));
+    if (clashing.length > 0 && prompting && Option.isNone(flag)) {
+      const overwrite = yield* Prompt.run(
+        Prompt.Confirm({ message: `.env already sets ${clashing.join(", ")}. Overwrite?`, initial: false }),
+      );
+      if (!overwrite) return;
+    }
+    const written = yield* writeEnv(values, { secret: found.some(({ path }) => secrets.has(path)) });
+    yield* say(`Saved ${values.map(([name]) => name).join(", ")} to ${written.path}`);
+    if (written.previousMode !== undefined) {
+      yield* say(
+        `${written.path} holds a secret, so it's now readable by you only (mode 600, was ${written.previousMode.toString(8)})`,
+      );
+    }
+  });
+
+/** What `offerEnv` would do, for `--dry-run`: nothing is written. */
+const plannedEnv = (action: Action, flag: Option.Option<boolean>): ReadonlyArray<string> => {
+  const names = Object.keys(action.env ?? {});
+  if (names.length === 0 || Option.contains(flag, false)) return [];
+
+  return [`${Option.isSome(flag) ? "would write" : "would offer to save"} ${names.join(", ")} to .env`];
+};
+
+/**
+ * A dry run's plan: JSON as a document, text as a numbered list of requests.
+ * `document` leads the JSON (`deploy` puts its own plan there).
+ */
+export const printPlan = (
+  writes: ReadonlyArray<PlannedWrite>,
+  local: ReadonlyArray<string>,
+  files: ReadonlyArray<string> = [],
+  document: Readonly<Record<string, unknown>> = { dryRun: true },
+) =>
+  Effect.gen(function* () {
+    if ((yield* outputMode) === "json") {
+      return yield* printResult({
+        ...document,
+        writes,
+        ...(files.length > 0 ? { files } : {}),
+        ...(local.length > 0 ? { local } : {}),
+      });
+    }
+    const lines = [
+      writes.length === 0
+        ? "Dry run: nothing would change."
+        : `Dry run: nothing was changed. It would send ${writes.length === 1 ? "1 request" : `${writes.length} requests`}:`,
+      ...writes.flatMap((write) => [
+        `  ${write.step}. ${write.method} ${write.url}`,
+        ...(write.body !== undefined ? [`     ${JSON.stringify(write.body)}`] : []),
+      ]),
+      ...files.map((line) => `It ${line}.`),
+      ...local.map((line) => `Then it ${line}.`),
+    ];
+
+    return yield* Console.log(lines.join("\n"));
+  });
+
+// A session (`db shell` at a terminal)
+
+/**
+ * Ask for the session's field again and again, running the action on each
+ * entry and showing its result or failure, until the person quits. One run
+ * of the ports for all of it, so what they hold (a database token) lasts.
+ * A failed entry doesn't end it, or the exit code.
+ */
+const runSession = (object: BusinessObject, action: Action, id: unknown, answers: Readonly<Record<string, unknown>>) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const session = action.session as NonNullable<Action["session"]>;
+      const readLine = yield* (yield* Stdin).lines;
+      yield* say(`${object.singular} ${String(id)}. ${session.hint ?? ""}`.trim());
+      while (true) {
+        const entry = yield* nextEntry(session, readLine);
+        if (Option.isNone(entry)) break;
+        yield* Effect.gen(function* () {
+          const input = yield* decodeInput(action, { ...answers, [session.field]: entry.value });
+          yield* printResult(printable(action, yield* encode(action.output, yield* action.run(id, input))));
+        }).pipe(Effect.catch((failure) => printFailure(failure)));
+      }
+      (yield* ExitCode).set(0);
+    }),
+  );
+
+// The command
+
+/** `NY,LA` as a list; `A=1,B=2` as a map. */
+const splitList = (text: string) =>
+  text
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item !== "");
+const splitMap = (text: string) =>
+  Object.fromEntries(
+    splitList(text).map((pair) => {
+      const at = pair.indexOf("=");
+      return at < 0 ? [pair, ""] : [pair.slice(0, at), pair.slice(at + 1)];
+    }),
+  );
+
+const fieldFlag = (field: Field): Flag.Flag<Option.Option<unknown>> => {
+  const base: Flag.Flag<unknown> =
+    field.type === "boolean"
+      ? Flag.Boolean(field.flag)
+      : field.type === "integer"
+        ? Flag.Int(field.flag)
+        : field.type === "number"
+          ? Flag.Finite(field.flag)
+          : field.type === "choice"
+            ? (Flag.Literals(field.flag, (field.values ?? []) as ReadonlyArray<string>) as Flag.Flag<unknown>)
+            : field.type === "list"
+              ? Flag.String(field.flag).pipe(Flag.map(splitList))
+              : field.type === "map"
+                ? Flag.String(field.flag).pipe(Flag.map(splitMap))
+                : Flag.String(field.flag);
+  const described =
+    field.type === "boolean"
+      ? `${field.description} (--no-${field.flag} to say no)`
+      : field.type === "list"
+        ? `${field.description} (comma separated)`
+        : field.type === "map"
+          ? `${field.description} (NAME=value, comma separated)`
+          : field.description;
+  const description = field.env
+    ? `${described}. Default: ${field.env.map((name) => `$${name}`).join(" or ")}`
+    : described;
+
+  return base.pipe(Flag.withDescription(description), Flag.optional);
+};
+
+const idArgument = (object: BusinessObject): Argument.Argument<number | string> => {
+  // An id that takes a name is text: the name is looked up before decoding.
+  const named = lookupBrand(object.id.brand) !== undefined;
+  const typed = (
+    object.id.type === "string" || named ? Argument.String(object.id.name) : Argument.Int(object.id.name)
+  ) as Argument.Argument<number | string>;
+  const argument = typed.pipe(
+    Argument.withDescription(describeLookup(object.id.brand) ?? `The ${object.singular}'s id`),
+  );
+  const choose = object.choose;
+  if (!choose) return argument;
+
+  return argument.pipe(
+    Argument.withFallbackPrompt(
+      Effect.gen(function* () {
+        const choices = yield* live(choose).pipe(Effect.orElseSucceed((): ReadonlyArray<Choice> => []));
+        if (choices.length === 0) return yield* typedId(object);
+
+        return select(`Which ${object.singular}?`, choices) as Prompt.Prompt<number | string>;
+      }),
+    ),
+  );
+};
+
+export const actionCommand = (object: BusinessObject, action: Action) => {
+  const config: Record<string, Flag.Flag<unknown> | Argument.Argument<unknown>> = {};
+  // Local ids (a link file, or an id flag beside a positional field) and local fields: object-local.ts.
+  if (action.target === "one") {
+    config.$id = (
+      idIsLocal(object, action) ? idInput(object, action) : idArgument(object)
+    ) as Argument.Argument<unknown>;
+  }
+  for (const field of action.fields) {
+    // No flag takes records (an app's containers): only bunny.jsonc fills them in (`fromLink`).
+    if (field.type === "records") continue;
+    config[`field:${field.key}`] = (field.positional ? fieldArgument(field) : fieldFlag(field)) as Flag.Flag<unknown>;
+    // A connection's credentials, for a run given a bare source instead of a saved connection's name.
+    for (const credential of connectionSaver(object, field)?.credentials ?? []) {
+      if (action.fields.some((each) => each.flag === credential.flag)) continue;
+      config[credentialKey(credential)] = fieldFlag({
+        ...credential,
+        description: `${credential.description}. With --${field.flag} <source> only: for this run, never saved`,
+      }) as Flag.Flag<unknown>;
+    }
+  }
+  if (action.link && object.section) config.$link = linkFlag(object) as Flag.Flag<unknown>;
+  if (action.env) {
+    config.$saveEnv = Flag.Boolean("save-env").pipe(
+      Flag.withDescription(`Save ${Object.keys(action.env).join(", ")} to .env (--no-save-env to skip)`),
+      Flag.optional,
+    ) as Flag.Flag<unknown>;
+  }
+  if (!action.readOnly) {
+    config.$dryRun = Flag.Boolean("dry-run").pipe(
+      Flag.withDescription("Print the changes it would make, without making them. Reads still reach the API."),
+      Flag.withDefault(false),
+    ) as Flag.Flag<unknown>;
+  }
+  if (action.destructive) {
+    config.$force = Flag.Boolean("force").pipe(
+      Flag.withDescription("Don't ask for confirmation. Required without a terminal or with --output json."),
+      Flag.withDefault(false),
+    ) as Flag.Flag<unknown>;
+  }
+
+  return Command.make(action.name, config, (parsed: Record<string, unknown>) =>
+    Effect.gen(function* () {
+      const given: Record<string, unknown> = {};
+      for (const field of action.fields) {
+        const value = parsed[`field:${field.key}`] as Option.Option<unknown> | undefined;
+        if (value && Option.isSome(value)) given[field.key] = value.value;
+      }
+      // 1–2
+      const local = idIsLocal(object, action);
+      const target =
+        action.target !== "one"
+          ? undefined
+          : local
+            ? yield* resolveId(object, parsed.$id as Option.Option<number | string>, live)
+            : { id: parsed.$id as number | string };
+      const rawId = target?.id;
+      const link = target?.link ?? (action.target === "none" ? yield* soleLink(object, action) : undefined);
+      const answers = yield* fromLink(object, action, link, yield* gather(action, given));
+      // A session's field left out: what's piped in, or, at a terminal, a session (resolved below, once the id is).
+      const session = action.session && answers[action.session.field] === undefined ? action.session : undefined;
+      const stdin = yield* Stdin;
+      if (session && !stdin.isTerminal) {
+        const piped = yield* stdin.readAll;
+        if (piped.trim() !== "") answers[session.field] = piped;
+      }
+      const held = yield* connectionForRun(object, action, answers, parsed);
+      const withHeld = <A, E, R>(effect: Effect.Effect<A, E, R>) => (held ? Effect.provide(effect, held) : effect);
+      const input = yield* decodeInput(action, yield* readLocalFields(action, answers));
+      if (action.destructive && parsed.$dryRun !== true) {
+        yield* gateable(`bunny ${[...object.path, action.name].join(" ")}`, parsed.$force === true);
+      }
+      // An id given (not one bunny.jsonc links) may be a name: looked up, a read, so a dry run does it too.
+      const typed = !local || (Option.isOption(parsed.$id) && Option.isSome(parsed.$id));
+      const id =
+        rawId === undefined
+          ? undefined
+          : yield* decodeId(
+              object,
+              typed ? yield* nameToId(object.id.brand, rawId) : (idOf(object.id.brand, rawId) as number | string),
+            );
+      // 3
+      if (parsed.$dryRun === true) {
+        const plan = makePlan();
+        const files = makeFilesPlan();
+        const machine = makeLocalPlan();
+        const planned = yield* withPlan(withHeld(action.run(id, input)), plan, files, machine);
+        const local = [
+          ...machine.steps,
+          ...plannedEnv(action, (parsed.$saveEnv as Option.Option<boolean> | undefined) ?? Option.none()),
+          ...plannedLink(
+            object,
+            action,
+            (parsed.$link as Option.Option<boolean> | undefined) ?? Option.none(),
+            planned,
+          ),
+          ...(yield* plannedUnlink(object, action, id)),
+        ];
+
+        return yield* printPlan(describePlan(plan), local, describeFilesPlan(files));
+      }
+      if (session && stdin.isTerminal) return yield* live(runSession(object, action, id, answers));
+      if (action.destructive) {
+        yield* gate(
+          `bunny ${[...object.path, action.name].join(" ")}`,
+          `${action.summary} for ${object.singular} ${String(id)}? This can't be undone.`,
+          parsed.$force === true,
+        );
+      }
+      // 4–5
+      const result = yield* live(withHeld(action.run(id, input)));
+      const document = yield* encode(action.output, result);
+      // 6
+      yield* writeLocalFiles(action, result);
+      // An action that streamed its output as it came (`apps console -- cmd`) prints no text document after it.
+      const mode = yield* outputMode;
+      // A whole answer in one string (a config file, a zone file) prints alone and verbatim as text.
+      const verbatim = action.text && mode !== "json" ? at(document, action.text) : undefined;
+      if (typeof verbatim === "string") yield* Console.log(verbatim.replace(/\n$/, ""));
+      else if (!action.streams || mode === "json") yield* printResult(printable(action, document));
+      // An action whose result carries an exit code (a command run elsewhere) exits with it.
+      if (action.exitCode !== undefined) {
+        const code = (document as Record<string, unknown> | undefined)?.[action.exitCode];
+        if (typeof code === "number" && code !== 0) (yield* ExitCode).set(code);
+      }
+      if (action.env) yield* offerEnv(action, document, parsed.$saveEnv as Option.Option<boolean>);
+      if (action.link) yield* writeLink(object, action, document, parsed.$link as Option.Option<boolean>);
+      if (action.unlink) yield* removeLink(object, action, id);
+    }).pipe(handled),
+  ).pipe(Command.withDescription(action.summary));
+};

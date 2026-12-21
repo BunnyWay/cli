@@ -1,38 +1,93 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.1/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
     "useIgnoreFile": true
   },
   "files": {
-    "ignoreUnknown": false
+    "includes": [
+      "**",
+      "!packages/*/src/generated",
+      "!packages/config/bunny.schema.json",
+      "!docs/reference",
+      "!specs",
+      "!**/dist",
+      "!dist-bin",
+      "!.claude",
+      "!packages/catalogue/test/recordings",
+      "!.changeset/*.md",
+      "!generator/overlay/content/**/*.ts",
+      "!packages/openapi-client/specs"
+    ]
   },
   "formatter": {
-    "enabled": true,
-    "indentStyle": "space"
+    "indentStyle": "space",
+    "lineWidth": 120
   },
   "linter": {
-    "enabled": true,
     "rules": {
-      "preset": "recommended",
-      "suspicious": {
-        "noExplicitAny": "off"
-      },
-      "a11y": {
-        "noSvgWithoutTitle": "off"
-      },
-      "performance": {
-        "noAccumulatingSpread": "off"
-      },
-      "complexity": {
-        "noBannedTypes": "off"
-      }
+      "preset": "recommended"
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
     }
   },
   "overrides": [
     {
-      "includes": ["**/*.test.ts"],
+      "includes": [
+        "packages/database-*/**",
+        "packages/framework-detector/**",
+        "packages/openapi-client/**",
+        "packages/sandbox/**",
+        "packages/scriptable-dns-types/**",
+        "packages/stream-import*/**",
+        "templates/**"
+      ],
+      "formatter": {
+        "lineWidth": 80
+      },
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noExplicitAny": "off"
+          },
+          "a11y": {
+            "noSvgWithoutTitle": "off"
+          },
+          "performance": {
+            "noAccumulatingSpread": "off"
+          },
+          "complexity": {
+            "noBannedTypes": "off"
+          }
+        }
+      },
+      "assist": {
+        "actions": {
+          "source": {
+            "organizeImports": "on"
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "packages/database-*/**/*.test.ts",
+        "packages/framework-detector/**/*.test.ts",
+        "packages/openapi-client/**/*.test.ts",
+        "packages/sandbox/**/*.test.ts",
+        "packages/scriptable-dns-types/**/*.test.ts",
+        "packages/stream-import*/**/*.test.ts",
+        "templates/**/*.test.ts"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -58,24 +113,20 @@
           }
         }
       }
-    }
-  ],
-  "javascript": {
-    "formatter": {
-      "quoteStyle": "double"
-    }
-  },
-  "css": {
-    "parser": {
-      "tailwindDirectives": true
-    }
-  },
-  "assist": {
-    "enabled": true,
-    "actions": {
-      "source": {
-        "organizeImports": "on"
+    },
+    {
+      "includes": [
+        "packages/database-*/**/*.md",
+        "packages/framework-detector/**/*.md",
+        "packages/openapi-client/**/*.md",
+        "packages/sandbox/**/*.md",
+        "packages/scriptable-dns-types/**/*.md",
+        "packages/stream-import*/**/*.md",
+        "templates/**/*.md"
+      ],
+      "formatter": {
+        "enabled": false
       }
     }
-  }
+  ]
 }

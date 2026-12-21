@@ -1,18 +1,17 @@
 {
   "name": "@bunny.net/config",
-  "version": "0.2.2",
-  "private": true,
+  "version": "0.0.0",
+  "description": "bunny.jsonc: a project's bunny.net business objects, environments and secrets references",
   "type": "module",
-  "module": "src/index.ts",
+  "private": true,
   "exports": {
     ".": "./src/index.ts",
-    "./schema.json": "./generated/schema.json"
-  },
-  "scripts": {
-    "generate:schema": "bun run scripts/generate-schema.ts"
+    "./bunny.schema.json": "./bunny.schema.json"
   },
   "dependencies": {
-    "@bunny.net/openapi-client": "workspace:*",
-    "zod": "^4.6.6"
+    "@bunny.net/domain": "workspace:*",
+    "@bunny.net/ir": "workspace:*",
+    "effect": "^4.2.1",
+    "jsonc-parser": "^3.3.1"
   }
 }

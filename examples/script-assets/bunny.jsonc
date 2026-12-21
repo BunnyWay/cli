@@ -1,0 +1,20 @@
+{
+  // An Edge Script with static files beside it. `bunny deploy` creates the
+  // script, syncs public/ into a storage zone its pull zone serves, and runs
+  // the script for every path no file answers (and every POST).
+  "$schema": "../../packages/config/bunny.schema.json",
+  "version": "2026-12-15",
+  "name": "guestbook",
+
+  "scripts": {
+    "web": {
+      "entry": "index.js",
+      "assets": {
+        // Synced on every deploy: new and changed files go up, files no
+        // longer here are removed. Dotfiles stay behind, but for .well-known.
+        "directory": "public"
+        // "binding": "my-assets", // the storage zone, by name. Default: sz-<account hash>-<script name>
+      }
+    }
+  }
+}

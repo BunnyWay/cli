@@ -1,0 +1,776 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`deploy --dry-run's preview > a project made from nothing: each create, the ids it would write back, and where it stops 1`] = `
+{
+  "exit": 0,
+  "local": [
+    "would write the id of storage.assets to bunny.jsonc",
+    "would write the id of pullzones.cdn to bunny.jsonc",
+    "would write the id of scripts.api to bunny.jsonc",
+  ],
+  "stopped": "databases.main's id is only known once it's made, so a dry run can't show the requests after its create",
+  "writes": [
+    {
+      "body": {
+        "Name": "shop-assets",
+        "Region": "DE",
+        "ZoneTier": 0,
+      },
+      "command": "storage.zones.create",
+      "method": "POST",
+      "step": 1,
+      "url": "https://api.bunny.net/storagezone",
+    },
+    {
+      "body": {
+        "Name": "shop-cdn",
+        "OriginType": 2,
+        "StorageZoneId": "<id from step 1>",
+      },
+      "command": "pullzones.create",
+      "method": "POST",
+      "step": 2,
+      "url": "https://api.bunny.net/pullzone",
+    },
+    {
+      "body": {
+        "Code": "<withheld>",
+        "CreateLinkedPullZone": true,
+        "Name": "shop-api",
+        "ScriptType": 1,
+      },
+      "command": "scripts.create",
+      "method": "POST",
+      "step": 3,
+      "url": "https://api.bunny.net/compute/script",
+    },
+    {
+      "body": {
+        "DefaultValue": "https://shop-cdn.b-cdn.net",
+        "Name": "ASSETS_URL",
+        "Required": false,
+      },
+      "command": "scripts.variables.set",
+      "method": "PUT",
+      "step": 4,
+      "url": "https://api.bunny.net/compute/script/<id from step 3>/variables",
+    },
+    {
+      "body": {
+        "Name": "STRIPE_KEY",
+        "Secret": "<withheld>",
+      },
+      "command": "scripts.secrets.set",
+      "method": "PUT",
+      "step": 5,
+      "url": "https://api.bunny.net/compute/script/<id from step 3>/secrets",
+    },
+    {
+      "body": {
+        "Note": "bunny deploy",
+      },
+      "command": "scripts.publish",
+      "method": "POST",
+      "step": 6,
+      "url": "https://api.bunny.net/compute/script/<id from step 3>/publish",
+    },
+    {
+      "body": {
+        "Name": "shop-main",
+        "PrimaryRegions": [
+          "DE",
+        ],
+        "ReplicasRegions": [],
+        "StorageRegion": "eu-central-1",
+      },
+      "command": "db.create",
+      "method": "POST",
+      "step": 7,
+      "url": "https://api.bunny.net/database/v3/databases",
+    },
+  ],
+}
+`;
+
+exports[`deploy --dry-run's preview > as text, after the plan 1`] = `
+{
+  "exit": 0,
+  "stderr": "shop, secrets from .env
+
+  ~ storage.assets         shop-assets                replicas + LA
+",
+  "stdout": "Dry run: nothing was changed. It would send 1 request:
+  1. POST https://api.bunny.net/storagezone/42
+     {"ReplicationZones":["NY","LA"]}",
+}
+`;
+
+exports[`deploy, pinned > --update-secrets resends every secret 1`] = `
+{
+  "exit": 0,
+  "plan": [
+    {
+      "action": "unchanged",
+      "changes": [],
+      "name": "shop-assets",
+      "resource": "storage.assets",
+    },
+    {
+      "action": "unchanged",
+      "changes": [],
+      "name": "shop-cdn",
+      "resource": "pullzones.cdn",
+    },
+    {
+      "action": "update",
+      "changes": [
+        "secrets STRIPE_KEY",
+      ],
+      "name": "shop-api",
+      "resource": "scripts.api",
+    },
+    {
+      "action": "unchanged",
+      "changes": [],
+      "name": "shop-main",
+      "resource": "databases.main",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > --update-secrets resends every secret 2`] = `
+{
+  "exit": 0,
+  "writes": [
+    {
+      "body": {
+        "Name": "STRIPE_KEY",
+        "Secret": "sk_test_1",
+      },
+      "command": "scripts.secrets.set",
+      "method": "PUT",
+      "path": "/compute/script/9/secrets",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > a new pull zone in front of an existing script 1`] = `
+{
+  "exit": 0,
+  "plan": [
+    {
+      "action": "unchanged",
+      "changes": [],
+      "name": "shop-api",
+      "resource": "scripts.api",
+    },
+    {
+      "action": "create",
+      "changes": [
+        "origin script.api",
+        "domains + api.shop.example",
+      ],
+      "name": "shop-cdn",
+      "resource": "pullzones.cdn",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > a new pull zone in front of an existing script 2`] = `
+{
+  "exit": 0,
+  "writes": [
+    {
+      "body": {
+        "EdgeScriptId": 9,
+        "Name": "shop-cdn",
+        "OriginType": 4,
+      },
+      "command": "pullzones.create",
+      "method": "POST",
+      "path": "/pullzone",
+    },
+    {
+      "body": {
+        "Hostname": "api.shop.example",
+      },
+      "command": "pullzones.hostnames.add",
+      "method": "POST",
+      "path": "/pullzone/7/addHostname",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > a script's code from its entry file changes, and is published 1`] = `
+{
+  "exit": 0,
+  "plan": [
+    {
+      "action": "update",
+      "changes": [
+        "code",
+      ],
+      "name": "shop-api",
+      "resource": "scripts.api",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > a script's code from its entry file changes, and is published 2`] = `
+{
+  "exit": 0,
+  "writes": [
+    {
+      "body": {
+        "Code": "export default 3;
+",
+      },
+      "command": "scripts.code.set",
+      "method": "POST",
+      "path": "/compute/script/9/code",
+    },
+    {
+      "body": {
+        "Note": "bunny deploy",
+      },
+      "command": "scripts.publish",
+      "method": "POST",
+      "path": "/compute/script/9/publish",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > a token of an existing database is made at deploy 1`] = `
+{
+  "exit": 0,
+  "plan": [
+    {
+      "action": "update",
+      "changes": [
+        "vars DB_TOKEN_VAR",
+        "secrets DATABASE_TOKEN",
+      ],
+      "name": "shop-api",
+      "resource": "scripts.api",
+    },
+    {
+      "action": "unchanged",
+      "changes": [],
+      "name": "shop-main",
+      "resource": "databases.main",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > a token of an existing database is made at deploy 2`] = `
+{
+  "exit": 0,
+  "writes": [
+    {
+      "body": {
+        "Authorization": "full-access",
+      },
+      "command": "db.tokens.create",
+      "method": "PUT",
+      "path": "/database/v3/databases/db_1/auth/generate",
+    },
+    {
+      "body": {
+        "DefaultValue": "tok",
+        "Name": "DB_TOKEN_VAR",
+        "Required": false,
+      },
+      "command": "scripts.variables.set",
+      "method": "PUT",
+      "path": "/compute/script/9/variables",
+    },
+    {
+      "body": {
+        "Name": "DATABASE_TOKEN",
+        "Secret": "tok",
+      },
+      "command": "scripts.secrets.set",
+      "method": "PUT",
+      "path": "/compute/script/9/secrets",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > an existing script waits for a new database: its url and token are sent last 1`] = `
+{
+  "exit": 0,
+  "plan": [
+    {
+      "action": "update",
+      "changes": [
+        "vars DATABASE_URL",
+        "secrets DATABASE_TOKEN",
+      ],
+      "name": "shop-api",
+      "resource": "scripts.api",
+    },
+    {
+      "action": "create",
+      "changes": [
+        "regions.primary DE",
+      ],
+      "name": "shop-main",
+      "resource": "databases.main",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > an existing script waits for a new database: its url and token are sent last 2`] = `
+{
+  "exit": 0,
+  "writes": [
+    {
+      "body": {
+        "Name": "shop-main",
+        "PrimaryRegions": [
+          "DE",
+        ],
+        "ReplicasRegions": [],
+        "StorageRegion": "eu-central-1",
+      },
+      "command": "db.create",
+      "method": "POST",
+      "path": "/database/v3/databases",
+    },
+    {
+      "body": {
+        "DefaultValue": "libsql://shop-main.lite.bunnydb.net",
+        "Name": "DATABASE_URL",
+        "Required": false,
+      },
+      "command": "scripts.variables.set",
+      "method": "PUT",
+      "path": "/compute/script/9/variables",
+    },
+    {
+      "body": {
+        "Authorization": "full-access",
+      },
+      "command": "db.tokens.create",
+      "method": "PUT",
+      "path": "/database/v3/databases/db_2/auth/generate",
+    },
+    {
+      "body": {
+        "Name": "DATABASE_TOKEN",
+        "Secret": "tok",
+      },
+      "command": "scripts.secrets.set",
+      "method": "PUT",
+      "path": "/compute/script/9/secrets",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > can't change: a storage zone's name 1`] = `
+{
+  "error": "storage.assets: name is shop-assets and can't be changed here",
+  "exit": 1,
+}
+`;
+
+exports[`deploy, pinned > can't change: database storage region 1`] = `
+{
+  "error": "databases.main: storageRegion is eu-central-1 and can't change after creation. Remove the id to create a new one.",
+  "exit": 1,
+}
+`;
+
+exports[`deploy, pinned > can't change: replicas can only grow 1`] = `
+{
+  "error": "storage.assets: replicas can only grow. NY can't be removed.",
+  "exit": 1,
+}
+`;
+
+exports[`deploy, pinned > can't change: storage region 1`] = `
+{
+  "error": "storage.assets: region is DE and can't change after creation. Remove the id to create a new one.",
+  "exit": 1,
+}
+`;
+
+exports[`deploy, pinned > can't change: storage tier 1`] = `
+{
+  "error": "storage.assets: tier is hdd and can't change after creation. Remove the id to create a new one.",
+  "exit": 1,
+}
+`;
+
+exports[`deploy, pinned > everything exists and matches: nothing to do 1`] = `
+{
+  "exit": 0,
+  "plan": [
+    {
+      "action": "unchanged",
+      "changes": [],
+      "name": "shop-assets",
+      "resource": "storage.assets",
+    },
+    {
+      "action": "unchanged",
+      "changes": [],
+      "name": "shop-cdn",
+      "resource": "pullzones.cdn",
+    },
+    {
+      "action": "unchanged",
+      "changes": [],
+      "name": "shop-api",
+      "resource": "scripts.api",
+    },
+    {
+      "action": "unchanged",
+      "changes": [],
+      "name": "shop-main",
+      "resource": "databases.main",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > everything exists and matches: nothing to do 2`] = `
+{
+  "exit": 0,
+  "writes": [],
+}
+`;
+
+exports[`deploy, pinned > refused before anything is sent: a missing required field 1`] = `
+{
+  "error": "databases.main: Set regions.primary to create it",
+  "exit": 1,
+}
+`;
+
+exports[`deploy, pinned > refused before anything is sent: a ref to an output that doesn't exist 1`] = `
+{
+  "error": "scripts.api: storage.assets has no "colour" (it has id, name, region, hostname, password)",
+  "exit": 1,
+}
+`;
+
+exports[`deploy, pinned > refused before anything is sent: a ref to nothing declared 1`] = `
+{
+  "error": "scripts.api: refers to storage.nope, which isn't declared",
+  "exit": 1,
+}
+`;
+
+exports[`deploy, pinned > refused before anything is sent: a tier that doesn't exist 1`] = `
+{
+  "error": "bunny.jsonc: Expected "hdd" | "ssd"
+  at ["storage"]["assets"]["tier"]",
+  "exit": 1,
+}
+`;
+
+exports[`deploy, pinned > refused before anything is sent: an origin naming nothing declared 1`] = `
+{
+  "error": "pullzones.cdn: refers to storage.nope, which isn't declared",
+  "exit": 1,
+}
+`;
+
+exports[`deploy, pinned > the example's staging environment 1`] = `
+{
+  "error": "scripts.api.secrets.STRIPE_KEY: \${STRIPE_KEY} isn't set in .env.staging or the environment",
+  "exit": 1,
+}
+`;
+
+exports[`deploy, pinned > the example, made from nothing 1`] = `
+{
+  "exit": 0,
+  "plan": [
+    {
+      "action": "create",
+      "changes": [
+        "region DE",
+        "tier hdd",
+      ],
+      "name": "shop-assets",
+      "resource": "storage.assets",
+    },
+    {
+      "action": "create",
+      "changes": [
+        "origin storage.assets",
+      ],
+      "name": "shop-cdn",
+      "resource": "pullzones.cdn",
+    },
+    {
+      "action": "create",
+      "changes": [
+        "code",
+        "vars ASSETS_URL, DATABASE_URL",
+        "secrets DATABASE_TOKEN, STRIPE_KEY",
+      ],
+      "name": "shop-api",
+      "resource": "scripts.api",
+    },
+    {
+      "action": "create",
+      "changes": [
+        "regions.primary DE",
+      ],
+      "name": "shop-main",
+      "resource": "databases.main",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > the example, made from nothing 2`] = `
+{
+  "exit": 0,
+  "writes": [
+    {
+      "body": {
+        "Name": "shop-assets",
+        "Region": "DE",
+        "ZoneTier": 0,
+      },
+      "command": "storage.zones.create",
+      "method": "POST",
+      "path": "/storagezone",
+    },
+    {
+      "body": {
+        "Name": "shop-cdn",
+        "OriginType": 2,
+        "StorageZoneId": 42,
+      },
+      "command": "pullzones.create",
+      "method": "POST",
+      "path": "/pullzone",
+    },
+    {
+      "body": {
+        "Code": "export default () => new Response('shop');
+",
+        "CreateLinkedPullZone": true,
+        "Name": "shop-api",
+        "ScriptType": 1,
+      },
+      "command": "scripts.create",
+      "method": "POST",
+      "path": "/compute/script",
+    },
+    {
+      "body": {
+        "DefaultValue": "https://shop-cdn.b-cdn.net",
+        "Name": "ASSETS_URL",
+        "Required": false,
+      },
+      "command": "scripts.variables.set",
+      "method": "PUT",
+      "path": "/compute/script/9/variables",
+    },
+    {
+      "body": {
+        "Name": "STRIPE_KEY",
+        "Secret": "sk_test_1",
+      },
+      "command": "scripts.secrets.set",
+      "method": "PUT",
+      "path": "/compute/script/9/secrets",
+    },
+    {
+      "body": {
+        "Note": "bunny deploy",
+      },
+      "command": "scripts.publish",
+      "method": "POST",
+      "path": "/compute/script/9/publish",
+    },
+    {
+      "body": {
+        "Name": "shop-main",
+        "PrimaryRegions": [
+          "DE",
+        ],
+        "ReplicasRegions": [],
+        "StorageRegion": "eu-central-1",
+      },
+      "command": "db.create",
+      "method": "POST",
+      "path": "/database/v3/databases",
+    },
+    {
+      "body": {
+        "DefaultValue": "libsql://shop-main.lite.bunnydb.net",
+        "Name": "DATABASE_URL",
+        "Required": false,
+      },
+      "command": "scripts.variables.set",
+      "method": "PUT",
+      "path": "/compute/script/9/variables",
+    },
+    {
+      "body": {
+        "Authorization": "full-access",
+      },
+      "command": "db.tokens.create",
+      "method": "PUT",
+      "path": "/database/v3/databases/db_2/auth/generate",
+    },
+    {
+      "body": {
+        "Name": "DATABASE_TOKEN",
+        "Secret": "tok",
+      },
+      "command": "scripts.secrets.set",
+      "method": "PUT",
+      "path": "/compute/script/9/secrets",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > updates to every kind 1`] = `
+{
+  "exit": 0,
+  "plan": [
+    {
+      "action": "update",
+      "changes": [
+        "replicas + LA",
+      ],
+      "name": "shop-assets",
+      "resource": "storage.assets",
+    },
+    {
+      "action": "update",
+      "changes": [
+        "origin → https://origin.example.com",
+        "domains + cdn.shop.example",
+      ],
+      "name": "shop-cdn",
+      "resource": "pullzones.cdn",
+    },
+    {
+      "action": "update",
+      "changes": [
+        "type standalone → middleware",
+        "vars ASSETS_URL, MODE",
+        "secrets NEW_KEY",
+      ],
+      "name": "shop-api",
+      "resource": "scripts.api",
+    },
+    {
+      "action": "update",
+      "changes": [
+        "regions.primary DE → DE, NY",
+        "regions.replicas none → LA",
+      ],
+      "name": "shop-main",
+      "resource": "databases.main",
+    },
+  ],
+}
+`;
+
+exports[`deploy, pinned > updates to every kind 2`] = `
+{
+  "exit": 0,
+  "writes": [
+    {
+      "body": {
+        "ReplicationZones": [
+          "NY",
+          "LA",
+        ],
+      },
+      "command": "storage.zones.update",
+      "method": "POST",
+      "path": "/storagezone/42",
+    },
+    {
+      "body": {
+        "OriginType": 0,
+        "OriginUrl": "https://origin.example.com",
+      },
+      "command": "pullzones.update",
+      "method": "POST",
+      "path": "/pullzone/7",
+    },
+    {
+      "body": {
+        "Hostname": "cdn.shop.example",
+      },
+      "command": "pullzones.hostnames.add",
+      "method": "POST",
+      "path": "/pullzone/7/addHostname",
+    },
+    {
+      "body": {
+        "ScriptType": 2,
+      },
+      "command": "scripts.update",
+      "method": "POST",
+      "path": "/compute/script/9",
+    },
+    {
+      "body": {
+        "DefaultValue": "https://elsewhere.example",
+        "Name": "ASSETS_URL",
+        "Required": false,
+      },
+      "command": "scripts.variables.set",
+      "method": "PUT",
+      "path": "/compute/script/9/variables",
+    },
+    {
+      "body": {
+        "DefaultValue": "live",
+        "Name": "MODE",
+        "Required": false,
+      },
+      "command": "scripts.variables.set",
+      "method": "PUT",
+      "path": "/compute/script/9/variables",
+    },
+    {
+      "body": {
+        "Name": "NEW_KEY",
+        "Secret": "sk_test_1",
+      },
+      "command": "scripts.secrets.set",
+      "method": "PUT",
+      "path": "/compute/script/9/secrets",
+    },
+    {
+      "body": {
+        "PrimaryRegions": [
+          "DE",
+          "NY",
+        ],
+        "ReplicasRegions": [
+          "LA",
+        ],
+      },
+      "command": "db.update",
+      "method": "PATCH",
+      "path": "/database/v3/databases/db_1",
+    },
+  ],
+}
+`;

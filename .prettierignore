@@ -1,7 +1,6 @@
 # Dependencies and lockfiles
 node_modules
-bun.lock
-bun.lockb
+pnpm-lock.yaml
 
 # Build output
 out
@@ -12,7 +11,9 @@ bsql
 # Generated artifacts
 packages/openapi-client/src/generated
 packages/openapi-client/specs
-packages/config/generated
+packages/config/bunny.schema.json
+specs
+docs/reference
 
 # Changesets keeps its own format
 .changeset/*.md

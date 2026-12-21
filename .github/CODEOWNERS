@@ -1,3 +1,41 @@
+# Who reviews what. The handles below are placeholders: replace them with the
+# real GitHub teams before turning on "Require review from Code Owners".
+# The last matching line wins.
+
+# The CLI team: the generator, the overlay's shape and merge, and every package.
+/generator/*.ts                 @bunnyway/cli-team
+/generator/overlay/index.ts     @bunnyway/cli-team
+/generator/overlay/types.ts     @bunnyway/cli-team
+/generator/overlay/content.ts   @bunnyway/cli-team
+/packages/**                    @bunnyway/cli-team
+/specs/rules/                   @bunnyway/cli-team
+
+# Each product team owns its slice of the overlay (see docs/spec-procedure.md).
+/generator/overlay/cdn.ts       @bunnyway/cdn-team
+/generator/overlay/dns.ts       @bunnyway/dns-team
+/generator/overlay/storage.ts   @bunnyway/storage-team
+/generator/overlay/stream.ts    @bunnyway/stream-team
+/generator/overlay/scripts.ts   @bunnyway/edge-scripting-team
+/generator/overlay/database.ts  @bunnyway/database-team
+/generator/overlay/account.ts   @bunnyway/platform-team
+/generator/overlay/apps.ts      @bunnyway/magic-containers-team
+/generator/overlay/sandbox.ts   @bunnyway/magic-containers-team
+# The content each product hands its handlers (templates, presets, snippets), as plain files.
+/generator/overlay/content/apps/      @bunnyway/magic-containers-team
+/generator/overlay/content/database/  @bunnyway/database-team
+/generator/overlay/content/dns/       @bunnyway/dns-team
+/generator/overlay/content/storage/   @bunnyway/storage-team
+/generator/overlay/content/stream/    @bunnyway/stream-team
+# Sites composes storage and the CDN, so either of those teams or the CLI team can approve.
+/generator/overlay/sites.ts     @bunnyway/cli-team @bunnyway/storage-team @bunnyway/cdn-team
+
+# Pinned specs: the team that publishes the spec, and the CLI team, which refreshes the pins.
+/specs/core.json                @bunnyway/platform-team @bunnyway/cli-team
+/specs/compute.json             @bunnyway/edge-scripting-team @bunnyway/cli-team
+/specs/database.json            @bunnyway/database-team @bunnyway/cli-team
+/specs/stream.json              @bunnyway/stream-team @bunnyway/cli-team
+/specs/containers.json          @bunnyway/magic-containers-team @bunnyway/cli-team
+
 # Release pipeline, the hosted installer, and the sandbox image need an owner's review.
 /.github/ @jamie-at-bunny
 /install.sh @jamie-at-bunny

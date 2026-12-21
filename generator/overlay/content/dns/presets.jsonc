@@ -1,0 +1,180 @@
+// DNS record presets: the record sets a mail provider, a verification or a
+// policy asks for, in the released CLI's order. `bunny dns records preset
+// <id> --zone <domain>` adds each record a preset gives (skipping ones the
+// zone has already), and `bunny dns records presets` lists them. A new
+// preset is an entry here and nothing else. The shape is `Preset` in
+// packages/domain/src/dns/model.ts.
+//
+// - `aliases`: other names it's found by (`gmail` for `google-workspace`).
+// - `params`: the values it takes (`--param did=did:plc:...`), each with a
+//   `default` used when it isn't given, or `required`.
+// - `records`: `type` as `dns records add --type` takes it (A, AAAA, CNAME,
+//   TXT, MX, CAA); `priority` for MX, `flags` and `tag` for CAA. In `name`
+//   and `value`, `{key}` is a param's value, `{domain}` the zone's domain and
+//   `{domain-dashes}` the domain with its dots as dashes (Microsoft 365's MX
+//   host); `@` is the zone's apex. A record with `when` is added only when
+//   that param is given, one with `unless` only when it isn't.
+//
+// packages/domain/src/dns/dns.test.ts checks every preset: each `{key}` is
+// a param or a built-in, and a param a record needs unconditionally is
+// required or has a default.
+//
+// Owner: the DNS team (see .github/CODEOWNERS).
+[
+  {
+    "id": "google-workspace",
+    "title": "Google Workspace",
+    "category": "Email",
+    "description": "Gmail-hosted email: MX, SPF, optional DKIM and DMARC",
+    "aliases": ["gmail", "gsuite"],
+    "params": [
+      { "key": "dkim", "description": "Google's DKIM TXT value (Admin console)" },
+      { "key": "dmarc", "description": "Where DMARC reports go (an email address)" }
+    ],
+    "records": [
+      { "type": "MX", "name": "@", "value": "smtp.google.com", "priority": 1 },
+      { "type": "TXT", "name": "@", "value": "v=spf1 include:_spf.google.com ~all" },
+      { "type": "TXT", "name": "google._domainkey", "value": "{dkim}", "when": "dkim" },
+      { "type": "TXT", "name": "_dmarc", "value": "v=DMARC1; p=none; rua=mailto:{dmarc}", "when": "dmarc" }
+    ]
+  },
+  {
+    "id": "microsoft365",
+    "title": "Microsoft 365 (Outlook)",
+    "category": "Email",
+    "description": "Microsoft 365 / Outlook: MX, SPF, autodiscover",
+    "aliases": ["outlook", "office365", "o365"],
+    "params": [{ "key": "dmarc", "description": "Where DMARC reports go (an email address)" }],
+    "records": [
+      { "type": "MX", "name": "@", "value": "{domain-dashes}.mail.protection.outlook.com", "priority": 0 },
+      { "type": "TXT", "name": "@", "value": "v=spf1 include:spf.protection.outlook.com -all" },
+      { "type": "CNAME", "name": "autodiscover", "value": "autodiscover.outlook.com" },
+      { "type": "TXT", "name": "_dmarc", "value": "v=DMARC1; p=none; rua=mailto:{dmarc}", "when": "dmarc" }
+    ]
+  },
+  {
+    "id": "zoho",
+    "title": "Zoho Mail",
+    "category": "Email",
+    "description": "Zoho-hosted email: MX, SPF, optional verification and DKIM",
+    "params": [
+      { "key": "region", "description": "Zoho's region TLD (com, eu, in, ...)", "default": "com" },
+      { "key": "verify", "description": "The zoho-verification code" },
+      { "key": "dkimSelector", "description": "The DKIM selector", "default": "zmail" },
+      { "key": "dkim", "description": "The DKIM TXT value" }
+    ],
+    "records": [
+      { "type": "MX", "name": "@", "value": "mx.zoho.{region}", "priority": 10 },
+      { "type": "MX", "name": "@", "value": "mx2.zoho.{region}", "priority": 20 },
+      { "type": "MX", "name": "@", "value": "mx3.zoho.{region}", "priority": 50 },
+      { "type": "TXT", "name": "@", "value": "v=spf1 include:zoho.{region} ~all" },
+      { "type": "TXT", "name": "@", "value": "zoho-verification={verify}", "when": "verify" },
+      { "type": "TXT", "name": "{dkimSelector}._domainkey", "value": "{dkim}", "when": "dkim" }
+    ]
+  },
+  {
+    "id": "mailgun",
+    "title": "Mailgun",
+    "category": "Email",
+    "description": "Mailgun sending domain: SPF, DKIM, receiving MX, tracking CNAME",
+    "params": [
+      { "key": "sub", "description": "The sending subdomain", "default": "mg" },
+      { "key": "dkimSelector", "description": "The DKIM selector", "default": "mx" },
+      { "key": "dkim", "description": "The DKIM TXT value" }
+    ],
+    "records": [
+      { "type": "TXT", "name": "{sub}", "value": "v=spf1 include:mailgun.org ~all" },
+      { "type": "MX", "name": "{sub}", "value": "mxa.mailgun.org", "priority": 10 },
+      { "type": "MX", "name": "{sub}", "value": "mxb.mailgun.org", "priority": 10 },
+      { "type": "CNAME", "name": "email.{sub}", "value": "mailgun.org" },
+      { "type": "TXT", "name": "{dkimSelector}._domainkey.{sub}", "value": "{dkim}", "when": "dkim" }
+    ]
+  },
+  {
+    "id": "resend",
+    "title": "Resend",
+    "category": "Email",
+    "description": "Resend sending domain: MX, SPF, DKIM",
+    "params": [
+      { "key": "sub", "description": "The sending subdomain", "default": "send" },
+      { "key": "region", "description": "Resend's (Amazon SES's) region", "default": "us-east-1" },
+      { "key": "dkim", "description": "The resend._domainkey.<sub> TXT value" }
+    ],
+    "records": [
+      { "type": "MX", "name": "{sub}", "value": "feedback-smtp.{region}.amazonses.com", "priority": 10 },
+      { "type": "TXT", "name": "{sub}", "value": "v=spf1 include:amazonses.com ~all" },
+      // Resend wants DKIM under the sending subdomain (resend._domainkey.send), not the apex.
+      { "type": "TXT", "name": "resend._domainkey.{sub}", "value": "{dkim}", "when": "dkim" }
+    ]
+  },
+  {
+    "id": "proton",
+    "title": "Proton Mail",
+    "category": "Email",
+    "description": "Proton Mail: verification, MX, SPF, optional DKIM CNAMEs",
+    "aliases": ["protonmail"],
+    "params": [
+      { "key": "verify", "description": "The protonmail-verification code" },
+      { "key": "dkim1", "description": "DKIM CNAME target 1" },
+      { "key": "dkim2", "description": "DKIM CNAME target 2" },
+      { "key": "dkim3", "description": "DKIM CNAME target 3" }
+    ],
+    "records": [
+      { "type": "TXT", "name": "@", "value": "protonmail-verification={verify}", "when": "verify" },
+      { "type": "MX", "name": "@", "value": "mail.protonmail.ch", "priority": 10 },
+      { "type": "MX", "name": "@", "value": "mailsec.protonmail.ch", "priority": 20 },
+      { "type": "TXT", "name": "@", "value": "v=spf1 include:_spf.protonmail.ch ~all" },
+      { "type": "CNAME", "name": "protonmail._domainkey", "value": "{dkim1}", "when": "dkim1" },
+      { "type": "CNAME", "name": "protonmail2._domainkey", "value": "{dkim2}", "when": "dkim2" },
+      { "type": "CNAME", "name": "protonmail3._domainkey", "value": "{dkim3}", "when": "dkim3" }
+    ]
+  },
+  {
+    "id": "bluesky",
+    "title": "Bluesky handle",
+    "category": "Verification",
+    "description": "Verify a domain as a Bluesky handle with an _atproto TXT record",
+    "params": [
+      { "key": "did", "description": "Your DID (did:plc:...)", "required": true },
+      { "key": "handle", "description": "The handle's subdomain (left out: the apex)" }
+    ],
+    "records": [
+      { "type": "TXT", "name": "_atproto.{handle}", "value": "did={did}", "when": "handle" },
+      { "type": "TXT", "name": "_atproto", "value": "did={did}", "unless": "handle" }
+    ]
+  },
+  {
+    "id": "dmarc",
+    "title": "DMARC policy",
+    "category": "Email security",
+    "description": "A DMARC record at _dmarc with a chosen policy and report address",
+    "params": [
+      { "key": "policy", "description": "none, quarantine or reject", "default": "none" },
+      { "key": "report", "description": "Where DMARC reports go (an email address)" }
+    ],
+    "records": [
+      { "type": "TXT", "name": "_dmarc", "value": "v=DMARC1; p={policy}; rua=mailto:{report}", "when": "report" },
+      { "type": "TXT", "name": "_dmarc", "value": "v=DMARC1; p={policy}", "unless": "report" }
+    ]
+  },
+  {
+    "id": "caa",
+    "title": "CAA (restrict certificate issuance)",
+    "category": "Email security",
+    "description": "Limit which certificate authorities may issue certificates for the domain",
+    "params": [{ "key": "ca", "description": "The certificate authority allowed", "default": "letsencrypt.org" }],
+    "records": [{ "type": "CAA", "name": "@", "value": "{ca}", "flags": 0, "tag": "issue" }]
+  },
+  {
+    "id": "no-email",
+    "title": "No email (anti-spoofing)",
+    "category": "Email security",
+    "description": "Null MX, SPF -all, and a reject DMARC for a domain that never sends mail",
+    "params": [],
+    "records": [
+      { "type": "MX", "name": "@", "value": ".", "priority": 0 },
+      { "type": "TXT", "name": "@", "value": "v=spf1 -all" },
+      { "type": "TXT", "name": "_dmarc", "value": "v=DMARC1; p=reject" }
+    ]
+  }
+]

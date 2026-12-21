@@ -1,0 +1,56 @@
+{
+  "command": "load-balancers.list",
+  "operationId": "LoadBalancerProfileEndpoint_GetLoadBalancers",
+  "client": "core",
+  "request": {
+    "method": "GET",
+    "path": "/loadbalancer"
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "LoadBalancerId": 641,
+        "Name": "lb-1",
+        "OriginGroupLoadBalancingMethod": 3,
+        "StickySessionType": 0,
+        "OriginGroups": [
+          {
+            "Id": 720,
+            "Name": "Primary",
+            "Enabled": true,
+            "Latitude": 0,
+            "Longitude": 0,
+            "Weight": 50,
+            "Priority": 0,
+            "OriginLoadBalancingMethod": 0,
+            "Origins": [
+              {
+                "Id": 1136,
+                "Name": "site",
+                "Weight": 50,
+                "Enabled": true,
+                "HealthStatus": 0,
+                "OriginType": 0,
+                "EdgeScriptId": null,
+                "StorageZoneId": null,
+                "StandardOrigin": {
+                  "OriginUrl": "https://host-6.example.com",
+                  "HostHeader": null,
+                  "VerifySsl": true
+                },
+                "MagicContainersOrigin": null
+              }
+            ],
+            "HealthCheckSettings": {
+              "Enabled": true,
+              "Path": "/health"
+            }
+          }
+        ]
+      }
+    ],
+    "json": true
+  },
+  "recordedAt": "2026-12-16"
+}

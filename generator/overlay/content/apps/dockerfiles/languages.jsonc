@@ -1,0 +1,340 @@
+// The Dockerfiles `bunny apps init` writes for a project that has none, one
+// per language: which files say a project is in it, the port its server
+// listens on by default, and `<key>.Dockerfile` beside this file. The
+// released CLI's per-language generators, with their framework guesses kept
+// where a file can show them.
+//
+// Adding a language is an entry here and its Dockerfile, nothing else:
+// `apps init --language` takes its key, and detection tries the entries in
+// order (so put a language whose projects often carry another's files, like
+// a package.json for frontend assets, before that one). The shape is
+// `DockerfileLanguage` in packages/domain/src/apps/model/init.ts, and
+// domain/src/apps/init.test.ts renders every entry and fails on a
+// placeholder no entry declares.
+//
+// - `detect`: it's this language when any of these holds; `requires`: and
+//   all of these do. `file` is a path from the project's root, with `*`
+//   allowed in its last part (`*.csproj`); `contains` is a regular
+//   expression (multi-line) the file's text must match.
+// - `name`: the app's name, from the project's manifest.
+// - `ignore`: .dockerignore lines for its dependencies and build output.
+// - In the Dockerfile, `{{port}}` is the port, `{{label}}` the label, and
+//   `{{x}}` any of `vars`, worked out in the order they're declared (a var's
+//   value may use those before it). A line starting `{{#x}}` is kept only
+//   when `x` isn't empty. A var is the first of: the `cases` whose files
+//   hold (its `value`), the first group `capture` finds (`contains` with one
+//   capture group), the `stem` of the first file matching (its name without
+//   the extension), `otherwise`.
+//
+// Owner: the Magic Containers team (see .github/CODEOWNERS).
+[
+  {
+    "key": "php",
+    "label": "PHP",
+    "port": 8080,
+    "detect": [{ "file": "public/index.php" }, { "file": "index.php" }],
+    "name": {
+      "capture": [{ "file": "composer.json", "contains": "\"name\"\\s*:\\s*\"(?:[^/\"]+/)?([^\"]+)\"" }],
+      "otherwise": ""
+    },
+    "vars": {
+      "php": {
+        "capture": [{ "file": "composer.json", "contains": "\"php\"\\s*:\\s*\"[^\"]*?(8\\.[2-9])" }],
+        "otherwise": "8.4"
+      },
+      "composer": { "cases": [{ "file": "composer.json", "value": "yes" }], "otherwise": "" },
+      // FrankenPHP serves public/ by default; a bare index.php serves the project's root.
+      "root": { "cases": [{ "file": "public/index.php", "value": "" }], "otherwise": " SERVER_ROOT=/app" },
+      "env": {
+        "cases": [
+          { "file": "composer.json", "contains": "\"laravel/framework\"", "value": "APP_ENV=production " },
+          { "file": "composer.json", "contains": "\"symfony/framework-bundle\"", "value": "APP_ENV=prod " }
+        ],
+        "otherwise": ""
+      }
+    },
+    "ignore": ["vendor", "node_modules", "public/build", "public/hot"]
+  },
+  {
+    "key": "ruby",
+    "label": "Ruby",
+    "port": 3000,
+    "detect": [{ "file": "Gemfile", "contains": "^\\s*gem\\s+[\"']rails[\"']" }, { "file": "config.ru" }],
+    "requires": [{ "file": "Gemfile" }],
+    "vars": {
+      "ruby": {
+        "capture": [
+          { "file": ".ruby-version", "contains": "^(?:ruby-)?(\\d+\\.\\d+)" },
+          { "file": "Gemfile", "contains": "^ruby\\s+[\"'](\\d+\\.\\d+)" }
+        ],
+        "otherwise": "3.4"
+      },
+      "lock": { "cases": [{ "file": "Gemfile.lock", "value": " Gemfile.lock" }], "otherwise": "" },
+      "env": {
+        "cases": [{ "file": "Gemfile", "contains": "^\\s*gem\\s+[\"']rails[\"']", "value": "RAILS_ENV" }],
+        "otherwise": "RACK_ENV"
+      },
+      "assets": {
+        "cases": [
+          { "file": "Gemfile", "contains": "^\\s*gem\\s+[\"'](propshaft|sprockets-rails)[\"']", "value": "yes" }
+        ],
+        "otherwise": ""
+      },
+      "start": {
+        "cases": [
+          {
+            "file": "Gemfile",
+            "contains": "^\\s*gem\\s+[\"']rails[\"']",
+            "value": "[\"bin/rails\", \"server\", \"-b\", \"0.0.0.0\", \"-p\", \"{{port}}\"]"
+          },
+          {
+            "file": "Gemfile",
+            "contains": "^\\s*gem\\s+[\"']puma[\"']",
+            "value": "[\"bundle\", \"exec\", \"puma\", \"-b\", \"tcp://0.0.0.0:{{port}}\"]"
+          }
+        ],
+        "otherwise": "[\"bundle\", \"exec\", \"rackup\", \"-o\", \"0.0.0.0\", \"-p\", \"{{port}}\"]"
+      }
+    },
+    "ignore": ["log", "tmp", "node_modules", "storage", ".bundle"]
+  },
+  {
+    "key": "python",
+    "label": "Python",
+    "port": 8000,
+    "detect": [
+      { "file": "requirements.txt" },
+      { "file": "pyproject.toml" },
+      { "file": "main.py" },
+      { "file": "app.py" },
+      { "file": "manage.py" }
+    ],
+    "name": { "capture": [{ "file": "pyproject.toml", "contains": "^name\\s*=\\s*\"([^\"]+)\"" }], "otherwise": "" },
+    "vars": {
+      "python": { "capture": [{ "file": ".python-version", "contains": "(3\\.\\d+)" }], "otherwise": "3.13" },
+      "install": {
+        "cases": [
+          {
+            "file": "requirements.txt",
+            "value": "COPY requirements.txt ./\nRUN pip install --no-cache-dir -r requirements.txt"
+          },
+          { "file": "pyproject.toml", "value": "COPY . .\nRUN pip install --no-cache-dir ." }
+        ],
+        "otherwise": ""
+      },
+      // The module holding a FastAPI or Flask `app`.
+      "module": { "cases": [{ "file": "main.py", "value": "main" }], "otherwise": "app" },
+      "django": {
+        "capture": [
+          { "file": "manage.py", "contains": "DJANGO_SETTINGS_MODULE[\"'],\\s*[\"']([\\w.]+)\\.settings[\"']" }
+        ],
+        "otherwise": ""
+      },
+      // A server the project may not list, installed beside its dependencies.
+      "server": {
+        "cases": [
+          { "file": "manage.py", "contains": "DJANGO_SETTINGS_MODULE", "value": "gunicorn" },
+          { "file": "requirements.txt", "contains": "^[Ff]ast[Aa][Pp][Ii]\\b", "value": "uvicorn" },
+          { "file": "pyproject.toml", "contains": "[\"']fastapi", "value": "uvicorn" },
+          { "file": "requirements.txt", "contains": "^[Ff]lask\\b", "value": "gunicorn" },
+          { "file": "pyproject.toml", "contains": "[\"']flask", "value": "gunicorn" }
+        ],
+        "otherwise": ""
+      },
+      "start": {
+        "cases": [
+          {
+            "file": "manage.py",
+            "contains": "DJANGO_SETTINGS_MODULE",
+            "value": "[\"gunicorn\", \"{{django}}.wsgi\", \"--bind\", \"0.0.0.0:{{port}}\"]"
+          },
+          {
+            "file": "requirements.txt",
+            "contains": "^[Ff]ast[Aa][Pp][Ii]\\b",
+            "value": "[\"uvicorn\", \"{{module}}:app\", \"--host\", \"0.0.0.0\", \"--port\", \"{{port}}\"]"
+          },
+          {
+            "file": "pyproject.toml",
+            "contains": "[\"']fastapi",
+            "value": "[\"uvicorn\", \"{{module}}:app\", \"--host\", \"0.0.0.0\", \"--port\", \"{{port}}\"]"
+          },
+          {
+            "file": "requirements.txt",
+            "contains": "^[Ff]lask\\b",
+            "value": "[\"gunicorn\", \"{{module}}:app\", \"--bind\", \"0.0.0.0:{{port}}\"]"
+          },
+          {
+            "file": "pyproject.toml",
+            "contains": "[\"']flask",
+            "value": "[\"gunicorn\", \"{{module}}:app\", \"--bind\", \"0.0.0.0:{{port}}\"]"
+          }
+        ],
+        "otherwise": "[\"python\", \"{{module}}.py\"]"
+      }
+    },
+    "ignore": ["__pycache__", "*.pyc", ".venv", "venv"]
+  },
+  {
+    "key": "go",
+    "label": "Go",
+    "port": 8080,
+    "detect": [{ "file": "go.mod" }],
+    "name": { "capture": [{ "file": "go.mod", "contains": "^module\\s+(?:\\S+/)?([^/\\s]+)\\s*$" }], "otherwise": "" },
+    "vars": {
+      "go": { "capture": [{ "file": "go.mod", "contains": "^go\\s+(\\d+\\.\\d+)" }], "otherwise": "1" },
+      "modules": { "cases": [{ "file": "go.sum", "value": "go.mod go.sum" }], "otherwise": "go.mod" },
+      // The root package when it's a main, else the first command under cmd/.
+      "package": {
+        "cases": [{ "file": "*.go", "contains": "^package main\\b", "value": "." }],
+        "otherwise": "./cmd/..."
+      }
+    },
+    "ignore": []
+  },
+  {
+    // rust.Dockerfile uses the same Debian release in both stages, so the binary's glibc matches.
+    "key": "rust",
+    "label": "Rust",
+    "port": 8080,
+    "detect": [{ "file": "Cargo.toml" }],
+    "requires": [{ "file": "src/main.rs" }],
+    "name": { "capture": [{ "file": "Cargo.toml", "contains": "^name\\s*=\\s*\"([^\"]+)\"" }], "otherwise": "" },
+    "vars": {
+      "binary": { "capture": [{ "file": "Cargo.toml", "contains": "^name\\s*=\\s*\"([^\"]+)\"" }], "otherwise": "app" },
+      "locked": { "cases": [{ "file": "Cargo.lock", "value": " --locked" }], "otherwise": "" }
+    },
+    "ignore": ["target"]
+  },
+  {
+    "key": "dotnet",
+    "label": "ASP.NET Core",
+    "port": 8080,
+    "detect": [{ "file": "*.csproj", "contains": "Sdk=\"Microsoft\\.NET\\.Sdk\\.Web\"" }],
+    "name": { "stem": "*.csproj", "otherwise": "" },
+    "vars": {
+      "project": { "stem": "*.csproj", "otherwise": "app" },
+      "assembly": {
+        "capture": [{ "file": "*.csproj", "contains": "<AssemblyName>([^<]+)<" }],
+        "otherwise": "{{project}}"
+      },
+      "runtime": {
+        "capture": [{ "file": "*.csproj", "contains": "<TargetFrameworks?>[^<]*?net(\\d+\\.\\d+)" }],
+        "otherwise": "10.0"
+      }
+    },
+    "ignore": ["bin", "obj"]
+  },
+  {
+    "key": "java",
+    "label": "Spring Boot",
+    "port": 8080,
+    "detect": [
+      { "file": "pom.xml", "contains": "org\\.springframework\\.boot" },
+      { "file": "build.gradle", "contains": "org\\.springframework\\.boot" },
+      { "file": "build.gradle.kts", "contains": "org\\.springframework\\.boot" }
+    ],
+    "vars": {
+      "jdk": {
+        "capture": [
+          { "file": "pom.xml", "contains": "<java\\.version>(?:1\\.)?(\\d{1,2})<" },
+          { "file": "build.gradle.kts", "contains": "JavaLanguageVersion\\.of\\((\\d{1,2})\\)" },
+          { "file": "build.gradle", "contains": "JavaLanguageVersion\\.of\\((\\d{1,2})\\)" }
+        ],
+        "otherwise": "21"
+      },
+      // The project's wrapper when it has one, so the build tool's version matches.
+      "builder": {
+        "cases": [
+          { "file": "mvnw", "value": "eclipse-temurin:{{jdk}}-jdk" },
+          { "file": "pom.xml", "value": "maven:3-eclipse-temurin-{{jdk}}" },
+          { "file": "gradlew", "value": "eclipse-temurin:{{jdk}}-jdk" }
+        ],
+        "otherwise": "gradle:jdk{{jdk}}"
+      },
+      "build": {
+        "cases": [
+          { "file": "mvnw", "value": "sh mvnw -B -DskipTests package && cp target/*.jar /app.jar" },
+          { "file": "pom.xml", "value": "mvn -B -DskipTests package && cp target/*.jar /app.jar" },
+          {
+            "file": "gradlew",
+            "value": "sh gradlew bootJar -x test --no-daemon && cp $(ls build/libs/*.jar | grep -v -- -plain.jar) /app.jar"
+          }
+        ],
+        "otherwise": "gradle bootJar -x test --no-daemon && cp $(ls build/libs/*.jar | grep -v -- -plain.jar) /app.jar"
+      }
+    },
+    "ignore": ["target", "build", ".gradle"]
+  },
+  {
+    "key": "deno",
+    "label": "Deno",
+    // Deno.serve listens on 8000 unless told otherwise.
+    "port": 8000,
+    "detect": [{ "file": "deno.json" }, { "file": "deno.jsonc" }],
+    "vars": {
+      "entry": {
+        "cases": [
+          { "file": "main.ts", "value": "main.ts" },
+          { "file": "main.js", "value": "main.js" },
+          { "file": "server.ts", "value": "server.ts" },
+          { "file": "mod.ts", "value": "mod.ts" }
+        ],
+        "otherwise": "main.ts"
+      }
+    },
+    "ignore": ["node_modules"]
+  },
+  {
+    // Last: PHP, Ruby, Python and the rest often carry a package.json for frontend assets.
+    "key": "node",
+    "label": "Node.js",
+    "port": 3000,
+    "detect": [{ "file": "package.json" }],
+    "name": {
+      "capture": [{ "file": "package.json", "contains": "\"name\"\\s*:\\s*\"(?:@[^/\"]+/)?([^\"]+)\"" }],
+      "otherwise": ""
+    },
+    "vars": {
+      "manager": {
+        "cases": [
+          { "file": "bun.lock", "value": "bun" },
+          { "file": "bun.lockb", "value": "bun" },
+          { "file": "pnpm-lock.yaml", "value": "pnpm" },
+          { "file": "yarn.lock", "value": "yarn" }
+        ],
+        "otherwise": "npm"
+      },
+      "base": {
+        "cases": [{ "file": "bun.lock", "value": "oven/bun:1" }, { "file": "bun.lockb", "value": "oven/bun:1" }],
+        "otherwise": "node:22-slim"
+      },
+      // Yarn and pnpm come with Node through corepack.
+      "corepack": {
+        "cases": [
+          { "file": "pnpm-lock.yaml", "value": "corepack enable && " },
+          { "file": "yarn.lock", "value": "corepack enable && " }
+        ],
+        "otherwise": ""
+      },
+      "install": {
+        "cases": [
+          { "file": "bun.lock", "value": "bun install --frozen-lockfile" },
+          { "file": "bun.lockb", "value": "bun install --frozen-lockfile" },
+          { "file": "pnpm-lock.yaml", "value": "pnpm install --frozen-lockfile" },
+          { "file": "yarn.lock", "value": "yarn install --frozen-lockfile" },
+          { "file": "package-lock.json", "value": "npm ci" }
+        ],
+        "otherwise": "npm install"
+      },
+      "build": { "cases": [{ "file": "package.json", "contains": "\"build\"\\s*:", "value": "yes" }], "otherwise": "" },
+      "start": {
+        "cases": [
+          { "file": "package.json", "contains": "\"start\"\\s*:", "value": "[\"{{manager}}\", \"run\", \"start\"]" },
+          { "file": "server.js", "value": "[\"node\", \"server.js\"]" }
+        ],
+        "otherwise": "[\"node\", \"index.js\"]"
+      }
+    },
+    "ignore": ["node_modules", ".next", ".nuxt", ".svelte-kit", ".output"]
+  }
+]

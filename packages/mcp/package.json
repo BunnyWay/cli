@@ -1,0 +1,15 @@
+{
+  "name": "@bunny.net/mcp",
+  "version": "0.25.0",
+  "description": "The bunny.net MCP server's tools, independent of transport and runtime",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@bunny.net/catalogue": "workspace:*",
+    "effect": "^4.2.1",
+    "@bunny.net/domain": "workspace:*"
+  }
+}

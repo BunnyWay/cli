@@ -1,0 +1,48 @@
+/**
+ * Gates and offers. They look alike on screen and end differently:
+ *
+ * - A gate guards something destructive (`delete`, `rotate`, `deploy`).
+ *   `--force` skips it. Declining stops the command (`Cancelled.`, exit 0).
+ *   When nobody can answer (JSON output, or no terminal) it fails with
+ *   `ConfirmationNeedsForce`: it never assumes yes.
+ * - An offer proposes something extra ("Save to .env?"). Declining,
+ *   or having nobody to ask, skips that step and the command carries on.
+ *   Business-object actions make offers (objects.ts: saving to .env).
+ */
+import { Data, Effect } from "effect";
+import { Prompt, TerminalCapabilities } from "effect/cli";
+import { Declined, outputMode } from "./output.ts";
+
+export class ConfirmationNeedsForce extends Data.TaggedError("ConfirmationNeedsForce")<{
+  readonly action: string;
+}> {
+  override get message() {
+    return `${this.action} needs confirmation, and nobody can answer here`;
+  }
+  get hint() {
+    return "Pass --force to go ahead without asking.";
+  }
+}
+
+/** Ask before something destructive. Succeeds to go ahead; fails with `Declined` or `ConfirmationNeedsForce`. */
+export const gate = (action: string, question: string, force: boolean) =>
+  Effect.gen(function* () {
+    if (force) return;
+    yield* gateable(action, force);
+    // Ctrl-C at the prompt is a no.
+    const yes = yield* Prompt.run(Prompt.Confirm({ message: question, initial: false })).pipe(
+      Effect.orElseSucceed(() => false),
+    );
+    if (!yes) return yield* new Declined();
+  });
+
+/**
+ * Fail now if a gate later would, with nobody to answer: before any read a
+ * command makes first (looking an id up by name), so a refused command sends nothing.
+ */
+export const gateable = (action: string, force: boolean) =>
+  Effect.gen(function* () {
+    if (force) return;
+    const { canPrompt } = yield* TerminalCapabilities.TerminalCapabilities;
+    if (!canPrompt || (yield* outputMode) === "json") return yield* new ConfirmationNeedsForce({ action });
+  });

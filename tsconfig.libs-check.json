@@ -1,0 +1,17 @@
+{
+  // `pnpm typecheck:libs`: every library, on the settings in tsconfig.libs.json.
+  // Kept apart from it because each library's tsconfig.build.json extends that one, and would inherit these paths.
+  "extends": "./tsconfig.libs.json",
+  "include": ["packages/*/src", "packages/*/scripts", "templates"],
+  "exclude": [
+    "packages/ir",
+    "packages/catalogue",
+    "packages/domain",
+    "packages/config",
+    "packages/mcp",
+    "packages/cli",
+    "packages/database-studio/client",
+    "packages/*/dist",
+    "packages/database-client/examples"
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "command": "db.active-usage",
+  "operationId": "getActiveDatabasesUsageV3",
+  "client": "database",
+  "request": {
+    "method": "GET",
+    "path": "/database/v3/databases/active_usage"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "ActiveDb": 1,
+      "TotalDb": 61,
+      "TotalDbSize": "9.8 MB"
+    },
+    "json": true
+  },
+  "recordedAt": "2026-12-16"
+}
