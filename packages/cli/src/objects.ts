@@ -21,6 +21,8 @@ import {
   describeFilesPlan,
   describeLookup,
   describePlan,
+  execute,
+  findCommand,
   idOf,
   lookupBrand,
   makeFilesPlan,
@@ -29,19 +31,20 @@ import {
 } from "@bunny.net/catalogue";
 import {
   type Action,
+  Approval,
   type BusinessObject,
   type Choice,
   type Field,
   formatRef,
   makeLocalPlan,
-  type Vault,
+  Vault,
   vaultWith,
 } from "@bunny.net/domain";
 import { Console, Effect, type Layer, Option, Redacted, Schema, SchemaIssue } from "effect";
 import { Argument, Command, Flag, Prompt, TerminalCapabilities } from "effect/cli";
 import { withApi, withPlan } from "./api.ts";
 import { optionalEnv } from "./config-file.ts";
-import { gate, gateable } from "./confirm.ts";
+import { approval, gate, gateable } from "./confirm.ts";
 import { existingKeys, writeEnv } from "./env-file.ts";
 import { nameToId } from "./names.ts";
 import {
@@ -63,7 +66,7 @@ import {
   writeLocalFiles,
 } from "./object-local.ts";
 import { asText, ExitCode, handled, outputMode, printFailure, printResult, printVerbatim, say } from "./output.ts";
-import { select } from "./prompts.ts";
+import { fallbackPrompt, select } from "./prompts.ts";
 import { looksLikeEntry, refuseSessionOnly, runEntries, Stdin } from "./session.ts";
 import { outputFlag } from "./settings.ts";
 import { type DatabaseGiven, databaseAt, hostOf, RunDatabase, withDatabaseEnv } from "./sql.ts";
@@ -77,10 +80,23 @@ const live = <A, E, R>(effect: Effect.Effect<A, E, R>) => withApi(effect);
 
 // 1. Gather
 
+/** What a field naming a connection can be: the saved ones, then each source, to give its credentials now. */
+const connectionChoices = (saver: Action) =>
+  Effect.gen(function* () {
+    const saved = yield* live(Effect.flatMap(Vault, (vault) => vault.list())).pipe(Effect.orElseSucceed(() => []));
+    const sources = saver.fields.find((each) => each.type === "choice")?.ask?.choices;
+    return [
+      ...saved.map((each) => ({ title: `${formatRef(each)} (saved)`, value: formatRef(each) })),
+      ...(Array.isArray(sources) ? (sources as ReadonlyArray<Choice>) : []),
+    ];
+  });
+
 /** The question for one field. Choices that can't be loaded (no key, offline) fall back to typing. */
-const question = (field: Field, answers: Readonly<Record<string, unknown>>) =>
+const question = (object: BusinessObject, field: Field, answers: Readonly<Record<string, unknown>>) =>
   Effect.gen(function* () {
     const ask = field.ask as NonNullable<Field["ask"]>;
+    const connection = connectionSaver(object, field);
+    if (connection) return select(ask.message, yield* connectionChoices(connection.saver)) as Prompt.Prompt<unknown>;
     const source = typeof ask.choices === "function" ? ask.choices(answers) : ask.choices;
     const choices: ReadonlyArray<Choice> = Array.isArray(source)
       ? (source as ReadonlyArray<Choice>)
@@ -108,12 +124,25 @@ const question = (field: Field, answers: Readonly<Record<string, unknown>>) =>
     return Prompt.String({ message: ask.message }).pipe(Prompt.map((text) => text.trim())) as Prompt.Prompt<unknown>;
   });
 
+/** A variable's text as its field takes it. A boolean that's neither yes nor no is left for decoding to refuse. */
+const fromEnv = (field: Field, value: string) => {
+  if (field.type === "integer" || field.type === "number") return Number(value);
+  if (field.type !== "boolean") return value;
+  if (/^(true|1|yes|on)$/i.test(value)) return true;
+  return /^(false|0|no|off)$/i.test(value) ? false : value;
+};
+
 /**
  * Flags first; then the environment for a field that names variables (a
  * credential for another service); then, in a terminal, the action's
- * questions for anything still missing.
+ * questions for anything still missing (whose keys go in `asked`).
  */
-const gather = (action: Action, given: Readonly<Record<string, unknown>>) =>
+const gather = (
+  object: BusinessObject,
+  action: Action,
+  given: Readonly<Record<string, unknown>>,
+  asked: Set<string> = new Set(),
+) =>
   Effect.gen(function* () {
     const answers: Record<string, unknown> = { ...given };
     for (const field of action.fields) {
@@ -121,7 +150,7 @@ const gather = (action: Action, given: Readonly<Record<string, unknown>>) =>
       for (const name of field.env) {
         const value = (yield* optionalEnv(name))?.trim();
         if (value) {
-          answers[field.key] = field.type === "integer" || field.type === "number" ? Number(value) : value;
+          answers[field.key] = fromEnv(field, value);
           break;
         }
       }
@@ -130,9 +159,11 @@ const gather = (action: Action, given: Readonly<Record<string, unknown>>) =>
     for (const field of action.fields) {
       if (answers[field.key] !== undefined || !field.ask) continue;
       if (field.ask.when && !field.ask.when(answers)) continue;
-      const answer = yield* Prompt.run(yield* question(field, answers));
+      const answer = yield* Prompt.run(yield* question(object, field, answers));
       // An empty answer to an optional question means "skip".
-      if (answer !== "") answers[field.key] = answer;
+      if (answer === "") continue;
+      answers[field.key] = answer;
+      asked.add(field.key);
     }
 
     return answers;
@@ -186,13 +217,34 @@ const connectionSaver = (object: BusinessObject, field: Field) => {
 /** The flag config key a saver's credential field takes on the action that names a connection. */
 const credentialKey = (field: Field) => `credential:${field.key}`;
 
+/** Offer to save credentials just typed, through the action that saves them. Not saving them is fine. */
+const offerConnection = (saver: Action, source: string, input: Readonly<Record<string, unknown>>) =>
+  Effect.gen(function* () {
+    const ref = formatRef({ source, name: String(input.name) });
+    const saved = yield* live(Effect.flatMap(Vault, (vault) => vault.list())).pipe(Effect.orElseSucceed(() => []));
+    const replacing = saved.some((each) => formatRef(each) === ref);
+    const wanted = yield* Prompt.run(
+      Prompt.Confirm({
+        message: `Save these on this machine as ${ref} for next time?${replacing ? " It replaces the one saved." : ""}`,
+        initial: !replacing,
+      }),
+    );
+    if (!wanted) return;
+    yield* live(saver.run(undefined, input)).pipe(
+      Effect.matchEffect({
+        onFailure: (error) => say(`Couldn't save them: ${(error as { readonly message: string }).message}`),
+        onSuccess: () => say(`Saved ${ref}`),
+      }),
+    );
+  });
+
 /**
  * A field naming a connection that's given a bare source (`--connection
  * vimeo`) instead of `source:name`: the source's credentials are gathered as
  * the saving action would (its flags, then its variables, then, at a
  * terminal, its questions), checked by its rules, and held for this run
- * only, as `vimeo:this-run`, over the vault. Nothing is saved; the action
- * still only names a connection.
+ * only, as `vimeo:this-run`, over the vault. Nothing is saved, unless a
+ * person typed them and says to; the action still only names a connection.
  */
 const connectionForRun = (
   object: BusinessObject,
@@ -228,11 +280,17 @@ const connectionForRun = (
       for (const credential of flagged) {
         given[credential.key] = Option.getOrUndefined(parsed[credentialKey(credential)] as Option.Option<unknown>);
       }
-      const input = (yield* decodeInput(saver, yield* gather(saver, given))) as Readonly<Record<string, unknown>>;
+      const asked = new Set<string>();
+      const input = (yield* decodeInput(saver, yield* gather(object, saver, given, asked))) as Readonly<
+        Record<string, unknown>
+      >;
       const values: Record<string, string> = {};
       for (const credential of credentials) {
         const each = input[credential.key];
         if (each !== undefined && each !== "") values[credential.key] = String(each);
+      }
+      if (parsed.$dryRun !== true && credentials.some((each) => asked.has(each.key))) {
+        yield* offerConnection(saver, value, input);
       }
       const ref = { source: value, name: RUN_CONNECTION };
       answers[field.key] = formatRef(ref);
@@ -382,7 +440,7 @@ const printOutcome = (action: Action, document: unknown, laidOut: boolean) =>
         : undefined;
     if (typeof whole === "string") return yield* printVerbatim(whole.replace(/\n$/, ""));
     // An action that streamed its output as it came (`apps console -- cmd`) prints no text document after it.
-    if (!action.streams || mode === "json") yield* printResult(printable(action, document));
+    if (!action.streams || mode === "json") yield* printResult(printable(action, document), action.tables);
   }).pipe((effect) => (laidOut ? asText(effect) : effect));
 
 const isLaidOut = (action: Action, answers: Readonly<Record<string, unknown>>) =>
@@ -447,6 +505,30 @@ const withEntry = (action: Action, parsed: Readonly<Record<string, unknown>>) =>
       });
     }
     return { ...shifted, [key]: argument };
+  });
+
+// Making what the id names
+
+/** Run the generated command that makes one (`offers`), asking its questions, and answer with the new one's id. */
+const makeOne = (object: BusinessObject, id: string) =>
+  Effect.gen(function* () {
+    const command = findCommand(id);
+    if (!command) return yield* new CommandInputError({ message: `No command "${id}". Run the generator.` });
+    const body: Record<string, unknown> = {};
+    for (const ask of command.prompts?.ask ?? []) {
+      const field = command.body?.fields.find((each) => each.name === ask.name);
+      if (!field) continue;
+      const answer = yield* Prompt.run(yield* fallbackPrompt(command, field, ask));
+      if (answer !== "") body[field.name] = answer;
+    }
+    const made = yield* withApi(execute(command, { params: {}, body }));
+    const lookup = lookupBrand(object.id.brand)?.lookup;
+    const key = at(made, lookup?.value ?? "Id");
+    if (typeof key !== "number" && typeof key !== "string") {
+      return yield* new CommandInputError({ message: `The API didn't say which ${object.singular} it made` });
+    }
+    yield* say(`Created ${object.singular} ${String(at(made, lookup?.name ?? "Name") ?? "")} (${key})`);
+    return key;
   });
 
 // The command
@@ -573,6 +655,11 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
       Flag.withDescription("Don't ask for confirmation. Required without a terminal or with --output json."),
       Flag.withDefault(false),
     ) as Flag.Flag<unknown>;
+  } else if (action.confirms) {
+    config.$force = Flag.Boolean("force").pipe(
+      Flag.withDescription("Don't ask before going ahead. Nothing is asked without a terminal or with --output json."),
+      Flag.withDefault(false),
+    ) as Flag.Flag<unknown>;
   }
 
   return Command.make(action.name, config, (typed: Record<string, unknown>) => {
@@ -594,11 +681,16 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
           : address?.id !== undefined
             ? { id: address.id }
             : local
-              ? yield* resolveId(object, parsed.$id as Option.Option<number | string>, live)
+              ? yield* resolveId(
+                  object,
+                  parsed.$id as Option.Option<number | string>,
+                  live,
+                  action.offers && parsed.$dryRun !== true ? makeOne(object, action.offers) : undefined,
+                )
               : { id: parsed.$id as number | string };
       const rawId = target?.id;
       const link = target?.link ?? (action.target === "none" ? yield* soleLink(object, action) : undefined);
-      const answers = yield* fromLink(object, action, link, yield* gather(action, given));
+      const answers = yield* fromLink(object, action, link, yield* gather(object, action, given));
       // A session's field left out: what's piped in, or, at a terminal, a session (resolved below, once the id is).
       const session = action.session && answers[action.session.field] === undefined ? action.session : undefined;
       const stdin = yield* Stdin;
@@ -672,7 +764,10 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
         );
       }
       // 4–5
-      const result = yield* atAddress(withApi(withHeld(action.run(id, input)), address?.fallback));
+      const run = atAddress(withApi(withHeld(action.run(id, input)), address?.fallback));
+      const result = yield* action.confirms
+        ? Effect.provideService(run, Approval, yield* approval(parsed.$force === true))
+        : run;
       const document = yield* encode(action.output, result);
       // 6
       yield* writeLocalFiles(action, result);

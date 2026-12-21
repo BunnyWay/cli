@@ -37,6 +37,18 @@ function checkAction(
       `${at} unlinks what it removes, so it takes one (target "one") of an object with a bunny.jsonc section`,
     );
   }
+  if (action.confirms && (action.readOnly || action.destructive)) {
+    throw new Error(`${at} asks before it changes something: it can't be read only, and a destructive one asks anyway`);
+  }
+  if (action.offers !== undefined) {
+    if (action.target !== "one" || !overlay.id.choices || !(overlay.section ?? overlay.deploy?.section)) {
+      throw new Error(`${at}.offers: its id isn't picked (target "one", id choices, and a bunny.jsonc section)`);
+    }
+    const made = context.commands.find((command) => command.id === action.offers);
+    if (!made || made.params.length > 0) {
+      throw new Error(`${at}.offers: "${action.offers}" isn't a command that makes one from its body alone`);
+    }
+  }
   if (action.linkIn !== undefined && !action.link) {
     throw new Error(`${at}.linkIn says where a link goes, but the action doesn't link (link: true)`);
   }

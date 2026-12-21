@@ -414,7 +414,8 @@ export type StreamImportConnectInput = typeof StreamImportConnectInput.Type;
 export const StreamImportPreviewInput = Schema.Struct({
   connection: matching("[a-z0-9]+:[a-z0-9][a-z0-9_-]{0,63}", "name a saved connection as source:name (vimeo:work); see `bunny stream import connections list`"),
   folder: Schema.optionalKey(Schema.NonEmptyString),
-  library: Schema.optionalKey(Schema.Int),
+  library: Schema.optionalKey(Schema.NonEmptyString),
+  videos: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false as const))),
   s3Prefix: Schema.optionalKey(Schema.NonEmptyString),
   includeTs: Schema.optionalKey(Schema.Boolean),
 });
@@ -428,7 +429,9 @@ export const StreamImportStartInput = Schema.Struct({
   concurrency: Schema.optionalKey(Schema.Int),
   delay: Schema.optionalKey(Schema.Int),
   cleanFailed: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false as const))),
+  retryStalled: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false as const))),
   wait: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false as const))),
+  waitTimeout: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(360 as const))),
   s3Prefix: Schema.optionalKey(Schema.NonEmptyString),
   urlTtl: Schema.optionalKey(Schema.Int),
   includeTs: Schema.optionalKey(Schema.Boolean),
@@ -438,9 +441,9 @@ export type StreamImportStartInput = typeof StreamImportStartInput.Type;
 /** `--source` of `stream import status`. */
 export const StreamImportStatusSource = Schema.Literals(["vimeo","s3","mux","wistia","cloudflare","jwplayer","brightcove"]);
 export type StreamImportStatusSource = typeof StreamImportStatusSource.Type;
-/** `stream import status`: Show what a library holds from one source: encoded, still encoding, and failed. */
+/** `stream import status`: Show how a library's imported videos are doing: encoded, encoding, stalled and failed (exits with 1 if any failed). */
 export const StreamImportStatusInput = Schema.Struct({
-  source: StreamImportStatusSource,
+  source: Schema.optionalKey(StreamImportStatusSource),
 });
 export type StreamImportStatusInput = typeof StreamImportStatusInput.Type;
 

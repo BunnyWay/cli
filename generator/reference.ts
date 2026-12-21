@@ -283,6 +283,15 @@ const actionSection = (ir: Ir, object: BusinessObject, action: ObjectAction, rep
           "",
         ]
       : []),
+    ...(action.confirms
+      ? [`Asks before it changes anything, at a terminal; ${code("--force")} goes ahead without asking.`, ""]
+      : []),
+    ...(action.offers
+      ? [
+          `Without an id, a terminal also offers to make one (${code(`bunny ${action.offers.replace(/\./g, " ")}`)}).`,
+          "",
+        ]
+      : []),
     ...(action.unlink && object.section
       ? [`Drops the project's link to it from ${code("bunny.jsonc")}'s ${code(object.section)} once it's gone.`, ""]
       : []),

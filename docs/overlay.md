@@ -251,6 +251,8 @@ A field holding another service's credential (an import source's token) sets `se
 3. Test it with the harness's fake machine: `machine.templates` (what a clone copies, written for real into a temporary directory), `machine.programs` (how each program answers) and `machineLog()` (what was cloned, run and opened). Nothing real is spawned or fetched. Check the `--dry-run` plan too: `would run \`git clone …\``. See `scripts.scenarios.test.ts`.
 4. Assert MCP doesn't list it (`tools.test.ts`, "local capabilities").
 
+An action that changes a lot but destroys nothing (`stream import start`) says `confirms: true`: its use case asks through `Approval` once it knows how much, and the CLI gives it `--force`. `offers: "<command>"` puts "A new ..." first when its id is picked, made with that command. `tables` names the lists in its result that text output shows a row each.
+
 An action that removes the object it acts on (`sites delete`) says `unlink: true`: once it has run, the CLI drops every entry in the object's bunny.jsonc section holding its id, and a dry run says it would.
 
 A command with no business object behind it (`bunny api`, `open`, `docs`, `skills`) is small CLI code that still goes through the same layers: `withApi` for requests, `gate` for writes, `withLocalEffects` and the `Browser` port for a browser. Where a product's docs and dashboard pages are is overlay data (`docs` and `dashboard` on a group, `dashboard` by id brand), not code.

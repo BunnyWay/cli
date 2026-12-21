@@ -1,8 +1,9 @@
 /** Cloudflare Stream: an account's videos, each fetched as an MP4 it makes on request. */
 import { CommandInputError } from "@bunny.net/catalogue";
 import { Duration, Effect, Option } from "effect";
+import { Progress } from "../../kernel/ports/index.ts";
 import { waitFor } from "../../kernel/wait.ts";
-import { CloudflareDownloads, CloudflareList, CloudflareOne, cloudflareVideo } from "../mapping.ts";
+import { CloudflareDownloads, CloudflareList, CloudflareOne, cloudflareDetails, cloudflareVideo } from "../mapping.ts";
 import type { SourceSpec, SourceVideo } from "../model.ts";
 import { type Adapter, asIs, authHeaders, required, type SourceInput } from "./adapter.ts";
 import { call, found, json } from "./http.ts";
@@ -37,8 +38,15 @@ export const cloudflare = (spec: SourceSpec, input: SourceInput): Effect.Effect<
               if (video.readyToStream) videos.push(cloudflareVideo(video));
             }
             const last = items.at(-1)?.created;
-            // Paged by creation time: a page with nothing new means the rest share one second.
-            if (items.length < 1000 || !last || added === 0) break;
+            if (items.length < 1000 || !last) break;
+            // Paged by creation time, to the second: a full page with nothing new can't be paged past.
+            if (added === 0) {
+              yield* (yield* Progress).report({
+                _tag: "Noted",
+                message: `Over 1000 Cloudflare Stream videos were created at ${last}: those after it may be missing`,
+              });
+              break;
+            }
             after = new Date(new Date(last).getTime() - 1000).toISOString();
           }
           return { folders: [], videos };
@@ -70,9 +78,12 @@ export const cloudflare = (spec: SourceSpec, input: SourceInput): Effect.Effect<
             });
             ready = Option.getOrUndefined(made);
           }
-          return ready?.status === "ready" && ready.url
-            ? { url: ready.url, title: details.meta?.name ?? "" }
-            : undefined;
+          if (ready?.status === "error") {
+            return yield* new CommandInputError({
+              message: `Cloudflare couldn't make an MP4 of it${ready.error ? `: ${ready.error}` : ""}`,
+            });
+          }
+          return ready?.status === "ready" && ready.url ? { url: ready.url, ...cloudflareDetails(details) } : undefined;
         }),
     } satisfies Adapter;
   });

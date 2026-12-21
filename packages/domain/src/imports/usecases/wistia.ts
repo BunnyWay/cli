@@ -62,7 +62,10 @@ export const wistia = (spec: SourceSpec, input: SourceInput): Effect.Effect<Adap
             WistiaMediaWire,
             hint,
           );
-          return !media || (media.status && media.status !== "ready") ? undefined : wistiaDownload(media);
+          if (media?.status && media.status !== "ready") {
+            return yield* new CommandInputError({ message: `Wistia says it's ${media.status}, not ready to download` });
+          }
+          return media && wistiaDownload(media);
         }),
     } satisfies Adapter;
   });

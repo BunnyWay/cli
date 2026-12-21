@@ -58,7 +58,7 @@ const MAX_CELL = 48;
  * resource named with escape codes can't recolour, move or hide output.
  */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+const CONTROL = /\u001b\[[0-9;?]*[ -/]*[@-~]|[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 const printable = (text: string) => text.replace(CONTROL, "");
 
 /** Text printed as it is, so a file gets every byte; only a terminal is spared its control characters. */
@@ -89,9 +89,15 @@ const cell = (value: unknown) => {
   return text.length > MAX_CELL ? `${text.slice(0, MAX_CELL - 1)}…` : text;
 };
 
-const table = (rows: ReadonlyArray<Record<string, unknown>>) => {
+/** Rows as a table, each cell cut to `MAX_CELL`; `whole` leaves the last column's (a reason) as long as it is. */
+const table = (rows: ReadonlyArray<Record<string, unknown>>, whole = false) => {
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-  const cells = rows.map((row) => columns.map((column) => cell(row[column])));
+  const last = whole ? columns.at(-1) : undefined;
+  const cells = rows.map((row) =>
+    columns.map((column) =>
+      column === last ? printable(cellText(row[column] ?? "")).replace(/\s+/g, " ") : cell(row[column]),
+    ),
+  );
   const widths = columns.map((column, index) =>
     Math.max(column.length, ...cells.map((row) => (row[index] as string).length)),
   );
@@ -144,11 +150,25 @@ export const renderText = (value: unknown): string => {
   return value === undefined ? "Done." : printable(String(value));
 };
 
-/** Print a command's result in the run's output mode. */
-export const printResult = (value: unknown) =>
+/** One object whose lists named in `tables` are counted among its fields, then shown a row each below. */
+const renderTables = (value: unknown, tables: ReadonlyArray<string>) => {
+  if (!isRecord(value)) return renderText(value);
+  const lists = tables.flatMap((key) => {
+    const rows = value[key];
+    return Array.isArray(rows) && rows.every(isRecord) ? [{ key, rows }] : [];
+  });
+  const counts = Object.fromEntries(lists.map(({ key, rows }) => [key, rows.length]));
+  return [
+    renderText({ ...value, ...counts }),
+    ...lists.flatMap(({ key, rows }) => (rows.length > 0 ? [`${key}:\n${table(rows, true)}`] : [])),
+  ].join("\n\n");
+};
+
+/** Print a command's result in the run's output mode. `tables`: the lists in it text shows a row each. */
+export const printResult = (value: unknown, tables: ReadonlyArray<string> = []) =>
   Effect.gen(function* () {
     const mode = yield* outputMode;
-    if (mode === "text") return yield* Console.log(renderText(value));
+    if (mode === "text") return yield* Console.log(renderTables(value, tables));
     const { stdout } = yield* Terminals;
 
     return yield* Console.log(
@@ -178,6 +198,16 @@ const documentOf = (failure: Failure) => {
   return { ...presented, document };
 };
 
+const MAX_LISTED = 20;
+
+/** What a failure left done, on one line, its long lists cut: JSON output has them whole. */
+const brief = (value: unknown) =>
+  JSON.stringify(value, (_, each: unknown) =>
+    Array.isArray(each) && each.length > MAX_LISTED
+      ? [...each.slice(0, MAX_LISTED), `and ${each.length - MAX_LISTED} more`]
+      : each,
+  );
+
 /** Print a failure and set the exit code: 1, or 2 when it's unexpected. */
 export const printFailure = (failure: Failure) =>
   Effect.gen(function* () {
@@ -197,7 +227,7 @@ export const printFailure = (failure: Failure) =>
           ...refused,
           ...(hint ? [`  ${hint}`] : []),
           ...Object.entries(rest).map(
-            ([key, value]) => `  ${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
+            ([key, value]) => `  ${key}: ${typeof value === "string" ? value : brief(value)}`,
           ),
           ...(verbose && detail ? [`  (${detail})`] : []),
         ].join("\n"),

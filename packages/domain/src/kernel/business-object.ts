@@ -175,6 +175,10 @@ export interface Action {
   readonly linkIn?: string;
   /** It removes the object it acts on: the interface drops the project's bunny.jsonc link to it afterwards. */
   readonly unlink?: boolean;
+  /** It asks before changing anything, through the `Approval` port. See the IR's `ObjectAction.confirms`. */
+  readonly confirms?: boolean;
+  /** A generated command that makes what its id names, offered in the id's picker. See the IR's `ObjectAction.offers`. */
+  readonly offers?: string;
   /**
    * A dotted path to `[{ path, bytes }]` in the result: files the interface
    * writes on this machine (`storage files download`), then leaves out of
@@ -198,6 +202,8 @@ export interface Action {
   readonly text?: string;
   /** The field choosing how `text` is laid out. See the IR's `ObjectAction.textBy`. */
   readonly textBy?: string;
+  /** Lists in the result text output shows as tables of their own. See the IR's `ObjectAction.tables`. */
+  readonly tables?: ReadonlyArray<string>;
 }
 
 /** Whether an interface that offers `offered` can mount the action. */

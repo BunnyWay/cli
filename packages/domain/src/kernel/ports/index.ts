@@ -12,6 +12,7 @@
  * | `Workspace`| `workspace` | `packages/cli` (Effect's `FileSystem`)     | `workspacePlanning`: records    | `workspaceInMemory`|
  * | `Web`      | `web`       | `webHttp` (any `HttpClient`)               | `webPlanning`: reads, records   | `webInMemory`      |
  * | `Progress` | (none)      | `packages/cli` (stderr); default: quiet    | the same                        | `progressRecorder` |
+ * | `Approval` | (none)      | `packages/cli` (a prompt); default: yes    | never asked                     | the default        |
  * | `Sql`      | `sql`       | `packages/cli` (libSQL, a minted token)    | `sqlPlanning`: reads run        | `sqlInMemory`      |
  * | `Terminal` | `terminal`  | `packages/cli` (exec WebSocket, raw mode)  | `terminalPlanning`: no session  | `terminalInMemory` |
  * | `LocalFile`| `local-files` | `packages/cli` (a file handle, by range) | the live one: it only reads     | `localFileInMemory`|
@@ -40,6 +41,7 @@ import { Workspace } from "./workspace.ts";
 
 /** The capabilities the IR's `needs` names, for interfaces deciding what they offer. */
 export { CAPABILITIES, type Capability, REMOTE_CAPABILITIES } from "@bunny.net/ir";
+export * from "./approval.ts";
 export * from "./browser.ts";
 export * from "./git.ts";
 export * from "./local-file.ts";
@@ -55,7 +57,7 @@ export * from "./vault.ts";
 export * from "./web.ts";
 export * from "./workspace.ts";
 
-/** Every local port an action may reach. `Progress` and `Planning` have defaults, so they're never required. */
+/** Every local port an action may reach. `Progress`, `Approval` and `Planning` have defaults, so they're never required. */
 export type LocalPorts =
   | Process
   | Git

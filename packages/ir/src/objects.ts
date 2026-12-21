@@ -288,6 +288,21 @@ export const ObjectAction = Schema.Struct({
    */
   unlink: opt(Schema.Boolean),
   /**
+   * It asks before it changes anything, once it knows what it would do
+   * ("Import 1,204 videos into talks?"): the interface asks at a terminal
+   * and takes `--force` to skip it. A consumer that ignores it goes ahead,
+   * as a script does, so it was added without a version bump.
+   */
+  confirms: opt(Schema.Boolean),
+  /**
+   * With target `one`: a generated command that makes one
+   * (`stream.libraries.create`), offered beside the existing ones when the
+   * id is picked at a terminal. Its `prompts` are asked, and its answer's id
+   * is used. A consumer that ignores it only offers the existing ones, so it
+   * was added without a version bump.
+   */
+  offers: opt(Schema.String),
+  /**
    * A dotted path in the document to files the interface writes to this
    * machine once the action has run: a list of `{ path, bytes }`, each path
    * relative to where it runs (or absolute). The document is shown without
@@ -339,6 +354,13 @@ export const ObjectAction = Schema.Struct({
    * shows the document with its text, so it was added without a version bump.
    */
   textBy: opt(Schema.String),
+  /**
+   * Lists in the result a person reads row by row (`failed`, with why):
+   * text output counts each beside the other fields, then shows it as a
+   * table of its own. A consumer that ignores it shows them as any other
+   * list, so it was added without a version bump.
+   */
+  tables: opt(Strings),
   /**
    * A session over one field (a SQL shell's statement). Given, the action
    * runs once. Left out with standard input piped in, the input is the

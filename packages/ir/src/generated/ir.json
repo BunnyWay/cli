@@ -29511,7 +29511,15 @@
           "PullZoneId",
           "StorageZoneId",
           "DateCreated"
-        ]
+        ],
+        "prompts": {
+          "ask": [
+            {
+              "name": "Name",
+              "message": "New library's name"
+            }
+          ]
+        }
       },
       {
         "id": "stream.libraries.delete",
@@ -47566,7 +47574,12 @@
       "description": "Upload, list and manage the videos in a Stream video library",
       "id": {
         "name": "library",
-        "schema": "VideoLibraryId"
+        "schema": "VideoLibraryId",
+        "choices": {
+          "from": "stream.libraries.list",
+          "value": "Id",
+          "title": "{Name} ({Id})"
+        }
       },
       "section": "stream",
       "replaces": {
@@ -47812,7 +47825,12 @@
       "description": "The regions a video library's storage is replicated to",
       "id": {
         "name": "library",
-        "schema": "VideoLibraryId"
+        "schema": "VideoLibraryId",
+        "choices": {
+          "from": "stream.libraries.list",
+          "value": "Id",
+          "title": "{Name} ({Id})"
+        }
       },
       "section": "stream",
       "actions": [
@@ -47887,7 +47905,12 @@
       "description": "Import videos into a Stream library from Vimeo, S3, Wistia, Mux, Cloudflare Stream, JW Player or Brightcove",
       "id": {
         "name": "library",
-        "schema": "VideoLibraryId"
+        "schema": "VideoLibraryId",
+        "choices": {
+          "from": "stream.libraries.list",
+          "value": "Id",
+          "title": "{Name} ({Id})"
+        }
       },
       "section": "stream",
       "actions": [
@@ -48574,26 +48597,33 @@
                 "savedBy": "connect"
               },
               "ask": {
-                "message": "Connection (source:name, or a source to give its credentials now)"
+                "message": "Import from"
               }
             },
             {
               "key": "folder",
               "flag": "folder",
               "type": "string",
-              "description": "Only this folder of the source (Vimeo, S3, Wistia and Brightcove): its id, or for S3 a prefix"
+              "description": "Only this folder of the source (Vimeo, S3, Wistia and Brightcove): its id from `stream import preview`, or for S3 a path under --s3-prefix"
             },
             {
               "key": "library",
               "flag": "library",
-              "type": "integer",
-              "description": "A library to compare with: how many it holds already, and what transcribing the rest would cost"
+              "type": "string",
+              "description": "A library's id or name, to compare with: how many it holds already, and what transcribing the rest would cost"
+            },
+            {
+              "key": "videos",
+              "flag": "videos",
+              "type": "boolean",
+              "default": false,
+              "description": "List every video too: id, title, folder, length and size"
             },
             {
               "key": "s3Prefix",
               "flag": "s3-prefix",
               "type": "string",
-              "description": "AWS S3: only keys under this prefix",
+              "description": "AWS S3: only keys under this prefix; its subfolders become collections",
               "env": [
                 "S3_PREFIX"
               ]
@@ -48714,6 +48744,10 @@
             }
           },
           "output": "ImportPreview",
+          "tables": [
+            "folders",
+            "videos"
+          ],
           "needs": [
             "web",
             "vault"
@@ -48739,14 +48773,14 @@
                 "savedBy": "connect"
               },
               "ask": {
-                "message": "Connection (source:name, or a source to give its credentials now)"
+                "message": "Import from"
               }
             },
             {
               "key": "folder",
               "flag": "folder",
               "type": "string",
-              "description": "Only this folder of the source (Vimeo, S3, Wistia and Brightcove): its id, or for S3 a prefix"
+              "description": "Only this folder of the source (Vimeo, S3, Wistia and Brightcove): its id from `stream import preview`, or for S3 a path under --s3-prefix"
             },
             {
               "key": "limit",
@@ -48771,20 +48805,34 @@
               "flag": "clean-failed",
               "type": "boolean",
               "default": false,
-              "description": "Delete copies Stream failed to encode, and import those videos again"
+              "description": "Delete copies Stream failed on before importing those videos again, and import the ones it refused for good"
+            },
+            {
+              "key": "retryStalled",
+              "flag": "retry-stalled",
+              "type": "boolean",
+              "default": false,
+              "description": "Delete copies stuck at zero bytes for over half an hour, and import those videos again"
             },
             {
               "key": "wait",
               "flag": "wait",
               "type": "boolean",
               "default": false,
-              "description": "Wait until Stream has encoded every video handed over"
+              "description": "Wait until Stream has encoded every video, and fail if it couldn't"
+            },
+            {
+              "key": "waitTimeout",
+              "flag": "wait-timeout",
+              "type": "integer",
+              "default": 360,
+              "description": "With --wait: minutes to wait at most, 1-10080. Default: 360"
             },
             {
               "key": "s3Prefix",
               "flag": "s3-prefix",
               "type": "string",
-              "description": "AWS S3: only keys under this prefix",
+              "description": "AWS S3: only keys under this prefix; its subfolders become collections",
               "env": [
                 "S3_PREFIX"
               ]
@@ -48914,6 +48962,13 @@
             }
           },
           "output": "ImportRun",
+          "tables": [
+            "queued",
+            "failedOnStream",
+            "unsupported"
+          ],
+          "confirms": true,
+          "offers": "stream.libraries.create",
           "needs": [
             "web",
             "vault"
@@ -48921,7 +48976,7 @@
         },
         {
           "name": "status",
-          "summary": "Show what a library holds from one source: encoded, still encoding, and failed",
+          "summary": "Show how a library's imported videos are doing: encoded, encoding, stalled and failed (exits with 1 if any failed)",
           "target": "one",
           "readOnly": true,
           "fields": [
@@ -48938,43 +48993,7 @@
                 "jwplayer",
                 "brightcove"
               ],
-              "required": true,
-              "description": "Where the videos are: vimeo, s3, mux, wistia, cloudflare, jwplayer, brightcove",
-              "ask": {
-                "message": "Import from",
-                "choices": {
-                  "fixed": [
-                    {
-                      "title": "Vimeo",
-                      "value": "vimeo"
-                    },
-                    {
-                      "title": "AWS S3",
-                      "value": "s3"
-                    },
-                    {
-                      "title": "Mux",
-                      "value": "mux"
-                    },
-                    {
-                      "title": "Wistia",
-                      "value": "wistia"
-                    },
-                    {
-                      "title": "Cloudflare Stream",
-                      "value": "cloudflare"
-                    },
-                    {
-                      "title": "JW Player",
-                      "value": "jwplayer"
-                    },
-                    {
-                      "title": "Brightcove",
-                      "value": "brightcove"
-                    }
-                  ]
-                }
-              }
+              "description": "Where they were imported from (vimeo, s3, mux, wistia, cloudflare, jwplayer, brightcove). Default: the only one the library has videos from"
             }
           ],
           "handler": "stream.import.status",
@@ -49078,6 +49097,11 @@
             }
           },
           "output": "ImportStatus",
+          "tables": [
+            "encoding",
+            "failed"
+          ],
+          "exitCode": "exitCode",
           "rules": []
         },
         {
@@ -49405,7 +49429,12 @@
       "description": "The source connections saved on this machine for `bunny stream import`",
       "id": {
         "name": "library",
-        "schema": "VideoLibraryId"
+        "schema": "VideoLibraryId",
+        "choices": {
+          "from": "stream.libraries.list",
+          "value": "Id",
+          "title": "{Name} ({Id})"
+        }
       },
       "actions": [
         {
@@ -55432,10 +55461,10 @@
         "security",
         "tokens"
       ],
-      "singular": "library",
+      "singular": "video library",
       "description": "Token authentication: status, enable, disable, rotate",
       "id": {
-        "name": "library",
+        "name": "video-library",
         "schema": "VideoLibraryId",
         "choices": {
           "from": "stream.libraries.list",
@@ -55571,10 +55600,10 @@
         "security",
         "drm"
       ],
-      "singular": "library",
+      "singular": "video library",
       "description": "MediaCage DRM: status, enable, disable",
       "id": {
-        "name": "library",
+        "name": "video-library",
         "schema": "VideoLibraryId",
         "choices": {
           "from": "stream.libraries.list",
@@ -55636,10 +55665,10 @@
         "libraries",
         "encoding"
       ],
-      "singular": "library",
+      "singular": "video library",
       "description": "Encoding: status, enable, disable, set",
       "id": {
-        "name": "library",
+        "name": "video-library",
         "schema": "VideoLibraryId",
         "choices": {
           "from": "stream.libraries.list",
@@ -55886,10 +55915,10 @@
         "libraries",
         "transcribing"
       ],
-      "singular": "library",
+      "singular": "video library",
       "description": "Automatic transcribing: status, enable, disable, set",
       "id": {
-        "name": "library",
+        "name": "video-library",
         "schema": "VideoLibraryId",
         "choices": {
           "from": "stream.libraries.list",
@@ -56067,10 +56096,10 @@
         "libraries",
         "player"
       ],
-      "singular": "library",
+      "singular": "video library",
       "description": "Player: status, enable, disable, set, reset",
       "id": {
-        "name": "library",
+        "name": "video-library",
         "schema": "VideoLibraryId",
         "choices": {
           "from": "stream.libraries.list",

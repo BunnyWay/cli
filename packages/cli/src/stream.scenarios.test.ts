@@ -376,6 +376,22 @@ describe("stream import", () => {
     expect(JSON.parse(result.stdout).error).toContain("--mux-token-id");
   });
 
+  test("a variable turns a yes or no setting on, as its flag does", async () => {
+    const web = (request: WebRequest): WebFake => ({
+      text: request.url.includes("list-type") ? "<Contents><Key>a.ts</Key><Size>1</Size></Contents>" : "",
+    });
+    const env = { ...KEY, S3_BUCKET: "media", AWS_ACCESS_KEY_ID: "AK", AWS_SECRET_ACCESS_KEY: "SK" };
+    const found = async (more: Record<string, string>) => {
+      const result = await runCli(["stream", "import", "preview", "--connection", "s3"], {
+        env: { ...env, ...more },
+        machine: { web, vault: new Map() },
+      });
+      return JSON.parse(result.stdout).total?.videos;
+    };
+    expect(await found({})).toBe(0);
+    expect(await found({ S3_INCLUDE_TS: "true" })).toBe(1);
+  });
+
   test("a connection nobody saved, or credentials beside a saved one, fail before anything is sent", async () => {
     const missing = await runCli(["stream", "import", "start", "42", "--connection", "vimeo:home"], {
       routes: routes([]),
@@ -396,6 +412,59 @@ describe("stream import", () => {
     expect(JSON.parse(both.stdout).error).toContain("--vimeo-token is for --connection <source> alone");
     const unknown = await runCli(["stream", "import", "start", "42", "--connection", "dropbox"], { env: KEY });
     expect(JSON.parse(unknown.stdout).error).toContain('"dropbox" is neither a saved connection');
+  });
+
+  test("a fetch Stream can't make slows the run down, and the failure says how to go on", async () => {
+    const result = await runCli(["stream", "import", "start", "42", "--connection", "vimeo:work"], {
+      routes: { ...routes([imported]), "stream.videos.fetch": { status: 422, body: { message: "nope" } } },
+      env: KEY,
+      machine: { web: vimeo, vault: saved() },
+      terminal: { stderr: true },
+    });
+    expect(result.exit).toBe(1);
+    expect(result.stderr).toContain("Videos are failing to import: slowing down to one every 15s");
+    const error = JSON.parse(result.stdout);
+    expect(error.hint).toContain("bunny stream import start 42 --connection vimeo:work --concurrency 1 --delay 30");
+    expect(error.completed.failed).toEqual([
+      { source: "100", title: "Keynote", error: expect.stringContaining("import more slowly") },
+    ]);
+  });
+
+  test("--wait fails when Stream couldn't encode a video, and still says what was handed over", async () => {
+    let lists = 0;
+    const encoded = video("new-1", "Keynote", { status: 5, metaTags: [{ property: "vimeoId", value: "100" }] });
+    const result = await runCli(["stream", "import", "start", "42", "--connection", "vimeo:work", "--wait"], {
+      routes: { ...routes([]), "stream.videos.list": () => page(lists++ === 0 ? [imported] : [imported, encoded]) },
+      env: KEY,
+      machine: { web: vimeo, vault: saved() },
+    });
+    expect(result.exit).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      error: expect.stringContaining("Stream couldn't encode 1 video"),
+      completed: { queued: [{ source: "100", encoded: "failed" }], failed: [{ source: "100" }] },
+    });
+  });
+
+  test("status needs no credentials, nor a source when the library has one: it says what's stalled and why others failed, and exits with 1", async () => {
+    const tagged = (guid: string, more: object) =>
+      video(guid, guid, { metaTags: [{ property: "vimeoId", value: guid }], ...more });
+    const result = await runCli(["stream", "import", "status", "42"], {
+      routes: routes([
+        imported,
+        tagged("stuck", { status: 1, storageSize: 0, dateUploaded: "2020-01-01T00:00:00" }),
+        tagged("bad", { status: 6 }),
+      ]),
+      env: KEY,
+    });
+    expect(result.exit).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      source: "vimeo",
+      total: 3,
+      playable: 1,
+      stalled: 1,
+      encoding: [{ video: "stuck", stalled: true }],
+      failed: [{ video: "bad", reason: "Stream couldn't fetch the file from the source" }],
+    });
   });
 
   test("refused credentials name the source, not bunny.net's login", async () => {
@@ -527,21 +596,6 @@ describe("stream import", () => {
     expect(removed.exit).toBe(0);
     expect(JSON.parse(removed.stdout)).toEqual({ connection: "vimeo:work", removed: true });
     expect(vault.size).toBe(0);
-  });
-
-  test("status reads what the library holds from a source, by its tags; no credentials needed", async () => {
-    const failed = video("bad", "Broken", { status: 5, metaTags: [{ property: "vimeoId", value: "300" }] });
-    const result = await runCli(["stream", "import", "status", "42", "--source", "vimeo"], {
-      routes: { "stream.libraries.get": library, "stream.videos.list": page([imported, failed, video("x", "Other")]) },
-      env: KEY,
-    });
-    expect(result.exit).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      total: 2,
-      playable: 1,
-      encoding: [],
-      failed: [{ video: "bad", title: "Broken", source: "300" }],
-    });
   });
 
   test("sources lists the platforms and the credentials each takes", async () => {

@@ -279,6 +279,8 @@ export const fromIr = (object: Ir.BusinessObject, handlers: Registry): BusinessO
         ...(action.link ? { link: true } : {}),
         ...(action.linkIn ? { linkIn: action.linkIn } : {}),
         ...(action.unlink ? { unlink: true } : {}),
+        ...(action.confirms ? { confirms: true } : {}),
+        ...(action.offers ? { offers: action.offers } : {}),
         needs: action.needs ?? [],
         ...(action.session ? { session: action.session } : {}),
         ...(action.exitCode ? { exitCode: action.exitCode } : {}),
@@ -286,6 +288,7 @@ export const fromIr = (object: Ir.BusinessObject, handlers: Registry): BusinessO
         ...(action.streams ? { streams: true } : {}),
         ...(action.text ? { text: action.text } : {}),
         ...(action.textBy ? { textBy: action.textBy } : {}),
+        ...(action.tables ? { tables: action.tables } : {}),
       };
     }),
   };
