@@ -293,6 +293,8 @@ Needs from this machine: `workspace` (reads and writes files in the working dire
 
 `[id]`: the database's id or its `Name`, looked up with `bunny db list`. Left out, it's the one `bunny.jsonc` links in `databases`, else asked for in a terminal.
 
+Or give its address: `--url`, and `--token` (else a token is made for the run). With no id or address given, a `.env` here or above that sets `BUNNY_DATABASE_URL` (and `BUNNY_DATABASE_AUTH_TOKEN`) comes before `bunny.jsonc`.
+
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
 | `--execute` | string |  | SQL to run (several statements separated by ;), or a dot-command such as .tables. Default: what's piped in, else a shell |  |

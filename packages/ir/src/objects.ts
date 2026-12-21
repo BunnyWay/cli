@@ -299,6 +299,16 @@ export const ObjectAction = Schema.Struct({
    */
   exitCode: opt(Schema.String),
   /**
+   * The database it acts on can be given by its address instead of its id
+   * (target `one`): the interface takes `--url` and `--token` for it, else
+   * the project's `.env` (`BUNNY_DATABASE_URL`, `BUNNY_DATABASE_AUTH_TOKEN`)
+   * when no id is given, and connects there. The handler never sees either:
+   * its id is the database's, or the address's host when that's all that's
+   * known. A consumer that ignores it takes ids only, so it was added
+   * without a version bump.
+   */
+  byAddress: opt(Schema.Boolean),
+  /**
    * It shows its own output on standard output while it runs (a remote
    * command's, a shell's), so a terminal gets no document after it; JSON
    * output still gets the document, with what was shown in it.

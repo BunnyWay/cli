@@ -184,6 +184,8 @@ export interface Action {
   readonly session?: NonNullable<Ir.ObjectAction["session"]>;
   /** A dotted path to the number in the result the interface exits with. See the IR's `ObjectAction.exitCode`. */
   readonly exitCode?: string;
+  /** Its database can be given by address: `--url`, `--token` or `.env`. See the IR's `ObjectAction.byAddress`. */
+  readonly byAddress?: boolean;
   /** It shows its own output while it runs, so a terminal gets no document after. See the IR's `ObjectAction.streams`. */
   readonly streams?: boolean;
   /** A dotted path to the string text output prints verbatim. See the IR's `ObjectAction.text`. */

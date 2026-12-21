@@ -65,6 +65,7 @@ import {
 import { ExitCode, handled, outputMode, printFailure, printResult, say } from "./output.ts";
 import { select } from "./prompts.ts";
 import { nextEntry, Stdin } from "./session.ts";
+import { type DatabaseGiven, databaseAt, hostOf, RunDatabase, withDatabaseEnv } from "./sql.ts";
 
 const canPrompt = Effect.gen(function* () {
   return (yield* TerminalCapabilities.TerminalCapabilities).canPrompt;
@@ -237,6 +238,47 @@ const connectionForRun = (
       held = vaultWith(ref, Redacted.make(values));
     }
     return held;
+  });
+
+// 2c. A database by its address (an action's `byAddress` in the overlay)
+
+/** The address flags of an action marked `byAddress`. The token is `Redacted` from here to the request it's sent on. */
+const addressFlags = {
+  $url: Flag.String("url").pipe(
+    Flag.withDescription(
+      "The database's URL, instead of its id. Default: BUNNY_DATABASE_URL in .env, with no id given",
+    ),
+    Flag.optional,
+  ),
+  $token: Flag.Redacted("token").pipe(
+    Flag.withDescription("A token for it. Default: the one in .env for that URL, else one made for this run"),
+    Flag.optional,
+  ),
+};
+
+/** An address and its token need no API, so no key: this one stands in, ahead of the profiles, and opens nothing. */
+const NO_KEY = { apiKey: "", source: "nowhere (the database's URL and token are enough)" };
+
+/**
+ * Where an action marked `byAddress` finds its database: `--url` and
+ * `--token`, then `.env` when no id is given (`withDatabaseEnv` has the
+ * rules). `given` goes to the adapters as `RunDatabase`; `id` is set when the
+ * address says which database it is: its id, or with a token too, its host,
+ * since then nothing asks the API.
+ */
+const targetByAddress = (parsed: Readonly<Record<string, unknown>>) =>
+  Effect.gen(function* () {
+    const typed = Option.getOrUndefined(parsed.$id as Option.Option<number | string>);
+    const { envFile, url, token }: DatabaseGiven = yield* withDatabaseEnv({
+      database: typed === undefined ? undefined : String(typed),
+      url: Option.getOrUndefined(parsed.$url as Option.Option<string>),
+      token: Option.getOrUndefined(parsed.$token as Option.Option<Redacted.Redacted<string>>),
+    });
+    if (envFile !== undefined && url !== undefined) yield* say(`Using ${hostOf(url)} (${envFile})`);
+    const complete = url !== undefined && token !== undefined;
+    const id =
+      typed !== undefined || url === undefined ? undefined : complete ? hostOf(url) : yield* live(databaseAt(url));
+    return { given: { url, token }, id, fallback: complete ? NO_KEY : undefined };
   });
 
 // 5. Encode. The value came out of the same Schema, so encoding can't fail; if it does, that's a bug.
@@ -425,6 +467,7 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
       idIsLocal(object, action) ? idInput(object, action) : idArgument(object)
     ) as Argument.Argument<unknown>;
   }
+  if (action.byAddress) Object.assign(config, addressFlags);
   for (const field of action.fields) {
     // No flag takes records (an app's containers): only bunny.jsonc fills them in (`fromLink`).
     if (field.type === "records") continue;
@@ -467,12 +510,15 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
       }
       // 1–2
       const local = idIsLocal(object, action);
+      const address = action.byAddress ? yield* targetByAddress(parsed) : undefined;
       const target =
         action.target !== "one"
           ? undefined
-          : local
-            ? yield* resolveId(object, parsed.$id as Option.Option<number | string>, live)
-            : { id: parsed.$id as number | string };
+          : address?.id !== undefined
+            ? { id: address.id }
+            : local
+              ? yield* resolveId(object, parsed.$id as Option.Option<number | string>, live)
+              : { id: parsed.$id as number | string };
       const rawId = target?.id;
       const link = target?.link ?? (action.target === "none" ? yield* soleLink(object, action) : undefined);
       const answers = yield* fromLink(object, action, link, yield* gather(action, given));
@@ -485,6 +531,8 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
       }
       const held = yield* connectionForRun(object, action, answers, parsed);
       const withHeld = <A, E, R>(effect: Effect.Effect<A, E, R>) => (held ? Effect.provide(effect, held) : effect);
+      const atAddress = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        address ? Effect.provideService(effect, RunDatabase, address.given) : effect;
       const input = yield* decodeInput(action, yield* readLocalFields(action, answers));
       if (action.destructive && parsed.$dryRun !== true) {
         yield* gateable(`bunny ${[...object.path, action.name].join(" ")}`, parsed.$force === true);
@@ -503,7 +551,9 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
         const plan = makePlan();
         const files = makeFilesPlan();
         const machine = makeLocalPlan();
-        const planned = yield* withPlan(withHeld(action.run(id, input)), plan, files, machine);
+        const planned = yield* atAddress(
+          withPlan(withHeld(action.run(id, input)), plan, files, machine, address?.fallback),
+        );
         const local = [
           ...machine.steps,
           ...plannedEnv(action, (parsed.$saveEnv as Option.Option<boolean> | undefined) ?? Option.none()),
@@ -518,7 +568,9 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
 
         return yield* printPlan(describePlan(plan), local, describeFilesPlan(files));
       }
-      if (session && stdin.isTerminal) return yield* live(runSession(object, action, id, answers));
+      if (session && stdin.isTerminal) {
+        return yield* atAddress(withApi(runSession(object, action, id, answers), address?.fallback));
+      }
       if (action.destructive) {
         yield* gate(
           `bunny ${[...object.path, action.name].join(" ")}`,
@@ -527,7 +579,7 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
         );
       }
       // 4–5
-      const result = yield* live(withHeld(action.run(id, input)));
+      const result = yield* atAddress(withApi(withHeld(action.run(id, input)), address?.fallback));
       const document = yield* encode(action.output, result);
       // 6
       yield* writeLocalFiles(action, result);

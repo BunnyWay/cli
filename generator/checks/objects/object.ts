@@ -40,6 +40,11 @@ function checkAction(
   if (action.linkIn !== undefined && !action.link) {
     throw new Error(`${at}.linkIn says where a link goes, but the action doesn't link (link: true)`);
   }
+  if (action.byAddress && (action.target !== "one" || flags.has("url") || flags.has("token"))) {
+    throw new Error(
+      `${at}.byAddress gives the id another way (--url, --token), so it takes one (target "one") and has no such flags`,
+    );
+  }
   // Files the interface writes come out of the document, so they're a dotted path in it, and nothing else.
   if (action.writes !== undefined && !/^[A-Za-z]\w*(\.[A-Za-z]\w*)*$/.test(action.writes)) {
     throw new Error(`${at}.writes: "${action.writes}" isn't a dotted path in the document`);

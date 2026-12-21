@@ -49556,6 +49556,7 @@
           ],
           "handler": "databases.shell",
           "output": "SqlOutput",
+          "byAddress": true,
           "session": {
             "field": "execute",
             "prompt": "sql> ",

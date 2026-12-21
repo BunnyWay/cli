@@ -280,6 +280,7 @@ export const fromIr = (object: Ir.BusinessObject, handlers: Registry): BusinessO
         needs: action.needs ?? [],
         ...(action.session ? { session: action.session } : {}),
         ...(action.exitCode ? { exitCode: action.exitCode } : {}),
+        ...(action.byAddress ? { byAddress: true } : {}),
         ...(action.streams ? { streams: true } : {}),
         ...(action.text ? { text: action.text } : {}),
       };

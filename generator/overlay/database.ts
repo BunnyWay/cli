@@ -97,6 +97,7 @@ const database: ObjectOverlay = {
       handler: "databases.shell",
       output: "SqlOutput",
       needs: ["workspace", "sql"],
+      byAddress: true,
       session: {
         field: "execute",
         prompt: "sql> ",

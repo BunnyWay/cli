@@ -270,10 +270,17 @@ export const databaseCredentials = <E, R>(
     return yield* completed(database, given, access);
   });
 
-/** What this run reaches its database by, besides its id. Set where flags are read; empty, the API says it all. */
+/**
+ * The address and token this run was given, for an action the overlay marks
+ * `byAddress` (`targetByAddress` in objects.ts sets it). Empty, the API says both.
+ */
 export const RunDatabase = Context.Reference<Pick<DatabaseGiven, "url" | "token">>("bunny/cli/RunDatabase", {
   defaultValue: () => ({}),
 });
+
+/** The credentials for an action's database, by the id its handler gets: what `RunDatabase` has, then the API. */
+export const runCredentials = (database: string, access: Access = "full-access") =>
+  Effect.flatMap(RunDatabase, (given) => completed(database, given, access));
 
 /** The port over the run's `Api` (for addresses and tokens) and `SqlConnector`. */
 export const sqlLive: Layer.Layer<Sql, never, Api> = Layer.effect(
@@ -283,7 +290,8 @@ export const sqlLive: Layer.Layer<Sql, never, Api> = Layer.effect(
     const connector = yield* SqlConnector;
     const given = yield* RunDatabase;
     const open = new Map<string, { readonly expires: number; readonly connection: SqlConnection }>();
-    const viaApi = <A>(effect: Effect.Effect<A, ApiError | SqlFailed, Api>) => Effect.provideService(effect, Api, api);
+    const viaApi = <A>(effect: Effect.Effect<A, ApiError | SqlFailed, Api>) =>
+      effect.pipe(Effect.provideService(Api, api), Effect.provideService(RunDatabase, given));
 
     const connection = (database: string, access: Access) =>
       Effect.gen(function* () {
@@ -295,7 +303,7 @@ export const sqlLive: Layer.Layer<Sql, never, Api> = Layer.effect(
           const cached = open.get(key);
           if (cached && cached.expires - MARGIN_MS > now) return cached.connection;
         }
-        const { url, token, generated, expires } = yield* viaApi(completed(database, given, access));
+        const { url, token, generated, expires } = yield* viaApi(runCredentials(database, access));
         const connected = connector(database, url, token);
         // A token that was given does everything it can, for as long as it lasts.
         open.set(`${database} ${generated ? access : "full-access"}`, {

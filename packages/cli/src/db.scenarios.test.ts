@@ -139,6 +139,37 @@ describe("db shell", () => {
     expect(document.Note).toBe("1 row. 1 row changed.");
   });
 
+  test("a .env with the address and token is enough: no login, no API request, and the token stays out of sight", async () => {
+    await writeFile(join(cwd, ".env"), `BUNNY_DATABASE_URL=${database.Url}\nBUNNY_DATABASE_AUTH_TOKEN=from-env\n`);
+    const log = machineLog();
+    const host = "shop-x1.lite.bunnydb.net";
+    const result = await runCli(["db", "shell", "--execute", "SELECT 1 AS one", "--verbose"], {
+      databases: { [host]: seeded() },
+      machine: { log },
+      terminal: { stderr: true },
+    });
+    expect(result.exit, result.stdout).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ database: host });
+    expect(result.requests).toEqual([]);
+    expect(log.databases).toEqual([{ database: host, url: database.Url, token: "from-env" }]);
+    expect(result.stderr).toContain(`Using ${host} (`);
+    expect(`${result.stdout}\n${result.stderr}`).not.toContain("from-env");
+  });
+
+  test("--url alone finds the account's database there and makes a token for it", async () => {
+    const result = await runCli(["db", "shell", "--url", database.Url, "--execute", "SELECT 1 AS one"], {
+      routes: {
+        ...routes,
+        "db.list": { body: { Items: [database], CurrentPage: 1, TotalItems: 1, HasMoreItems: false } },
+      },
+      env: KEY,
+      databases: { [ID]: seeded() },
+    });
+    expect(result.exit, result.stdout).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ database: ID });
+    expect(tokensMade(result)).toHaveLength(1);
+  });
+
   test("a failing statement stops the run with exit 1 and the database's message", async () => {
     const result = await runCli(["db", "shell", ID, "--execute", "SELECT 1; SELECT * FROM nope; SELECT 2"], {
       routes,

@@ -263,6 +263,12 @@ const actionSection = (ir: Ir, object: BusinessObject, action: ObjectAction, rep
           "",
         ]
       : []),
+    ...(action.byAddress
+      ? [
+          `Or give its address: ${code("--url")}, and ${code("--token")} (else a token is made for the run). With no id or address given, a ${code(".env")} here or above that sets ${code("BUNNY_DATABASE_URL")} (and ${code("BUNNY_DATABASE_AUTH_TOKEN")}) comes before ${code("bunny.jsonc")}.`,
+          "",
+        ]
+      : []),
     ...(action.link && object.section
       ? [
           `Links the project to the result in ${code("bunny.jsonc")}'s ${code(object.section)} (${code("--no-link")} to skip).`,
