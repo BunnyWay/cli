@@ -10,8 +10,8 @@
  *   Business-object actions make offers (objects.ts: saving to .env).
  * - An approval is a use case's own question, once it knows what it would do
  *   (the domain's `Approval` port, for an action that says `confirms`).
- *   `--force` skips it, and nobody to ask means yes: nothing it guards is
- *   destroyed. Declining does nothing, and the result says so (exit 0).
+ *   `--force` skips it; with nobody to ask, `gateable` refuses the run before
+ *   it starts. Declining does nothing, and the result says so (exit 0).
  */
 import type { ApprovalService } from "@bunny.net/domain";
 import { Data, Effect } from "effect";
@@ -52,20 +52,18 @@ export const gateable = (action: string, force: boolean) =>
     if (!canPrompt || (yield* outputMode) === "json") return yield* new ConfirmationNeedsForce({ action });
   });
 
-/** How a run answers a use case's own question: asked at a terminal, else yes. */
+/** How a run answers a use case's own question: asked, or yes with `--force`. `gateable` came first, so somebody can answer. */
 export const approval = (force: boolean) =>
   Effect.gen(function* () {
-    const { canPrompt } = yield* TerminalCapabilities.TerminalCapabilities;
-    const asks = !force && canPrompt && (yield* outputMode) !== "json";
     const context = yield* Effect.context<Prompt.Environment>();
     return {
       ask: (question) =>
-        asks
-          ? Prompt.run(Prompt.Confirm({ message: question, initial: true })).pipe(
+        force
+          ? Effect.succeed(true)
+          : Prompt.run(Prompt.Confirm({ message: question, initial: true })).pipe(
               Effect.orElseSucceed(() => false),
               Effect.tap((yes) => (yes ? Effect.void : say("Cancelled."))),
               Effect.provide(context),
-            )
-          : Effect.succeed(true),
+            ),
     } satisfies ApprovalService;
   });

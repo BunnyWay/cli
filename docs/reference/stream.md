@@ -358,7 +358,7 @@ Needs from this machine: `web` (calls an HTTP API outside the catalogue), `vault
 
 `[library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
-Asks before it changes anything, at a terminal; `--force` goes ahead without asking.
+Asks before it changes anything; `--force` goes ahead without asking, and is required without a terminal or with `--output json`.
 
 Without an id, a terminal also offers to make one (`bunny stream libraries create`).
 

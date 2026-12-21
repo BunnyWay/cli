@@ -290,8 +290,9 @@ export const ObjectAction = Schema.Struct({
   /**
    * It asks before it changes anything, once it knows what it would do
    * ("Import 1,204 videos into talks?"): the interface asks at a terminal
-   * and takes `--force` to skip it. A consumer that ignores it goes ahead,
-   * as a script does, so it was added without a version bump.
+   * and takes `--force` to skip it. Without a terminal the CLI refuses to
+   * run without it. A consumer that ignores it goes ahead, as MCP does, so
+   * it was added without a version bump.
    */
   confirms: opt(Schema.Boolean),
   /**

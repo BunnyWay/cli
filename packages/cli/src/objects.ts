@@ -657,7 +657,7 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
     ) as Flag.Flag<unknown>;
   } else if (action.confirms) {
     config.$force = Flag.Boolean("force").pipe(
-      Flag.withDescription("Don't ask before going ahead. Nothing is asked without a terminal or with --output json."),
+      Flag.withDescription("Go ahead without asking. Required without a terminal or with --output json."),
       Flag.withDefault(false),
     ) as Flag.Flag<unknown>;
   }
@@ -667,6 +667,10 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
       action.textBy !== undefined && Option.isSome(typed[`field:${action.textBy}`] as Option.Option<unknown>);
     const run = Effect.gen(function* () {
       const parsed = yield* withEntry(action, typed);
+      // Before the id's picker, which can make one: a run nobody can confirm sends nothing.
+      if (action.confirms && parsed.$dryRun !== true) {
+        yield* gateable(`bunny ${[...object.path, action.name].join(" ")}`, parsed.$force === true);
+      }
       const given: Record<string, unknown> = {};
       for (const field of action.fields) {
         const value = parsed[`field:${field.key}`] as Option.Option<unknown> | undefined;

@@ -284,7 +284,10 @@ const actionSection = (ir: Ir, object: BusinessObject, action: ObjectAction, rep
         ]
       : []),
     ...(action.confirms
-      ? [`Asks before it changes anything, at a terminal; ${code("--force")} goes ahead without asking.`, ""]
+      ? [
+          `Asks before it changes anything; ${code("--force")} goes ahead without asking, and is required without a terminal or with ${code("--output json")}.`,
+          "",
+        ]
       : []),
     ...(action.offers
       ? [
