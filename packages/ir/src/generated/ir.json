@@ -1,5 +1,5 @@
 {
-  "irVersion": 7,
+  "irVersion": 8,
   "spec": {
     "name": "bunny.net",
     "version": "core 1.0.0, compute 1.0.0, database 1.0.1, containers 1.0, stream 1.6.34, stream-live 1.6.31"

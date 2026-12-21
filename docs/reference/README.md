@@ -2,7 +2,7 @@
 
 # Command reference
 
-Generated from IR v7 (core 1.0.0, compute 1.0.0, database 1.0.1, containers 1.0, stream 1.6.34, stream-live 1.6.31). Every command, business-object action and deploy section, read from the IR alone.
+Generated from IR v8 (core 1.0.0, compute 1.0.0, database 1.0.1, containers 1.0, stream 1.6.34, stream-live 1.6.31). Every command, business-object action and deploy section, read from the IR alone.
 
 | Group | What it does | Commands |
 | --- | --- | --- |
