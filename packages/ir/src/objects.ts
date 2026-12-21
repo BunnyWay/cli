@@ -86,6 +86,8 @@ export type Choices = typeof Choices.Type;
  *   platform's credentials, by `source:name`), in the OS keychain or a file
  *   only its owner reads. An action reaching it gets the values; nothing it
  *   returns, plans or prints holds them.
+ * - `studio`: serves a web page over a Bunny Database on this machine, to a
+ *   person's browser here, until they stop it.
  *
  * The CLI offers all of them. MCP offers `probe` and `web` only: a server,
  * often an Edge Script, has no disk, programs, repository or person of the
@@ -107,6 +109,7 @@ export const Capability = Schema.Literals([
   "terminal",
   "remote",
   "vault",
+  "studio",
 ]);
 export type Capability = typeof Capability.Type;
 
@@ -242,6 +245,12 @@ export const ObjectAction = Schema.Struct({
   target: Schema.Literals(["one", "none"]),
   readOnly: Schema.Boolean,
   destructive: opt(Schema.Boolean),
+  /**
+   * With `destructive`: what a person agrees to when it isn't destroying
+   * something (`db studio` puts a token in a browser). Shown before the
+   * question, in place of the "can't be undone" one.
+   */
+  warning: opt(Schema.String),
   fields: Schema.Array(ObjectField),
   /** Checked in order before anything is sent; the first that holds is the problem. */
   rules: Schema.Array(Rule),

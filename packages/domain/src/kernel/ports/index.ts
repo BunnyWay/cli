@@ -17,6 +17,7 @@
  * | `LocalFile`| `local-files` | `packages/cli` (a file handle, by range) | the live one: it only reads     | `localFileInMemory`|
  * | `Remote`   | `remote`    | `packages/cli` (SSH and SFTP, `ssh2`)      | `remotePlanning`: lists, records| `remoteInMemory`   |
  * | `Vault`    | `vault`     | `packages/cli` (OS keychain, or 0600 file) | `vaultPlanning`: reads, records | `vaultInMemory`    |
+ * | `Studio`   | `studio`    | `packages/cli` (a page on 127.0.0.1)       | `studioPlanning`: records       | `studioInMemory`   |
  *
  * Most `local` fields need no port: the interface reads the files before the
  * action runs (`LocalFiles`, `LocalDirectory`), with Effect's own
@@ -31,6 +32,7 @@ import type { Probe } from "./probe.ts";
 import { Process } from "./process.ts";
 import { Remote } from "./remote.ts";
 import { Sql } from "./sql.ts";
+import { Studio } from "./studio.ts";
 import { Terminal } from "./terminal.ts";
 import { Vault } from "./vault.ts";
 import type { Web } from "./web.ts";
@@ -47,6 +49,7 @@ export * from "./process.ts";
 export * from "./progress.ts";
 export * from "./remote.ts";
 export * from "./sql.ts";
+export * from "./studio.ts";
 export * from "./terminal.ts";
 export * from "./vault.ts";
 export * from "./web.ts";
@@ -64,7 +67,8 @@ export type LocalPorts =
   | LocalFile
   | Terminal
   | Remote
-  | Vault;
+  | Vault
+  | Studio;
 
 /**
  * The port each capability in the IR's `needs` opens. A handler is typed by
@@ -83,19 +87,20 @@ export interface CapabilityPorts {
   readonly web: Web;
   readonly remote: Remote;
   readonly vault: Vault;
+  readonly studio: Studio;
 }
 
 /** The ports an action needing `N` may reach. */
 export type PortsFor<N extends keyof CapabilityPorts> = CapabilityPorts[N];
 
 /**
- * `Process`, `Git`, `Browser`, `Workspace`, `Sql`, `LocalFile`, `Terminal`, `Remote` and `Vault` for an interface that
+ * `Process`, `Git`, `Browser`, `Workspace`, `Sql`, `LocalFile`, `Terminal`, `Remote`, `Vault` and `Studio` for an interface that
  * doesn't offer them (MCP; the stdio server's host may pass a `Vault` in over this one). It never mounts an action
  * that needs one, so a call is a bug, and dies saying where.
  */
 export const localUnavailable = (
   where: string,
-): Layer.Layer<Process | Git | Browser | Workspace | Sql | LocalFile | Terminal | Remote | Vault> => {
+): Layer.Layer<Process | Git | Browser | Workspace | Sql | LocalFile | Terminal | Remote | Vault | Studio> => {
   const refuse = (capability: string) => Effect.die(new Error(`${capability} isn't available in ${where}`));
   return Layer.mergeAll(
     Layer.succeed(Process, { run: () => refuse("process") }),
@@ -131,6 +136,7 @@ export const localUnavailable = (
       list: () => refuse("vault"),
       remove: () => refuse("vault"),
     }),
+    Layer.succeed(Studio, { serve: () => refuse("studio") }),
     Layer.succeed(LocalFile, {
       read: () => refuse("local-files"),
       stream: () => Stream.die(new Error(`local-files isn't available in ${where}`)),

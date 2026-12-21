@@ -32,6 +32,7 @@ import type {
   ProcessFailed,
   RemoteFailed,
   SqlFailed,
+  StudioFailed,
   TerminalFailed,
   VaultFailed,
   WebFailed,
@@ -53,6 +54,7 @@ export type DomainFailure =
   | GitFailed
   | WorkspaceFailed
   | SqlFailed
+  | StudioFailed
   | TerminalFailed
   | RemoteFailed
   | VaultFailed
@@ -151,6 +153,8 @@ export interface Action {
   readonly input: Schema.Top;
   readonly readOnly: boolean;
   readonly destructive?: boolean;
+  /** With `destructive`: what a person agrees to, shown before asking. See the IR's `ObjectAction.warning`. */
+  readonly warning?: string;
   /** Encodes the result into the document an interface shows. */
   readonly output: Schema.Top;
   /**

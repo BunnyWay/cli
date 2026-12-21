@@ -662,9 +662,12 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
         );
       }
       if (action.destructive) {
+        if (action.warning && parsed.$force !== true) yield* say(action.warning);
         yield* gate(
           `bunny ${[...object.path, action.name].join(" ")}`,
-          `${action.summary} for ${object.singular} ${String(id)}? This can't be undone.`,
+          action.warning
+            ? "Continue?"
+            : `${action.summary} for ${object.singular} ${String(id)}? This can't be undone.`,
           parsed.$force === true,
         );
       }

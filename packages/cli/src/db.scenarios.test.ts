@@ -544,3 +544,36 @@ describe("db quickstart", () => {
     expect(JSON.parse(result.stdout)).toMatchObject({ tokenFrom: "kept" });
   });
 });
+
+describe("db studio", () => {
+  test("a dry run makes no token, serves nothing and opens nothing", async () => {
+    const log = machineLog();
+    const result = await runCli(["db", "studio", ID, "--dry-run", "--port", "5000"], {
+      routes,
+      env: KEY,
+      machine: { log },
+    });
+    expect(result.exit, result.stdout).toBe(0);
+    expect(JSON.parse(result.stdout).local).toEqual([
+      `would serve a studio for ${ID} at http://localhost:5000`,
+      "would open http://localhost:5000/",
+    ]);
+    expect(tokensMade(result)).toEqual([]);
+    expect(log.opened).toEqual([]);
+  });
+
+  test("a URL and its token need no key and no API", async () => {
+    const args = ["db", "studio", "--url", database.Url, "--token", "mine", "--dry-run", "--no-open"];
+    const result = await runCli(args, { routes });
+    expect(result.exit, result.stdout).toBe(0);
+    expect(result.requests).toEqual([]);
+    expect(result.stdout).not.toContain("mine");
+  });
+
+  test("it asks first, so nobody to ask is a refusal that sends nothing", async () => {
+    const result = await runCli(["db", "studio", ID], { routes, env: KEY });
+    expect(result.exit).toBe(1);
+    expect(result.stdout).toContain("needs confirmation");
+    expect(result.requests).toEqual([]);
+  });
+});

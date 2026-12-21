@@ -7,13 +7,13 @@
  */
 import { CommandInputError, read } from "@bunny.net/catalogue";
 import { Effect, Option } from "effect";
-import type { DbCreateInput, DbQuickstartInput, DbUpdateInput } from "../generated/inputs.ts";
+import type { DbCreateInput, DbQuickstartInput, DbStudioInput, DbUpdateInput } from "../generated/inputs.ts";
 import { parseDotenv } from "../kernel/dotenv.ts";
 import { InvalidObject, notFoundAs, stoppedAt } from "../kernel/errors.ts";
 import { DatabaseId, idFrom } from "../kernel/ids.ts";
-import { Workspace } from "../kernel/ports/index.ts";
+import { Browser, Progress, Studio, Workspace } from "../kernel/ports/index.ts";
 import { databaseFromResources, storageRegionFor } from "./mapping.ts";
-import { envConnects, type Quickstart, type QuickstartArgs } from "./model.ts";
+import { envConnects, type Quickstart, type QuickstartArgs, type StudioRun } from "./model.ts";
 
 const OBJECT = "Database";
 
@@ -113,3 +113,20 @@ export const quickstart = (args: QuickstartArgs, id: DatabaseId, input: DbQuicks
       note,
     } satisfies Quickstart;
   });
+
+/** `db studio`: serve the database's page and open it, until it's stopped. No browser is no reason to stop. */
+export const openStudio = (id: DatabaseId, input: DbStudioInput) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const running = yield* Studio.use((port) => port.serve(id, { port: input.port }));
+      if (input.open) {
+        yield* Browser.use((port) => port.open(running.url)).pipe(
+          Effect.catchTag("BrowserFailed", (error) =>
+            Progress.use((port) => port.report({ _tag: "Noted", message: `Couldn't open a browser: ${error.reason}` })),
+          ),
+        );
+      }
+      yield* running.stopped;
+      return { database: id, url: running.url } satisfies StudioRun;
+    }),
+  );

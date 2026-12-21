@@ -20,6 +20,7 @@ Manage Bunny Databases.
 - [`bunny db regions`](#db-regions)
 - [`bunny db shell`](#db-shell)
 - [`bunny db status`](#db-status)
+- [`bunny db studio`](#db-studio)
 - [`bunny db tokens create`](#db-tokens-create)
 - [`bunny db tokens revoke`](#db-tokens-revoke)
 - [`bunny db update`](#db-update)
@@ -312,6 +313,25 @@ Show one database: its address and where it runs.
 Business object: database. MCP tool `bunny_db_status` · read-only. Runs `databases.status`, returns `Database`.
 
 `[id]`: the database's id or its `Name`, looked up with `bunny db list`. Left out, it's the one `bunny.jsonc` links in `databases`, else asked for in a terminal.
+
+<a id="db-studio"></a>
+
+### `bunny db studio [id]`
+
+Browse a database's tables and rows in your browser, served from this machine until Ctrl+C.
+
+Business object: database. CLI only: it needs `browser`, `studio`, so no MCP tool · destructive. Runs `databases.studio`, returns `StudioRun`.
+
+Needs from this machine: `browser` (opens a browser), `studio` (serves a web page over a database on this machine, with a short-lived token it makes).
+
+`[id]`: the database's id or its `Name`, looked up with `bunny db list`. Left out, it's the one `bunny.jsonc` links in `databases`, else asked for in a terminal.
+
+Or give its address: `--url`, and `--token` (else a token is made for the run). With no id or address given, a `.env` here or above that sets `BUNNY_DATABASE_URL` (and `BUNNY_DATABASE_AUTH_TOKEN`) comes before `bunny.jsonc`.
+
+| Flag | Type | Required | Description | Asked in a terminal |
+| --- | --- | --- | --- | --- |
+| `--port` | integer |  | The port it's served on, on this machine only |  |
+| `--open` | boolean |  | Open it in your browser |  |
 
 <a id="db-tokens-create"></a>
 

@@ -210,6 +210,7 @@ const NEEDS: Readonly<Record<Capability, string>> = {
   web: "calls an HTTP API outside the catalogue",
   remote: "runs commands and copies files in a sandbox over SSH",
   vault: "reads or saves connections to other services on this machine (the OS keychain, or a file only you can read)",
+  studio: "serves a web page over a database on this machine, with a short-lived token it makes",
 };
 
 const actionSection = (ir: Ir, object: BusinessObject, action: ObjectAction, replaced: string | undefined) => {

@@ -269,6 +269,7 @@ export const fromIr = (object: Ir.BusinessObject, handlers: Registry): BusinessO
         input: inputOf(at, action, input, handlers),
         readOnly: action.readOnly,
         ...(action.destructive !== undefined ? { destructive: action.destructive } : {}),
+        ...(action.warning ? { warning: action.warning } : {}),
         ...(action.writes !== undefined ? { writes: action.writes } : {}),
         output: output(action.output),
         run: (id, input) => handler({ object, action }, id, input),

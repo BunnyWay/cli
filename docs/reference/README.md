@@ -11,7 +11,7 @@ Generated from IR v7 (core 1.0.0, compute 1.0.0, database 1.0.1, containers 1.0,
 | [`bunny audit-log`](audit-log.md) | Read the account audit log | 1 |
 | [`bunny billing`](billing.md) | Read billing details | 6 |
 | [`bunny countries`](countries.md) | List countries | 1 |
-| [`bunny db`](db.md) | Manage Bunny Databases | 21 |
+| [`bunny db`](db.md) | Manage Bunny Databases | 22 |
 | [`bunny dns`](dns.md) | Manage DNS zones and records | 25 |
 | [`bunny load-balancers`](load-balancers.md) | Manage load balancer profiles, origin groups and origins | 15 |
 | [`bunny pricing`](pricing.md) | Price estimates | 1 |

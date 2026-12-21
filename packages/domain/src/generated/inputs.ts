@@ -489,6 +489,13 @@ export const DbShellInput = Schema.Struct({
 });
 export type DbShellInput = typeof DbShellInput.Type;
 
+/** `db studio`: Browse a database's tables and rows in your browser, served from this machine until Ctrl+C. */
+export const DbStudioInput = Schema.Struct({
+  port: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(4488 as const))),
+  open: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true as const))),
+});
+export type DbStudioInput = typeof DbStudioInput.Type;
+
 /** `--lang` of `db quickstart`. */
 export const DbQuickstartLanguage = Schema.Literals(["typescript","go","rust","dotnet"]);
 export type DbQuickstartLanguage = typeof DbQuickstartLanguage.Type;
@@ -1370,6 +1377,7 @@ export const actionInputs = {
   "db.create": DbCreateInput,
   "db.update": DbUpdateInput,
   "db.shell": DbShellInput,
+  "db.studio": DbStudioInput,
   "db.quickstart": DbQuickstartInput,
   "db.migrations.create": DbMigrationsCreateInput,
   "db.migrations.list": DbMigrationsListInput,
@@ -1670,6 +1678,7 @@ export interface ActionTypes {
   readonly "databases.create": { readonly id: undefined; readonly input: DbCreateInput; readonly needs: never };
   readonly "databases.update": { readonly id: (typeof DatabaseId)["Type"]; readonly input: DbUpdateInput; readonly needs: never };
   readonly "databases.shell": { readonly id: (typeof DatabaseId)["Type"]; readonly input: DbShellInput; readonly needs: "workspace" | "sql" };
+  readonly "databases.studio": { readonly id: (typeof DatabaseId)["Type"]; readonly input: DbStudioInput; readonly needs: "browser" | "studio" };
   readonly "databases.quickstart": { readonly id: (typeof DatabaseId)["Type"]; readonly input: DbQuickstartInput; readonly needs: "workspace" };
   readonly "databases.migrations.create": { readonly id: undefined; readonly input: DbMigrationsCreateInput; readonly needs: "workspace" };
   readonly "databases.migrations.list": { readonly id: (typeof DatabaseId)["Type"]; readonly input: DbMigrationsListInput; readonly needs: "workspace" | "sql" };

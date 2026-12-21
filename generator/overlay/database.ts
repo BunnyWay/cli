@@ -149,6 +149,29 @@ const database: ObjectOverlay = {
       },
     },
     {
+      name: "studio",
+      summary: "Browse a database's tables and rows in your browser, served from this machine until Ctrl+C",
+      target: "one",
+      // Its page changes nothing, but its API could: the token it holds is full access.
+      readOnly: false,
+      destructive: true,
+      warning: [
+        "db studio will:",
+        "  - Make a full-access token for this database that expires in 30 minutes, unless one is given or in .env.",
+        "  - Hold it in this process, and serve the database's rows to a browser tab on http://localhost.",
+        "  - Read more as you browse (previews, row counts, pages), which counts against your read quota.",
+      ].join("\n"),
+      fields: [
+        { key: "port", type: "integer", default: 4488, description: "The port it's served on, on this machine only" },
+        { key: "open", type: "boolean", default: true, description: "Open it in your browser" },
+      ],
+      handler: "databases.studio",
+      output: "StudioRun",
+      needs: ["browser", "studio"],
+      byAddress: true,
+      streams: true,
+    },
+    {
       name: "quickstart",
       summary: "Connect to a database from code: what to install, a snippet, and its URL and a new token for .env",
       target: "one",
