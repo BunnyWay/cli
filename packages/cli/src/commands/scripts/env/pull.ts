@@ -107,7 +107,7 @@ export const scriptsEnvPullCommand = defineCommand<PullArgs>({
       return;
     }
 
-    const dir = envDirectory(configFile);
+    const dir = envDirectory(rawId, configFile);
     const envPath = join(dir, ".env");
 
     if (existsSync(envPath)) {

@@ -225,9 +225,14 @@ export function resolveDeployFile(
 /**
  * The directory `env pull` writes `.env` into: `.bunny/` beside the
  * project's `bunny.jsonc` when it has a `scripts` block, else the directory
- * of the linked script's `.bunny/`.
+ * of the linked script's `.bunny/`. As in {@link findScriptId}, an id typed
+ * without `--config` reads no file, so it is always the latter.
  */
-export function envDirectory(explicitPath?: string): string {
+export function envDirectory(
+  id: number | undefined,
+  explicitPath?: string,
+): string {
+  if (id && !explicitPath) return manifestDir(SCRIPT_MANIFEST);
   const project = loadScriptsProject(explicitPath);
   if (project) return join(project.root, ".bunny");
   return manifestDir(SCRIPT_MANIFEST);

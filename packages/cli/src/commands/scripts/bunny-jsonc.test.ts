@@ -10,6 +10,7 @@ import {
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -31,6 +32,8 @@ interface Request {
 
 let server: ReturnType<typeof Bun.serve>;
 let requests: Request[] = [];
+/** Answers by `METHOD /path`; any other request gets `{}`. */
+let answers: Record<string, unknown> = {};
 let home: string;
 let dir: string;
 
@@ -40,12 +43,13 @@ beforeAll(() => {
     port: 0,
     async fetch(req) {
       const text = await req.text();
+      const path = new URL(req.url).pathname;
       requests.push({
         method: req.method,
-        path: new URL(req.url).pathname,
+        path,
         body: text ? JSON.parse(text) : undefined,
       });
-      return Response.json({});
+      return Response.json(answers[`${req.method} ${path}`] ?? {});
     },
   });
   home = mkdtempSync(join(tmpdir(), "bunny-scripts-home-"));
@@ -58,6 +62,7 @@ afterAll(() => {
 
 beforeEach(() => {
   requests = [];
+  answers = {};
   dir = realpathSync(mkdtempSync(join(tmpdir(), "bunny-scripts-e2e-")));
 });
 
@@ -183,6 +188,35 @@ describe("bunny scripts deploy", () => {
       expect(code).toBe(0);
       expect(stdout).toContain("deploy [file] [id]");
       expect(stdout).toContain("-c, --config");
+    },
+    TIMEOUT,
+  );
+});
+
+describe("bunny scripts env pull", () => {
+  test(
+    "a typed id reads no bunny.jsonc, even a broken one",
+    async () => {
+      write("bunny.jsonc", "{ not json");
+      answers["GET /compute/script/12345"] = {
+        Id: 12345,
+        Name: "my-script",
+        EdgeScriptVariables: [{ Name: "GREETING", DefaultValue: "hello" }],
+      };
+
+      const { code, stderr } = await run([
+        "scripts",
+        "env",
+        "pull",
+        "12345",
+        "--no-link",
+      ]);
+
+      expect(stderr).not.toContain("not valid JSONC");
+      expect(code).toBe(0);
+      expect(readFileSync(join(dir, ".bunny/.env"), "utf-8")).toBe(
+        "GREETING=hello\n",
+      );
     },
     TIMEOUT,
   );

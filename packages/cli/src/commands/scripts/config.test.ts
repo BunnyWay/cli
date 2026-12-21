@@ -281,13 +281,16 @@ describe("envDirectory", () => {
     writeConfig({ id: 1 });
     mkdirSync(join(dir, "src"));
     process.chdir(join(dir, "src"));
-    expect(envDirectory()).toBe(join(dir, ".bunny"));
+    expect(envDirectory(undefined)).toBe(join(dir, ".bunny"));
   });
 
-  test("beside the file --config names", () => {
+  test("beside the file --config names, even with a typed id", () => {
     writeConfig({ id: 1 });
     writeConfig({ id: 2 }, "deploy/staging.jsonc");
-    expect(envDirectory("deploy/staging.jsonc")).toBe(
+    expect(envDirectory(undefined, "deploy/staging.jsonc")).toBe(
+      join(dir, "deploy/.bunny"),
+    );
+    expect(envDirectory(42, "deploy/staging.jsonc")).toBe(
       join(dir, "deploy/.bunny"),
     );
   });
@@ -296,6 +299,13 @@ describe("envDirectory", () => {
     writeLink(777);
     mkdirSync(join(dir, "src"));
     process.chdir(join(dir, "src"));
-    expect(envDirectory()).toBe(join(dir, ".bunny"));
+    expect(envDirectory(undefined)).toBe(join(dir, ".bunny"));
+  });
+
+  test("a typed id reads no bunny.jsonc, as when finding the script", () => {
+    write("app/bunny.jsonc", "{ not json");
+    writeLink(777);
+    process.chdir(join(dir, "app"));
+    expect(envDirectory(42)).toBe(join(dir, ".bunny"));
   });
 });

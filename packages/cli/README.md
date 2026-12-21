@@ -744,7 +744,7 @@ The section also accepts `name`, `type`, `engine`, `pullZones` and `assets` (see
 - **`scripts.id` and a link that names a script are not used together.** When both are found, the command stops before calling the API: `bunny.jsonc names script 12345 (scripts.id) and .bunny/script.json links script 67890; using both is not supported yet.` Remove one of them. A typed ID skips the check. `link`, and `create` unless `--no-link`, refuse to write a link beside a `bunny.jsonc` that names a script.
 - **A file that cannot be used stops the command**: one that does not parse (comments and trailing commas are fine), or an invalid `scripts` section, whose issues are listed. With a typed ID the file is not read, except by `deploy` when no file is typed.
 - **`--config <path>` (`-c`)** reads that file instead of the nearest `bunny.jsonc`, whatever its name, on every command that takes a script ID and on `deploy`. `.bunny/script.json` is not read then, a missing file is an error (an ID typed included), and a file that names no script is an error too. `scripts.main` stays relative to the file.
-- `bunny scripts env pull` writes `.bunny/.env` beside the `bunny.jsonc` (or `--config` file) that has the section.
+- `bunny scripts env pull` writes `.bunny/.env` beside the `bunny.jsonc` (or `--config` file) that has the section. With an ID typed and no `--config`, it writes it as before: beside the link, else in the working directory.
 - `bunny apps` and `bunny sites` keep the section when they save the file.
 
 #### `bunny scripts init`
