@@ -200,6 +200,8 @@ export const ObjectField = Schema.Struct({
    * ones first). With one, an action's id is a flag (`--site`).
    */
   positional: opt(Schema.Boolean),
+  /** Its flag's one-letter form: `m` for `-m`. */
+  short: opt(Schema.String),
   /**
    * Left out, it's this key of the bunny.jsonc entry the project links (a
    * path, as `migrations: "db/migrations"` in a `databases` entry), so
@@ -321,13 +323,25 @@ export const ObjectAction = Schema.Struct({
    */
   text: opt(Schema.String),
   /**
+   * With `text`: the field choosing how that text is laid out (`mode`), so
+   * the text only renders the rest of the result. Given, the text is printed
+   * even when piped (`--mode csv > rows.csv`), and `--output json` is
+   * refused; JSON output leaves the text out. A consumer that ignores it
+   * shows the document with its text, so it was added without a version bump.
+   */
+  textBy: opt(Schema.String),
+  /**
    * A session over one field (a SQL shell's statement). Given, the action
    * runs once. Left out with standard input piped in, the input is the
    * field. Left out at a terminal, the interface asks for it again and again,
    * running the action on each answer and showing each result, until the
    * person quits: lines are joined until one ends with `end`, unless the
    * first starts with `commands` (`.tables`); `quit` ends the session, as
-   * Ctrl+D does.
+   * Ctrl+D does. What `set`, `timing`, `history` and `saved` name are the
+   * session's own commands: the interface answers them, keeps their state,
+   * and refuses them outside one. A consumer that ignores those passes them
+   * to the handler, which doesn't know them, so they were added without a
+   * version bump; `confirm` belongs to an action only the CLI offers.
    */
   session: opt(
     Schema.Struct({
@@ -342,6 +356,53 @@ export const ObjectAction = Schema.Struct({
       quit: opt(Strings),
       /** Said once when it starts: `Type .help for commands`. */
       hint: opt(Schema.String),
+      /** The field can also be given as an argument with this name, after the id: `shell <id> "SELECT 1"`. */
+      argument: opt(Schema.String),
+      /** What the name of a file of entries ends with (`.sql`): an entry can be a path to one, and saved ones are. */
+      files: opt(Schema.String),
+      /**
+       * Entries that change another field for the rest of the session: to
+       * `value`, or to the word after the command (`.mode csv`).
+       */
+      set: opt(
+        Schema.Array(
+          Schema.Struct({ command: Schema.String, field: Schema.String, value: opt(Value), says: opt(Schema.String) }),
+        ),
+      ),
+      /**
+       * Commands asked about before they run; `{}` in the question is the
+       * word after the command. With no word, `bare` is asked, else nothing
+       * is, and the handler says what's missing. One that's `destructive`
+       * runs in a session only.
+       */
+      confirm: opt(
+        Schema.Array(
+          Schema.Struct({
+            command: Schema.String,
+            question: Schema.String,
+            bare: opt(Schema.String),
+            destructive: opt(Schema.Boolean),
+          }),
+        ),
+      ),
+      /** The entry that shows, or stops showing, how long each one takes. */
+      timing: opt(Schema.String),
+      /** What was typed, kept between sessions in this file of the CLI's own config folder; `clear` forgets it. */
+      history: opt(Schema.Struct({ file: Schema.String, clear: Schema.String })),
+      /**
+       * Entries saved by name, a file each, in this folder of the CLI's own
+       * config folder, by the object's id (or where `--<folder>-dir` says).
+       * `save` takes the last entry that ran and wasn't a command.
+       */
+      saved: opt(
+        Schema.Struct({
+          folder: Schema.String,
+          save: Schema.String,
+          run: Schema.String,
+          list: Schema.String,
+          remove: Schema.String,
+        }),
+      ),
     }),
   ),
 });

@@ -143,7 +143,7 @@ export const withoutWritten = (action: Action, document: unknown): unknown => {
   return strip(document, [head as string, ...rest]);
 };
 
-/** The printed document: without the bytes it wrote, and without what only goes to .env (`unprinted`). */
+/** The printed document: without the bytes it wrote, what only goes to .env (`unprinted`), or its own rendering (`textBy`). */
 export const printable = (action: Action, document: unknown): unknown => {
   const drop = (value: unknown, keys: ReadonlyArray<string>): unknown => {
     if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
@@ -151,7 +151,7 @@ export const printable = (action: Action, document: unknown): unknown => {
     const { [key]: inner, ...others } = value as Record<string, unknown>;
     return deeper.length === 0 ? others : { ...others, [key]: drop(inner, deeper) };
   };
-  return (action.unprinted ?? []).reduce(
+  return [...(action.unprinted ?? []), ...(action.textBy && action.text ? [action.text] : [])].reduce(
     (current, path) => drop(current, path.split(".")),
     withoutWritten(action, document),
   );

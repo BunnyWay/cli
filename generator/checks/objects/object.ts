@@ -45,6 +45,9 @@ function checkAction(
       `${at}.byAddress gives the id another way (--url, --token), so it takes one (target "one") and has no such flags`,
     );
   }
+  if (action.textBy !== undefined && (action.text === undefined || !keys.has(action.textBy))) {
+    throw new Error(`${at}.textBy: "${action.textBy}" must be a field laying out the action's "text"`);
+  }
   // Files the interface writes come out of the document, so they're a dotted path in it, and nothing else.
   if (action.writes !== undefined && !/^[A-Za-z]\w*(\.[A-Za-z]\w*)*$/.test(action.writes)) {
     throw new Error(`${at}.writes: "${action.writes}" isn't a dotted path in the document`);

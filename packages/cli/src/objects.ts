@@ -62,9 +62,10 @@ import {
   writeLink,
   writeLocalFiles,
 } from "./object-local.ts";
-import { ExitCode, handled, outputMode, printFailure, printResult, say } from "./output.ts";
+import { asText, ExitCode, handled, outputMode, printFailure, printResult, printVerbatim, say } from "./output.ts";
 import { select } from "./prompts.ts";
-import { nextEntry, Stdin } from "./session.ts";
+import { looksLikeEntry, refuseSessionOnly, runEntries, Stdin } from "./session.ts";
+import { outputFlag } from "./settings.ts";
 import { type DatabaseGiven, databaseAt, hostOf, RunDatabase, withDatabaseEnv } from "./sql.ts";
 
 const canPrompt = Effect.gen(function* () {
@@ -366,28 +367,87 @@ export const printPlan = (
 // A session (`db shell` at a terminal)
 
 /**
- * Ask for the session's field again and again, running the action on each
- * entry and showing its result or failure, until the person quits. One run
- * of the ports for all of it, so what they hold (a database token) lasts.
- * A failed entry doesn't end it, or the exit code.
+ * A result: its `text` as it is, or the document. One laid out by a flag
+ * (`textBy`) prints as text wherever it goes.
  */
-const runSession = (object: BusinessObject, action: Action, id: unknown, answers: Readonly<Record<string, unknown>>) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const session = action.session as NonNullable<Action["session"]>;
-      const readLine = yield* (yield* Stdin).lines;
-      yield* say(`${object.singular} ${String(id)}. ${session.hint ?? ""}`.trim());
-      while (true) {
-        const entry = yield* nextEntry(session, readLine);
-        if (Option.isNone(entry)) break;
-        yield* Effect.gen(function* () {
-          const input = yield* decodeInput(action, { ...answers, [session.field]: entry.value });
-          yield* printResult(printable(action, yield* encode(action.output, yield* action.run(id, input))));
-        }).pipe(Effect.catch((failure) => printFailure(failure)));
-      }
-      (yield* ExitCode).set(0);
-    }),
-  );
+const printOutcome = (action: Action, document: unknown, laidOut: boolean) =>
+  Effect.gen(function* () {
+    const mode = yield* outputMode;
+    // A whole answer in one string (a config file, a zone file) prints alone and verbatim as text.
+    const whole =
+      action.text && mode !== "json"
+        ? typeof document === "string"
+          ? document
+          : at(document, action.text)
+        : undefined;
+    if (typeof whole === "string") return yield* printVerbatim(whole.replace(/\n$/, ""));
+    // An action that streamed its output as it came (`apps console -- cmd`) prints no text document after it.
+    if (!action.streams || mode === "json") yield* printResult(printable(action, document));
+  }).pipe((effect) => (laidOut ? asText(effect) : effect));
+
+const isLaidOut = (action: Action, answers: Readonly<Record<string, unknown>>) =>
+  action.textBy !== undefined && answers[action.textBy] !== undefined;
+
+/**
+ * Ask for the session's field again and again, running the action on each
+ * entry and showing its result or failure, until the person quits
+ * (session.ts). One run of the ports for all of it, so what they hold (a
+ * database token) lasts. A failed entry doesn't end it, or the exit code.
+ */
+const runSession = (
+  object: BusinessObject,
+  action: Action,
+  id: unknown,
+  start: {
+    readonly answers: Readonly<Record<string, unknown>>;
+    readonly known: boolean;
+    readonly savedDir: string | undefined;
+  },
+) =>
+  Effect.gen(function* () {
+    const session = action.session as NonNullable<Action["session"]>;
+    yield* say(`${object.singular} ${String(id)}. ${session.hint ?? ""}`.trim());
+    yield* runEntries(action, session, {
+      answers: start.answers,
+      id: start.known ? String(id) : undefined,
+      savedDir: start.savedDir,
+      run: (answers) =>
+        Effect.gen(function* () {
+          const input = yield* decodeInput(action, answers);
+          const document = yield* encode(action.output, yield* action.run(id, input));
+          yield* printOutcome(action, document, isLaidOut(action, answers));
+          return true;
+        }).pipe(Effect.catch((failure) => Effect.as(printFailure(failure), false))),
+      fail: printFailure,
+    });
+    (yield* ExitCode).set(0);
+  }).pipe((effect) => Effect.flatMap(outputFlag, (flag) => (Option.isSome(flag) ? effect : asText(effect))));
+
+/**
+ * A session's field given as an argument (its `argument`): after the id, or
+ * in its place, when what's there reads as an entry (`db shell "SELECT 1"`).
+ */
+const withEntry = (action: Action, parsed: Readonly<Record<string, unknown>>) =>
+  Effect.gen(function* () {
+    const session = action.session;
+    if (!session?.argument) return parsed;
+    const key = `field:${session.field}`;
+    const id = parsed.$id as Option.Option<number | string>;
+    const flag = parsed[key] as Option.Option<unknown>;
+    let argument = parsed.$entry as Option.Option<string>;
+    let shifted = parsed;
+    if (Option.isNone(argument) && Option.isSome(id) && looksLikeEntry(session, String(id.value))) {
+      argument = Option.some(String(id.value));
+      shifted = { ...parsed, $id: Option.none() };
+    }
+    if (Option.isNone(argument)) return parsed;
+    if (Option.isSome(flag)) {
+      return yield* new CommandInputError({
+        message: `Give the ${session.argument} once: as an argument, or with --${session.field}`,
+      });
+    }
+    return { ...shifted, [key]: argument };
+  });
 
 // The command
 
@@ -432,7 +492,8 @@ const fieldFlag = (field: Field): Flag.Flag<Option.Option<unknown>> => {
     ? `${described}. Default: ${field.env.map((name) => `$${name}`).join(" or ")}`
     : described;
 
-  return base.pipe(Flag.withDescription(description), Flag.optional);
+  const flag = base.pipe(Flag.withDescription(description));
+  return (field.short ? Flag.withAlias(flag, field.short) : flag).pipe(Flag.optional);
 };
 
 const idArgument = (object: BusinessObject): Argument.Argument<number | string> => {
@@ -468,6 +529,19 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
     ) as Argument.Argument<unknown>;
   }
   if (action.byAddress) Object.assign(config, addressFlags);
+  if (action.session?.argument) {
+    config.$entry = Argument.String(action.session.argument).pipe(
+      Argument.withDescription(`The same as --${action.session.field}. The id before it can be left out`),
+      Argument.optional,
+    ) as Argument.Argument<unknown>;
+  }
+  if (action.session?.saved) {
+    const { folder } = action.session.saved;
+    config.$savedDir = Flag.String(`${folder}-dir`).pipe(
+      Flag.withDescription(`Where the shell's saved ${folder} are. Default: ~/.config/bunny/${folder}/<id>`),
+      Flag.optional,
+    ) as Flag.Flag<unknown>;
+  }
   for (const field of action.fields) {
     // No flag takes records (an app's containers): only bunny.jsonc fills them in (`fromLink`).
     if (field.type === "records") continue;
@@ -501,8 +575,11 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
     ) as Flag.Flag<unknown>;
   }
 
-  return Command.make(action.name, config, (parsed: Record<string, unknown>) =>
-    Effect.gen(function* () {
+  return Command.make(action.name, config, (typed: Record<string, unknown>) => {
+    const laidOut =
+      action.textBy !== undefined && Option.isSome(typed[`field:${action.textBy}`] as Option.Option<unknown>);
+    const run = Effect.gen(function* () {
+      const parsed = yield* withEntry(action, typed);
       const given: Record<string, unknown> = {};
       for (const field of action.fields) {
         const value = parsed[`field:${field.key}`] as Option.Option<unknown> | undefined;
@@ -529,6 +606,10 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
         const piped = yield* stdin.readAll;
         if (piped.trim() !== "") answers[session.field] = piped;
       }
+      const entry = action.session ? answers[action.session.field] : undefined;
+      if (action.session && typeof entry === "string") {
+        yield* refuseSessionOnly(action, action.session, entry, parsed.$dryRun === true);
+      }
       const held = yield* connectionForRun(object, action, answers, parsed);
       const withHeld = <A, E, R>(effect: Effect.Effect<A, E, R>) => (held ? Effect.provide(effect, held) : effect);
       const atAddress = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -538,13 +619,13 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
         yield* gateable(`bunny ${[...object.path, action.name].join(" ")}`, parsed.$force === true);
       }
       // An id given (not one bunny.jsonc links) may be a name: looked up, a read, so a dry run does it too.
-      const typed = !local || (Option.isOption(parsed.$id) && Option.isSome(parsed.$id));
+      const byHand = !local || (Option.isOption(parsed.$id) && Option.isSome(parsed.$id));
       const id =
         rawId === undefined
           ? undefined
           : yield* decodeId(
               object,
-              typed ? yield* nameToId(object.id.brand, rawId) : (idOf(object.id.brand, rawId) as number | string),
+              byHand ? yield* nameToId(object.id.brand, rawId) : (idOf(object.id.brand, rawId) as number | string),
             );
       // 3
       if (parsed.$dryRun === true) {
@@ -569,7 +650,16 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
         return yield* printPlan(describePlan(plan), local, describeFilesPlan(files));
       }
       if (session && stdin.isTerminal) {
-        return yield* atAddress(withApi(runSession(object, action, id, answers), address?.fallback));
+        return yield* atAddress(
+          withApi(
+            runSession(object, action, id, {
+              answers,
+              known: address?.fallback === undefined || Option.isSome(parsed.$id as Option.Option<unknown>),
+              savedDir: Option.getOrUndefined((parsed.$savedDir ?? Option.none()) as Option.Option<string>),
+            }),
+            address?.fallback,
+          ),
+        );
       }
       if (action.destructive) {
         yield* gate(
@@ -583,12 +673,7 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
       const document = yield* encode(action.output, result);
       // 6
       yield* writeLocalFiles(action, result);
-      // An action that streamed its output as it came (`apps console -- cmd`) prints no text document after it.
-      const mode = yield* outputMode;
-      // A whole answer in one string (a config file, a zone file) prints alone and verbatim as text.
-      const verbatim = action.text && mode !== "json" ? at(document, action.text) : undefined;
-      if (typeof verbatim === "string") yield* Console.log(verbatim.replace(/\n$/, ""));
-      else if (!action.streams || mode === "json") yield* printResult(printable(action, document));
+      yield* printOutcome(action, document, laidOut);
       // An action whose result carries an exit code (a command run elsewhere) exits with it.
       if (action.exitCode !== undefined) {
         const code = (document as Record<string, unknown> | undefined)?.[action.exitCode];
@@ -597,6 +682,20 @@ export const actionCommand = (object: BusinessObject, action: Action) => {
       if (action.env) yield* offerEnv(action, document, parsed.$saveEnv as Option.Option<boolean>);
       if (action.link) yield* writeLink(object, action, document, parsed.$link as Option.Option<boolean>);
       if (action.unlink) yield* removeLink(object, action, id);
-    }).pipe(handled),
-  ).pipe(Command.withDescription(action.summary));
+    });
+    if (!laidOut) return handled(run);
+    // The layout asked for is the output, piped or not, so a failure goes to stderr rather than into it.
+    return Effect.flatMap(outputFlag, (output) =>
+      Option.contains(output, "json")
+        ? handled(
+            Effect.fail(
+              new CommandInputError({
+                message: `--output json is the whole result as JSON, so it takes no --${action.fields.find((field) => field.key === action.textBy)?.flag}`,
+                hint: "Pass one of the two.",
+              }),
+            ),
+          )
+        : asText(handled(run)),
+    );
+  }).pipe(Command.withDescription(action.summary));
 };

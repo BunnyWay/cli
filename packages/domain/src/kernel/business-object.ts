@@ -107,6 +107,8 @@ export interface Field {
   readonly local?: "file" | "directory" | "ranges";
   /** A positional argument rather than a flag. */
   readonly positional?: boolean;
+  /** The flag's one-letter form. */
+  readonly short?: string;
   /** Left out, the linked bunny.jsonc entry's value for this key. See the IR's `ObjectField.fromLink`. */
   readonly fromLink?: string;
   /** Environment variables the CLI reads, in order, when it isn't given (a credential for another service). */
@@ -190,6 +192,8 @@ export interface Action {
   readonly streams?: boolean;
   /** A dotted path to the string text output prints verbatim. See the IR's `ObjectAction.text`. */
   readonly text?: string;
+  /** The field choosing how `text` is laid out. See the IR's `ObjectAction.textBy`. */
+  readonly textBy?: string;
 }
 
 /** Whether an interface that offers `offered` can mount the action. */

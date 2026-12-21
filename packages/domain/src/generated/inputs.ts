@@ -478,9 +478,13 @@ export const DbUpdateInput = Schema.Struct({
 });
 export type DbUpdateInput = typeof DbUpdateInput.Type;
 
-/** `db shell`: Run SQL on a database: --execute, SQL piped in, or a shell at a terminal. */
+/** `--mode` of `db shell`. */
+export const DbShellMode = Schema.Literals(["default","table","json","csv","markdown"]);
+export type DbShellMode = typeof DbShellMode.Type;
+/** `db shell`: Run SQL on a database: a query, a .sql file, SQL piped in, or a shell at a terminal. */
 export const DbShellInput = Schema.Struct({
   execute: Schema.optionalKey(Schema.NonEmptyString),
+  mode: Schema.optionalKey(DbShellMode),
   unmask: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false as const))),
 });
 export type DbShellInput = typeof DbShellInput.Type;

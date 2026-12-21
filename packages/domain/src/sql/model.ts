@@ -5,7 +5,7 @@
  *
  * | Business object | Resources                                                          |
  * | --------------- | ------------------------------------------------------------------ |
- * | SqlOutput       | The statements' results (`Sql` port), the last one's rows masked   |
+ * | SqlOutput       | The statements' results (`Sql` port), each one's rows masked       |
  * | MigrationList   | `*.sql` files in the migrations directory, and the tracking table  |
  * | MigrationRun    | The pending files, each applied with its tracking row in one batch |
  *
@@ -15,6 +15,7 @@
  * project can move between the two.
  */
 import { Schema } from "effect";
+import type { DbShellInput } from "../generated/inputs.ts";
 
 /** The table recording applied migrations. The `__` prefix keeps it out of studio and REST introspection. */
 export const MIGRATIONS_TABLE = "__bunny_migrations";
@@ -294,22 +295,32 @@ export const driftSummary = (statuses: ReadonlyArray<{ readonly name: string; re
   ];
 };
 
+/** How results are laid out as text: `--mode`, `.mode`. */
+export type SqlMode = NonNullable<DbShellInput["mode"]>;
+
 // Documents -----------------------------------------------------------------
 
 /**
- * What the shell shows for a run: the last result's rows as `items` (a
- * table in a terminal), every statement run, and a note. A dot-command
- * that prints SQL (`.schema`, `.dump`) is that text.
+ * What the shell shows for a run: every statement with its own result, and
+ * all of it as `text` in the mode asked for, which a terminal prints. A
+ * dot-command that prints SQL (`.schema`, `.dump`) is that text.
  */
 export const SqlRows = Schema.Struct({
   database: Schema.String,
   statements: Schema.Array(
-    Schema.Struct({ sql: Schema.String, columns: Schema.Array(Schema.String), rowsAffected: Schema.Number }),
+    Schema.Struct({
+      sql: Schema.String,
+      /** As the statement names them, so a join's two `id` columns are both here. */
+      columns: Schema.Array(Schema.String),
+      rowsAffected: Schema.Number,
+      /** Its rows, masked unless `--unmask`. The second column of a name is `id_2`. */
+      items: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
+      /** `2 rows.`, `1 row changed.`, and which columns are masked. */
+      note: Schema.String,
+    }),
   ),
-  /** The rows of the last statement that returned any columns, masked unless `--unmask`. */
-  items: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
-  /** `2 rows`, `1 row changed`, and whether any column is masked. `Note`, as a page's footer. */
-  Note: Schema.optionalKey(Schema.String),
+  /** The results rendered as `--mode` says. Left out of the JSON document. */
+  text: Schema.String,
 });
 export type SqlRows = typeof SqlRows.Type;
 

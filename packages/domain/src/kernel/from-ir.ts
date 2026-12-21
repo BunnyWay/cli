@@ -197,6 +197,7 @@ const fieldOf = (where: string, field: Ir.ObjectField, schema: Schema.Top, handl
     ...(field.pattern ? { pattern: field.pattern } : {}),
     ...(field.local ? { local: field.local } : {}),
     ...(field.positional ? { positional: true } : {}),
+    ...(field.short ? { short: field.short } : {}),
     ...(field.fromLink ? { fromLink: field.fromLink } : {}),
     ...(field.fields ? { fields: field.fields } : {}),
     ...(field.env ? { env: field.env } : {}),
@@ -283,6 +284,7 @@ export const fromIr = (object: Ir.BusinessObject, handlers: Registry): BusinessO
         ...(action.byAddress ? { byAddress: true } : {}),
         ...(action.streams ? { streams: true } : {}),
         ...(action.text ? { text: action.text } : {}),
+        ...(action.textBy ? { textBy: action.textBy } : {}),
       };
     }),
   };

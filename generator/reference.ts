@@ -224,6 +224,7 @@ const actionSection = (ir: Ir, object: BusinessObject, action: ObjectAction, rep
     action.name,
     ...(action.target === "one" ? [idFlag ? `[--${object.id.name} <id>]` : `[${object.id.name}]`] : []),
     ...positionals.map((field) => (field.required ? `<${field.flag}>` : `[${field.flag}]`)),
+    ...(action.session?.argument ? [`[${action.session.argument}]`] : []),
   ].join(" ");
   const needs = action.needs ?? [];
   const cliOnly = needs.filter((need) => !REMOTE_CAPABILITIES.includes(need));
@@ -232,7 +233,7 @@ const actionSection = (ir: Ir, object: BusinessObject, action: ObjectAction, rep
     Boolean,
   );
   const rows = action.fields.map((field) => [
-    code(field.positional ? `<${field.flag}>` : `--${field.flag}`),
+    `${code(field.positional ? `<${field.flag}>` : `--${field.flag}`)}${field.short ? `, ${code(`-${field.short}`)}` : ""}`,
     cell(fieldType(field)),
     field.required ? "yes" : "",
     cell(
@@ -266,6 +267,12 @@ const actionSection = (ir: Ir, object: BusinessObject, action: ObjectAction, rep
     ...(action.byAddress
       ? [
           `Or give its address: ${code("--url")}, and ${code("--token")} (else a token is made for the run). With no id or address given, a ${code(".env")} here or above that sets ${code("BUNNY_DATABASE_URL")} (and ${code("BUNNY_DATABASE_AUTH_TOKEN")}) comes before ${code("bunny.jsonc")}.`,
+          "",
+        ]
+      : []),
+    ...(action.session
+      ? [
+          `${action.session.argument ? `${code(`[${action.session.argument}]`)} is ${code(`--${action.session.field}`)} as an argument. ` : ""}At a terminal without one, it's asked for again and again until ${(action.session.quit ?? []).map(code).join(" or ")}${action.session.quit ? " or " : ""}Ctrl+D.`,
           "",
         ]
       : []),

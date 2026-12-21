@@ -17,7 +17,7 @@
  */
 import { Api, type ApiError, CommandInputError, read } from "@bunny.net/catalogue";
 import { connect, type RawResult } from "@bunny.net/database-client";
-import { Sql, SqlFailed, type SqlResult, type SqlStatement } from "@bunny.net/domain";
+import { Sql, SqlFailed, type SqlResult, type SqlStatement, type TransactionOptions } from "@bunny.net/domain";
 import { Clock, Context, Effect, Layer, Path, Redacted } from "effect";
 import { readEnvFile } from "./env-file.ts";
 
@@ -30,7 +30,10 @@ const MARGIN_MS = 60_000;
 /** One database, at its address, with a token: what the port runs statements over. */
 export interface SqlConnection {
   readonly run: (statements: ReadonlyArray<SqlStatement>) => Effect.Effect<ReadonlyArray<SqlResult>, SqlFailed>;
-  readonly transaction: (statements: ReadonlyArray<SqlStatement>) => Effect.Effect<ReadonlyArray<SqlResult>, SqlFailed>;
+  readonly transaction: (
+    statements: ReadonlyArray<SqlStatement>,
+    options?: TransactionOptions,
+  ) => Effect.Effect<ReadonlyArray<SqlResult>, SqlFailed>;
 }
 
 export type SqlConnector = (database: string, url: string, token: Redacted.Redacted<string>) => SqlConnection;
@@ -66,10 +69,11 @@ export const libsqlOver =
             catch: (error) => failure(database, error, statements.length > 1 ? index + 1 : undefined),
           }).pipe(Effect.map(answer)),
         ),
-      // One request: every statement in one transaction, foreign keys off, the write lock taken up front.
-      transaction: (statements) =>
+      // One request: every statement in one transaction, the write lock taken up front.
+      transaction: (statements, options) =>
         Effect.tryPromise({
-          try: () => db.batchRaw(statements.map(prepare), { foreignKeys: false, mode: "immediate" }),
+          try: () =>
+            db.batchRaw(statements.map(prepare), { foreignKeys: options?.foreignKeys === true, mode: "immediate" }),
           catch: (error) => failure(database, error),
         }).pipe(Effect.map((results) => results.map(answer))),
     };
@@ -318,8 +322,8 @@ export const sqlLive: Layer.Layer<Sql, never, Api> = Layer.effect(
         Effect.flatMap(connection(database, options?.readOnly ? "read-only" : "full-access"), (open) =>
           open.run(statements),
         ),
-      transaction: (database, statements) =>
-        Effect.flatMap(connection(database, "full-access"), (open) => open.transaction(statements)),
+      transaction: (database, statements, options) =>
+        Effect.flatMap(connection(database, "full-access"), (open) => open.transaction(statements, options)),
     };
   }),
 );

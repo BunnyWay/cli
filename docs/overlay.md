@@ -201,7 +201,7 @@ Content a handler takes as `args` (the Dockerfiles `apps init` writes, DNS recor
 
 ### Print a file's contents as the answer
 
-When an action's result includes text meant for another tool's config (`storage connection --format`), name it in `text`. Text output prints that string verbatim, so `>> ~/.s3cfg` works, while JSON still gets the whole document. The templates themselves are overlay content (`generator/overlay/content/storage/formats.jsonc` and a file per client, passed to the handler through `args`), so a new client is an entry and its template. If the text holds a secret, list its field in `secrets` too.
+When an action's result includes text meant for another tool's config (`storage connection --format`), name it in `text`. Text output prints that string verbatim, so `>> ~/.s3cfg` works, while JSON still gets the whole document. When a field picks how that text is laid out (`db shell --mode csv`), name the field in `textBy`: given, the text prints even when piped, and JSON leaves it out. The templates themselves are overlay content (`generator/overlay/content/storage/formats.jsonc` and a file per client, passed to the handler through `args`), so a new client is an entry and its template. If the text holds a secret, list its field in `secrets` too.
 
 ### Keep a minted credential out of what's printed
 

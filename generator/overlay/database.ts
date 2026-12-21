@@ -76,16 +76,25 @@ const database: ObjectOverlay = {
     },
     {
       name: "shell",
-      summary: "Run SQL on a database: --execute, SQL piped in, or a shell at a terminal",
+      summary: "Run SQL on a database: a query, a .sql file, SQL piped in, or a shell at a terminal",
       target: "one",
       // It runs whatever it's given, writes included; --dry-run prints the SQL instead.
       readOnly: false,
       fields: [
         {
           key: "execute",
+          short: "e",
           type: "string",
           description:
-            "SQL to run (several statements separated by ;), or a dot-command such as .tables. Default: what's piped in, else a shell",
+            "SQL to run (several statements separated by ;), a .sql file here, or a dot-command such as .tables. Default: what's piped in, else a shell",
+        },
+        {
+          key: "mode",
+          short: "m",
+          type: "choice",
+          values: ["default", "table", "json", "csv", "markdown"],
+          description:
+            "How results are shown, also when piped: columns, a table with borders, or only the rows as JSON, CSV or Markdown",
         },
         {
           key: "unmask",
@@ -96,6 +105,8 @@ const database: ObjectOverlay = {
       ],
       handler: "databases.shell",
       output: "SqlOutput",
+      text: "text",
+      textBy: "mode",
       needs: ["workspace", "sql"],
       byAddress: true,
       session: {
@@ -105,6 +116,36 @@ const database: ObjectOverlay = {
         commands: ".",
         quit: [".quit", ".exit"],
         hint: "Type .help for commands, .quit to exit. A statement ends with ;",
+        argument: "query",
+        files: ".sql",
+        set: [
+          { command: ".mode", field: "mode" },
+          { command: ".mask", field: "unmask", value: false, says: "Columns that look sensitive are masked." },
+          { command: ".unmask", field: "unmask", value: true, says: "Columns that look sensitive are shown." },
+        ],
+        confirm: [
+          { command: ".truncate", question: "Delete all rows from {}?", destructive: true },
+          {
+            command: ".count",
+            question: "This reads every row of {}, which counts against your read quota. Continue?",
+          },
+          { command: ".size", question: "This reads every row of {}, which counts against your read quota. Continue?" },
+          {
+            command: ".dump",
+            question: "This reads every row of {}, which counts against your read quota. Continue?",
+            bare: "This reads every row of every table, which counts against your read quota. Continue?",
+          },
+        ],
+        timing: ".timing",
+        // The released CLI's files, so what's in them carries over.
+        history: { file: "shell_history", clear: ".clear-history" },
+        saved: {
+          folder: "views",
+          save: ".save",
+          run: ".view",
+          list: ".views",
+          remove: ".unsave",
+        },
       },
     },
     {

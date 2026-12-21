@@ -283,9 +283,9 @@ No permission grants it: the account API key or a JWT only.
 
 <a id="db-shell"></a>
 
-### `bunny db shell [id]`
+### `bunny db shell [id] [query]`
 
-Run SQL on a database: --execute, SQL piped in, or a shell at a terminal.
+Run SQL on a database: a query, a .sql file, SQL piped in, or a shell at a terminal.
 
 Business object: database. CLI only: it needs `workspace`, `sql`, so no MCP tool. Runs `databases.shell`, returns `SqlOutput`.
 
@@ -295,9 +295,12 @@ Needs from this machine: `workspace` (reads and writes files in the working dire
 
 Or give its address: `--url`, and `--token` (else a token is made for the run). With no id or address given, a `.env` here or above that sets `BUNNY_DATABASE_URL` (and `BUNNY_DATABASE_AUTH_TOKEN`) comes before `bunny.jsonc`.
 
+`[query]` is `--execute` as an argument. At a terminal without one, it's asked for again and again until `.quit` or `.exit` or Ctrl+D.
+
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
-| `--execute` | string |  | SQL to run (several statements separated by ;), or a dot-command such as .tables. Default: what's piped in, else a shell |  |
+| `--execute`, `-e` | string |  | SQL to run (several statements separated by ;), a .sql file here, or a dot-command such as .tables. Default: what's piped in, else a shell |  |
+| `--mode`, `-m` | default, table, json, csv, markdown |  | How results are shown, also when piped: columns, a table with borders, or only the rows as JSON, CSV or Markdown |  |
 | `--unmask` | boolean |  | Show columns that look sensitive (password, token, email, ...) as they are, not masked |  |
 
 <a id="db-status"></a>

@@ -16,7 +16,7 @@
  */
 import { type ErrorDocument, present } from "@bunny.net/catalogue";
 import { Cause, Console, Context, Data, Effect, Option } from "effect";
-import { outputFlag, verboseFlag } from "./settings.ts";
+import { OutputSetting, outputFlag, verboseFlag } from "./settings.ts";
 
 /** Which ends are terminals. Tests set this; real runs ask the process. */
 export const Terminals = Context.Reference<{ readonly stdout: boolean; readonly stderr: boolean }>(
@@ -60,6 +60,14 @@ const MAX_CELL = 48;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 const printable = (text: string) => text.replace(CONTROL, "");
+
+/** Text printed as it is, so a file gets every byte; only a terminal is spared its control characters. */
+export const printVerbatim = (text: string) =>
+  Effect.flatMap(Terminals, ({ stdout }) => Console.log(stdout ? printable(text) : text));
+
+/** The effect with its output as text, whatever stdout is. */
+export const asText = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, OutputSetting, Option.some("text" as const));
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

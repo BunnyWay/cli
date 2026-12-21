@@ -5,11 +5,11 @@
  * - Rows come back in column order, values in SQLite's types: an integer
  *   past 2^53 is a `bigint` (shown as text, since JSON numbers would round
  *   it), a blob is bytes (shown as SQL's own `X'0A0B'`).
- * - Two columns of one name (a join) keep the first value, as a row object
- *   can only hold one.
+ * - Two columns of one name (a join) both come back: a row object holds the
+ *   second as `id_2`, and text shows both under the name they have.
  * - A tracking row's `applied_at` is the database's text (`2026-12-16 10:00:00`).
  */
-import { columnMask, masked, type SqlRows } from "./model.ts";
+import { columnMask, masked, type SqlMode, type SqlRows } from "./model.ts";
 
 type Value = null | string | number | bigint | Uint8Array;
 
@@ -32,49 +32,123 @@ export const shown = (value: Value): string | number | null => {
   return value;
 };
 
-/** One result's rows as objects, each column masked unless `unmask`. */
-export const rowsOf = (answer: Pick<Answer, "columns" | "rows">, unmask: boolean) => {
-  const masks = answer.columns.map((column) => (unmask ? "none" : columnMask(column)));
-  return answer.rows.map((row) => {
-    const record: Record<string, unknown> = {};
-    answer.columns.forEach((column, index) => {
-      if (column in record) return;
-      record[column] = masked(masks[index] ?? "none", shown(row[index] ?? null));
-    });
-    return record;
+/** A key per column: the second `id` is `id_2`, whatever else is called that. */
+const keysOf = (columns: ReadonlyArray<string>) => {
+  const used = new Set(columns);
+  const seen = new Set<string>();
+  return columns.map((column) => {
+    let key = column;
+    for (let n = 2; seen.has(key) || (key !== column && used.has(key)); n++) key = `${column}_${n}`;
+    seen.add(key);
+    return key;
   });
+};
+
+/** One result's values in column order, each column masked unless `unmask`. */
+const cellsOf = (answer: Pick<Answer, "columns" | "rows">, unmask: boolean) => {
+  const masks = answer.columns.map((column) => (unmask ? "none" : columnMask(column)));
+  return answer.rows.map((row) =>
+    answer.columns.map((_, index) => masked(masks[index] ?? "none", shown(row[index] ?? null))),
+  );
 };
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** What the shell shows for statements run: the last result with columns as rows, and a note. */
+const changed = (answer: Answer) => `${count(answer.rowsAffected, "row")} changed.`;
+
+const noteOf = (answer: Answer, unmask: boolean) => {
+  if (answer.columns.length === 0) return changed(answer);
+  const hidden = unmask || answer.rows.length === 0 ? [] : answer.columns.filter((each) => columnMask(each) !== "none");
+  return [
+    `${count(answer.rows.length, "row")}.`,
+    ...(hidden.length > 0 ? [`${hidden.join(", ")} masked (--unmask to show).`] : []),
+  ].join(" ");
+};
+
+// Results as text -----------------------------------------------------------
+
+type Row = ReadonlyArray<string>;
+
+const linesOf = (cell: string) => cell.split("\n");
+
+/** How wide each column is. */
+const widthsOf = (rows: ReadonlyArray<Row>) =>
+  (rows[0] ?? []).map((_, index) =>
+    rows.reduce((widest, row) => Math.max(widest, ...linesOf(row[index] ?? "").map((line) => line.length)), 0),
+  );
+
+/** A row as the lines it takes, padded into columns: several when a value has several. */
+const aligned = (row: Row, widths: ReadonlyArray<number>, gap: string) => {
+  const cells = row.map(linesOf);
+  return Array.from({ length: Math.max(1, ...cells.map((lines) => lines.length)) }, (_, line) =>
+    cells.map((lines, index) => (lines[line] ?? "").padEnd(widths[index] ?? 0)).join(gap),
+  );
+};
+
+const plain = (rows: ReadonlyArray<Row>) => {
+  const widths = widthsOf(rows);
+  return rows.flatMap((row) => aligned(row, widths, "  ").map((line) => line.trimEnd())).join("\n");
+};
+
+const boxed = (header: Row, rows: ReadonlyArray<Row>) => {
+  const widths = widthsOf([header, ...rows]);
+  const rule = (left: string, middle: string, right: string) =>
+    `${left}${widths.map((width) => "─".repeat(width + 2)).join(middle)}${right}`;
+  const lines = (row: Row) => aligned(row, widths, " │ ").map((line) => `│ ${line} │`);
+  return [rule("┌", "┬", "┐"), ...lines(header), rule("├", "┼", "┤"), ...rows.flatMap(lines), rule("└", "┴", "┘")].join(
+    "\n",
+  );
+};
+
+const csvCell = (text: string) => (/[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text);
+const markdownRow = (cells: Row) =>
+  `| ${cells.map((cell) => cell.replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, "<br>")).join(" | ")} |`;
+
+/** One result as text. A row's missing value is `NULL`, except in JSON, which has its own. */
+const resultText = (answer: Answer, mode: SqlMode, unmask: boolean) => {
+  const cells = cellsOf(answer, unmask);
+  if (mode === "json") return JSON.stringify(recordsOf(answer.columns, cells), null, 2);
+  if (answer.columns.length === 0) return mode === "csv" && answer.rowsAffected === 0 ? "" : changed(answer);
+  const rows = cells.map((row) => row.map((value) => (value === null ? "NULL" : String(value))));
+  switch (mode) {
+    case "csv":
+      return [answer.columns, ...rows].map((row) => row.map(csvCell).join(",")).join("\n");
+    case "markdown":
+      return [markdownRow(answer.columns), markdownRow(answer.columns.map(() => "---")), ...rows.map(markdownRow)].join(
+        "\n",
+      );
+    case "table":
+      return `${boxed(answer.columns, rows)}\n${noteOf(answer, unmask)}`;
+    default:
+      return `${plain([answer.columns, ...rows])}\n${noteOf(answer, unmask)}`;
+  }
+};
+
+const recordsOf = (columns: ReadonlyArray<string>, cells: ReadonlyArray<ReadonlyArray<unknown>>) => {
+  const keys = keysOf(columns);
+  return cells.map((row) => Object.fromEntries(row.map((value, index) => [keys[index], value])));
+};
+
+/** What the shell shows for statements run: each with its own rows and note, and all of them as text. */
 export const sqlRowsFrom = (
   database: string,
   statements: ReadonlyArray<string>,
   answers: ReadonlyArray<Answer>,
-  unmask: boolean,
-): typeof SqlRows.Encoded => {
-  const last = [...answers].reverse().find((answer) => answer.columns.length > 0);
-  const changed = answers
-    .filter((answer) => answer.columns.length === 0)
-    .reduce((sum, answer) => sum + answer.rowsAffected, 0);
-  const hidden = last && !unmask ? last.columns.filter((column) => columnMask(column) !== "none") : [];
-  const note = [
-    ...(last ? [count(last.rows.length, "row")] : []),
-    ...(changed > 0 || !last ? [`${count(changed, "row")} changed`] : []),
-    ...(hidden.length > 0 && (last?.rows.length ?? 0) > 0 ? [`${hidden.join(", ")} masked (--unmask to show)`] : []),
-  ].join(". ");
-  return {
-    database,
-    statements: statements.map((sql, index) => ({
-      sql,
-      columns: [...(answers[index]?.columns ?? [])],
-      rowsAffected: answers[index]?.rowsAffected ?? 0,
-    })),
-    items: last ? rowsOf(last, unmask) : [],
-    Note: `${note}.`,
-  };
-};
+  show: { readonly unmask: boolean; readonly mode?: SqlMode | undefined },
+): typeof SqlRows.Encoded => ({
+  database,
+  statements: answers.map((answer, index) => ({
+    sql: statements[index] ?? "",
+    columns: [...answer.columns],
+    rowsAffected: answer.rowsAffected,
+    items: recordsOf(answer.columns, cellsOf(answer, show.unmask)),
+    note: noteOf(answer, show.unmask),
+  })),
+  text: answers
+    .map((answer) => resultText(answer, show.mode ?? "default", show.unmask))
+    .filter((text) => text !== "")
+    .join(show.mode === "json" ? "\n" : "\n\n"),
+});
 
 /** The tracking table's rows: name, checksum, when. */
 export const appliedFrom = (answer: Pick<Answer, "columns" | "rows">) => {

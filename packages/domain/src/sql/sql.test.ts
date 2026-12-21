@@ -176,23 +176,81 @@ describe("the shell", () => {
     expect(document).toEqual({
       database: ID,
       statements: [
-        { sql: "CREATE TABLE t (name TEXT, api_key TEXT)", columns: [], rowsAffected: 0 },
-        { sql: "INSERT INTO t VALUES ('a', 'k')", columns: [], rowsAffected: 1 },
-        { sql: "SELECT * FROM t", columns: ["name", "api_key"], rowsAffected: 0 },
+        {
+          sql: "CREATE TABLE t (name TEXT, api_key TEXT)",
+          columns: [],
+          rowsAffected: 0,
+          items: [],
+          note: "0 rows changed.",
+        },
+        {
+          sql: "INSERT INTO t VALUES ('a', 'k')",
+          columns: [],
+          rowsAffected: 1,
+          items: [],
+          note: "1 row changed.",
+        },
+        {
+          sql: "SELECT * FROM t",
+          columns: ["name", "api_key"],
+          rowsAffected: 0,
+          items: [{ name: "a", api_key: "********" }],
+          note: "1 row. api_key masked (--unmask to show).",
+        },
       ],
-      items: [{ name: "a", api_key: "********" }],
-      Note: "1 row. 1 row changed. api_key masked (--unmask to show).",
+      text: "0 rows changed.\n\n1 row changed.\n\nname  api_key\na     ********\n1 row. api_key masked (--unmask to show).",
     });
     expect(calls.every((call) => !call.readOnly)).toBe(true);
+  });
+
+  test("each mode keeps two columns of one name, a missing value and a value that needs escaping", async () => {
+    const { run } = setup();
+    const text = async (mode: "default" | "table" | "json" | "csv" | "markdown") => {
+      const execute = `SELECT 1 AS id, 'a|b,"c"' AS note, NULL AS id`;
+      return (ok(await run(runShell(ID, { execute, mode, unmask: false }))) as { readonly text: string }).text;
+    };
+    expect(await text("default")).toBe('id  note     id\n1   a|b,"c"  NULL\n1 row.');
+    expect(await text("table")).toBe(
+      [
+        "┌────┬─────────┬──────┐",
+        "│ id │ note    │ id   │",
+        "├────┼─────────┼──────┤",
+        '│ 1  │ a|b,"c" │ NULL │',
+        "└────┴─────────┴──────┘",
+        "1 row.",
+      ].join("\n"),
+    );
+    expect(JSON.parse(await text("json"))).toEqual([{ id: 1, note: 'a|b,"c"', id_2: null }]);
+    expect(await text("csv")).toBe('id,note,id\n1,"a|b,""c""",NULL');
+    expect(await text("markdown")).toBe('| id | note | id |\n| --- | --- | --- |\n| 1 | a\\|b,"c" | NULL |');
+  });
+
+  test("a file runs in one transaction with foreign keys on, so a failure leaves nothing behind", async () => {
+    const { run, database } = setup({
+      "seed.sql": "CREATE TABLE a (id INTEGER PRIMARY KEY);\nINSERT INTO nope VALUES (1);",
+      "keys.sql": "PRAGMA foreign_keys;",
+    });
+    expect(failure(await run(runShell(ID, { execute: "seed.sql", unmask: false })))).toContain("no such table: nope");
+    expect(database.db.prepare("SELECT name FROM sqlite_master").all()).toEqual([]);
+    expect(ok(await run(runShell(ID, { execute: ".read ./keys.sql", unmask: false })))).toMatchObject({
+      statements: [{ items: [{ foreign_keys: 1 }] }],
+    });
+    expect(failure(await run(runShell(ID, { execute: "missing.sql", unmask: false })))).toContain(
+      "No file missing.sql",
+    );
   });
 
   test("dot-commands only read, and say what they need", async () => {
     const { run, calls, database } = setup();
     database.db.exec("CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id))");
     expect(ok(await run(runShell(ID, { execute: ".er", unmask: false })))).toMatchObject({
-      items: [
-        { table: "posts", column: "id", type: "INTEGER", key: "PK", references: "" },
-        { table: "posts", column: "user_id", type: "INTEGER", key: "", references: "users.id" },
+      statements: [
+        {
+          items: [
+            { table: "posts", column: "id", type: "INTEGER", key: "PK", references: "" },
+            { table: "posts", column: "user_id", type: "INTEGER", key: "", references: "users.id" },
+          ],
+        },
       ],
     });
     expect(ok(await run(runShell(ID, { execute: ".schema posts", unmask: false })))).toBe(
@@ -216,7 +274,7 @@ describe("the shell", () => {
       yield* runShell(ID, { execute: "INSERT INTO t VALUES (1)", unmask: false });
       return yield* runShell(ID, { execute: ".tables", unmask: false });
     }).pipe(Effect.provide(sqlPlanning(plan)), Effect.provide(layer));
-    expect(await Effect.runPromise(planned)).toMatchObject({ items: [{ name: "t" }] });
+    expect(await Effect.runPromise(planned)).toMatchObject({ statements: [{ items: [{ name: "t" }] }] });
     expect(plan.steps).toEqual([`would run on ${ID}:\n       INSERT INTO t VALUES (1);`]);
     expect(database.db.prepare("SELECT COUNT(*) AS n FROM t").get()).toEqual({ n: 0 });
   });
