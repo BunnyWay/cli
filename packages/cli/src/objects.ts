@@ -186,7 +186,7 @@ const describeIssue = (action: Action, issue: SchemaIssue.Issue) =>
     })
     .join("; ");
 
-const decodeInput = (action: Action, answers: Readonly<Record<string, unknown>>) =>
+export const decodeInput = (action: Action, answers: Readonly<Record<string, unknown>>) =>
   Schema.decodeUnknownEffect(action.input as Schema.Decoder<unknown>)(answers).pipe(
     Effect.mapError((error) => new CommandInputError({ message: describeIssue(action, error.issue) })),
   );

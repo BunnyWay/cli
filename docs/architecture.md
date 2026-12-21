@@ -307,6 +307,7 @@ Everything else is derived, so there's one place for each rule:
   - An object bunny.jsonc already links is skipped. A taken name gets a suffix.
   - It removes the `.bunny/` files it carried, and `.bunny/` itself once that's empty.
   - It asks first (`--force` skips the question, `--dry-run` only shows).
+  - Import credentials the v0.x CLI saved (`$XDG_CONFIG_HOME/bunnynet/stream-import-credentials.json`, else under `~/.config`, per profile) are offered as connections (`cli/migrate-connections.ts`): the run's profile's, saved as `source:default` by the action `stream import connect` runs. One already saved is never replaced, no value is printed, and the old file stays as it is. They belong to the person, not the project, so this works outside one too.
 - **What doesn't carry over** is noted, never dropped quietly:
   - an app's probes, its volumes, and endpoints other than a single CDN endpoint with one port (the app keeps them on the account);
   - allowed regions that aren't required;
