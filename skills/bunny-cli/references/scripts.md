@@ -3,8 +3,20 @@
 All Edge Script commands live under `bunny scripts`. Most accept an optional `SCRIPT_ID`. When omitted, the ID is resolved in this order:
 
 1. Explicit `SCRIPT_ID` — a trailing `[id]` positional on most commands, or the `--id` flag on `env set` / `env remove` (which already use positionals for the variable name/value)
-2. `.bunny/script.json` manifest (written by `bunny scripts link`, `bunny scripts create`, or `bunny scripts init --deploy`)
-3. Interactive prompt (suppressed in `--output json` mode — pass an ID or link the directory in CI)
+2. `scripts.id` of the nearest `bunny.jsonc` (the working directory, then each directory above it)
+3. `.bunny/script.json` manifest (written by `bunny scripts link`, `bunny scripts create`, or `bunny scripts init --deploy`)
+4. Interactive prompt (suppressed in `--output json` mode — pass an ID, set `scripts.id`, or link the directory in CI)
+
+A `bunny.jsonc` that sets `scripts.id` beside a `.bunny/script.json` that names a script is an error ("using both is not supported yet"): remove one of them. `link`, and `create` unless `--no-link`, refuse to write a link beside a `bunny.jsonc` that sets `scripts.id`.
+
+`bunny.jsonc` (experimental) can also set `scripts.main`, the built file `deploy` uploads when no file is typed, relative to `bunny.jsonc`:
+
+```jsonc
+{
+  "version": "2026-05-11",
+  "scripts": { "id": 12345, "main": "dist/index.js" },
+}
+```
 
 When the script is chosen via the interactive prompt, these commands (`show`, `stats`, `env`, `deployments`) offer to link the directory to it. Pass `--link` to link without the prompt, or `--no-link` to skip it.
 
@@ -81,6 +93,7 @@ bunny scripts create my-script --domain shop.example.com
 bunny scripts deploy dist/index.js                    # deploy and publish
 bunny scripts deploy dist/index.js --skip-publish     # upload without publishing
 bunny scripts deploy dist/index.js 12345              # target a specific script
+bunny scripts deploy                                  # scripts.id and scripts.main of bunny.jsonc
 ```
 
 | Flag             | Description                    |

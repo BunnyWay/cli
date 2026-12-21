@@ -1,5 +1,3 @@
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
 import {
   createComputeClient,
   createCoreClient,
@@ -7,25 +5,29 @@ import {
 import { resolveConfig } from "@/config/index.ts";
 import { clientOptions } from "@/core/client-options.ts";
 import { defineCommand } from "@/core/define-command.ts";
-import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
-import { resolveManifestId } from "@/core/manifest.ts";
 import { spinner } from "@/core/ui.ts";
 import { fetchScript, fetchScriptHostnames, logLiveHostnames } from "./api.ts";
-import { SCRIPT_MANIFEST } from "./constants.ts";
+import {
+  loadScriptsProject,
+  resolveDeployFile,
+  resolveScriptId,
+} from "./config.ts";
 
-const COMMAND = "deploy <file> [id]";
+const COMMAND = "deploy [file] [id]";
 const DESCRIPTION = "Deploy code to an Edge Script.";
 
 const ARG_FILE = "file";
-const ARG_FILE_DESCRIPTION = "Path to the built file to deploy";
+const ARG_FILE_DESCRIPTION =
+  "Path to the built file to deploy (default: scripts.main of bunny.jsonc)";
 const ARG_ID = "id";
-const ARG_ID_DESCRIPTION = "Edge Script ID (uses linked script if omitted)";
+const ARG_ID_DESCRIPTION =
+  "Edge Script ID (default: scripts.id of bunny.jsonc, else the linked script)";
 const ARG_SKIP_PUBLISH = "skip-publish";
 const ARG_SKIP_PUBLISH_DESCRIPTION = "Upload code without publishing";
 
 interface DeployArgs {
-  [ARG_FILE]: string;
+  [ARG_FILE]?: string;
   [ARG_ID]?: number;
   [ARG_SKIP_PUBLISH]?: boolean;
 }
@@ -33,9 +35,9 @@ interface DeployArgs {
 /**
  * Deploy code to an Edge Script.
  *
- * Reads the specified file and uploads it as the script code. Publishes
- * the deployment as a live release by default. Use `--skip-publish` to
- * upload code without publishing.
+ * Reads the specified file, else `scripts.main` of `bunny.jsonc`, and uploads
+ * it as the script code. Publishes the deployment as a live release by
+ * default. Use `--skip-publish` to upload code without publishing.
  *
  * @example
  * ```bash
@@ -47,6 +49,9 @@ interface DeployArgs {
  *
  * # Deploy to a specific script
  * bunny scripts deploy dist/index.js 12345
+ *
+ * # Deploy the script and the file bunny.jsonc names
+ * bunny scripts deploy
  * ```
  */
 export const scriptsDeployCommand = defineCommand<DeployArgs>({
@@ -59,6 +64,7 @@ export const scriptsDeployCommand = defineCommand<DeployArgs>({
       "Deploy without publishing",
     ],
     ["$0 scripts deploy dist/index.js 12345", "Deploy to a specific script"],
+    ["$0 scripts deploy", "Deploy the script and the file bunny.jsonc names"],
   ],
 
   builder: (yargs) =>
@@ -66,7 +72,6 @@ export const scriptsDeployCommand = defineCommand<DeployArgs>({
       .positional(ARG_FILE, {
         type: "string",
         describe: ARG_FILE_DESCRIPTION,
-        demandOption: true,
       })
       .positional(ARG_ID, {
         type: "number",
@@ -86,12 +91,12 @@ export const scriptsDeployCommand = defineCommand<DeployArgs>({
     verbose,
     apiKey,
   }) => {
-    const id = resolveManifestId(SCRIPT_MANIFEST, rawId, "script");
-
-    const absPath = resolve(file);
-    if (!existsSync(absPath)) {
-      throw new UserError(`File not found: ${file}`);
-    }
+    const id = resolveScriptId(rawId);
+    // The file is read only when no file is typed: it names the one to deploy.
+    const { absPath, file: deployed } = resolveDeployFile(
+      file,
+      file ? null : loadScriptsProject(),
+    );
 
     const code = await Bun.file(absPath).text();
 
@@ -126,7 +131,7 @@ export const scriptsDeployCommand = defineCommand<DeployArgs>({
     }
 
     if (output === "json") {
-      logger.log(JSON.stringify({ id, file, published }, null, 2));
+      logger.log(JSON.stringify({ id, file: deployed, published }, null, 2));
       return;
     }
 

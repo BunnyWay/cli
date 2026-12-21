@@ -3,10 +3,11 @@ import type { components } from "@bunny.net/openapi-client/generated/compute.d.t
 import type { Argv } from "yargs";
 import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
-import { loadManifest, saveManifest } from "@/core/manifest.ts";
+import { saveManifest } from "@/core/manifest.ts";
 import type { OutputFormat } from "@/core/types.ts";
 import { confirm, prompts, spinner } from "@/core/ui.ts";
 import { fetchScript, fetchScripts } from "./api.ts";
+import { findScriptId } from "./config.ts";
 import { SCRIPT_MANIFEST } from "./constants.ts";
 
 type ComputeClient = ReturnType<typeof createComputeClient>;
@@ -19,8 +20,8 @@ interface ResolveResult {
 }
 
 /**
- * Resolve an Edge Script from an explicit ID, the linked manifest, or an
- * interactive picker. The caller decides whether to offer linking afterwards
+ * Resolve an Edge Script from an explicit ID, `scripts.id` of `bunny.jsonc`,
+ * the linked manifest, or an interactive picker. The caller decides whether to offer linking afterwards
  * (see `maybeLinkScript`) so it can run once the command's own output is shown.
  *
  * In non-interactive output modes (`--output json`) the picker is skipped and
@@ -31,7 +32,7 @@ async function resolveScriptInteractive(
   id: number | undefined,
   opts: { output: OutputFormat },
 ): Promise<ResolveResult> {
-  const linkedId = id ?? loadManifest(SCRIPT_MANIFEST).id;
+  const linkedId = findScriptId(id);
   if (linkedId) {
     const spin = spinner("Fetching Edge Script...");
     spin.start();
@@ -101,7 +102,8 @@ async function maybeLinkScript(
   logger.success(`Linked to ${script.Name} (${script.Id}).`);
 }
 
-const ARG_ID_DESCRIPTION = "Edge Script ID (uses linked script if omitted)";
+const ARG_ID_DESCRIPTION =
+  "Edge Script ID (default: scripts.id of bunny.jsonc, else the linked script)";
 const ARG_LINK_DESCRIPTION =
   "Link the directory to the picked script (use --no-link to skip the prompt)";
 
@@ -158,8 +160,8 @@ interface SelectedScript {
 }
 
 /**
- * Resolve the Edge Script a command should act on — from an explicit ID, the
- * linked manifest, or an interactive picker — and return a deferred `offerLink`
+ * Resolve the Edge Script a command should act on — from an explicit ID,
+ * `bunny.jsonc`, the linked manifest, or an interactive picker — and return a deferred `offerLink`
  * to run once the command's own output is shown.
  *
  * This is the entry point for `[id]`-style script commands; pair it with

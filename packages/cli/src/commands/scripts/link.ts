@@ -8,6 +8,7 @@ import { logger } from "@/core/logger.ts";
 import { saveManifest } from "@/core/manifest.ts";
 import { prompts, spinner } from "@/core/ui.ts";
 import { fetchScript, fetchScripts } from "./api.ts";
+import { assertCanLink } from "./config.ts";
 import { SCRIPT_MANIFEST } from "./constants.ts";
 
 type EdgeScript = components["schemas"]["EdgeScriptModel"];
@@ -59,6 +60,7 @@ export const scriptsLinkCommand = defineCommand<LinkArgs>({
     }),
 
   handler: async ({ [ARG_ID]: id, profile, output, verbose, apiKey }) => {
+    assertCanLink();
     const config = resolveConfig(profile, apiKey, verbose);
     const client = createComputeClient(clientOptions(config, verbose));
 
