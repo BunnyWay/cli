@@ -39,7 +39,7 @@ import {
   isPermanentFailure,
   videoHealth,
 } from "./source-index.ts";
-import { isStalled } from "./status.ts";
+import { isStalled, maybeUnlisted } from "./status.ts";
 import {
   Pacer,
   SOURCE_REJECTION_STATUSES,
@@ -49,6 +49,9 @@ import { parseBunnyDate } from "./time.ts";
 
 /** How long encode-progress updates accumulate before hitting disk; status transitions still write through immediately. */
 const PROGRESS_SAVE_DEBOUNCE_MS = 2_000;
+
+/** Videos read one by one at a time, when the listing cannot be trusted for them. */
+const LOOKUP_CONCURRENCY = 5;
 
 /** Slack between this machine's clock and Bunny's when matching a lost fetch by upload time. */
 const CLOCK_SKEW_MS = 5 * 60_000;
@@ -204,7 +207,9 @@ export class MigrationService {
 
   private async loadSourceIndex(): Promise<Map<string, BunnyVideo>> {
     if (this.indexLoaded) return this.sourceIndex;
-    const bunnyVideos = await this.bunny.listVideos();
+    const bunnyVideos = await this.withCurrentTags(
+      await this.bunny.listVideos(),
+    );
     this.sourceIndex = buildSourceIndex(bunnyVideos, this.adapter.dedupTag);
     this.knownGuids = new Set(
       bunnyVideos.flatMap((v) => (v.guid ? [v.guid] : [])),
@@ -226,6 +231,26 @@ export class MigrationService {
     this.indexLoaded = true;
 
     return this.sourceIndex;
+  }
+
+  /**
+   * The listing can leave out a new video's tags until it is encoded, so an
+   * unfinished video without any is read on its own: taken as listed, it would
+   * be imported a second time.
+   */
+  private async withCurrentTags(listed: BunnyVideo[]): Promise<BunnyVideo[]> {
+    const current = new Map<string, BunnyVideo | null>();
+    const unsure = listed.filter(
+      (v) => v.guid && videoHealth(v) === "processing" && !v.metaTags?.length,
+    );
+    await runPool(unsure, LOOKUP_CONCURRENCY, async ({ guid }) => {
+      current.set(guid, await this.bunny.getVideo(guid));
+    });
+
+    return listed.flatMap((v) => {
+      const video = current.get(v.guid);
+      return video === null ? [] : [video ?? v];
+    });
   }
 
   async getSummary(
@@ -365,7 +390,7 @@ export class MigrationService {
       if (resumed) {
         this.requeueFailed(state, inFolder);
         this.recoverLostFetches(state);
-      } else this.adoptOrphans(state, saved);
+      } else await this.adoptOrphans(state, saved);
       // Only now does the new state reach the store, so a failure above leaves the saved journal untouched.
       this.state = state;
       await this.createCollections(state, targetFolders);
@@ -403,6 +428,20 @@ export class MigrationService {
           },
           signal,
         );
+      }
+
+      // Until Bunny lists them, another run would not see these videos and would import them again.
+      const handedOver = toQueue.flatMap((m) =>
+        m.status === "processing" && m.bunnyVideoId ? [m.bunnyVideoId] : [],
+      );
+      if (handedOver.length > 0 && !signal?.aborted) {
+        const listed = await this.bunny
+          .waitForListing(handedOver, signal)
+          .catch(() => false);
+        if (!listed && !signal?.aborted)
+          this.logger.warn(
+            "Bunny has not listed every new video yet; wait a minute before importing from this source again.",
+          );
       }
 
       // Phase 2, opt-in: stay until Bunny has encoded them.
@@ -502,10 +541,10 @@ export class MigrationService {
   }
 
   /** A fresh run re-tags videos a dead run left in Bunny untagged, so a crash between fetch and tag never costs a duplicate. */
-  private adoptOrphans(
+  private async adoptOrphans(
     state: MigrationState,
     saved: MigrationState | null,
-  ): void {
+  ): Promise<void> {
     if (!saved || this.matchesRun(saved)) return;
     const claimed = new Set(
       saved.videoMigrations.flatMap((m) =>
@@ -525,7 +564,11 @@ export class MigrationService {
         this.sourceIndex.has(this.dedupKey(entry.sourceVideoId))
       )
         continue;
-      if (!this.knownGuids.has(guid)) continue;
+      if (
+        !this.knownGuids.has(guid) &&
+        !(maybeUnlisted(entry) && (await this.bunny.getVideo(guid)))
+      )
+        continue;
       claimed.add(guid);
 
       const { pendingFetch: _, ...rest } = entry;

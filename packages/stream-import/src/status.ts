@@ -6,7 +6,7 @@
 
 import type { BunnyStream } from "./bunny-stream.ts";
 import type { BunnyVideo } from "./bunny-types.ts";
-import type { MigrationState } from "./contracts.ts";
+import type { MigrationState, VideoMigration } from "./contracts.ts";
 import {
   failureReason,
   isPermanentFailure,
@@ -16,6 +16,21 @@ import { parseBunnyDate } from "./time.ts";
 
 /** Bunny gives no "stuck" signal, so this long at zero bytes is the best proxy for a fetch that silently died. */
 export const DEFAULT_STALLED_AFTER_MS = 30 * 60_000;
+
+/** The listing runs seconds behind, but a hand-off can itself wait on retries after `startedAt`. */
+const MAYBE_UNLISTED_MS = 60 * 60_000;
+
+/** Whether a video the listing lacks may only be too new for it, rather than deleted. */
+export function maybeUnlisted(
+  entry: Pick<VideoMigration, "status" | "startedAt">,
+  now = Date.now(),
+): boolean {
+  return (
+    entry.status !== "completed" &&
+    Boolean(entry.startedAt) &&
+    now - Date.parse(entry.startedAt as string) < MAYBE_UNLISTED_MS
+  );
+}
 
 export interface RefreshOptions {
   stalledAfterMs?: number;
@@ -48,7 +63,11 @@ export async function refreshMigrationState(
   const stalled = new Set<string>();
   for (const entry of state.videoMigrations) {
     if (!entry.bunnyVideoId) continue;
-    const video = byGuid.get(entry.bunnyVideoId);
+    const video =
+      byGuid.get(entry.bunnyVideoId) ??
+      (maybeUnlisted(entry, now)
+        ? await bunny.getVideo(entry.bunnyVideoId)
+        : null);
     if (!video) {
       // Only downgrade: a video that vanished after finishing is still an import that happened.
       if (entry.status !== "completed") {

@@ -119,6 +119,7 @@ function importOf(
     getOrCreateCollection: mock(async () => ({ guid: "c", name: "c" })),
     fetchVideoFromUrl: mock(fetch),
     setVideoMetadata: mock(async () => {}),
+    waitForListing: mock(async () => true),
   } as unknown as BunnyStream;
   return new MigrationService({
     adapter,

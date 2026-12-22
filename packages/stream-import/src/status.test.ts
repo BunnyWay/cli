@@ -34,6 +34,10 @@ test("pulls each entry's Bunny status into the state and settles the run status"
       entry("busy", "g-busy", "processing"),
       entry("dead", "g-dead", "processing"),
       entry("gone", "g-gone", "processing"),
+      {
+        ...entry("new", "g-new", "processing"),
+        startedAt: "2026-01-01T01:59:50.000Z",
+      },
       entry("never", null, "pending"),
     ],
   };
@@ -51,6 +55,10 @@ test("pulls each entry's Bunny status into the state and settles the run status"
       },
       { guid: "g-dead", status: 6 },
     ]),
+    // Created, but not in the listing yet.
+    getVideo: mock(async (id: string) =>
+      id === "g-new" ? { guid: id, status: 1, encodeProgress: 0 } : null,
+    ),
   } as unknown as BunnyStream;
 
   const {
@@ -66,8 +74,11 @@ test("pulls each entry's Bunny status into the state and settles the run status"
     ["processing", 55],
     ["failed", 0],
     ["failed", 0],
+    ["processing", 0],
     ["pending", 0],
   ]);
+  // Only the new one is looked up, so an emptied library does not cost a request per video.
+  expect(bunny.getVideo).toHaveBeenCalledTimes(1);
   expect(refreshed.videoMigrations[3]?.error).toMatch(/no longer exists/);
   expect(refreshed.status).toBe("failed");
   expect(videos.get("g-done")?.storageSize).toBe(10);
