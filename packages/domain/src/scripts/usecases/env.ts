@@ -42,9 +42,11 @@ export const pullEnv = (id: ScriptId, input: ScriptsEnvPullInput) =>
     return pulled;
   });
 
-/** The name as the script holds it, whatever case was typed: names are case-sensitive to the API, which would add a second. */
-const heldAs = (names: ReadonlyArray<string>, name: string) =>
-  names.find((each) => each.toUpperCase() === name) ?? name;
+/** The name as the script holds it (exactly as typed first, then in any case), else upper-cased: the API's names are case-sensitive. */
+const heldAs = (names: ReadonlyArray<string>, typed: string) => {
+  const name = typed.toUpperCase();
+  return names.find((each) => each === typed) ?? names.find((each) => each.toUpperCase() === name) ?? name;
+};
 
 const upper = (names: ReadonlyArray<string> | undefined) => new Set((names ?? []).map((name) => name.toUpperCase()));
 
@@ -93,14 +95,14 @@ export const pushEnv = (id: ScriptId, input: ScriptsEnvPushInput) =>
         continue;
       }
       const names = secret ? script.secrets : script.variables.map((variable) => variable.name);
-      const Name = heldAs(names, name);
+      const Name = heldAs(names, entry.key);
       const sent = secret
         ? run("scripts.secrets.set", { params: { id }, body: { Name, Secret: entry.value } })
         : run("scripts.variables.set", { params: { id }, body: { Name, DefaultValue: entry.value } });
       yield* sent.pipe(
         Effect.mapError(
           stoppedAt(
-            `Setting ${name}`,
+            `Setting ${Name}`,
             Object.fromEntries(
               pushed.filter((each) => each.action !== "skipped").map((each) => [each.name, each.action]),
             ),
@@ -146,7 +148,7 @@ export const setEnv = (id: ScriptId, input: ScriptsEnvSetInput) =>
       });
     }
     const names = input.secret ? env.secrets : env.variables.map((variable) => variable.name);
-    const Name = heldAs(names, name);
+    const Name = heldAs(names, input.name);
     if (input.secret) {
       yield* run("scripts.secrets.set", { params: { id }, body: { Name, Secret: input.value } });
       return { ...env, secrets: isSecret ? env.secrets : [...env.secrets, Name] } satisfies ScriptEnv;

@@ -608,6 +608,9 @@ describe("scripts init", () => {
     });
     expect(refused.exit).toBe(1);
     expect(JSON.parse(refused.stdout).error).toContain("certificate failed: HTTP 403");
+    expect(JSON.parse(refused.stdout).error).toContain(
+      "run `bunny scripts domains add api.example.com --script 31` again",
+    );
     expect(commands(refused).filter((command) => command.endsWith("issue-free"))).toHaveLength(1);
     expect(log403.sleeps).toEqual([]);
 

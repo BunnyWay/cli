@@ -184,7 +184,12 @@ export const connectDomain = (id: PullZoneId, given: string, options: DomainOpti
     }).pipe(Effect.mapError(stopped(`Waiting for ${hostname}'s DNS`)));
 
     const request = requestCertificate(hostname).pipe(
-      Effect.mapError(stoppedAt(`Requesting ${hostname}'s certificate`, done)),
+      Effect.mapError((error) =>
+        stoppedAt(
+          `Requesting ${hostname}'s certificate`,
+          done,
+        )({ message: `${error.message}. Once that's fixed, run \`${options.retry}\` again` }),
+      ),
     );
     yield* request;
     yield* waitFor({

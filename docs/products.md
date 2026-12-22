@@ -100,7 +100,7 @@ When a deploy would create a zone, take over an unclaimed zone that has files, e
 
 Code is published last, after the assets. `--no-publish` leaves the assets alone, as the v0.x CLI's `--skip-publish` does. A DNS script, or a script with no pull zone, refuses assets. The v0.x CLI's `pullZones` list and its `BUNNYNET_STORAGE_URL` override aren't supported. `examples/script-assets` is a project that uses assets.
 
-None is an MCP tool: each needs something MCP doesn't offer. `scripts init --domain` also needs `probe`: once the script exists it takes the domain steps `scripts domains add` does (the pull zone's `connectDomain`), and one that doesn't finish is a line in `next`, not a failure. `scripts env set|remove|list` (one name at a time, upper-cased, a name held as the other kind refused) and `scripts domains add|remove|list` need nothing local, so they're MCP tools.
+None is an MCP tool: each needs something MCP doesn't offer. `scripts init --domain` also needs `probe`: once the script exists it takes the domain steps `scripts domains add` does (the pull zone's `connectDomain`), and one that doesn't finish is a line in `next`, not a failure. `scripts env set|remove|list` (one name at a time, upper-cased unless the script holds it in another case, a name held as the other kind refused) and `scripts domains add|remove|list` need nothing local, so they're MCP tools.
 
 ## Bunny Database
 

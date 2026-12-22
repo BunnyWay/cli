@@ -22,7 +22,7 @@ export interface ProcessRequest {
   readonly env?: Readonly<Record<string, string>>;
   /**
    * `true`: let the child inherit the CLI's own bunny.net credentials from
-   * the environment (`BUNNYNET_API_KEY`). `"stdin"`: hand the run's API key
+   * the environment (`BUNNYNET_API_KEY`, `BUNNY_API_KEY`). `"stdin"`: hand the run's API key
    * to the child on its standard input and nowhere else (`docker login
    * --password-stdin`), so it's never in an argument or the environment; the
    * use case never sees it either. Default: they're removed, so a build

@@ -283,7 +283,7 @@ export const present = (failure: { readonly _tag: string; readonly message: stri
         document: {
           error: tagged.message,
           hint: tagged.reason.startsWith("timed out")
-            ? "The API took too long to answer. Try again, or allow longer with --timeout <seconds> (0 for no limit)."
+            ? "The API took too long to answer. A change may still have worked: check before trying again, or allow longer with --timeout <seconds> (0 for no limit)."
             : "Check your connection, or BUNNYNET_API_URL if you set it.",
         },
         unexpected: true,
