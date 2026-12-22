@@ -89,7 +89,11 @@
       }
     ],
     "run": [
-      { "key": "s3Prefix", "description": "only keys under this prefix", "env": ["S3_PREFIX"] },
+      {
+        "key": "s3Prefix",
+        "description": "only keys under this prefix; its subfolders become collections",
+        "env": ["S3_PREFIX"]
+      },
       {
         "key": "urlTtl",
         "description": "how long, in seconds, the signed URLs Stream fetches stay valid, 3600-604800 (6 hours if none is given)",

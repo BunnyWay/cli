@@ -1,7 +1,8 @@
-/** Calling a source's API through `Web`: retries with backoff, its JSON read with the parts an adapter needs. */
+/** Calling a source's API through `Web`: rate limits and retries, its JSON read with the parts an adapter needs. */
 import { ApiRejected, CommandInputError } from "@bunny.net/catalogue";
-import { Data, Duration, Effect, Schedule, type Schema } from "effect";
+import { Clock, Duration, Effect, Result, type Schema } from "effect";
 import {
+  Progress,
   sendWeb,
   type Web,
   type WebAnswer,
@@ -11,12 +12,15 @@ import {
 } from "../../kernel/ports/index.ts";
 import type { WaitTimedOut } from "../../kernel/wait.ts";
 import { decodeAs } from "../mapping.ts";
+import { withoutSignatures } from "../model.ts";
 
-/** Tries for a request a source answered 429 or 5xx, or didn't answer. */
-const SOURCE_TRIES = 4;
+/** Tries again for a request a source answered 429 or 5xx, or didn't answer. */
+const SOURCE_RETRIES = 5;
+/** A page of a large library can take a source over a minute. */
+const SOURCE_TIMEOUT = Duration.seconds(120);
 
 const sourceFailure = (label: string, answer: WebAnswer, hint?: string): ApiRejected | CommandInputError => {
-  const text = webText(answer).slice(0, 200);
+  const text = withoutSignatures(webText(answer)).slice(0, 200);
   if (answer.status === 401 || answer.status === 403) {
     return new CommandInputError({
       message: `${label} refused the credentials (HTTP ${answer.status})`,
@@ -40,30 +44,51 @@ interface Call {
   readonly missingOk?: boolean;
 }
 
-/** A 429 or 5xx: tried again, then reported. */
-class SourceBusy extends Data.TaggedError("SourceBusy")<{ readonly answer: WebAnswer }> {}
+/** Seconds a 429 asks to wait: its `Retry-After`, or 30, up to 5 minutes. */
+const askedToWait = (answer: WebAnswer) => {
+  const asked = Number.parseInt(answer.headers["retry-after"] ?? "", 10);
+  return Number.isNaN(asked) ? 30 : Math.min(Math.max(asked, 1), 300);
+};
 
-/** One request to a source: 429, 5xx and no answer are retried with backoff; 401/403 say which credentials. */
+/**
+ * One request to a source. A 429 waits as long as it asks; a 5xx or a
+ * dropped connection backs off, unless the request changes something. A
+ * request that timed out isn't sent again. 401 and 403 say which credentials.
+ */
 export const call = (
   label: string,
-  { missingOk, method, ...request }: Call,
+  { missingOk, method = "GET", ...request }: Call,
   hint?: string,
 ): Effect.Effect<WebAnswer, SourceFailure, Web> =>
-  sendWeb({ method: method ?? "GET", ...request }).pipe(
-    Effect.flatMap(
-      (answer): Effect.Effect<WebAnswer, SourceBusy> =>
-        answer.status === 429 || answer.status >= 500
-          ? Effect.fail(new SourceBusy({ answer }))
-          : Effect.succeed(answer),
-    ),
-    Effect.retry({ times: SOURCE_TRIES - 1, schedule: Schedule.exponential(Duration.seconds(1)) }),
-    Effect.catchTag("SourceBusy", (busy) => Effect.fail(sourceFailure(label, busy.answer, hint))),
-    Effect.flatMap((answer) =>
-      answer.status < 300 || (missingOk && answer.status === 404)
-        ? Effect.succeed(answer)
-        : Effect.fail(sourceFailure(label, answer, hint)),
-    ),
-  );
+  Effect.gen(function* () {
+    const progress = yield* Progress;
+    const repeatable = method === "GET" || method === "HEAD" || request.readOnly === true;
+    for (let tries = 0; ; tries++) {
+      const start = yield* Clock.currentTimeMillis;
+      const sent = yield* Effect.result(sendWeb({ timeout: SOURCE_TIMEOUT, method, ...request }));
+      const again = tries < SOURCE_RETRIES;
+      const backoff = Effect.sleep(Duration.seconds(Math.min(2 ** tries, 30)));
+      if (Result.isFailure(sent)) {
+        const timedOut = (yield* Clock.currentTimeMillis) - start >= Duration.toMillis(SOURCE_TIMEOUT);
+        if (!again || !repeatable || timedOut) return yield* sent.failure;
+        yield* backoff;
+        continue;
+      }
+      const answer = sent.success;
+      if (again && answer.status === 429) {
+        const seconds = askedToWait(answer);
+        yield* progress.report({ _tag: "Noted", message: `${label} is rate limiting: waiting ${seconds}s` });
+        yield* Effect.sleep(Duration.seconds(seconds));
+        continue;
+      }
+      if (again && repeatable && [500, 502, 503, 504].includes(answer.status)) {
+        yield* backoff;
+        continue;
+      }
+      if (answer.status < 300 || (missingOk && answer.status === 404)) return answer;
+      return yield* sourceFailure(label, answer, hint);
+    }
+  });
 
 /** A source's JSON answer, read with the parts the adapter needs. */
 export const json = <S extends Schema.Top>(label: string, answer: WebAnswer, schema: S) =>

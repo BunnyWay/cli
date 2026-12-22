@@ -30,4 +30,8 @@ const client = connect({
   headers: { "User-Agent": "bunny-database-studio" },
 });
 
-await startStudio({ client, port: Number(values.port), open: false });
+const studio = await startStudio({ client, port: Number(values.port) });
+console.log(`API at http://localhost:${studio.port}`);
+console.log(
+  `With \`bun run dev:client\` running: http://localhost:5173/?token=${studio.sessionToken}`,
+);

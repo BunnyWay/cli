@@ -64,3 +64,7 @@ export const envConnects = (
   const value = (key: string) => entries.findLast((entry) => entry.key === key)?.value;
   return value(variables.url) === url && (value(variables.token) ?? "") !== "";
 };
+
+/** `db studio`'s run: which database, and the page's address on this machine. */
+export const StudioRun = Schema.Struct({ database: DatabaseId, url: Schema.String });
+export type StudioRun = typeof StudioRun.Type;

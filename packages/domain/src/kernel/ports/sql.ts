@@ -42,6 +42,11 @@ export interface SqlOptions {
   readonly readOnly?: boolean;
 }
 
+export interface TransactionOptions {
+  /** Enforce foreign keys, as the database does for statements run on their own. */
+  readonly foreignKeys?: boolean;
+}
+
 /** The database said no (a syntax error, a constraint), or couldn't be reached. */
 export class SqlFailed extends Data.TaggedError("SqlFailed")<{
   readonly database: string;
@@ -70,11 +75,12 @@ export interface SqlService {
   ) => Effect.Effect<ReadonlyArray<SqlResult>, SqlFailed | ApiError>;
   /**
    * Every statement in one transaction, with foreign keys off (a migration
-   * that rebuilds a table): all of them land, or none.
+   * that rebuilds a table) unless `foreignKeys`: all of them land, or none.
    */
   readonly transaction: (
     database: string,
     statements: ReadonlyArray<SqlStatement>,
+    options?: TransactionOptions,
   ) => Effect.Effect<ReadonlyArray<SqlResult>, SqlFailed | ApiError>;
 }
 
@@ -140,10 +146,10 @@ export const engineSession = (database: string, engine: SqlEngine) => ({
       }
       return Effect.succeed(results as ReadonlyArray<SqlResult>);
     }),
-  transaction: (statements: ReadonlyArray<SqlStatement>) =>
+  transaction: (statements: ReadonlyArray<SqlStatement>, options?: TransactionOptions) =>
     Effect.suspend(() => {
       // SQLite ignores `PRAGMA foreign_keys` inside a transaction, so it brackets it.
-      engine.execute({ sql: "PRAGMA foreign_keys=off" });
+      if (!options?.foreignKeys) engine.execute({ sql: "PRAGMA foreign_keys=off" });
       engine.execute({ sql: "BEGIN IMMEDIATE" });
       const results: Array<SqlResult> = [];
       for (const [index, statement] of statements.entries()) {
@@ -184,9 +190,9 @@ export const sqlInMemory = (
       Effect.andThen(log(database, statements, options?.readOnly === true), () =>
         Effect.flatMap(session(database), (open) => open.run(statements)),
       ),
-    transaction: (database, statements) =>
+    transaction: (database, statements, options) =>
       Effect.andThen(log(database, statements, false), () =>
-        Effect.flatMap(session(database), (open) => open.transaction(statements)),
+        Effect.flatMap(session(database), (open) => open.transaction(statements, options)),
       ),
   });
 };

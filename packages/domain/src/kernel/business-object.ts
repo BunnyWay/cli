@@ -32,6 +32,7 @@ import type {
   ProcessFailed,
   RemoteFailed,
   SqlFailed,
+  StudioFailed,
   TerminalFailed,
   VaultFailed,
   WebFailed,
@@ -53,6 +54,7 @@ export type DomainFailure =
   | GitFailed
   | WorkspaceFailed
   | SqlFailed
+  | StudioFailed
   | TerminalFailed
   | RemoteFailed
   | VaultFailed
@@ -107,6 +109,8 @@ export interface Field {
   readonly local?: "file" | "directory" | "ranges";
   /** A positional argument rather than a flag. */
   readonly positional?: boolean;
+  /** The flag's one-letter form. */
+  readonly short?: string;
   /** Left out, the linked bunny.jsonc entry's value for this key. See the IR's `ObjectField.fromLink`. */
   readonly fromLink?: string;
   /** Environment variables the CLI reads, in order, when it isn't given (a credential for another service). */
@@ -149,6 +153,8 @@ export interface Action {
   readonly input: Schema.Top;
   readonly readOnly: boolean;
   readonly destructive?: boolean;
+  /** With `destructive`: what a person agrees to, shown before asking. See the IR's `ObjectAction.warning`. */
+  readonly warning?: string;
   /** Encodes the result into the document an interface shows. */
   readonly output: Schema.Top;
   /**
@@ -169,6 +175,10 @@ export interface Action {
   readonly linkIn?: string;
   /** It removes the object it acts on: the interface drops the project's bunny.jsonc link to it afterwards. */
   readonly unlink?: boolean;
+  /** It asks before changing anything, through the `Approval` port. See the IR's `ObjectAction.confirms`. */
+  readonly confirms?: boolean;
+  /** A generated command that makes what its id names, offered in the id's picker. See the IR's `ObjectAction.offers`. */
+  readonly offers?: string;
   /**
    * A dotted path to `[{ path, bytes }]` in the result: files the interface
    * writes on this machine (`storage files download`), then leaves out of
@@ -184,10 +194,16 @@ export interface Action {
   readonly session?: NonNullable<Ir.ObjectAction["session"]>;
   /** A dotted path to the number in the result the interface exits with. See the IR's `ObjectAction.exitCode`. */
   readonly exitCode?: string;
+  /** Its database can be given by address: `--url`, `--token` or `.env`. See the IR's `ObjectAction.byAddress`. */
+  readonly byAddress?: boolean;
   /** It shows its own output while it runs, so a terminal gets no document after. See the IR's `ObjectAction.streams`. */
   readonly streams?: boolean;
   /** A dotted path to the string text output prints verbatim. See the IR's `ObjectAction.text`. */
   readonly text?: string;
+  /** The field choosing how `text` is laid out. See the IR's `ObjectAction.textBy`. */
+  readonly textBy?: string;
+  /** Lists in the result text output shows as tables of their own. See the IR's `ObjectAction.tables`. */
+  readonly tables?: ReadonlyArray<string>;
 }
 
 /** Whether an interface that offers `offered` can mount the action. */

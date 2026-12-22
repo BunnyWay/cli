@@ -21,7 +21,7 @@ import { Operations } from "./operations.ts";
  * meaning changed. Adding an optional field is not breaking (decoders
  * ignore what they don't know), so it doesn't bump.
  */
-export const IR_VERSION = 7;
+export const IR_VERSION = 8;
 
 export const Ir = Schema.Struct({
   irVersion: Schema.Literal(IR_VERSION),
