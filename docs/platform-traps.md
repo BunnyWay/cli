@@ -15,6 +15,8 @@ Facts about bunny.net's APIs and edge that the v0.x CLI learned the hard way. Th
 
 - **SSL can't be pre-issued.** Certificate validation resolves through DNS pointing at bunny, so issue as soon as DNS points there, not before.
 - **`loadFreeCertificate` can return 200 without issuing.** Check that `HasCertificate` landed on the exact hostname afterwards, and don't turn on Force SSL when it didn't.
+- **A certificate request for a hostname that doesn't point at bunny.net is a 400**, for one on no pull zone a 404. Force SSL on a hostname without a certificate is a 400.
+- **Adding an invalid hostname to a pull zone answers 500**, not a validation error, so check it before the call.
 - **Trust live DNS over bunny's `NameserversDetected` flag**, which defaults to true on a fresh zone. Read the parent zone's NS referral rather than a recursive answer a child host could spoof.
 - **Never add or repoint a DNS record without asking.** Detection is silent; only a genuine no-op skips the confirmation.
 - **Bulk record writes are per record.** One bad record mustn't strand the batch: collect what applied and what failed, and report both.
@@ -29,6 +31,11 @@ Facts about bunny.net's APIs and edge that the v0.x CLI learned the hard way. Th
 ## Edge Scripting
 
 - **Variables and secrets can't be converted into each other.** Pushing a name that exists as the other type has to skip it.
+- **The API doesn't refuse a clash of names.** It keeps a variable and a secret of one name side by side, and names are case-sensitive: setting `Foo` where `FOO` exists adds a second variable.
+- **Script names aren't unique.** Creating a second script with a taken name succeeds.
+- **Deleting a script leaves its pull zone**, with `EdgeScriptId` set to `-1`, unless the delete asks for linked pull zones too.
+- **Setting a variable or secret answers 200 with a body when it's new, and an empty 204 when it exists.**
+- **Publishing with nothing new still succeeds** (204). Publishing an unknown release is a 400 with an empty body.
 
 ## Stream
 

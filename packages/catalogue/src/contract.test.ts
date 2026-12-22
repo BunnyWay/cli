@@ -10,6 +10,7 @@ import { Effect, Schema } from "effect";
 import { describe, expect, test } from "vitest";
 import { run } from "./api.ts";
 import { ScriptId } from "./generated/ids.ts";
+import { Catalogue } from "./index.ts";
 import {
   type AllowedDrift,
   apiReplay,
@@ -78,6 +79,47 @@ describe("recorded answers match the spec", () => {
       leftoverSecrets(cassette).map((what) => `${cassette.command}: ${what}`),
     );
     expect(found).toEqual([]);
+  });
+});
+
+/** One request and answer of a recorded session (`test/sessions/`): shapes only, every value a stand-in. */
+interface Exchange {
+  readonly label: string;
+  readonly request: { readonly method: string; readonly path: string };
+  readonly response: { readonly status: number; readonly bodyKind: string; readonly body: unknown };
+}
+
+/** The exchange as a cassette, its command found by method and route. */
+const sessionCassette = ({ label, request, response }: Exchange): Cassette => {
+  const route = (path: string) => path.replace(/\{\w+\}/g, "{}");
+  const command = Catalogue.commands.find(
+    (each) => each.method === request.method && route(each.httpPath) === route(request.path),
+  );
+  if (!command) throw new Error(`${label}: no command for ${request.method} ${request.path}`);
+  const json = response.bodyKind === "json";
+  return {
+    command: command.id,
+    operationId: command.operationId,
+    client: request.path.startsWith("/compute/") ? "compute" : "core",
+    // A cassette is a GET by type, since that's all the recorder sends; the checker only prints it.
+    request: { method: request.method as "GET", path: request.path },
+    response: { status: response.status, json, body: json ? response.body : undefined },
+    recordedAt: "2026-11-25",
+  };
+};
+
+describe("recorded sessions, writes included, match the spec", () => {
+  // A refusal isn't checked: any status from 400 up is `ApiRejected`, declared or not.
+  const answered = ["script", "creation", "pullzone"].flatMap((session) => {
+    const file = new URL(`../test/sessions/${session}.json`, import.meta.url);
+    const { exchanges } = JSON.parse(readFileSync(file, "utf8")) as { readonly exchanges: ReadonlyArray<Exchange> };
+    return exchanges.filter(({ response }) => response.status < 400).map((each) => [each.label, each] as const);
+  });
+
+  test.each(answered)("%s", (_, exchange) => {
+    const cassette = sessionCassette(exchange);
+    const { drift } = checkCassette(cassette);
+    if (drift.length > 0) expect.fail(describeDrift(cassette, drift));
   });
 });
 

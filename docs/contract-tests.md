@@ -30,6 +30,10 @@ Each request becomes one cassette in `packages/catalogue/test/recordings/`, name
 
 Recording replaces every file in the folder. Run `pnpm check` afterwards: snapshots of replayed scenarios change when the data does, so read the diff before updating them with `vitest run -u`.
 
+## Recorded sessions
+
+`pnpm record` only sends GETs, so writes are covered by three sessions recorded by hand on production in November 2026, in `packages/catalogue/test/sessions/`: an Edge Script's life (`script`), one made with a pull zone (`creation`), and a pull zone's hostnames (`pullzone`). They hold shapes, not values: every id is `1`, every name `string`. `contract.test.ts` checks that each success, the empty 204s included, decodes as its command's answer. What they showed about the API is in [platform-traps.md](platform-traps.md).
+
 ## Scrubbing
 
 Nothing is written until the whole set is scrubbed and checked (`packages/catalogue/src/testing/scrub.ts`):
@@ -96,7 +100,7 @@ The rules:
 - When the API or the spec is fixed and the drift stops, the test fails until the entry is removed. Old drift stays visible and the list doesn't rot.
 - New drift fails CI. Fix the spec upstream or patch it in the overlay first. Allowlist it only when neither can happen yet.
 
-The list is empty today: every recorded GET decodes. Known drift on writes, such as the `POST /pullzone` body, can't be recorded under the GET-only rule. The overlay handles it (`undeclaredBody`), and the checker's own tests cover the case.
+The list is empty today: every recorded GET decodes. Known drift on writes no session covers, such as the `POST /pullzone` body, can't be recorded under the GET-only rule. The overlay handles it (`undeclaredBody`), and the checker's own tests cover the case.
 
 ## Replaying recordings in tests
 
