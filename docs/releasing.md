@@ -49,7 +49,7 @@ Publishing uses npm trusted publishing (OIDC). A package's very first publish ne
 
 ### Prereleases (`next`)
 
-Pushing a `v<version>-next.<n>` tag publishes that commit's `@bunny.net/cli` to npm's `next` tag, with the version from the tag:
+Pushing a `v<version>-next.<n>` tag publishes that commit's `@bunny.net/cli` to npm's `next` tag, with the version from the tag. The commit has to be on `v1`:
 
 ```sh
 git fetch origin v1
