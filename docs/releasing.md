@@ -45,7 +45,7 @@ Every published package in this repo, the CLI and the [libraries](libraries.md),
 2. **Merging to `main`** makes the workflow open or update a "Release" pull request that runs `pnpm run version`: it applies the changesets, bumps the versions and writes the changelogs.
 3. **Merging the Release pull request** publishes. The workflow compares each package's version with npm and runs a publish job for each one that changed. For the CLI it runs `pnpm generate` (no diff allowed) and `pnpm check`, bundles, installs the packed npm package on Node 22 and 26 and runs it, compiles the ten binaries, runs each Linux one in clean Ubuntu, Debian and Alpine containers and the macOS arm64 one on its runner, checking the exact `--version` output, and only then publishes `@bunny.net/cli` and creates the GitHub release `v<version>`.
 
-Publishing uses npm trusted publishing (OIDC). A package's very first publish needs the `NPM_TOKEN` secret, since trusted publishing is set up per existing package (`.github/scripts/npm-publish.sh`). A version already on npm is skipped, so a failed run can be run again.
+Publishing uses npm trusted publishing (OIDC). Trusted publishing is set up per existing package, so publish a new package's first version by hand (`npm publish` on what `.github/scripts/npm-pack.sh` packs), then add `release.yml` as its trusted publisher on npm. Packages are built and packed in jobs of their own (`npm-pack.sh`); the publish jobs only take the tarballs (`npm-publish.sh`). A version already on npm is skipped, so a failed run can be run again.
 
 To check the npm package locally, without publishing anything:
 

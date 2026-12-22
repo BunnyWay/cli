@@ -45,7 +45,7 @@ pnpm lint:prettier      # their Markdown (Biome formats everything else)
 
 They release with the CLI's flow ([releasing.md](releasing.md)): a changeset on the pull request, the Release pull request bumps the version, and `.github/workflows/release.yml` publishes each package whose version npm doesn't have yet. Each library is versioned on its own; only `database-shell` and its platform packages are a fixed group.
 
-`.github/scripts/npm-publish.sh` packs and publishes one package. A package with `workspace:` dependencies packs with `pnpm pack`, which rewrites them to the versions in the repo (`npm pack` would ship `workspace:*` verbatim); so does one with `publishConfig.exports`, which only pnpm applies. Any other packs with `npm pack`, which keeps file modes, so the `bsql` binaries stay executable.
+`.github/scripts/npm-pack.sh` packs one package, and `npm-publish.sh` publishes the tarball. A package with `workspace:` dependencies packs with `pnpm pack`, which rewrites them to the versions in the repo (`npm pack` would ship `workspace:*` verbatim); so does one with `publishConfig.exports`, which only pnpm applies. Any other packs with `npm pack`, which keeps file modes, so the `bsql` binaries stay executable.
 
 Per-package deviations, each with a reason:
 

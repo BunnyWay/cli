@@ -447,29 +447,24 @@ jobs:
           path: ${{ matrix.binary }}
           if-no-files-found: error
 
-  publish-database-shell:
-    name: Publish database-shell
+  pack-database-shell:
+    name: Pack database-shell
     runs-on: ubuntu-latest
     needs:
       - version
       - build-database-shell-binaries
       - build-database-shell-baseline
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "26"
-          registry-url: "https://registry.npmjs.org"
           cache: pnpm
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
       - run: pnpm install --frozen-lockfile
-
-      # Trusted publishing (OIDC) needs npm 11.5.1 or later.
-      - name: Install npm with trusted publishing support
-        run: npm install -g npm@11.21.3
 
       - name: Download the platform binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -504,222 +499,263 @@ jobs:
           chmod +x packages/database-shell-linux-x64/bsql-baseline
           chmod +x packages/database-shell-darwin-x64/bsql-baseline
 
+      - name: Pack
+        run: |
+          for pkg in database-shell-linux-x64 database-shell-linux-arm64 database-shell-darwin-x64 database-shell-darwin-arm64 database-shell-windows-x64 database-shell; do
+            .github/scripts/npm-pack.sh "packages/$pkg" tarballs
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-database-shell
+          path: tarballs/
+          if-no-files-found: error
+
+  publish-database-shell:
+    name: Publish database-shell
+    runs-on: ubuntu-latest
+    needs: [version, pack-database-shell]
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "26"
+          registry-url: "https://registry.npmjs.org"
+
+      # Trusted publishing (OIDC) needs npm 11.5.1 or later.
+      - name: Install npm with trusted publishing support
+        run: npm install -g npm@11.21.3
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-database-shell
+          path: tarballs
+
       - name: Publish platform packages
         run: |
           for pkg in database-shell-linux-x64 database-shell-linux-arm64 database-shell-darwin-x64 database-shell-darwin-arm64 database-shell-windows-x64; do
-            .github/scripts/npm-publish.sh packages/$pkg
+            .github/scripts/npm-publish.sh packages/$pkg tarballs
           done
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Publish @bunny.net/database-shell
-        run: .github/scripts/npm-publish.sh packages/database-shell
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: .github/scripts/npm-publish.sh packages/database-shell tarballs
+
+  # Every library, built and packed once. The publish jobs only take the tarballs.
+  pack-libraries:
+    name: Pack libraries
+    runs-on: ubuntu-latest
+    needs: version
+    if: needs.version.outputs.database-client-version || needs.version.outputs.framework-detector-version || needs.version.outputs.openapi-client-version || needs.version.outputs.sandbox-version || needs.version.outputs.scriptable-dns-types-version || needs.version.outputs.stream-import-version || needs.version.outputs.stream-import-adapters-version
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: pnpm install --frozen-lockfile
+
+      # In order: sandbox and stream-import build against openapi-client's dist/, the adapters against stream-import's.
+      - name: Build
+        run: |
+          pnpm --filter @bunny.net/openapi-client build
+          pnpm --filter @bunny.net/database-client build
+          pnpm --filter @bunny.net/framework-detector build
+          pnpm --filter @bunny.net/sandbox build
+          pnpm --filter @bunny.net/stream-import build
+          for source in vimeo s3 wistia mux cloudflare jwplayer brightcove; do
+            pnpm --filter "@bunny.net/stream-import-$source" build
+          done
+
+      - name: Pack
+        run: |
+          for pkg in openapi-client database-client framework-detector sandbox scriptable-dns-types stream-import stream-import-{vimeo,s3,wistia,mux,cloudflare,jwplayer,brightcove}; do
+            .github/scripts/npm-pack.sh "packages/$pkg" tarballs
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-libraries
+          path: tarballs/
+          if-no-files-found: error
 
   publish-database-client:
     name: Publish database-client
     runs-on: ubuntu-latest
-    needs: version
+    needs: [version, pack-libraries]
     if: needs.version.outputs.database-client-version
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "26"
           registry-url: "https://registry.npmjs.org"
-          cache: pnpm
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .tool-versions
-      - run: pnpm install --frozen-lockfile
-
-      - name: Build package
-        run: pnpm --filter @bunny.net/database-client build
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support
         run: npm install -g npm@11.21.3
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-libraries
+          path: tarballs
+
       - name: Publish @bunny.net/database-client
-        run: .github/scripts/npm-publish.sh packages/database-client
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: .github/scripts/npm-publish.sh packages/database-client tarballs
 
   publish-framework-detector:
     name: Publish framework-detector
     runs-on: ubuntu-latest
-    needs: version
+    needs: [version, pack-libraries]
     if: needs.version.outputs.framework-detector-version
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "26"
           registry-url: "https://registry.npmjs.org"
-          cache: pnpm
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .tool-versions
-      - run: pnpm install --frozen-lockfile
-
-      - name: Build package
-        run: pnpm --filter @bunny.net/framework-detector build
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support
         run: npm install -g npm@11.21.3
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-libraries
+          path: tarballs
+
       - name: Publish @bunny.net/framework-detector
-        run: .github/scripts/npm-publish.sh packages/framework-detector
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: .github/scripts/npm-publish.sh packages/framework-detector tarballs
 
   publish-openapi-client:
     name: Publish openapi-client
     runs-on: ubuntu-latest
-    needs: version
+    needs: [version, pack-libraries]
     if: needs.version.outputs.openapi-client-version
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "26"
           registry-url: "https://registry.npmjs.org"
-          cache: pnpm
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .tool-versions
-      - run: pnpm install --frozen-lockfile
-
-      - name: Build package
-        run: pnpm --filter @bunny.net/openapi-client build
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support
         run: npm install -g npm@11.21.3
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-libraries
+          path: tarballs
+
       - name: Publish @bunny.net/openapi-client
-        run: .github/scripts/npm-publish.sh packages/openapi-client
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: .github/scripts/npm-publish.sh packages/openapi-client tarballs
 
   publish-sandbox:
     name: Publish sandbox
     runs-on: ubuntu-latest
-    needs: version
+    needs: [version, pack-libraries]
     if: needs.version.outputs.sandbox-version
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "26"
           registry-url: "https://registry.npmjs.org"
-          cache: pnpm
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .tool-versions
-      - run: pnpm install --frozen-lockfile
-
-      - name: Build package
-        run: pnpm --filter @bunny.net/sandbox build
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support
         run: npm install -g npm@11.21.3
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-libraries
+          path: tarballs
+
       - name: Publish @bunny.net/sandbox
-        run: .github/scripts/npm-publish.sh packages/sandbox
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: .github/scripts/npm-publish.sh packages/sandbox tarballs
 
   publish-scriptable-dns-types:
     name: Publish scriptable-dns-types
     runs-on: ubuntu-latest
-    needs: version
+    needs: [version, pack-libraries]
     if: needs.version.outputs.scriptable-dns-types-version
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "26"
           registry-url: "https://registry.npmjs.org"
-          cache: pnpm
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .tool-versions
-      - run: pnpm install --frozen-lockfile
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support
         run: npm install -g npm@11.21.3
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-libraries
+          path: tarballs
+
       - name: Publish @bunny.net/scriptable-dns-types
-        run: .github/scripts/npm-publish.sh packages/scriptable-dns-types
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: .github/scripts/npm-publish.sh packages/scriptable-dns-types tarballs
 
   publish-stream-import:
     name: Publish stream-import
     runs-on: ubuntu-latest
-    needs: version
+    needs: [version, pack-libraries]
     if: needs.version.outputs.stream-import-version
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "26"
           registry-url: "https://registry.npmjs.org"
-          cache: pnpm
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .tool-versions
-      - run: pnpm install --frozen-lockfile
-
-      - name: Build package
-        run: pnpm --filter @bunny.net/stream-import build
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support
         run: npm install -g npm@11.21.3
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-libraries
+          path: tarballs
+
       - name: Publish @bunny.net/stream-import
-        run: .github/scripts/npm-publish.sh packages/stream-import
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: .github/scripts/npm-publish.sh packages/stream-import tarballs
 
   publish-stream-import-adapters:
     name: Publish ${{ matrix.pkg }}
     runs-on: ubuntu-latest
     needs:
       - version
+      - pack-libraries
       - publish-stream-import
     # The adapters build against stream-import's package exports (dist/) and depend on its published version, so they publish after it.
-    if: ${{ !cancelled() && needs.version.outputs.stream-import-adapters-version && (needs.publish-stream-import.result == 'success' || !needs.version.outputs.stream-import-version) }}
+    if: ${{ !cancelled() && needs.pack-libraries.result == 'success' && needs.version.outputs.stream-import-adapters-version && (needs.publish-stream-import.result == 'success' || !needs.version.outputs.stream-import-version) }}
     permissions:
       contents: read
       id-token: write
@@ -735,27 +771,19 @@ jobs:
           - stream-import-brightcove
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "26"
           registry-url: "https://registry.npmjs.org"
-          cache: pnpm
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .tool-versions
-      - run: pnpm install --frozen-lockfile
-
-      - name: Build package
-        run: |
-          pnpm --filter @bunny.net/stream-import build
-          pnpm --filter @bunny.net/${{ matrix.pkg }} build
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support
         run: npm install -g npm@11.21.3
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-libraries
+          path: tarballs
+
       - name: Publish @bunny.net/${{ matrix.pkg }}
-        run: .github/scripts/npm-publish.sh packages/${{ matrix.pkg }}
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: .github/scripts/npm-publish.sh packages/${{ matrix.pkg }} tarballs
