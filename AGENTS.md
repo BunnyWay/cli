@@ -63,7 +63,7 @@ packages/ir         the IR Schema and document
 
 ## The libraries
 
-Everything else in `packages/` is a standalone library from the v0.x repo: TypeScript tested with Vitest (`openapi-client` and `stream-import*` still use Bun's test runner), built with `tsc`, no Effect, no IR. In-repo they resolve each other from source through `tsconfig.libs.json` `paths`. Keep their style when you touch them; don't move CLI rules onto them, and don't make the CLI's packages import them from source. The one exception is `database-studio`, which isn't published: the CLI serves `db studio` with it.
+Everything else in `packages/` is a standalone library from the v0.x repo: TypeScript tested with Vitest (`openapi-client` and `stream-import*` still use Bun's test runner), built with `tsc`, no Effect, no IR. In-repo they resolve each other from source through `tsconfig.libs.json` `paths`. Keep their style when you touch them; don't move CLI rules onto them, and don't make the CLI's packages import them from source. Two exceptions: `database-studio`, which isn't published (the CLI serves `db studio` with it), and `stream-import-vimeo`, which `stream import` lists Vimeo with; keep that one and `stream-import/source` free of Node and of TypeScript syntax Node can't strip.
 
 ```sh
 pnpm check:libs                  # openapi-client types, tsc over every library, their tests

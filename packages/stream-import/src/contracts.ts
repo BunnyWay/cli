@@ -159,11 +159,16 @@ export interface LargeLibraryProfile {
   requestTimeoutSeconds: number;
 }
 
+/** The part of `fetch` a source client uses. */
+export type Fetch = (url: URL, init: RequestInit) => Promise<Response>;
+
 /** Injected into every adapter: the values that would otherwise be host globals. */
 export interface SourceContext {
   userAgent: string;
   requestTimeout: number;
   logger: Logger;
+  /** Sends the adapter's requests, for a host with its own HTTP client; the global `fetch` by default. The S3 adapter ignores it. */
+  fetch?: Fetch;
   /** When true an adapter may fall back to ambient platform credentials such as the AWS default chain; hosts leave it false unless they intend that. */
   allowAmbientCredentials?: boolean;
 }

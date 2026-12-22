@@ -59,11 +59,14 @@ const rules: Record<string, (from: string) => boolean> = {
   "mapping.ts": (from) =>
     from === "effect" ||
     from.startsWith("@bunny.net/api-client-effect-v4-") ||
+    from === "@bunny.net/stream-import/source" ||
     ["./model.ts", "../kernel/ids.ts", "../kernel/errors.ts"].includes(from),
   // Use cases: talk to the API only through the ports, never a client or `execute`. Another business
   // object is reused through its public index (a site creates its storage zone), never its internals.
   "usecases.ts": (from) =>
     from === "effect" ||
+    // Reading another video platform is these packages'; their requests go through the `Web` port.
+    /^@bunny\.net\/stream-import(\/source|-[a-z0-9]+)$/.test(from) ||
     /^\.\.\/[a-z-]+\/index\.ts$/.test(from) ||
     [
       "./model.ts",

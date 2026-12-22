@@ -4,7 +4,7 @@ import {
   isHttpError,
   type SourceContext,
   UserError,
-} from "@bunny.net/stream-import";
+} from "@bunny.net/stream-import/source";
 import type {
   VimeoConfig,
   VimeoDownload,
@@ -49,6 +49,7 @@ export class VimeoClient {
         Authorization: `Bearer ${config.accessToken}`,
         Accept: "application/vnd.vimeo.*+json;version=3.4",
       },
+      fetch: ctx.fetch,
       onRetry: (message) => ctx.logger.warn(message),
     });
   }
@@ -101,7 +102,10 @@ export class VimeoClient {
 
   async listVideos(folderId?: string): Promise<VimeoVideo[]> {
     if (folderId && !validateVimeoId(folderId)) {
-      throw new UserError(`Invalid Vimeo folder ID: ${folderId}`);
+      throw new UserError(
+        `Invalid Vimeo folder ID: ${folderId}`,
+        "It's the number in the folder's URL.",
+      );
     }
 
     const videos: VimeoVideo[] = [];
@@ -173,8 +177,9 @@ export class VimeoClient {
 
 /** Best available source: a real download link if the account tier allows one, otherwise the highest-resolution streaming file. */
 export function selectDownload(video: VimeoVideo): VimeoDownload | null {
-  if (video.download?.length) {
-    const [best] = [...video.download].sort((a, b) => {
+  const downloads = (video.download ?? []).filter((d) => d.link);
+  if (downloads.length) {
+    const [best] = downloads.sort((a, b) => {
       if (a.quality === "source") return -1;
       if (b.quality === "source") return 1;
 

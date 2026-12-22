@@ -542,17 +542,12 @@ describe("stream import", () => {
   test("preview counts what a connection would import, what the library holds, and what transcribing the rest costs", async () => {
     const log = machineLog();
     const timed = (request: WebRequest): WebFake => {
-      const answer = vimeo(request);
-      if (new URL(request.url).pathname !== "/me/videos") return answer;
-      return {
-        json: {
-          data: [
-            { uri: "/videos/100", name: "Keynote", duration: 600 },
-            { uri: "/videos/200", name: "Outtakes", duration: 120 },
-          ],
-          paging: { next: null },
-        },
-      };
+      const path = new URL(request.url).pathname;
+      const keynote = { uri: "/videos/100", name: "Keynote", duration: 600 };
+      const outtakes = { uri: "/videos/200", name: "Outtakes", duration: 120 };
+      if (path === "/me/projects/9/videos") return { json: { data: [keynote], paging: { next: null } } };
+      if (path === "/me/videos") return { json: { data: [keynote, outtakes], paging: { next: null } } };
+      return vimeo(request);
     };
     const result = await runCli(["stream", "import", "preview", "--connection", "vimeo:work", "--library", "42"], {
       routes: {

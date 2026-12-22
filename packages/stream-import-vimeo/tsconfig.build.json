@@ -6,7 +6,9 @@
     "rewriteRelativeImportExtensions": true,
     "outDir": "dist",
     "rootDir": "src",
-    "paths": {}
+    "paths": {
+      "@bunny.net/stream-import/source": ["../stream-import/dist/source.d.ts"]
+    }
   },
   "exclude": ["src/**/*.test.ts"]
 }

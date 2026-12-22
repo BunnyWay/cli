@@ -345,6 +345,21 @@ describe("Vimeo", () => {
     });
   });
 
+  test("an answer it can't read fails as the source's, and a folder id that isn't one as the input's", async () => {
+    const web = withWeb(() => ({ text: "<html>maintenance</html>" }));
+    const list = (folder?: string) =>
+      web.provide(
+        Effect.flatMap(adapterFor("vimeo", SPECS.vimeo, input({ source: "vimeo", vimeoToken: "vt" })), (adapter) =>
+          adapter.list(folder),
+        ),
+      );
+    expect(failureOf(await list())).toMatchObject({ _tag: "ApiRejected", operation: "Vimeo" });
+    expect(failureOf(await list("../me"))).toMatchObject({
+      _tag: "CommandInputError",
+      message: expect.stringContaining("../me"),
+    });
+  });
+
   test("a rate limit waits as long as it asks, the source's trouble backs off", async () => {
     const web = withWeb((request, call) =>
       call < 2
@@ -619,18 +634,16 @@ describe("connections", () => {
     const web = withWeb((request) => {
       const path = new URL(request.url).pathname;
       const page = (data: ReadonlyArray<object>) => ({ json: { data, paging: { next: null } } });
+      const keynote = {
+        uri: "/videos/100",
+        name: "Keynote",
+        duration: 600,
+        download: [{ quality: "source", link: "https://player.vimeo.com/signed.mp4", size: 5000 }],
+      };
       if (path === "/me/projects") return page([{ uri: "/users/1/projects/9", name: "Talks" }]);
-      if (path === "/me/projects/9/videos") return page([{ uri: "/videos/100", name: "Keynote" }]);
+      if (path === "/me/projects/9/videos") return page([keynote]);
       if (path === "/me/videos") {
-        return page([
-          {
-            uri: "/videos/100",
-            name: "Keynote",
-            duration: 600,
-            download: [{ quality: "source", link: "https://player.vimeo.com/signed.mp4", size: 5000 }],
-          },
-          { uri: "/videos/200", name: "Outtakes", duration: 61 },
-        ]);
+        return page([keynote, { uri: "/videos/200", name: "Outtakes", duration: 61 }]);
       }
       return { status: 404, json: {} };
     });

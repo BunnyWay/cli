@@ -5,11 +5,12 @@
  * file becomes a `Download`, choosing the best rendition the way the
  * released CLI did.
  */
+import type { DownloadInfo, SourceContent } from "@bunny.net/stream-import/source";
 import { Effect, Schema } from "effect";
 import {
   type Download,
   type LibraryVideo,
-  type SourceFolder,
+  type SourceListing,
   type SourceVideo,
   STALLED_AFTER_MINUTES,
   withoutSignatures,
@@ -27,7 +28,6 @@ export const decodeAs =
       Effect.mapError((issue) => issue.message.split("\n")[0] ?? "an answer of an unexpected shape"),
     );
 
-const byHeight = <A extends { readonly height?: number | null }>(a: A, b: A) => (b.height ?? 0) - (a.height ?? 0);
 const byWidth = <A extends { readonly width?: number | null }>(a: A, b: A) => (b.width ?? 0) - (a.width ?? 0);
 
 // Stream ---------------------------------------------------------------------
@@ -136,74 +136,33 @@ const details = (
   return { ...(description ? { description } : {}), ...(named.length > 0 ? { tags: named } : {}) };
 };
 
-// Vimeo ----------------------------------------------------------------------
+// A `@bunny.net/stream-import-<source>` package --------------------------------
 
-export const VimeoPage = <S extends Schema.Top>(item: S) =>
-  Schema.Struct({ data: Schema.Array(item), paging: Opt(Schema.Struct({ next: Str })) });
-
-export const VimeoFolderWire = Schema.Struct({ uri: Schema.String, name: Str });
-
-export const VimeoVideoWire = Schema.Struct({
-  uri: Schema.String,
-  name: Str,
-  description: Str,
-  tags: Opt(Schema.Array(Schema.Struct({ name: Str }))),
-  duration: Num,
-  width: Num,
-  height: Num,
-  download: Opt(Schema.Array(Schema.Struct({ quality: Str, link: Str, height: Num, size: Num }))),
-  files: Opt(Schema.Array(Schema.Struct({ quality: Str, type: Str, link: Str, height: Num }))),
-});
-export type VimeoVideoWire = typeof VimeoVideoWire.Type;
-
-/** `/users/1/projects/42` → `42`; `/videos/76979871` → `76979871`. */
-export const lastSegment = (uri: string) => uri.split("/").filter(Boolean).at(-1) ?? uri;
-
-export const vimeoFolder = (folder: typeof VimeoFolderWire.Type): SourceFolder => ({
-  id: lastSegment(folder.uri),
-  name: folder.name ?? lastSegment(folder.uri),
-});
-
-export const vimeoVideo = (video: VimeoVideoWire, folder: string | null): SourceVideo => {
-  // The original's size, where the account may download it (what an import fetches).
-  const size = video.download?.find((each) => each.quality === "source")?.size;
-  return {
-    id: lastSegment(video.uri),
-    title: video.name ?? lastSegment(video.uri),
-    folder,
-    ...(video.duration ? { duration: video.duration } : {}),
-    ...(video.width ? { width: video.width } : {}),
-    ...(video.height ? { height: video.height } : {}),
-    ...(size ? { size } : {}),
-  };
+/** What a package's adapter lists: each video once, in the first folder that holds it. */
+export const packageListing = (content: SourceContent): SourceListing => {
+  const videos = new Map<string, SourceVideo>();
+  for (const video of [...[...content.videos.values()].flat(), ...content.uncategorizedVideos]) {
+    if (videos.has(video.sourceId)) continue;
+    const { sourceId: id, duration, width, height, size } = video;
+    videos.set(id, {
+      id,
+      title: video.displayName || id,
+      folder: video.folderId,
+      ...(duration ? { duration } : {}),
+      ...(width ? { width } : {}),
+      ...(height ? { height } : {}),
+      ...(size ? { size } : {}),
+    });
+  }
+  return { folders: content.folders.map(({ id, name }) => ({ id, name: name || id })), videos: [...videos.values()] };
 };
 
-/** The original file when the account may download it, else the tallest progressive MP4 (never HLS or DASH). */
-export const vimeoDownload = (video: VimeoVideoWire): Download | undefined => {
-  const downloads = (video.download ?? []).filter((each) => each.link);
-  const original = downloads.find((each) => each.quality === "source") ?? [...downloads].sort(byHeight)[0];
-  const progressive = (video.files ?? [])
-    .filter(
-      (file) =>
-        file.type === "video/mp4" &&
-        file.link &&
-        file.quality !== "hls" &&
-        file.quality !== "dash" &&
-        !/\.(m3u8|mpd)(\?|$)/i.test(file.link),
-    )
-    .sort(byHeight)[0];
-  const link = original?.link ?? progressive?.link;
-  return link
-    ? {
-        url: link,
-        title: video.name ?? "",
-        ...details(
-          video.description,
-          video.tags?.map((tag) => tag.name),
-        ),
-      }
-    : undefined;
-};
+export const packageDownload = ({ url, title, description, tags, headers }: DownloadInfo): Download => ({
+  url,
+  title,
+  ...details(description, tags),
+  ...(headers ? { headers } : {}),
+});
 
 // S3 -------------------------------------------------------------------------
 
