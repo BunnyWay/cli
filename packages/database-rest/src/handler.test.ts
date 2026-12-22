@@ -566,9 +566,12 @@ describe("requests that can't be read safely", () => {
     ["DELETE", "/users?nope=neq.1", ""],
     ["DELETE", "/users?id=gt.0&name=starts.A", ""],
     ["DELETE", "/users?age=is.nul", ""],
+    ["DELETE", "/users?age=in.1,2", ""],
+    ["DELETE", "/users?age=in.()", ""],
     ["PATCH", "/users?nope=neq.1", '{"age":1}'],
     ["POST", "/users", "{nope"],
     ["GET", "/users?limit=abc", ""],
+    ["GET", "/users?limit=99999999999999999999", ""],
     ["GET", "/users?offset=-1", ""],
   ];
 

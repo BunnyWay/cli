@@ -121,15 +121,16 @@ describe("introspect", () => {
     expect(posts.foreignKeys[0]?.referencesTable).toBe("users");
   });
 
-  test("reads every column of a composite key, and no partial unique index as unique", async () => {
+  test("reads every column of a composite key, no partial unique index as unique, and ANY as untyped", async () => {
     const local = new DatabaseSync(":memory:");
     local.exec(`
-      CREATE TABLE members (org INTEGER, usr INTEGER, email TEXT, live INTEGER, PRIMARY KEY (org, usr));
+      CREATE TABLE members (org INTEGER, usr INTEGER, email TEXT, live INTEGER, extra ANY, PRIMARY KEY (org, usr)) STRICT;
       CREATE UNIQUE INDEX live_email ON members (email) WHERE live = 1;
     `);
     const { tables } = await introspect({ client: sqliteClient(local) });
     expect(tables.members?.primaryKey).toEqual(["org", "usr"]);
     expect(tables.members?.uniqueColumns).toEqual([]);
+    expect(tables.members?.columns.at(-1)?.type).toBe("BLOB");
     local.close();
   });
 

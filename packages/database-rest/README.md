@@ -184,7 +184,7 @@ GET /users?deleted_at=is.null
 
 **Operators**: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `like`, `ilike`, `is`, `in`
 
-A filter on an unknown column, or with an unknown operator, returns `400` rather than being ignored.
+A filter on an unknown column, or with an unknown operator or a malformed `in` list, returns `400` rather than being ignored.
 
 #### Order
 

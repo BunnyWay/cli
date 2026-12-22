@@ -64,7 +64,7 @@ export function parseSelect(selectParam: string | null): string[] {
     .filter(Boolean);
 }
 
-/** Parse one filter, or return null when its operator or `is` value isn't one we know. */
+/** Parse one filter, or return null when its operator, `is` value or `in` list can't be read. */
 export function parseFilterValue(
   column: string,
   value: string,
@@ -90,7 +90,9 @@ export function parseFilterValue(
   let parsedValue: FilterCondition["value"];
 
   if (operator === "in") {
-    parsedValue = parseInValues(rawValue, type);
+    const values = parseInValues(rawValue, type);
+    if (!values) return null;
+    parsedValue = values;
   } else if (operator === "is") {
     const isValue = parseIsValue(rawValue);
     if (isValue === undefined) return null;
@@ -109,12 +111,10 @@ export function parseFilterValue(
 function parseInValues(
   raw: string,
   type?: ColumnDefinition["type"],
-): (string | number)[] {
+): (string | number)[] | null {
   const match = raw.match(/^\((.+)\)$/);
   const [, inner] = match ?? [];
-  if (!inner) {
-    return [raw];
-  }
+  if (!inner) return null;
 
   return inner.split(",").map((v) => parseValue(v.trim(), type));
 }
@@ -130,7 +130,8 @@ function parseIsValue(raw: string): boolean | null | undefined {
 /**
  * The value to bind. A typed column gets the text as sent: SQLite converts it to
  * the column's type itself, without losing "007" or an integer past 2^53. A
- * column with no type converts nothing, so there a number has to be one already.
+ * column with no type converts nothing, so there a number has to be one already,
+ * unless being one would change it.
  */
 export function parseValue(
   raw: string,
@@ -138,7 +139,7 @@ export function parseValue(
 ): string | number {
   if (type !== "BLOB") return raw;
   const num = Number(raw);
-  if (!Number.isNaN(num) && raw.trim() !== "") {
+  if (String(num) === raw && Number.isFinite(num)) {
     return num;
   }
   return raw;
@@ -169,7 +170,11 @@ function parseCount(name: string, raw: string | null): number | undefined {
   if (!/^\d+$/.test(raw)) {
     throw new BadRequestError(`"${name}" must be a whole number`);
   }
-  return Number.parseInt(raw, 10);
+  const count = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(count)) {
+    throw new BadRequestError(`"${name}" is too large`);
+  }
+  return count;
 }
 
 /** Given the table's columns, filters bind by column type and an unknown column is an error. */

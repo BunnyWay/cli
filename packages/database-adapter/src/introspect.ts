@@ -18,7 +18,8 @@ const mapColumnType = (sqliteType: string): ColumnType => {
     upper.includes("TEXT")
   )
     return "TEXT";
-  if (upper.includes("BLOB") || upper === "") return "BLOB";
+  // A STRICT table's ANY column keeps values as they came, like an untyped one.
+  if (upper.includes("BLOB") || upper === "" || upper === "ANY") return "BLOB";
   if (
     upper.includes("REAL") ||
     upper.includes("FLOA") ||
