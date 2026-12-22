@@ -2,4 +2,4 @@
 "@bunny.net/stream-import": minor
 ---
 
-Drop the `@bunny.net/openapi-client` dependency and export `createStreamClient`; clients made with `@bunny.net/openapi-client` still work.
+Stop a second import from duplicating new videos, stop a fresh import from showing as failed, and drop the `@bunny.net/openapi-client` dependency in favour of an exported `createStreamClient` (clients made with `@bunny.net/openapi-client` still work).

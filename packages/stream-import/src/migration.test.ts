@@ -59,8 +59,8 @@ function fakeAdapter(overrides: Partial<SourceAdapter> = {}): SourceAdapter {
 }
 
 function fakeBunny(overrides: Record<string, unknown> = {}): BunnyStream {
-  return {
-    listVideos: mock(async () => []),
+  const bunny = {
+    listVideos: mock(async (): Promise<Array<{ guid: string }>> => []),
     getOrCreateCollection: mock(async (name: string) => ({
       guid: `col-${name}`,
       name,
@@ -71,8 +71,14 @@ function fakeBunny(overrides: Record<string, unknown> = {}): BunnyStream {
     })),
     setVideoMetadata: mock(async () => {}),
     waitForVideoProcessing: mock(async () => ({ success: true })),
+    getVideo: mock(
+      async (id: string) =>
+        (await bunny.listVideos()).find((v) => v.guid === id) ?? null,
+    ),
+    waitForListing: mock(async () => true),
     ...overrides,
-  } as unknown as BunnyStream;
+  };
+  return bunny as unknown as BunnyStream;
 }
 
 function service(opts: {
@@ -189,6 +195,29 @@ describe("runMigration", () => {
     expect(state.videoMigrations[0]).toMatchObject({
       bunnyVideoId: "existing",
       status: "completed",
+    });
+  });
+
+  test("does not import again a video the listing shows without its tags yet", async () => {
+    const tagged = {
+      guid: "new",
+      status: 2,
+      metaTags: [{ property: "vimeoId", value: "111" }],
+    };
+    const bunny = fakeBunny({
+      listVideos: mock(async () => [{ ...tagged, metaTags: [] }]),
+      getVideo: mock(async () => tagged),
+    });
+
+    const state = await service({
+      adapter: fakeAdapter({ listContent: async () => oneVideo() }),
+      bunny,
+    }).runMigration();
+
+    expect(bunny.fetchVideoFromUrl).not.toHaveBeenCalled();
+    expect(state.videoMigrations[0]).toMatchObject({
+      bunnyVideoId: "new",
+      status: "processing",
     });
   });
 

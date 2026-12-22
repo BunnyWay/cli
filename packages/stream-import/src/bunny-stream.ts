@@ -37,6 +37,8 @@ export interface StreamClientLike {
 /** The listing endpoints' documented ceiling, so a large library takes a tenth of the requests the default page would. */
 const PAGE_SIZE = 1_000;
 const PROCESSING_POLL_INTERVAL_MS = 5_000;
+/** A new video usually takes about 5 seconds to show up in the listing. */
+const LISTING_TIMEOUT_MS = 60_000;
 /** Consecutive failed polls tolerated while waiting, so one transient error does not fail an encode that is still running. */
 const MAX_CONSECUTIVE_POLL_ERRORS = 3;
 
@@ -215,6 +217,22 @@ export class BunnyStream {
     }
 
     return videos;
+  }
+
+  /** Polls until the listing, which runs behind, has every one of these videos. False when the time runs out first. */
+  async waitForListing(
+    videoIds: string[],
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    const deadline = Date.now() + LISTING_TIMEOUT_MS;
+    while (!signal?.aborted) {
+      const listed = new Set((await this.listVideos()).map((v) => v.guid));
+      if (videoIds.every((id) => listed.has(id))) return true;
+      if (Date.now() + this.pollInterval > deadline) return false;
+      await sleep(this.pollInterval, signal);
+    }
+
+    return false;
   }
 
   /** Returns null for a video that no longer exists. */

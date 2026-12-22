@@ -34,6 +34,7 @@ test("pulls each entry's Bunny status into the state and settles the run status"
       entry("busy", "g-busy", "processing"),
       entry("dead", "g-dead", "processing"),
       entry("gone", "g-gone", "processing"),
+      entry("new", "g-new", "processing"),
       entry("never", null, "pending"),
     ],
   };
@@ -51,6 +52,10 @@ test("pulls each entry's Bunny status into the state and settles the run status"
       },
       { guid: "g-dead", status: 6 },
     ]),
+    // Created, but not in the listing yet.
+    getVideo: mock(async (id: string) =>
+      id === "g-new" ? { guid: id, status: 1, encodeProgress: 0 } : null,
+    ),
   } as unknown as BunnyStream;
 
   const {
@@ -66,6 +71,7 @@ test("pulls each entry's Bunny status into the state and settles the run status"
     ["processing", 55],
     ["failed", 0],
     ["failed", 0],
+    ["processing", 0],
     ["pending", 0],
   ]);
   expect(refreshed.videoMigrations[3]?.error).toMatch(/no longer exists/);

@@ -48,7 +48,12 @@ export async function refreshMigrationState(
   const stalled = new Set<string>();
   for (const entry of state.videoMigrations) {
     if (!entry.bunnyVideoId) continue;
-    const video = byGuid.get(entry.bunnyVideoId);
+    // The listing runs behind, so a video it lacks may only be new.
+    const video =
+      byGuid.get(entry.bunnyVideoId) ??
+      (entry.status === "completed"
+        ? null
+        : await bunny.getVideo(entry.bunnyVideoId));
     if (!video) {
       // Only downgrade: a video that vanished after finishing is still an import that happened.
       if (entry.status !== "completed") {
