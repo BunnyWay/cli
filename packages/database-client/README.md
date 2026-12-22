@@ -352,7 +352,7 @@ The browser calls your endpoint, and your endpoint decides what SQL runs.
 ## Development
 
 ```bash
-bun test
+pnpm test
 ```
 
 `scripts/smoke.ts` runs the client against a real database on both runtimes. It creates and drops its own tables, and leaves nothing behind:

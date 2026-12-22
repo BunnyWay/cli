@@ -1,12 +1,12 @@
-import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { DatabaseSync } from "node:sqlite";
 import { sqliteClient } from "@bunny.net/database-adapter/sqlite";
 import type { DatabaseSchema } from "@bunny.net/database-openapi";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { DatabaseExecutor } from "./executor.ts";
 import { createRestHandler } from "./handler.ts";
 
 // Minimal executor for testing - mirrors what an adapter would do
-const createTestExecutor = (db: Database): DatabaseExecutor => {
+const createTestExecutor = (db: DatabaseSync): DatabaseExecutor => {
   const client = sqliteClient(db);
   return {
     execute: async (sql, args) => {
@@ -19,13 +19,13 @@ const createTestExecutor = (db: Database): DatabaseExecutor => {
   };
 };
 
-let db: Database;
+let db: DatabaseSync;
 let executor: DatabaseExecutor;
 let schema: DatabaseSchema;
 let handler: (req: Request) => Promise<Response>;
 
 beforeAll(async () => {
-  db = new Database(":memory:");
+  db = new DatabaseSync(":memory:");
   executor = createTestExecutor(db);
 
   db.exec(`

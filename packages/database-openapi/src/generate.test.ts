@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
 import { Validator } from "@seriousme/openapi-schema-validator";
+import { describe, expect, test } from "vitest";
 import { generateOpenAPISpec } from "./generate.ts";
 import type { DatabaseSchema } from "./types.ts";
 

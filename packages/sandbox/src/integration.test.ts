@@ -1,9 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { Sandbox } from "./index.ts";
 
 // Live test against a real bunny.net account. Skipped unless both
 // BUNNYNET_API_KEY and SANDBOX_INTEGRATION=1 are set, so it never runs
-// during normal `bun test` or in CI. It provisions a real app, connects
+// during a normal test run or in CI. It provisions a real app, connects
 // over SSH, exercises the SDK, then deletes the app.
 const RUN =
   !!process.env.BUNNYNET_API_KEY && process.env.SANDBOX_INTEGRATION === "1";

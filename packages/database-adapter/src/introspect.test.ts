@@ -1,14 +1,14 @@
-import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { DatabaseSync } from "node:sqlite";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { AdapterClient } from "./client.ts";
 import { introspect } from "./introspect.ts";
 import { sqliteClient } from "./sqlite.ts";
 
-let db: Database;
+let db: DatabaseSync;
 let client: AdapterClient;
 
 beforeAll(async () => {
-  db = new Database(":memory:");
+  db = new DatabaseSync(":memory:");
   client = sqliteClient(db);
 
   db.exec(`
