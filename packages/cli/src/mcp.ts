@@ -9,7 +9,7 @@
  *   stripped, lists capped) before the agent sees it. See shape.ts.
  *
  *   bunny mcp                          # stdio, key from --api-key, BUNNYNET_API_KEY or --profile
- *   bunny mcp --http --port 8787       # Streamable HTTP at /mcp, key per request
+ *   bunny mcp --http --port 8787       # Streamable HTTP at /mcp on 127.0.0.1 (or --host), key per request
  *   bunny mcp --mode all               # one tool per command and action, for comparison
  *
  * The HTTP server is long-lived and keeps sessions, so it serves the 2025
@@ -19,7 +19,7 @@
  * Over stdio the server runs on the person's own machine, so it also offers
  * `vault`: the connections they saved with `bunny stream import connect`,
  * which a tool names (`vimeo:work`) and never returns. HTTP doesn't: it
- * listens beyond this machine, as the Edge Script does.
+ * can serve other machines, as the Edge Script does.
  */
 import { createServer } from "node:http";
 import { Catalogue } from "@bunny.net/catalogue";
@@ -39,12 +39,12 @@ const localVault = (
   services: Context.Context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>,
 ) => vaultLive.pipe(Layer.provide(processLive), Layer.provide(Layer.succeedContext(services)));
 
-export const serve = (options: Options & { readonly port: number }) =>
+export const serve = (options: Options & { readonly host: string; readonly port: number }) =>
   Layer.launch(
     options.transport === "stdio"
       ? stdioLayer(options).pipe(Layer.provide(NodeStdio.layer))
       : HttpRouter.serve(httpLayer(options)).pipe(
-          Layer.provide(NodeHttpServer.layer(createServer, { port: options.port, host: "0.0.0.0" })),
+          Layer.provide(NodeHttpServer.layer(createServer, { port: options.port, host: options.host })),
         ),
   );
 
@@ -54,6 +54,10 @@ export const mcpCommand = Command.make(
     http: Flag.Boolean("http").pipe(
       Flag.withDescription("Serve Streamable HTTP at /mcp instead of stdio"),
       Flag.withDefault(false),
+    ),
+    host: Flag.String("host").pipe(
+      Flag.withDescription("Address --http listens on: 0.0.0.0 for every IPv4 interface"),
+      Flag.withDefault("127.0.0.1"),
     ),
     port: Flag.Int("port").pipe(Flag.withFallbackConfig(Config.Port("PORT")), Flag.withDefault(8787)),
     mode: Flag.Literals("mode", MODES).pipe(
@@ -73,7 +77,7 @@ export const mcpCommand = Command.make(
       Flag.withDefault(false),
     ),
   },
-  ({ http, port, mode, groups, readOnly }) =>
+  ({ http, host, port, mode, groups, readOnly }) =>
     Effect.gen(function* () {
       // Over stdio the server acts for one account: the same key the CLI would use.
       // Not found yet is fine; each tool call then explains what to set.
@@ -84,6 +88,7 @@ export const mcpCommand = Command.make(
 
       return yield* serve({
         transport: http ? "http" : "stdio",
+        host,
         port,
         mode,
         readOnly,
