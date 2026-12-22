@@ -39,7 +39,7 @@ import {
   isPermanentFailure,
   videoHealth,
 } from "./source-index.ts";
-import { isStalled } from "./status.ts";
+import { isStalled, maybeUnlisted } from "./status.ts";
 import {
   Pacer,
   SOURCE_REJECTION_STATUSES,
@@ -564,8 +564,10 @@ export class MigrationService {
         this.sourceIndex.has(this.dedupKey(entry.sourceVideoId))
       )
         continue;
-      // Not listed can also mean not listed yet.
-      if (!this.knownGuids.has(guid) && !(await this.bunny.getVideo(guid)))
+      if (
+        !this.knownGuids.has(guid) &&
+        !(maybeUnlisted(entry) && (await this.bunny.getVideo(guid)))
+      )
         continue;
       claimed.add(guid);
 

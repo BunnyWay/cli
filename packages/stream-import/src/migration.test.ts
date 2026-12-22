@@ -835,6 +835,45 @@ describe("resume", () => {
     ]);
   });
 
+  test("a fresh run looks up a recent video the listing lacks, and not one queued long ago", async () => {
+    const saved = (id: string, startedAt: string) => ({
+      sourceVideoId: id,
+      videoName: id,
+      sourceFolderId: null,
+      bunnyVideoId: `guid-${id}`,
+      bunnyCollectionId: null,
+      status: "processing" as const,
+      error: null,
+      startedAt,
+      completedAt: null,
+      encodeProgress: 0,
+    });
+    const { store } = memoryStore(
+      savedState({
+        videoMigrations: [
+          saved("111", new Date().toISOString()),
+          saved("222", "2026-01-01T00:00:00.000Z"),
+        ],
+      }),
+    );
+    const bunny = fakeBunny({
+      getVideo: mock(async (id: string) => ({ guid: id, status: 1 })),
+    });
+
+    const state = await service({
+      adapter: fakeAdapter({ listContent: async () => twoVideos() }),
+      bunny,
+      store,
+    }).runMigration();
+
+    expect(bunny.getVideo).toHaveBeenCalledTimes(1);
+    expect(bunny.fetchVideoFromUrl).toHaveBeenCalledTimes(1);
+    expect(state.videoMigrations.map((m) => m.bunnyVideoId).sort()).toEqual([
+      "bunny-1",
+      "guid-111",
+    ]);
+  });
+
   test("a fresh folder-scoped run recovers orphans from the journal despite flushing collections first, including other folders' orphans", async () => {
     const orphan = (id: string, folder: string) => ({
       sourceVideoId: id,

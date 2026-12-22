@@ -34,7 +34,10 @@ test("pulls each entry's Bunny status into the state and settles the run status"
       entry("busy", "g-busy", "processing"),
       entry("dead", "g-dead", "processing"),
       entry("gone", "g-gone", "processing"),
-      entry("new", "g-new", "processing"),
+      {
+        ...entry("new", "g-new", "processing"),
+        startedAt: "2026-01-01T01:59:50.000Z",
+      },
       entry("never", null, "pending"),
     ],
   };
@@ -74,6 +77,8 @@ test("pulls each entry's Bunny status into the state and settles the run status"
     ["processing", 0],
     ["pending", 0],
   ]);
+  // Only the new one is looked up, so an emptied library does not cost a request per video.
+  expect(bunny.getVideo).toHaveBeenCalledTimes(1);
   expect(refreshed.videoMigrations[3]?.error).toMatch(/no longer exists/);
   expect(refreshed.status).toBe("failed");
   expect(videos.get("g-done")?.storageSize).toBe(10);

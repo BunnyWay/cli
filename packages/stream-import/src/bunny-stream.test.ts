@@ -280,6 +280,29 @@ describe("fetchVideoFromUrl", () => {
   });
 });
 
+describe("waitForListing", () => {
+  const rateLimited = () =>
+    new BunnyStream({
+      client: createStreamClient({ apiKey: "test-key" }),
+      libraryId: 12345,
+      requestTimeout: 5_000,
+      processingTimeout: 30_000,
+      logger: silentLogger,
+    });
+
+  test("gives up at its deadline or a pause, even inside a five-minute rate-limit wait", async () => {
+    fetchMock.mockImplementation(async () =>
+      json({}, { status: 429, headers: { "retry-after": "300" } }),
+    );
+
+    expect(await rateLimited().waitForListing(["v1"], undefined, 20)).toBe(
+      false,
+    );
+    const paused = AbortSignal.timeout(20);
+    expect(await rateLimited().waitForListing(["v1"], paused)).toBe(false);
+  });
+});
+
 describe("getOrCreateCollection", () => {
   test("lists collections once, serves hits from cache, and caches what it creates", async () => {
     fetchMock

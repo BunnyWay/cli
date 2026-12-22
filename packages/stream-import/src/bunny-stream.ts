@@ -196,7 +196,10 @@ export class BunnyStream {
 
   // ── Videos ─────────────────────────────────────────────────────────
 
-  async listVideos(collectionId?: string): Promise<BunnyVideo[]> {
+  async listVideos(
+    collectionId?: string,
+    signal?: AbortSignal,
+  ): Promise<BunnyVideo[]> {
     const videos: BunnyVideo[] = [];
 
     for (let page = 1; ; page++) {
@@ -209,6 +212,7 @@ export class BunnyStream {
             ...(collectionId ? { collection: collectionId } : {}),
           },
         },
+        signal,
       });
 
       const items = data?.items ?? [];
@@ -219,17 +223,26 @@ export class BunnyStream {
     return videos;
   }
 
-  /** Polls until the listing, which runs behind, has every one of these videos. False when the time runs out first. */
+  /** Polls until the listing, which runs behind, has every one of these videos. False when the time runs out or `signal` aborts first. */
   async waitForListing(
     videoIds: string[],
     signal?: AbortSignal,
+    timeoutMs = LISTING_TIMEOUT_MS,
   ): Promise<boolean> {
-    const deadline = Date.now() + LISTING_TIMEOUT_MS;
-    while (!signal?.aborted) {
-      const listed = new Set((await this.listVideos()).map((v) => v.guid));
-      if (videoIds.every((id) => listed.has(id))) return true;
-      if (Date.now() + this.pollInterval > deadline) return false;
-      await sleep(this.pollInterval, signal);
+    // Bounds the requests too: a rate-limited one can wait minutes on its own.
+    const limit = AbortSignal.any([
+      AbortSignal.timeout(timeoutMs),
+      ...(signal ? [signal] : []),
+    ]);
+    try {
+      while (!limit.aborted) {
+        const videos = await this.listVideos(undefined, limit);
+        const listed = new Set(videos.map((v) => v.guid));
+        if (videoIds.every((id) => listed.has(id))) return true;
+        await sleep(this.pollInterval, limit);
+      }
+    } catch (error) {
+      if (!limit.aborted) throw error;
     }
 
     return false;
