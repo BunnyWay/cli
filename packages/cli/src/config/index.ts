@@ -1,4 +1,10 @@
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { UserError } from "@/core/errors.ts";
@@ -7,6 +13,7 @@ import {
   findConfigFile,
   getConfigWritePath,
   getImportCredentialsPath,
+  SYSTEM_CONFIG_PATH,
 } from "./paths.ts";
 import {
   type ConfigFile,
@@ -78,6 +85,7 @@ export function resolveConfig(
 export function loadConfigFile(): ConfigFile | null {
   const path = findConfigFile();
   if (!path) return null;
+  setFileMode(path);
 
   try {
     const raw = readFileSync(path, "utf-8");
@@ -88,10 +96,19 @@ export function loadConfigFile(): ConfigFile | null {
   }
 }
 
+// The system-wide file keeps its own mode.
+function setFileMode(path: string): void {
+  if (path === SYSTEM_CONFIG_PATH) return;
+  try {
+    if (statSync(path).mode & 0o077) chmodSync(path, 0o600);
+  } catch {}
+}
+
 function saveConfigFile(data: ConfigFile, filePath?: string): void {
   const target = filePath ?? getConfigWritePath();
   mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o660 });
+  writeFileSync(target, `${JSON.stringify(data, null, 2)}\n`, { mode: 0o600 });
+  setFileMode(target);
 }
 
 export function setProfile(profile: string, apiKey: string): void {
