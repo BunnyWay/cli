@@ -7,6 +7,7 @@
  * Owner: the CLI team, with the Storage and CDN teams (see .github/CODEOWNERS).
  * Specs: none directly; built on specs/core.json (Storage Zone, Pull Zone).
  */
+import { FRAMEWORK_PRESETS } from "@bunny.net/framework-detector";
 import { FALKENSTEIN, SSD_REGION, tierField } from "./storage.ts";
 import type { FieldOverlay, ObjectOverlay, ProductOverlay } from "./types.ts";
 
@@ -65,48 +66,10 @@ export const domainSteps: ReadonlyArray<FieldOverlay> = [
   },
 ];
 
-/**
- * The frameworks `sites build` and `sites ci init` know, by id: the released CLI's presets. What each
- * builds with and where it writes is the site's model (`FRAMEWORKS` in domain/src/sites/model/builds.ts),
- * keyed by these, so one added here doesn't compile until it says how it builds.
- */
-const FRAMEWORKS = [
-  "analog",
-  "angular",
-  "astro",
-  "brunch",
-  "docusaurus",
-  "elderjs",
-  "eleventy",
-  "ember",
-  "gatsby",
-  "gridsome",
-  "hexo",
-  "next",
-  "nuxt",
-  "preact",
-  "qwik",
-  "react",
-  "react-router",
-  "solidstart",
-  "sveltekit",
-  "vite",
-  "vitepress",
-  "vue",
-  "jekyll",
-  "hugo",
-  "mkdocs",
-  "pelican",
-  "sphinx",
-  "zola",
-  "blazor",
-  "static",
-];
-
 const framework: FieldOverlay = {
   key: "framework",
   type: "choice",
-  values: FRAMEWORKS,
+  values: FRAMEWORK_PRESETS.map(({ id }) => id),
   description: "The framework, if detection gets it wrong. Default: detected from package.json and the files here",
 };
 

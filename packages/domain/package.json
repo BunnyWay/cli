@@ -13,6 +13,7 @@
     "@bunny.net/api-client-effect-v4-database": "^1.0.202611301935",
     "@bunny.net/api-client-effect-v4-magic-containers": "^1.5.202611300846",
     "@bunny.net/catalogue": "workspace:*",
+    "@bunny.net/framework-detector": "0.2.0",
     "@bunny.net/ir": "workspace:*",
     "effect": "^4.2.1",
     "jsonc-parser": "^3.3.1"
