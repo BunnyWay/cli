@@ -120,6 +120,9 @@ export function buildSelectQuery(
 
   if (query.limit !== undefined) {
     sql += ` LIMIT ${query.limit}`;
+  } else if (query.offset !== undefined) {
+    // SQLite has no OFFSET without LIMIT; -1 means no limit.
+    sql += " LIMIT -1";
   }
   if (query.offset !== undefined) {
     sql += ` OFFSET ${query.offset}`;
