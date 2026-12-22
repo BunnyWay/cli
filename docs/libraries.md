@@ -2,7 +2,7 @@
 
 Besides the CLI, this repo holds the standalone bunny.net libraries that are published to npm on their own. They came from the v0.x CLI's repo and keep its tooling: they're tested with Bun, built with `tsc` (or a build script), and know nothing of the IR, Effect or the overlay. The CLI's architecture ([architecture.md](architecture.md)) doesn't apply to them.
 
-The v1 CLI uses one of them, `@bunny.net/database-client`, and takes it from npm like any other dependency. Its sandbox code makes the same choices as `@bunny.net/sandbox` (agent tokens, cleanup on a failed create), without importing it.
+The v1 CLI uses two of them, `@bunny.net/database-client` and `@bunny.net/framework-detector`, and takes them from npm like any other dependency. Its sandbox code makes the same choices as `@bunny.net/sandbox` (agent tokens, cleanup on a failed create), without importing it.
 
 ## Packages
 

@@ -40,6 +40,9 @@ importers:
       '@bunny.net/config':
         specifier: workspace:*
         version: link:packages/config
+      '@bunny.net/framework-detector':
+        specifier: 0.2.0
+        version: 0.2.0
       '@bunny.net/ir':
         specifier: workspace:*
         version: link:packages/ir
@@ -380,6 +383,9 @@ importers:
       '@bunny.net/catalogue':
         specifier: workspace:*
         version: link:../catalogue
+      '@bunny.net/framework-detector':
+        specifier: 0.2.0
+        version: 0.2.0
       '@bunny.net/ir':
         specifier: workspace:*
         version: link:../ir
@@ -858,6 +864,10 @@ packages:
     resolution: {integrity: sha512-8VdWoa+ka+sbOVkoep0zRWVEUdR4mussnWW2YmwNrq/R8RglKqqeCQ1PgwgPiE2YxGSwuOf27lI/JCvoOozMtg==}
     cpu: [x64]
     os: [win32]
+
+  '@bunny.net/framework-detector@0.2.0':
+    resolution: {integrity: sha512-UDMmLWC9Bn3NG9VGU1nhpUk6w905JFT6MihPypMvy2uYUI+nfzO6x0Cr07i+rAg/dzEIGAnql7xzfkKnYE2Gcg==}
+    engines: {node: '>=18'}
 
   '@changesets/apply-release-plan@7.1.1':
     resolution: {integrity: sha512-9qPCm/rLx/xoOFXIHGB229+4GOL76S4MC+7tyOuTsR6+1jYlfFDQORdvwR5hDA6y4FL2BPt3qpbcQIS+dW85LA==}
@@ -4089,6 +4099,8 @@ snapshots:
 
   '@bunny.net/database-shell-windows-x64@0.2.9':
     optional: true
+
+  '@bunny.net/framework-detector@0.2.0': {}
 
   '@changesets/apply-release-plan@7.1.1':
     dependencies:
