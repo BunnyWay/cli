@@ -18,7 +18,7 @@ import {
   unlinkEntry,
   writeId,
 } from "./config.ts";
-import { declarations } from "./declarations.ts";
+import { type DeclareOptions, declarations } from "./declarations.ts";
 
 const FILE = `{
   // The shop
@@ -229,6 +229,38 @@ describe("links", () => {
     const text = await readFile(file, "utf8");
     expect(text).toContain("// the project");
     expect(await live(linkedIds("sites", file))).toEqual([{ key: "blog", id: 7, entry: { id: 7 } }]);
+  });
+});
+
+describe("where a project's paths and variables come from", () => {
+  const declared = async (entry: Record<string, unknown>, options: Partial<DeclareOptions> = {}) => {
+    const parent = await mkdtemp(join(tmpdir(), "bunny-paths-"));
+    const root = join(parent, "shop");
+    await mkdir(root);
+    await writeFile(join(parent, "shared.js"), "export default {}");
+    await symlink(join(parent, "shared.js"), join(root, "linked.js"));
+    const config = value(
+      await run(parseConfig(JSON.stringify({ version: CONFIG_VERSION, name: "shop", scripts: { web: entry } }))),
+    );
+    const resolved = value(await run(resolveEnvironment(config)));
+    return Effect.runPromiseExit(
+      declarations(resolved, { root, env: {}, ...options }).pipe(Effect.provide(NodeServices.layer)),
+    );
+  };
+  const message = (exit: Exit.Exit<unknown, unknown>) =>
+    Exit.isFailure(exit) ? (exit.cause.reasons[0] as { error?: { message?: string } }).error?.message : undefined;
+
+  test("an entry file is inside the project, links followed", async () => {
+    for (const entry of ["../shared.js", "linked.js"]) {
+      expect(message(await declared({ entry }))).toContain(`scripts.web.entry: ${entry} isn't inside the project`);
+    }
+  });
+
+  test("the variables read are collected, and a missing one says where it was looked for", async () => {
+    const used = new Set<string>();
+    value(await declared({ vars: { MODE: "${MODE}" } }, { env: { MODE: "live", OTHER: "x" }, used }));
+    expect([...used]).toEqual(["MODE"]);
+    expect(message(await declared({ secrets: ["KEY"] }, { envFrom: ".env" }))).toContain("isn't set in .env");
   });
 });
 

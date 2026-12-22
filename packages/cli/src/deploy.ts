@@ -13,6 +13,7 @@ import {
   ConfigError,
   declarations,
   idPath,
+  insideProject,
   loadConfig,
   resolveEnvironment,
   writeId,
@@ -22,6 +23,7 @@ import { Console, Effect, Option, Path } from "effect";
 import { Command, Flag } from "effect/cli";
 import { withApi, withPlan } from "./api.ts";
 import { gate } from "./confirm.ts";
+import { resolveCredential } from "./credentials.ts";
 import { readEnvFile } from "./env-file.ts";
 import { printPlan as printRequests } from "./objects.ts";
 import { handled, human, outputMode, printResult, say } from "./output.ts";
@@ -74,19 +76,40 @@ export const deployCommand = Command.make(
 
       // The env file holds secrets and, per environment, the API key for that account.
       // --api-key and real env vars win (CI); a profile is the last resort.
-      const envPath = path.resolve(root, resolved.envFile);
+      const envPath = yield* insideProject(root, resolved.envFile).pipe(
+        Effect.mapError((message) => new ConfigError({ message: `env: ${message}` })),
+      );
       const fromFile = yield* readEnvFile(envPath);
-      const env = { ...fromFile, ...process.env };
       const fileKey = fromFile.BUNNYNET_API_KEY ?? fromFile.BUNNY_API_KEY;
       const fallback = fileKey ? { apiKey: fileKey, source: resolved.envFile } : undefined;
       const json = (yield* outputMode) === "json";
 
+      // A key from the env file brings its variables with it: only that file is read then.
+      const keyFrom = (yield* Effect.option(resolveCredential(fallback))).pipe(
+        Option.map((credential) => credential.source),
+        Option.getOrUndefined,
+      );
+      const fileOnly = fallback !== undefined && keyFrom === fallback.source;
+      const env = fileOnly ? fromFile : { ...fromFile, ...process.env };
+      const used = new Set<string>();
+      const fromEnvironment = () =>
+        fileOnly ? [] : [...used].filter((name) => process.env[name] !== undefined).sort();
+
       const title = `${resolved.name}${resolved.environment ? ` (${resolved.environment})` : ""}, secrets from ${resolved.envFile}`;
       const planned = Effect.gen(function* () {
-        const planned = yield* plan(yield* declarations(resolved, { root, env }), {
-          updateSecrets: flags.updateSecrets,
+        const declared = yield* declarations(resolved, {
+          root,
+          env,
+          used,
+          ...(fileOnly ? { envFrom: `${resolved.envFile}, where the API key comes from` } : {}),
         });
-        if (yield* human) yield* printPlan(title, planned.steps);
+        const planned = yield* plan(declared, { updateSecrets: flags.updateSecrets });
+        if (yield* human) {
+          yield* printPlan(title, planned.steps);
+          const names = fromEnvironment();
+          yield* say(`API key: ${keyFrom}`);
+          if (names.length > 0) yield* say(`From your environment: ${names.join(", ")}`);
+        }
         return planned;
       });
 
@@ -124,6 +147,8 @@ export const deployCommand = Command.make(
             );
             yield* printRequests(describePlan(requests), local, [], {
               plan: planJson(steps),
+              apiKey: keyFrom,
+              ...(fromEnvironment().length > 0 ? { fromEnvironment: fromEnvironment() } : {}),
               ...(preview ? { stopped: preview } : {}),
             });
             if (preview && !json) yield* Console.log(`The preview stops there. ${preview}.`);

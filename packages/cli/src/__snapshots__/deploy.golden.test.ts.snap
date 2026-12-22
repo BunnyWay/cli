@@ -2,6 +2,7 @@
 
 exports[`deploy --dry-run's preview > a project made from nothing: each create, the ids it would write back, and where it stops 1`] = `
 {
+  "apiKey": "BUNNYNET_API_KEY",
   "exit": 0,
   "local": [
     "would write the id of storage.assets to bunny.jsonc",
@@ -98,7 +99,8 @@ exports[`deploy --dry-run's preview > as text, after the plan 1`] = `
   "stderr": "shop, secrets from .env
 
   ~ storage.assets         shop-assets                replicas + LA
-",
+
+API key: BUNNYNET_API_KEY",
   "stdout": "Dry run: nothing was changed. It would send 1 request:
   1. POST https://api.bunny.net/storagezone/42
      {"ReplicationZones":["NY","LA"]}",

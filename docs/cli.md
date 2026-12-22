@@ -115,7 +115,11 @@ More examples, each with a README:
 | [`examples/multi-container`](../examples/multi-container) | A Magic Containers app from two public images (nginx and Redis with its own command) in two regions, smaller in staging |
 | [`examples/container-app`](../examples/container-app)     | A Node.js app built from its Dockerfile, using a Bunny Database with a read replica through variables deploy fills in   |
 
-Paths in the file (the script's `entry`, the env file) are relative to it. Run from the project's own folder, `bunny deploy` finds `bunny.jsonc` itself.
+Paths in the file (the script's `entry`, a directory, the env file) are relative to it and stay inside its folder, links followed.
+
+`${NAME}` and secrets are read from the env file and your environment, which wins. When the API key itself comes from the env file, only that file is read. The plan says which key it uses and names every variable it takes from your environment.
+
+Run from the project's own folder, `bunny deploy` finds `bunny.jsonc` itself.
 
 `bunny.jsonc` is also how a project points at what it uses. An entry with an `id` is the default for any command that takes one, so once a deploy has written the ids, `bunny scripts status` in the project shows its script without one, and so does a generated command whose only id is of that kind (`bunny pullzones get`, `bunny scripts releases list`). `bunny sites create` links the new site the same way, in a `sites` section deploy reads past. There's no `.bunny/` folder.
 
