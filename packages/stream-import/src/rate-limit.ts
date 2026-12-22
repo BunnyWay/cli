@@ -14,9 +14,9 @@
  * gets a fresh deadline while still honouring the caller's cancellation.
  */
 
-import { ApiError } from "@bunny.net/openapi-client";
 import type { Middleware } from "openapi-fetch";
 import type { Logger } from "./contracts.ts";
+import { ApiError } from "./errors.ts";
 import { sleep } from "./time.ts";
 
 /** Cap a hostile `Retry-After` so a bad header cannot park the process for hours. */

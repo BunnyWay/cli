@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { createStreamClient } from "@bunny.net/openapi-client";
 import { BunnyStream } from "./bunny-stream.ts";
 import { MAX_RATE_LIMIT_RETRIES } from "./constants.ts";
 import type { Logger } from "./contracts.ts";
+import { createStreamClient } from "./stream-client.ts";
 
 const silentLogger: Logger = {
   log: () => {},

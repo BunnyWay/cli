@@ -6,8 +6,8 @@
  * instead of parsing messages.
  */
 
-import { UserError } from "@bunny.net/openapi-client";
 import { MAX_RATE_LIMIT_RETRIES } from "./constants.ts";
+import { UserError } from "./errors.ts";
 import { trimTrailingSlashes } from "./sanitize.ts";
 import { sleep } from "./time.ts";
 

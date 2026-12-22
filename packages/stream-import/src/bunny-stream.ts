@@ -7,11 +7,7 @@
  * in a generated client.
  */
 
-import {
-  ApiError,
-  type createStreamClient,
-  UserError,
-} from "@bunny.net/openapi-client";
+import type { Middleware } from "openapi-fetch";
 import type {
   BunnyCollection,
   BunnyMetaTag,
@@ -20,11 +16,23 @@ import type {
 } from "./bunny-types.ts";
 import { MAX_RATE_LIMIT_RETRIES } from "./constants.ts";
 import type { Logger } from "./contracts.ts";
+import { ApiError, UserError } from "./errors.ts";
 import { createRateLimitMiddleware } from "./rate-limit.ts";
 import { failureReason, videoHealth } from "./source-index.ts";
+import type { createStreamClient } from "./stream-client.ts";
 import { sleep } from "./time.ts";
 
 export type StreamClient = ReturnType<typeof createStreamClient>;
+
+type Call = (path: any, init: any) => Promise<{ data?: unknown }>;
+
+/** Any `openapi-fetch` client for Stream, such as one from `@bunny.net/openapi-client`. */
+export interface StreamClientLike {
+  GET: Call;
+  POST: Call;
+  DELETE: Call;
+  use: (...middleware: Middleware[]) => void;
+}
 
 /** The listing endpoints' documented ceiling, so a large library takes a tenth of the requests the default page would. */
 const PAGE_SIZE = 1_000;
@@ -37,7 +45,7 @@ type FetchVideoResponse = BunnyStatusModel & { id?: string | null };
 
 export interface BunnyStreamOptions {
   /** A Stream client authenticated with the library's own API key. */
-  client: StreamClient;
+  client: StreamClientLike;
   libraryId: number;
   requestTimeout: number;
   processingTimeout: number;
@@ -102,7 +110,7 @@ export class BunnyStream {
     this.processingTimeout = processingTimeout;
     this.pollInterval = options.pollIntervalMs ?? PROCESSING_POLL_INTERVAL_MS;
     this.logger = logger;
-    this.stream = client;
+    this.stream = client as StreamClient;
 
     // Registered after the client's own auth middleware, so it sees a 429 first; it also owns the per-request deadline.
     this.stream.use(

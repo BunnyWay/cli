@@ -1,17 +1,101 @@
-/**
- * Bunny Stream shapes, aliased from the generated OpenAPI schemas.
- *
- * Aliasing rather than re-declaring keeps this honest against the spec; the one
- * thing kept hand-written is `BunnyVideoStatus`, because the generated form is
- * a bare numeric union and every comparison site reads better against a name.
- */
+/** Bunny Stream shapes, as its OpenAPI spec (`specs/stream.json`) declares them. */
 
-import type { components } from "@bunny.net/openapi-client/stream";
+export interface BunnyVideo {
+  videoLibraryId: number;
+  guid: string;
+  title: string;
+  description?: string | null;
+  dateUploaded: string;
+  views: number;
+  isPublic: boolean;
+  length: number;
+  status: VideoStatus;
+  framerate: number;
+  rotation?: number | null;
+  width: number;
+  height: number;
+  availableResolutions?: string | null;
+  outputCodecs: string;
+  thumbnailCount: number;
+  encodeProgress: number;
+  storageSize: number;
+  captions?: Caption[] | null;
+  hasMP4Fallback: boolean;
+  collectionId?: string | null;
+  thumbnailFileName?: string | null;
+  thumbnailUrl?: string | null;
+  thumbnailBlurhash?: string | null;
+  averageWatchTime: number;
+  totalWatchTime: number;
+  category?: string | null;
+  chapters?: Chapter[] | null;
+  moments?: Moment[] | null;
+  metaTags?: BunnyMetaTag[] | null;
+  transcodingMessages?: TranscodingMessage[] | null;
+  jitEncodingEnabled?: boolean | null;
+  smartGenerateStatus?: SmartGenerateStatus | null;
+  smartGenerateFeaturesStatus?: SmartGenerateFeaturesStatus | null;
+  hasOriginal?: boolean | null;
+  originalHash?: string | null;
+  hasHighQualityPreview?: boolean | null;
+}
 
-export type BunnyVideo = components["schemas"]["VideoModel"];
-export type BunnyCollection = components["schemas"]["CollectionModel"];
-export type BunnyMetaTag = components["schemas"]["MetaTagModel"];
-export type BunnyStatusModel = components["schemas"]["StatusModel"];
+export interface BunnyCollection {
+  videoLibraryId?: number;
+  guid?: string | null;
+  name?: string | null;
+  videoCount?: number;
+  liveStreamCount?: number;
+  totalSize?: number;
+  previewVideoIds?: string | null;
+  previewImageUrls?: string[] | null;
+}
+
+export interface BunnyMetaTag {
+  property?: string | null;
+  value?: string | null;
+}
+
+export interface BunnyStatusModel {
+  success?: boolean;
+  message?: string | null;
+  statusCode?: number;
+}
+
+interface Caption {
+  srclang?: string | null;
+  label?: string | null;
+  version?: number;
+}
+
+interface Chapter {
+  title: string;
+  start?: number;
+  end?: number;
+}
+
+interface Moment {
+  label: string;
+  timestamp?: number;
+}
+
+interface TranscodingMessage {
+  timeStamp?: string;
+  level?: 0 | 1 | 2 | 3;
+  issueCode?: number;
+  message?: string | null;
+  value?: string | null;
+}
+
+interface SmartGenerateFeaturesStatus {
+  title?: SmartGenerateStatus | null;
+  description?: SmartGenerateStatus | null;
+  chapters?: SmartGenerateStatus | null;
+  moments?: SmartGenerateStatus | null;
+}
+
+type VideoStatus = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+type SmartGenerateStatus = 0 | 1 | 2 | 3 | 4;
 
 /** Values 7-8 are only reported on libraries with JIT encoding. */
 export enum BunnyVideoStatus {

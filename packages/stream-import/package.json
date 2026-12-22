@@ -47,7 +47,6 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@bunny.net/openapi-client": "workspace:*",
     "openapi-fetch": "^0.17.0",
     "zod": "^4.6.6"
   },

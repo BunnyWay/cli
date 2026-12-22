@@ -1,5 +1,5 @@
-import { UserError } from "@bunny.net/openapi-client";
 import type { SourcePlugin } from "./contracts.ts";
+import { UserError } from "./errors.ts";
 
 /** Reject a folder filter for sources with no folder concept, instead of silently importing nothing. */
 export function assertFolderSupported(
