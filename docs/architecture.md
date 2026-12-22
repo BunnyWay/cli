@@ -98,7 +98,7 @@ A business object is a thing a person reasons about that the API spreads across 
 
 - a script has at most one system hostname
 - custom domains need a linked pull zone
-- a variable and a secret can't share a name
+- a variable and a secret may share a name, and names may differ only by case, since the API allows both: a read never refuses them, and `scripts env` never makes a new clash
 
 A business object is a set of actions (`status`, `create`, `enable`, `rotate`). Each action declares its fields, their defaults, rules across them, whether it reads or changes anything, its output Schema, and the use case that runs it. The declaration is data in the IR (see "The IR" below); the generator turns its typed part into Schemas (each action's input, each object's id), and the domain registers the code it names, typed by those Schemas. Settings groups (`settings` in the overlay) are spelled out as business objects by the generator and share one set of handlers, so they have no code of their own (see "Settings groups" below).
 

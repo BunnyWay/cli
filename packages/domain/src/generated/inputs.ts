@@ -89,6 +89,7 @@ export type ScriptsEnvSetInput = typeof ScriptsEnvSetInput.Type;
 /** `scripts env remove`: Remove one of an Edge Script's variables or secrets. */
 export const ScriptsEnvRemoveInput = Schema.Struct({
   name: matching("[A-Za-z_][A-Za-z0-9_]*", "letters, digits and _, not starting with a digit"),
+  secret: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false as const))),
 });
 export type ScriptsEnvRemoveInput = typeof ScriptsEnvRemoveInput.Type;
 

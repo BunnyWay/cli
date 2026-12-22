@@ -165,9 +165,11 @@ describe("invariants", () => {
     expect(String((failureOf(exit) as { issue: string }).issue)).toContain("at most one system hostname");
   });
 
-  test("a variable and a secret can't share a name", async () => {
-    const exit = await read({ "scripts.secrets.list 12": { value: { Secrets: [{ Name: "region" }] } } });
-    expect(String((failureOf(exit) as { issue: string }).issue)).toContain("used twice");
+  test("a variable and a secret can share a name, in the same case or another, as the API allows", async () => {
+    const exit = await read({
+      "scripts.secrets.list 12": { value: { Secrets: [{ Name: "REGION" }, { Name: "region" }] } },
+    });
+    expect(Exit.isSuccess(exit) && exit.value.secrets).toEqual(["REGION", "region"]);
   });
 
   test("ids are positive whole numbers", () => {

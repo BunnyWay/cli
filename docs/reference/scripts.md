@@ -263,6 +263,7 @@ Business object: Edge Script. MCP tool `bunny_scripts_env_remove` · destructive
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
 | `<name>` | string matching `[A-Za-z_][A-Za-z0-9_]*` | yes | The variable's name (upper-cased, unless the script has it in another case) |  |
+| `--secret` | boolean |  | Remove the secret, when a variable has the same name |  |
 
 <a id="scripts-env-set"></a>
 

@@ -346,6 +346,59 @@ describe("scripts env", () => {
     expect(JSON.parse(push.stdout).pushed).toEqual([{ name: "Mode", secret: false, action: "updated" }]);
   });
 
+  test("names held twice, by case or by kind: the exact one is changed, an unclear one is refused", async () => {
+    await linked();
+    const routes = {
+      ...reads,
+      "scripts.get": {
+        body: {
+          ...script,
+          EdgeScriptVariables: [
+            { Id: 5, Name: "Mode", DefaultValue: "a" },
+            { Id: 6, Name: "MODE", DefaultValue: "b" },
+          ],
+        },
+      },
+      "scripts.secrets.list": { body: { Secrets: [{ Id: 7, Name: "MODE" }] } },
+      "scripts.variables.set": { status: 204 },
+      "scripts.secrets.set": { status: 204 },
+      "scripts.variables.delete": { status: 204 },
+      "scripts.secrets.delete": { status: 204 },
+    };
+    const run = (...args: ReadonlyArray<string>) => runCli(["scripts", ...args], { routes, env: KEY });
+
+    const status = await run("status");
+    expect(status.exit, status.stdout).toBe(0);
+    const set = await run("env", "set", "MODE", "c");
+    expect(writes(set).map((write) => write.body)).toEqual([{ Name: "MODE", DefaultValue: "c" }]);
+    expect(JSON.parse(set.stdout).variables).toEqual([
+      { name: "Mode", value: "a" },
+      { name: "MODE", value: "c" },
+    ]);
+    const secret = await run("env", "set", "mode", "s3cret", "--secret");
+    expect(writes(secret).map((write) => write.body)).toEqual([{ Name: "MODE", Secret: "s3cret" }]);
+
+    await writeFile(join(cwd, ".env"), "Mode=x\nMODE=y\n");
+    const push = await run("env", "push");
+    expect(writes(push).map((write) => write.body)).toEqual([
+      { Name: "Mode", DefaultValue: "x" },
+      { Name: "MODE", DefaultValue: "y" },
+    ]);
+    // An unclear name stops the push before anything is sent, even after a clear one.
+    await writeFile(join(cwd, ".env"), "OTHER=1\nmode=x\n");
+    for (const unclear of [await run("env", "push"), await run("env", "remove", "mode", "--force")]) {
+      expect(JSON.parse(unclear.stdout).error).toBe("api has Mode and MODE: write the one you mean exactly");
+      expect(writes(unclear)).toEqual([]);
+    }
+
+    const variable = await run("env", "remove", "MODE", "--force");
+    expect(writes(variable).map((write) => write.path)).toEqual(["/compute/script/12/variables/6"]);
+    expect(JSON.parse(variable.stdout)).toMatchObject({ variables: [{ name: "Mode" }], secrets: ["MODE"] });
+    const kept = await run("env", "remove", "MODE", "--secret", "--force");
+    expect(writes(kept).map((write) => write.path)).toEqual(["/compute/script/12/secrets/7"]);
+    expect(JSON.parse(kept.stdout)).toMatchObject({ variables: [{ name: "Mode" }, { name: "MODE" }], secrets: [] });
+  });
+
   test("set and remove one at a time, as apps env does: names upper-cased, the other kind refused", async () => {
     await linked();
     const routes = {
