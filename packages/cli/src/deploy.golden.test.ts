@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Route, runCli } from "./testing/harness.ts";
 
 const KEY = { BUNNYNET_API_KEY: "test-key" };
@@ -155,6 +155,29 @@ const unchanged = {
   scripts: `{ "id": 9, "type": "standalone", "entry": "script.js", "vars": { "ASSETS_URL": "\${pullzones.cdn.url}" }, "secrets": ["STRIPE_KEY"] }`,
   databases: `{ "id": "db_1", "regions": { "primary": ["DE"] }, "storageRegion": "eu-central-1" }`,
 };
+
+describe("deploy, where its variables come from", () => {
+  const config = existing({ scripts: `{ "id": 9, "secrets": ["STRIPE_KEY", "SHELL_ONLY"] }` });
+  afterEach(() => vi.unstubAllEnvs());
+
+  test("with your own key, the env file and the environment, and the plan names the latter", async () => {
+    await project(config);
+    vi.stubEnv("SHELL_ONLY", "from-shell");
+    const result = await runCli(["deploy", "--dry-run", "--output", "json"], { routes, env: KEY });
+    expect(result.exit, result.stdout).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ apiKey: "BUNNYNET_API_KEY", fromEnvironment: ["SHELL_ONLY"] });
+  });
+
+  test("with the env file's key, that file alone", async () => {
+    await project(config);
+    await writeFile(join(cwd, ".env"), "BUNNYNET_API_KEY=file-key\nSTRIPE_KEY=sk_test_1\n");
+    vi.stubEnv("SHELL_ONLY", "from-shell");
+    const missing = await runCli(["deploy", "--force", "--output", "json"], { routes, env: {} });
+    expect(missing.exit).not.toBe(0);
+    expect(JSON.parse(missing.stdout).error).toContain("SHELL_ONLY} isn't set in .env, where the API key comes from");
+    expect(missing.requests.filter((request) => request.method !== "GET")).toEqual([]);
+  });
+});
 
 describe("deploy, pinned", () => {
   test("the example, made from nothing", async () => {

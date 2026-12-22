@@ -13,13 +13,14 @@ import { type Declaration, deployObjects, ref, template } from "@bunny.net/domai
 import { Effect, FileSystem, Path } from "effect";
 import { ConfigError, type EntryConfig, type ResolvedConfig, SECTIONS } from "./config.ts";
 import { listDirectory } from "./directory.ts";
+import { insideProject } from "./inside.ts";
 
 const REFERENCE = /\$\{([^}]+)\}/g;
 
 type Env = Readonly<Record<string, string | undefined>>;
 
 /** `${...}` in one string: refs stay refs, env vars are filled in now. */
-const toInput = (text: string, where: string, config: ResolvedConfig, env: Env) =>
+const toInput = (text: string, where: string, config: ResolvedConfig, options: DeclareOptions) =>
   Effect.gen(function* () {
     const parts: Array<string | ReturnType<typeof ref>> = [];
     let last = 0;
@@ -32,10 +33,11 @@ const toInput = (text: string, where: string, config: ResolvedConfig, env: Env) 
         parts.push(ref(`${section}.${key}`, output));
         continue;
       }
-      const value = env[name];
+      const value = options.env[name];
+      options.used?.add(name);
       if (value === undefined) {
         return yield* new ConfigError({
-          message: `${where}: \${${name}} isn't set in ${config.envFile} or the environment`,
+          message: `${where}: \${${name}} isn't set in ${options.envFrom ?? `${config.envFile} or the environment`}`,
         });
       }
       parts.push(value);
@@ -59,14 +61,14 @@ const convert = (
   value: unknown,
   where: string,
   config: ResolvedConfig,
-  env: Env,
+  options: DeclareOptions,
 ): Effect.Effect<unknown, ConfigError> => {
-  if (typeof value === "string") return toInput(value, where, config, env);
-  if (Array.isArray(value)) return Effect.forEach(value, (item) => convert(item, where, config, env));
+  if (typeof value === "string") return toInput(value, where, config, options);
+  if (Array.isArray(value)) return Effect.forEach(value, (item) => convert(item, where, config, options));
   if (typeof value === "object" && value !== null) {
     return Effect.map(
       Effect.forEach(Object.entries(value), ([key, inner]) =>
-        Effect.map(convert(inner, `${where}.${key}`, config, env), (converted) => [key, converted] as const),
+        Effect.map(convert(inner, `${where}.${key}`, config, options), (converted) => [key, converted] as const),
       ),
       Object.fromEntries,
     );
@@ -97,12 +99,9 @@ const directoryOf = (
     const path = yield* Path.Path;
     const refuse = (message: string) => new ConfigError({ message: `${where}: ${message}` });
     if (typeof given !== "string" || given === "") return yield* refuse("name a directory");
-    const resolved = path.resolve(root, given);
-    const inside = path.relative(root, resolved);
-    if (path.isAbsolute(given) || inside.startsWith("..") || path.isAbsolute(inside)) {
-      return yield* refuse(`${given} isn't inside the project (${root})`);
-    }
-    if (inside === "") return yield* refuse("the project itself would be published: name a directory inside it");
+    const resolved = yield* insideProject(root, given).pipe(Effect.mapError(refuse));
+    if (path.relative(root, resolved) === "")
+      return yield* refuse("the project itself would be published: name a directory inside it");
     for (const other of fields) {
       const file = other.key === key ? undefined : at(entry, other.key);
       if (typeof file !== "string" || !/\.[A-Za-z0-9]+$/.test(file)) continue;
@@ -120,12 +119,15 @@ export interface DeclareOptions {
   /** Directory of bunny.jsonc; file paths are relative to it. */
   readonly root: string;
   readonly env: Env;
+  /** Where `env` comes from, for the message about a variable it lacks. Default: the env file or the environment. */
+  readonly envFrom?: string;
+  /** Collects the name of every variable the file reads. */
+  readonly used?: Set<string>;
 }
 
 export const declarations = (config: ResolvedConfig, options: DeclareOptions) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
     const result: Declaration[] = [];
 
     for (const section of SECTIONS) {
@@ -141,7 +143,9 @@ export const declarations = (config: ResolvedConfig, options: DeclareOptions) =>
           const meta = object.createFields.get(field.input) ?? object.updateFields.get(field.input);
           // A file's path stands for its contents, taken as they are, never scanned for `${...}`.
           if (meta?.local === "file") {
-            const file = path.resolve(options.root, given as string);
+            const file = yield* insideProject(options.root, given as string).pipe(
+              Effect.mapError((message) => new ConfigError({ message: `${id}.${field.key}: ${message}` })),
+            );
             const bytes = yield* fs
               .readFile(file)
               .pipe(Effect.mapError(() => new ConfigError({ message: `${id}.${field.key}: can't read ${file}` })));
@@ -173,10 +177,10 @@ export const declarations = (config: ResolvedConfig, options: DeclareOptions) =>
                 });
               }
             }
-            values[field.key] = yield* convert(secrets, `${id}.${field.key}`, config, options.env);
+            values[field.key] = yield* convert(secrets, `${id}.${field.key}`, config, options);
             continue;
           }
-          values[field.key] = yield* convert(given, `${id}.${field.key}`, config, options.env);
+          values[field.key] = yield* convert(given, `${id}.${field.key}`, config, options);
         }
 
         result.push({

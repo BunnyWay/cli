@@ -8,5 +8,6 @@
 export * from "./config.ts";
 export * from "./declarations.ts";
 export * from "./directory.ts";
+export * from "./inside.ts";
 export * from "./migrate.ts";
 export * from "./safe-write.ts";

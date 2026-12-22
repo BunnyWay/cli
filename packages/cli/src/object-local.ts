@@ -21,6 +21,7 @@
 import { CommandInputError, describeLookup, lookupBrand } from "@bunny.net/catalogue";
 import {
   CONFIG_FILE,
+  insideProject,
   LEGACY_LINKS,
   linkEntry,
   linkedIds,
@@ -314,6 +315,14 @@ export const fromLink = (
             ? Number.isInteger(value)
             : typeof value === "string" && value !== "";
       if (!fits) continue;
+      if (field.local) {
+        yield* insideProject(".", value as string).pipe(
+          Effect.mapError(
+            (message) =>
+              new CommandInputError({ message: `${CONFIG_FILE}: ${object.section}.${link.key}.${key}: ${message}` }),
+          ),
+        );
+      }
       filled[field.key] = value;
       yield* say(`Using ${value} (${CONFIG_FILE}: ${object.section}.${link.key}.${key})`);
     }
