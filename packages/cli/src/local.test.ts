@@ -22,7 +22,7 @@ const node = (code: string, request: Partial<ProcessRequest> = {}) =>
 
 describe("a child's environment", () => {
   test("never the CLI's key unless asked; what the request sets always", () => {
-    const parent = { PATH: "/bin", BUNNYNET_API_KEY: "secret", HOME: "/home/me" };
+    const parent = { PATH: "/bin", BUNNYNET_API_KEY: "secret", BUNNY_API_KEY: "secret", HOME: "/home/me" };
     expect(childEnv(parent, {})).toEqual({ PATH: "/bin", HOME: "/home/me" });
     expect(childEnv(parent, { credentials: true })).toEqual(parent);
     expect(childEnv(parent, { env: { NODE_ENV: "production", BUNNYNET_API_KEY: "given" } })).toEqual({

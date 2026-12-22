@@ -29,7 +29,7 @@ pnpm bunny scripts status api           # the script, its hostnames, secrets and
 pnpm bunny scripts init my-api --create # clone a template, install, git init, create and link the script
 pnpm bunny scripts deploy dist/index.js # upload and publish (default: the entry bunny.jsonc links)
 pnpm bunny scripts env pull             # the script's variables into .env (0600); push sends .env back
-pnpm bunny scripts env set API_TOKEN s3cret --secret   # one at a time: set, remove, list
+pnpm bunny scripts env set API_TOKEN s3cret --secret   # one at a time: set, remove, list; upper-cased, unless the script has it in another case
 pnpm bunny sites deploy --build         # detect the framework, build, upload, publish
 pnpm bunny sites deployments publish --previous --site docs   # roll back
 pnpm bunny sites domains add www.example.com --site docs      # DNS waited for, free certificate, HTTPS forced

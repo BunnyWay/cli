@@ -87,11 +87,16 @@ export const updatePullZone = (id: PullZoneId, input: PullzonesUpdateInput) =>
 
 const readZone = (id: PullZoneId) => read("pullzones.get", { params: { id } }).pipe(notFoundAs(OBJECT, id));
 
-/** Ask for the free certificate. A refusal (DNS bunny.net can't see yet) is "not yet", not a failure. */
+/** Refusals waiting can't fix: the key, its permissions, or a hostname that's gone. */
+const WONT_ISSUE: ReadonlyArray<number> = [401, 403, 404];
+
+/** Ask for the free certificate. A refusal (DNS bunny.net can't see yet) is "not yet", unless waiting can't fix it. */
 const requestCertificate = (hostname: string) =>
   run("pullzones.certificates.issue-free", { params: { hostname } }).pipe(
     Effect.as(true),
-    Effect.catchTag("ApiRejected", () => Effect.succeed(false)),
+    Effect.catchTag("ApiRejected", (error) =>
+      WONT_ISSUE.includes(error.status) ? Effect.fail(error) : Effect.succeed(false),
+    ),
   );
 
 /**
@@ -178,12 +183,20 @@ export const connectDomain = (id: PullZoneId, given: string, options: DomainOpti
       ...DNS_WAIT,
     }).pipe(Effect.mapError(stopped(`Waiting for ${hostname}'s DNS`)));
 
-    yield* requestCertificate(hostname);
+    const request = requestCertificate(hostname).pipe(
+      Effect.mapError((error) =>
+        stoppedAt(
+          `Requesting ${hostname}'s certificate`,
+          done,
+        )({ message: `${error.message}. Once that's fixed, run \`${options.retry}\` again` }),
+      ),
+    );
+    yield* request;
     yield* waitFor({
       what: `a certificate for ${hostname}`,
       poll: (attempt) =>
         Effect.gen(function* () {
-          if (attempt > 1 && attempt % CERTIFICATE_RETRY_EVERY === 0) yield* requestCertificate(hostname);
+          if (attempt > 1 && attempt % CERTIFICATE_RETRY_EVERY === 0) yield* request;
           return hostnameEntry(yield* readZone(id), hostname)?.HasCertificate === true;
         }),
       until: (issued) => issued,

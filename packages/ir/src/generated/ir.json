@@ -44941,7 +44941,7 @@
               "type": "string",
               "required": true,
               "positional": true,
-              "description": "The variable's name (upper-cased)",
+              "description": "The variable's name (upper-cased, unless the script has it in another case)",
               "pattern": {
                 "regex": "[A-Za-z_][A-Za-z0-9_]*",
                 "message": "letters, digits and _, not starting with a digit"
@@ -44980,7 +44980,7 @@
               "type": "string",
               "required": true,
               "positional": true,
-              "description": "The variable's name (upper-cased)",
+              "description": "The variable's name (upper-cased, unless the script has it in another case)",
               "pattern": {
                 "regex": "[A-Za-z_][A-Za-z0-9_]*",
                 "message": "letters, digits and _, not starting with a digit"
