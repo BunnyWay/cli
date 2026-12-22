@@ -158,7 +158,17 @@ const compile = (target: string) => {
   mkdirSync(dirname(outfile), { recursive: true });
   const built = spawnSync(
     "bun",
-    ["build", join(dist, "bunny.mjs"), "--compile", "--minify", `--target=${target}`, "--outfile", outfile],
+    [
+      "build",
+      join(dist, "bunny.mjs"),
+      "--compile",
+      "--no-compile-autoload-dotenv",
+      "--no-compile-autoload-bunfig",
+      "--minify",
+      `--target=${target}`,
+      "--outfile",
+      outfile,
+    ],
     { stdio: "inherit" },
   );
   if (built.status !== 0) process.exit(built.status ?? 1);
