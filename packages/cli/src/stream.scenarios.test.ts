@@ -444,6 +444,22 @@ describe("stream import", () => {
     ]);
   });
 
+  test("a source's own refusal isn't blamed on Stream", async () => {
+    const result = await runCli(["stream", "import", "start", "42", "--connection", "vimeo:work", "--force"], {
+      routes: routes([imported]),
+      env: KEY,
+      machine: {
+        web: (request) =>
+          new URL(request.url).pathname === "/videos/100" ? { status: 422, json: { error: "nope" } } : vimeo(request),
+        vault: saved(),
+      },
+    });
+    expect(result.exit).toBe(1);
+    const { completed, hint } = JSON.parse(result.stdout);
+    expect(completed.failed[0].error).toContain("Vimeo");
+    expect(hint).not.toContain("--delay");
+  });
+
   test("--wait fails when Stream couldn't encode a video, and still says what was handed over", async () => {
     let lists = 0;
     const encoded = video("new-1", "Keynote", { status: 5, metaTags: [{ property: "vimeoId", value: "100" }] });

@@ -597,3 +597,20 @@ describe("internal errors", () => {
     expect((seen[0] as Error).message).toBe(boom);
   });
 });
+
+test("an id in the path past 2^53 finds its own row, not its neighbour", async () => {
+  const big = new DatabaseSync(":memory:");
+  big.exec(
+    "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO t VALUES (9007199254740992, 'neighbour'), (9007199254740993, 'mine')",
+  );
+  const handle = createRestHandler(createTestExecutor(big), {
+    ...schema,
+    tables: {
+      t: { ...Object.values(schema.tables)[0]!, name: "t", primaryKey: ["id"] },
+    },
+  });
+  const res = await handle(
+    new Request("http://localhost/t/9007199254740993?select=name"),
+  );
+  expect(await res.json()).toEqual({ data: { name: "mine" } });
+});

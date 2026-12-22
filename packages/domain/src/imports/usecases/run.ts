@@ -202,6 +202,13 @@ export const startImport = (
                 if (gap) yield* note(`Videos are failing to import: slowing down to one every ${gap}s`);
               }),
             ),
+            Effect.mapError((error) =>
+              isTooFast(error)
+                ? new CommandInputError({
+                    message: "Stream couldn't fetch it: import more slowly, with --delay or --concurrency",
+                  })
+                : error,
+            ),
           );
           const faster = pacer.worked();
           if (faster) {
@@ -221,9 +228,7 @@ export const startImport = (
         }).pipe(
           Effect.catch((error: unknown) => {
             const { id, title } = original(planned);
-            const reason = isTooFast(error)
-              ? "Stream couldn't fetch it: import more slowly, with --delay or --concurrency"
-              : messageOf(error);
+            const reason = messageOf(error);
             failed.push({ source: id, title, error: reason });
             return note(`Couldn't import ${title} (${id}): ${reason}`);
           }),

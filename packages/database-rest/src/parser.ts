@@ -126,7 +126,7 @@ function parseIsValue(raw: string): boolean | null {
   return null;
 }
 
-function parseValue(raw: string): string | number {
+export function parseValue(raw: string): string | number {
   const num = Number(raw);
   // "007" and integers past 2^53 stay text, which SQLite converts to the column's type exactly.
   if (String(num) === raw && Number.isFinite(num)) {

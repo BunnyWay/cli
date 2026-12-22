@@ -4,7 +4,7 @@ import type {
 } from "@bunny.net/database-openapi";
 import { generateOpenAPISpec } from "@bunny.net/database-openapi";
 import type { DatabaseExecutor } from "./executor.ts";
-import { parseQueryParams } from "./parser.ts";
+import { parseQueryParams, parseValue } from "./parser.ts";
 import {
   buildCountQuery,
   buildDeleteQuery,
@@ -74,14 +74,6 @@ const parseRoute = (
   }
 
   return null;
-};
-
-const parsePathValue = (raw: string): string | number => {
-  const num = Number(raw);
-  if (!Number.isNaN(num) && raw.trim() !== "") {
-    return num;
-  }
-  return raw;
 };
 
 export const createRestHandler = (
@@ -337,9 +329,7 @@ const handleGetOne = async (
   const query = parseQueryParams(url);
   const selectQuery = buildSelectQuery(table, {
     select: query.select,
-    filters: [
-      { column: pkColumn, operator: "eq", value: parsePathValue(pkValue) },
-    ],
+    filters: [{ column: pkColumn, operator: "eq", value: parseValue(pkValue) }],
     order: [],
     limit: 1,
   });
@@ -375,7 +365,7 @@ const handlePatchOne = async (
   }
 
   const updateQuery = buildUpdateQuery(table, body as Record<string, unknown>, [
-    { column: pkColumn, operator: "eq", value: parsePathValue(pkValue) },
+    { column: pkColumn, operator: "eq", value: parseValue(pkValue) },
   ]);
   const result = await executor.execute(updateQuery.sql, updateQuery.args);
 
@@ -393,7 +383,7 @@ const handleDeleteOne = async (
   pkValue: string,
 ): Promise<Response> => {
   const deleteQuery = buildDeleteQuery(table, [
-    { column: pkColumn, operator: "eq", value: parsePathValue(pkValue) },
+    { column: pkColumn, operator: "eq", value: parseValue(pkValue) },
   ]);
   const result = await executor.execute(deleteQuery.sql, deleteQuery.args);
 
