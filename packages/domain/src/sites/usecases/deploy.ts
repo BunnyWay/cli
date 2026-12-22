@@ -149,8 +149,14 @@ export const deploySite = (id: StorageZoneId, request: SitesDeployInput) =>
     const where = Storage.zoneAddress(zone);
     // A build writes the directory after the CLI listed it, so it's listed again, through the workspace.
     const built = building ? yield* runBuild(request.buildCommand) : undefined;
-    const given = built ? yield* Workspace.use((workspace) => workspace.files(request.dir.path)) : request.dir.files;
-    const shipped = given.filter((file) => ships(file.path));
+    const given = built ? yield* Workspace.use((workspace) => workspace.files(request.dir.path)) : request.dir;
+    const link = (given.links ?? []).find(ships);
+    if (link !== undefined) {
+      return yield* new CommandInputError({
+        message: `${request.dir.path}/${link} is a symbolic link: replace it with a copy of what it points at, or move it out`,
+      });
+    }
+    const shipped = given.files.filter((file) => ships(file.path));
     // A dry run planned the build, so its output may not be there: the plan goes on without it.
     if (shipped.length === 0 && (yield* Planning) === undefined) return yield* nothing;
     const notFound = notFoundMode(

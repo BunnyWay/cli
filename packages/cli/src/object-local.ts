@@ -42,6 +42,20 @@ import { Argument, Flag, Prompt, TerminalCapabilities } from "effect/cli";
 import { linkedEntries, linkedIn } from "./names.ts";
 import { say } from "./output.ts";
 
+/** Whether a path in this folder is, once links are followed, somewhere else. */
+const leavesFolder = (given: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const outside = (from: string, to: string) => {
+      const relative = path.relative(from, to);
+      return relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
+    };
+    const here = path.resolve(".");
+    if (outside(here, path.resolve(given))) return false;
+    return outside(yield* fs.realPath(here), yield* fs.realPath(given));
+  }).pipe(Effect.orElseSucceed(() => true));
+
 /**
  * A `local` field's path, read: one file (`LocalFiles`); or for a directory,
  * every file under it listed with its size, paths relative to it and `/`
@@ -67,6 +81,9 @@ export const readLocal = (field: Field, given: string, mayBeMade = false) =>
       return [{ path: path.basename(given), bytes: yield* fs.readFile(given) }];
     }
     if (info.type !== "Directory") return yield* missing("isn't a directory");
+    if (yield* leavesFolder(given)) {
+      return yield* missing("is a symbolic link out of this folder: give the directory it points at instead");
+    }
     // Listed, not read: an upload reads each file when its turn comes (`LocalFile`), so a build stays on disk.
     // The directory as given travels with its files: the local ports work there (the git repository it's in).
     return yield* listDirectory(given).pipe(Effect.mapError((reason) => missing(reason)));

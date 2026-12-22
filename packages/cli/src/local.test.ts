@@ -152,10 +152,13 @@ describe("the workspace", () => {
       await run((workspace) => workspace.write("app/dist/assets/a.js", "x"));
       await run((workspace) => workspace.write("app/dist/node_modules/m.js", "y"));
       const built = await run((workspace) => workspace.files("app/dist"));
-      expect(Exit.map(built, (files) => files.map((file) => [file.path, file.size]))).toEqual(
+      expect(Exit.map(built, ({ files }) => files.map((file) => [file.path, file.size]))).toEqual(
         Exit.succeed([["assets/a.js", 1]]),
       );
-      expect(await run((workspace) => workspace.files("app/none"))).toEqual(Exit.succeed([]));
+      await symlink(join(outside, "secret"), join(dir, "app/dist/linked"));
+      const linked = await run((workspace) => workspace.files("app/dist"));
+      expect(Exit.map(linked, ({ links }) => links)).toEqual(Exit.succeed(["linked"]));
+      expect(await run((workspace) => workspace.files("app/none"))).toEqual(Exit.succeed({ files: [] }));
       expect(Exit.isFailure(await run((workspace) => workspace.files("..")))).toBe(true);
       expect(await run((workspace) => workspace.remove("app"))).toEqual(Exit.void);
       expect(await run((workspace) => workspace.exists("app"))).toEqual(Exit.succeed(false));

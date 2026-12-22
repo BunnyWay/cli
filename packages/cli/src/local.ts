@@ -19,7 +19,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { writeFileSafely } from "@bunny.net/config";
+import { listDirectory, writeFileSafely } from "@bunny.net/config";
 import {
   Browser,
   BrowserFailed,
@@ -31,7 +31,6 @@ import {
   LocalFile,
   LocalFileFailed,
   type LocalPlan,
-  NEVER_READ,
   openable,
   Planning,
   type Probe,
@@ -55,7 +54,7 @@ import {
   webPlanning,
   workspacePlanning,
 } from "@bunny.net/domain";
-import { Context, Duration, Effect, FileSystem, Layer, Path, type PlatformError, Redacted, Stream } from "effect";
+import { Context, Duration, Effect, FileSystem, Layer, Path, Redacted, Stream } from "effect";
 import type { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { say } from "./output.ts";
@@ -245,20 +244,13 @@ export const workspaceLive: Layer.Layer<Workspace, never, FileSystem.FileSystem 
           given,
           (clean) =>
             Effect.gen(function* () {
-              const found: Array<{ readonly path: string; readonly size: number }> = [];
-              if (!(yield* fs.exists(clean))) return found;
-              const walk = (dir: string, prefix: string): Effect.Effect<void, PlatformError.PlatformError> =>
-                Effect.gen(function* () {
-                  for (const entry of yield* fs.readDirectoryEntries(dir)) {
-                    const full = path.join(dir, entry.name);
-                    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-                    const info = yield* fs.stat(full);
-                    if (info.type === "Directory" && !NEVER_READ.has(entry.name)) yield* walk(full, rel);
-                    else if (info.type === "File") found.push({ path: rel, size: Number(info.size) });
-                  }
-                });
-              yield* walk(clean, "");
-              return found.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+              if (!(yield* fs.exists(clean))) return { files: [] };
+              const { files, links } = yield* listDirectory(clean).pipe(
+                Effect.mapError((reason) => ({ message: reason })),
+                Effect.provideService(Path.Path, path),
+                Effect.provideService(FileSystem.FileSystem, fs),
+              );
+              return { files, ...(links ? { links } : {}) };
             }),
           true,
         ),
