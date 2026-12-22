@@ -462,6 +462,33 @@ describe("stream import", () => {
     });
   });
 
+  test("a video the list shows without its tag yet isn't imported again", async () => {
+    const own = video("new-1", "Keynote", { status: 2, metaTags: [{ property: "vimeoId", value: "100" }] });
+    const result = await runCli(["stream", "import", "start", "42", "--connection", "vimeo:work", "--force"], {
+      routes: { ...routes([imported, { ...own, metaTags: [] }]), "stream.videos.get": { body: own } },
+      env: KEY,
+      machine: { web: vimeo, vault: saved() },
+    });
+    expect(JSON.parse(result.stdout)).toMatchObject({ encoding: 1, queued: [] });
+  });
+
+  test("--wait waits for a video the list doesn't have yet", async () => {
+    let lists = 0;
+    const done = video("new-1", "Keynote", { status: 4, metaTags: [] });
+    const result = await runCli(
+      ["stream", "import", "start", "42", "--connection", "vimeo:work", "--wait", "--force"],
+      {
+        routes: { ...routes([]), "stream.videos.list": () => page(lists++ < 3 ? [imported] : [imported, done]) },
+        env: KEY,
+        machine: { web: vimeo, vault: saved() },
+      },
+    );
+    expect(result.exit).toBe(0);
+    expect(JSON.parse(result.stdout).queued).toEqual([
+      expect.objectContaining({ video: "new-1", encoded: "playable" }),
+    ]);
+  });
+
   test("status needs no credentials, nor a source when the library has one: it says what's stalled and why others failed, and exits with 1", async () => {
     const tagged = (guid: string, more: object) =>
       video(guid, guid, { metaTags: [{ property: "vimeoId", value: guid }], ...more });

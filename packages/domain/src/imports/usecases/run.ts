@@ -39,7 +39,7 @@ import {
 import { connected, settingsOf } from "./connections.ts";
 import { isTooFast, makePacer } from "./pacer.ts";
 import { specOf } from "./sources.ts";
-import { collections, fromSource, imported, libraryVideos, rateLimited, tag, videoId } from "./stream.ts";
+import { collections, fromSource, imported, libraryVideos, listedVideos, rateLimited, tag, videoId } from "./stream.ts";
 
 interface Failure {
   readonly source: string;
@@ -235,10 +235,21 @@ export const startImport = (
     const handedOver = failed.length === 0;
     if (failed.length > 0) problems.push(`${failed.length} of ${videosOf(batch.length)} failed to import`);
     if (input.wait && !plan) {
-      const waited = yield* encoded(library, spec, input, queued, decided.encoding);
+      const waited = yield* encoded(library, spec, input, queued, decided.encoding, byValue);
       failed.push(...waited.failed.map((each) => ({ ...each, source: sourceOf.get(each.source)?.id ?? each.source })));
       if (waited.failed.length > 0) problems.push(`Stream couldn't encode ${videosOf(waited.failed.length)}`);
       if (waited.unfinished > 0) problems.push(`Stream was still encoding ${videosOf(waited.unfinished)}`);
+    }
+
+    const handed = queued.flatMap((each) => (each.video ? [each.video] : []));
+    if (handed.length > 0 && !input.wait && !plan) {
+      // A video takes some seconds to be listed: a run started before then would import it again.
+      yield* waitFor({
+        what: "the library to list them",
+        poll: () => Effect.map(listedVideos(library), (videos) => new Set(videos.map((video) => video.guid))),
+        until: (listed) => handed.every((guid) => listed.has(guid)),
+        timeout: Duration.minutes(1),
+      }).pipe(Effect.ignore);
     }
 
     const result = report(queued, decided.toImport.length - batch.length);
@@ -276,20 +287,30 @@ const encoded = (
   input: StreamImportStartInput,
   queued: Array<ImportRun["queued"][number]>,
   underway: ReturnType<typeof planImport>["encoding"],
+  values: ReadonlyMap<string, string>,
 ) =>
   Effect.gen(function* () {
-    const ids = new Set([
-      ...queued.flatMap((each) => (each.video ? [each.video] : [])),
-      ...underway.flatMap(({ copy }) => (copy.stalled ? [] : [copy.guid])),
+    // Each with the tag it carries, which the list may not show yet.
+    const ids = new Map([
+      ...queued.flatMap((each) => (each.video ? [[each.video, values.get(each.source) ?? each.source] as const] : [])),
+      ...underway.flatMap(({ copy }) => (copy.stalled ? [] : [[copy.guid, copy.source] as const])),
     ]);
+    const seen = new Set<string>();
     let last: ReadonlyArray<LibraryVideo> = [];
-    const encoding = () => last.filter((each) => each.status === "encoding").length;
+    // One not listed yet is still to come; one that was and isn't now has been deleted.
+    const encoding = () =>
+      last.filter((each) => each.status === "encoding").length + [...ids.keys()].filter((id) => !seen.has(id)).length;
     if (ids.size > 0) {
       yield* waitFor({
         what: `Stream to encode ${videosOf(ids.size)}`,
         poll: () =>
-          Effect.map(imported(library, spec.tag), (videos) => {
-            last = videos.filter((each) => ids.has(each.guid));
+          Effect.gen(function* () {
+            const listed = (yield* listedVideos(library)).flatMap((video) => {
+              const value = ids.get(video.guid);
+              return value === undefined ? [] : [{ ...video, metaTags: [{ property: spec.tag, value }] }];
+            });
+            for (const { guid } of listed) seen.add(guid);
+            last = yield* fromSource(listed, spec.tag);
           }),
         until: () => encoding() === 0,
         describe: () => `${encoding()} still encoding`,

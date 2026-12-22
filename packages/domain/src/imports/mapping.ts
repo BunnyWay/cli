@@ -62,6 +62,9 @@ const PERMANENT_ISSUES = [3, 4, 5, 6, 7];
 /** Stream's dates are UTC, but come without a zone. */
 const utc = (date: string) => (/(z|[+-]\d\d:?\d\d)$/i.test(date) ? date : `${date}Z`);
 
+/** Stream is done with it: finished, failed, or a just-in-time library's playlists made. */
+export const isSettled = ({ status }: StreamVideoWire) => [4, 5, 6, 8].includes(status ?? 0);
+
 /** A library video imported from the source whose tag is `tag`, by its status. Others: none. */
 export const libraryVideo = (tag: string, video: StreamVideoWire, now: number): LibraryVideo | undefined => {
   const source = video.metaTags?.find((each) => each.property === tag)?.value;

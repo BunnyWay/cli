@@ -5,8 +5,9 @@
  */
 import { type Api, type ApiError, type ApiRejected, CommandInputError, read, run } from "@bunny.net/catalogue";
 import { Clock, Duration, Effect, Option, Schedule, type Schema } from "effect";
+import { isNotFound } from "../../kernel/errors.ts";
 import { idFrom, VideoId, VideoLibraryId } from "../../kernel/ids.ts";
-import { libraryVideo, StreamCollectionWire, StreamPage, StreamVideoWire, withTag } from "../mapping.ts";
+import { isSettled, libraryVideo, StreamCollectionWire, StreamPage, StreamVideoWire, withTag } from "../mapping.ts";
 import type { Download, LibraryVideo } from "../model.ts";
 
 /** The listing endpoints' documented ceiling, so a large library takes few requests. */
@@ -44,7 +45,8 @@ const allPages = <S extends Schema.Top>(
     return items;
   });
 
-export const libraryVideos = (library: VideoLibraryId) =>
+/** A library's videos as its list has them, which runs behind: see `libraryVideos`. */
+export const listedVideos = (library: VideoLibraryId) =>
   allPages<typeof StreamVideoWire>((page) =>
     rateLimited(
       read(
@@ -52,6 +54,33 @@ export const libraryVideos = (library: VideoLibraryId) =>
         { params: { libraryId: library, page, itemsPerPage: STREAM_PAGE } },
         StreamPage(StreamVideoWire),
       ),
+    ),
+  );
+
+/**
+ * A library's videos. The list can miss a new video's tags until it's
+ * encoded, so one that's unfinished and untagged is read on its own: taken as
+ * it's listed, a second import would bring it in again.
+ */
+export const libraryVideos = (library: VideoLibraryId) =>
+  Effect.flatMap(listedVideos(library), (videos) =>
+    Effect.map(
+      Effect.forEach(
+        videos,
+        (video) =>
+          isSettled(video) || (video.metaTags ?? []).length > 0
+            ? Effect.succeed([video])
+            : Effect.flatMap(videoId(video.guid), (id) =>
+                rateLimited(
+                  read("stream.videos.get", { params: { libraryId: library, videoId: id } }, StreamVideoWire),
+                ).pipe(
+                  Effect.map((own) => [own]),
+                  Effect.catchIf(isNotFound, () => Effect.succeed([])),
+                ),
+              ),
+        { concurrency: 5 },
+      ),
+      (each) => each.flat(),
     ),
   );
 
