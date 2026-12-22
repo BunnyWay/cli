@@ -153,6 +153,8 @@ export class VimeoClient {
     folders: VimeoFolder[];
     videos: Map<string, VimeoVideo[]>;
     uncategorizedVideos: VimeoVideo[];
+    /** Every video's id, as `/me/videos` orders them. */
+    order: string[];
   }> {
     const folders = await this.listFolders();
     const videos = new Map<string, VimeoVideo[]>();
@@ -171,6 +173,7 @@ export class VimeoClient {
       folders,
       videos,
       uncategorizedVideos: all.filter((v) => !filed.has(v.uri)),
+      order: all.map((v) => extractVideoId(v.uri)),
     };
   }
 }

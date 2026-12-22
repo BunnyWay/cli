@@ -82,6 +82,7 @@ export class VimeoSourceAdapter implements SourceAdapter {
       uncategorizedVideos: result.uncategorizedVideos.map((v) =>
         toSourceVideo(v, null),
       ),
+      order: result.order,
     };
   }
 
