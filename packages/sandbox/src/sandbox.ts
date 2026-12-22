@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { createMcClient } from "@bunny.net/openapi-client";
+import type { McClient } from "./api.ts";
 import { Command, CommandFinished, type LogChunk } from "./command.ts";
 import { SandboxError } from "./errors.ts";
 import { removeKnownHost } from "./known-hosts.ts";
@@ -32,8 +32,6 @@ import type {
   SandboxFileEntry,
   SandboxHandle,
 } from "./types.ts";
-
-type McClient = ReturnType<typeof createMcClient>;
 
 const DEFAULT_REGION = "AMS";
 const DEFAULT_VOLUME_GB = 10;

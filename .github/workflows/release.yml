@@ -637,11 +637,8 @@ jobs:
           bun-version-file: .tool-versions
       - run: pnpm install --frozen-lockfile
 
-      # Sandbox's build type-checks against openapi-client's package exports (dist/), so build it first.
       - name: Build package
-        run: |
-          pnpm --filter @bunny.net/openapi-client build
-          pnpm --filter @bunny.net/sandbox build
+        run: pnpm --filter @bunny.net/sandbox build
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support

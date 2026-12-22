@@ -435,9 +435,6 @@ importers:
 
   packages/sandbox:
     dependencies:
-      '@bunny.net/openapi-client':
-        specifier: workspace:*
-        version: link:../openapi-client
       '@types/ssh2':
         specifier: ^1.15.0
         version: 1.15.6
