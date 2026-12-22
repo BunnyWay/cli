@@ -138,7 +138,7 @@ const details = (
 
 // A `@bunny.net/stream-import-<source>` package --------------------------------
 
-/** What a package's adapter lists: each video once, in the first folder that holds it. */
+/** What a package's adapter lists: each video once, in the first folder that holds it, in the source's own order where it gives one. */
 export const packageListing = (content: SourceContent): SourceListing => {
   const videos = new Map<string, SourceVideo>();
   for (const video of [...[...content.videos.values()].flat(), ...content.uncategorizedVideos]) {
@@ -154,7 +154,11 @@ export const packageListing = (content: SourceContent): SourceListing => {
       ...(size ? { size } : {}),
     });
   }
-  return { folders: content.folders.map(({ id, name }) => ({ id, name: name || id })), videos: [...videos.values()] };
+  const ordered = (content.order ?? []).flatMap((id) => videos.get(id) ?? []);
+  return {
+    folders: content.folders.map(({ id, name }) => ({ id, name: name || id })),
+    videos: [...new Set([...ordered, ...videos.values()])],
+  };
 };
 
 export const packageDownload = ({ url, title, description, tags, headers }: DownloadInfo): Download => ({

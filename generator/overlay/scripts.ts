@@ -143,7 +143,15 @@ const env: ObjectOverlay = {
       target: "one",
       readOnly: false,
       destructive: true,
-      fields: [variableName],
+      fields: [
+        variableName,
+        {
+          key: "secret",
+          type: "boolean",
+          default: false,
+          description: "Remove the secret, when a variable has the same name",
+        },
+      ],
       handler: "scripts.env.remove",
       output: "ScriptEnv",
     },

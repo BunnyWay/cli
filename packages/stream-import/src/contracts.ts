@@ -54,6 +54,8 @@ export interface SourceContent {
   /** Keyed by `SourceFolder.id`. */
   videos: Map<string, SourceVideo[]>;
   uncategorizedVideos: SourceVideo[];
+  /** `sourceId`s in the source's own order across folders, when it has one. May leave out videos only a folder lists. */
+  order?: string[];
 }
 
 export interface DownloadInfo {

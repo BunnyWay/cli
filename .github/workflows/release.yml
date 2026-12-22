@@ -28,7 +28,7 @@ permissions:
 
 env:
   # The bun the CLI's bundle and binaries are built with, the one they were verified on.
-  CLI_BUN_VERSION: "1.3.1"
+  CLI_BUN_VERSION: "1.4.4"
 
 jobs:
   # Every other release job needs this one, so a tag skips them all.
@@ -504,7 +504,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Build binary
-        run: bun build packages/database-shell/src/cli.ts --compile --minify --sourcemap --target=${{ matrix.target }} --outfile ${{ matrix.binary }}
+        run: bun build packages/database-shell/src/cli.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --minify --sourcemap --target=${{ matrix.target }} --outfile ${{ matrix.binary }}
 
       # bun --compile leaves an invalid signature (ad-hoc on arm64, Bun's own Developer ID on x64), so replace it with a valid ad-hoc one.
       - name: Re-sign macOS binary
@@ -547,7 +547,7 @@ jobs:
 
       # Baseline targets avoid AVX2, so the binary runs on pre-Haswell x64 CPUs that crash the default build with SIGILL.
       - name: Build binary
-        run: bun build packages/database-shell/src/cli.ts --compile --minify --sourcemap --target=${{ matrix.target }} --outfile ${{ matrix.binary }}
+        run: bun build packages/database-shell/src/cli.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --minify --sourcemap --target=${{ matrix.target }} --outfile ${{ matrix.binary }}
 
       # bun --compile leaves an invalid signature (ad-hoc on arm64, Bun's own Developer ID on x64), so replace it with a valid ad-hoc one.
       - name: Re-sign macOS binary

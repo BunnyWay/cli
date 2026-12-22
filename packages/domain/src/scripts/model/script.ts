@@ -90,9 +90,6 @@ export const Script = Schema.Struct({
     if (!unique(script.domains.map((domain) => domain.name))) {
       issues.push({ path: ["domains"], issue: "a hostname is listed twice" });
     }
-    if (!unique([...script.variables.map((variable) => variable.name), ...script.secrets])) {
-      issues.push({ path: ["variables"], issue: "a variable or secret name is used twice" });
-    }
 
     return issues;
   }),
@@ -148,13 +145,7 @@ export const DeployedScript = Schema.Struct({
   secrets: Schema.Array(Schema.NonEmptyString),
   /** Static files served beside it, once a deploy synced them. */
   assets: Schema.optionalKey(DeployedAssets),
-}).check(
-  Schema.makeFilter((script) =>
-    unique([...script.variables.map((variable) => variable.name), ...script.secrets])
-      ? undefined
-      : "a variable or secret name is used twice",
-  ),
-);
+});
 export type DeployedScript = typeof DeployedScript.Type;
 
 /** What `scripts deploy` did: the code it uploaded, and whether it's live. */

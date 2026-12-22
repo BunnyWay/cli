@@ -44985,6 +44985,13 @@
                 "regex": "[A-Za-z_][A-Za-z0-9_]*",
                 "message": "letters, digits and _, not starting with a digit"
               }
+            },
+            {
+              "key": "secret",
+              "flag": "secret",
+              "type": "boolean",
+              "default": false,
+              "description": "Remove the secret, when a variable has the same name"
             }
           ],
           "handler": "scripts.env.remove",
