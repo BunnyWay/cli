@@ -157,7 +157,7 @@ const database: ObjectOverlay = {
       destructive: true,
       warning: [
         "db studio will:",
-        "  - Make a full-access token for this database that expires in 30 minutes, unless one is given or in .env.",
+        "  - Make a full-access token for this database, renewed every 30 minutes, unless one is given or in .env.",
         "  - Hold it in this process, and serve the database's rows to a browser tab on http://localhost.",
         "  - Read more as you browse (previews, row counts, pages), which counts against your read quota.",
       ].join("\n"),

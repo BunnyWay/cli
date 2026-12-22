@@ -232,10 +232,11 @@ export const startImport = (
     );
 
     const problems: string[] = [];
+    const handedOver = failed.length === 0;
     if (failed.length > 0) problems.push(`${failed.length} of ${videosOf(batch.length)} failed to import`);
     if (input.wait && !plan) {
       const waited = yield* encoded(library, spec, input, queued, decided.encoding);
-      failed.push(...waited.failed);
+      failed.push(...waited.failed.map((each) => ({ ...each, source: sourceOf.get(each.source)?.id ?? each.source })));
       if (waited.failed.length > 0) problems.push(`Stream couldn't encode ${videosOf(waited.failed.length)}`);
       if (waited.unfinished > 0) problems.push(`Stream was still encoding ${videosOf(waited.unfinished)}`);
     }
@@ -247,9 +248,12 @@ export const startImport = (
         step: `importing from ${spec.label}`,
         reason: problems.join("; "),
         completed: { failed, ...result },
-        advice: tooFast
-          ? `Those handed over are skipped next time. Wait a while, then go on more slowly: ${again}`
-          : `Those handed over are skipped next time. Go on with: ${again}`,
+        advice:
+          handedOver && failed.length > 0
+            ? `Check those files at the source, then import them again with: ${again} --clean-failed`
+            : tooFast
+              ? `Those handed over are skipped next time. Wait a while, then go on more slowly: ${again}`
+              : `Those handed over are skipped next time. Go on with: ${again}`,
       });
     }
     return result;

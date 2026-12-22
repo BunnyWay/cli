@@ -49694,7 +49694,7 @@
               "description": "Open it in your browser"
             }
           ],
-          "warning": "db studio will:\n  - Make a full-access token for this database that expires in 30 minutes, unless one is given or in .env.\n  - Hold it in this process, and serve the database's rows to a browser tab on http://localhost.\n  - Read more as you browse (previews, row counts, pages), which counts against your read quota.",
+          "warning": "db studio will:\n  - Make a full-access token for this database, renewed every 30 minutes, unless one is given or in .env.\n  - Hold it in this process, and serve the database's rows to a browser tab on http://localhost.\n  - Read more as you browse (previews, row counts, pages), which counts against your read quota.",
           "handler": "databases.studio",
           "output": "StudioRun",
           "byAddress": true,

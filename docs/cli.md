@@ -45,6 +45,7 @@ pnpm bunny apps console --app <app> -- ls /app   # one command in a running cont
 pnpm bunny registry list                # bunny.net's container registry (preview)
 pnpm bunny api GET /pullzone?page=2     # a raw request, for what no command covers yet; writes ask first
 pnpm bunny db shell my-db "SELECT * FROM users" --mode csv > users.csv   # or a .sql file, or SQL piped in
+pnpm bunny db shell my-db .dump --mode default > backup.sql               # `db shell other-db backup.sql` restores it
 pnpm bunny db shell                     # a SQL shell: history, saved views, .help; uses .env's BUNNY_DATABASE_URL if set
 cat zone.json | pnpm bunny api POST /dnszone --force   # the body piped in, or --body -, or --file zone.json
 pnpm bunny skills install               # an agent skill (AGENTS.md, .agents/skills) generated from these commands

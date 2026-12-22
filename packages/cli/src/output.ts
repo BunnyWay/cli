@@ -191,7 +191,11 @@ const documentOf = (failure: Failure) => {
   const where = typeof extra.step === "string" ? extra.step : typeof extra.resource === "string" ? extra.resource : "";
   const document: ErrorDocument & { readonly completed?: unknown } = {
     ...presented.document,
-    error: where ? `${where}: ${presented.document.error}` : presented.document.error,
+    // Some messages open with their step already: `Publishing failed: …`.
+    error:
+      where && !presented.document.error.startsWith(where)
+        ? `${where}: ${presented.document.error}`
+        : presented.document.error,
     ...(extra.completed !== undefined ? { completed: extra.completed } : {}),
   };
 
@@ -208,6 +212,21 @@ const brief = (value: unknown) =>
       : each,
   );
 
+/** What a failure left done, as text: lists of objects a row each, anything simpler on one line. */
+const leftDone = (completed: unknown) => {
+  const lists = isRecord(completed)
+    ? Object.entries(completed).filter(
+        (entry): entry is [string, Array<Record<string, unknown>>] =>
+          Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every(isRecord),
+      )
+    : [];
+  if (lists.length === 0) return [`  completed: ${brief(completed)}`];
+  return lists.flatMap(([key, rows]) => [
+    `\n${key} (${rows.length}):\n${table(rows.slice(0, MAX_LISTED), true)}`,
+    ...(rows.length > MAX_LISTED ? [`and ${rows.length - MAX_LISTED} more: --output json lists them all`] : []),
+  ]);
+};
+
 /** Print a failure and set the exit code: 1, or 2 when it's unexpected. */
 export const printFailure = (failure: Failure) =>
   Effect.gen(function* () {
@@ -215,7 +234,7 @@ export const printFailure = (failure: Failure) =>
     (yield* ExitCode).set(unexpected ? 2 : 1);
     if ((yield* outputMode) === "json") return yield* Console.log(JSON.stringify(document));
     const verbose = yield* verboseFlag;
-    const { error, hint, status: _status, validationErrors, ...rest } = document;
+    const { error, hint, status: _status, validationErrors, completed, ...rest } = document;
     // One line per field the API refused: `  name: Missing required field 'name'.`
     const refused = Object.entries((validationErrors ?? {}) as Record<string, ReadonlyArray<string>>).flatMap(
       ([field, messages]) => messages.map((message) => (field ? `  ${field}: ${message}` : `  ${message}`)),
@@ -230,6 +249,7 @@ export const printFailure = (failure: Failure) =>
             ([key, value]) => `  ${key}: ${typeof value === "string" ? value : brief(value)}`,
           ),
           ...(verbose && detail ? [`  (${detail})`] : []),
+          ...(completed !== undefined ? leftDone(completed) : []),
         ].join("\n"),
       ).replace(/\r/g, ""),
     );
@@ -250,7 +270,8 @@ export const handled = <A, R>(effect: Effect.Effect<A, Failure, R>) =>
   effect.pipe(
     Effect.asVoid,
     Effect.catch((failure: Failure) =>
-      failure._tag === "Declined" ? Console.error("Cancelled.") : printFailure(failure),
+      // `QuitError`: Ctrl+C at a question.
+      failure._tag === "Declined" || failure._tag === "QuitError" ? Console.error("Cancelled.") : printFailure(failure),
     ),
     Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause)
