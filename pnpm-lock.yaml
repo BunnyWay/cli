@@ -146,6 +146,9 @@ importers:
       '@bunny.net/database-client':
         specifier: 0.0.3
         version: 0.0.3
+      '@bunny.net/database-studio':
+        specifier: workspace:*
+        version: link:../database-studio
       '@bunny.net/domain':
         specifier: workspace:*
         version: link:../domain

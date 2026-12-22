@@ -65,11 +65,14 @@ export class Incomplete extends Data.TaggedError("Incomplete")<{
    * keep it (deploy writes it to bunny.jsonc) and finish the rest later.
    */
   readonly made?: string | number;
+  /** What to do about it, when running it again picks up where it stopped. */
+  readonly advice?: string;
 }> {
   override get message() {
     return `${this.step} failed: ${this.reason}`;
   }
   get hint() {
+    if (this.advice !== undefined) return this.advice;
     const done = Object.keys(this.completed);
     return done.length > 0
       ? `Already done: ${done.join(", ")}. Finish the rest by hand, or remove what was created.`

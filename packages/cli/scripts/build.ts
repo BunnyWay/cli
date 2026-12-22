@@ -19,9 +19,10 @@
  * `stage.ts` then lays the bundle out as the npm package.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 
 // Only what this script uses of bun's bundler, so `tsc` (Node types only) checks the file.
 interface BunPlugin {
@@ -92,6 +93,42 @@ const optionalNative: BunPlugin = {
   },
 };
 
+/** `db studio`'s web client, embedded gzipped where the studio would read it from disk. Run `pnpm build:studio` first. */
+const studioClient: BunPlugin = {
+  name: "studio-client",
+  setup(build) {
+    build.onResolve({ filter: /^\.\/assets\.ts$/ }, (args) =>
+      args.importer.includes("database-studio") ? { path: args.path, namespace: "studio-client" } : undefined,
+    );
+    build.onLoad({ filter: /.*/, namespace: "studio-client" }, () => {
+      const client = join(cli, "../database-studio/dist/client");
+      if (!existsSync(join(client, "index.html"))) {
+        throw new Error("The studio's client isn't built. Run `pnpm build:studio` first.");
+      }
+      const files = {
+        "/index.html": ["index.html", "text/html; charset=utf-8"],
+        "/assets/index.js": ["assets/index.js", "text/javascript; charset=utf-8"],
+        "/assets/index.css": ["assets/index.css", "text/css; charset=utf-8"],
+      };
+      const embedded = Object.fromEntries(
+        Object.entries(files).map(([path, [file, type]]) => [
+          path,
+          { type, gzip: gzipSync(readFileSync(join(client, file as string)), { level: 9 }).toString("base64") },
+        ]),
+      );
+      return {
+        contents: `import { gunzipSync } from "node:zlib";
+const files = ${JSON.stringify(embedded)};
+export const readAsset = async (path) => {
+  const found = Object.hasOwn(files, path) ? files[path] : undefined;
+  return found && { type: found.type, body: gunzipSync(Buffer.from(found.gzip, "base64")) };
+};`,
+        loader: "js",
+      };
+    });
+  },
+};
+
 const bundle = async () => {
   rmSync(join(dist, "bunny.mjs"), { force: true });
   const result = await Bun.build({
@@ -102,7 +139,7 @@ const bundle = async () => {
     format: "esm",
     minify: true,
     sourcemap: "none",
-    plugins: [jsoncEsm, optionalNative],
+    plugins: [jsoncEsm, optionalNative, studioClient],
   });
   if (!result.success) {
     for (const log of result.logs) console.error(log);

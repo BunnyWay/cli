@@ -9,21 +9,23 @@
  * - `databases.token`: a full-access token, deploy's generated `token` output.
  * - `databases.quickstart`: an install line and snippet per language (overlay data), and the
  *   URL and a new token for .env, unless .env connects already (the Workspace port).
+ * - `databases.studio`: a page over its rows, served on this machine (the Studio port) and opened.
  */
 import { Effect, Schema } from "effect";
 import type { Handlers } from "../kernel/from-ir.ts";
-import { Database, Quickstart, QuickstartArgs } from "./model.ts";
-import { createDatabase, createToken, quickstart, readDatabase, updateDatabase } from "./usecases.ts";
+import { Database, Quickstart, QuickstartArgs, StudioRun } from "./model.ts";
+import { createDatabase, createToken, openStudio, quickstart, readDatabase, updateDatabase } from "./usecases.ts";
 
 export * from "./model.ts";
-export { createDatabase, createToken, quickstart, readDatabase, updateDatabase } from "./usecases.ts";
+export { createDatabase, createToken, openStudio, quickstart, readDatabase, updateDatabase } from "./usecases.ts";
 
 export const handlers: Handlers = {
-  outputs: { Database, Quickstart },
+  outputs: { Database, Quickstart, StudioRun },
   actions: {
     "databases.status": (_, id) => readDatabase(id),
     "databases.create": (_, __, input) => createDatabase(input),
     "databases.update": (_, id, input) => updateDatabase(id, input),
+    "databases.studio": (_, id, input) => openStudio(id, input),
     "databases.quickstart": (context, id, input) =>
       Effect.suspend(() => quickstart(Schema.decodeUnknownSync(QuickstartArgs)(context.action.args), id, input)),
   },

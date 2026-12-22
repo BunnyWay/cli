@@ -45,7 +45,7 @@ npm install -g @bunny.net/cli
 
 Windows binaries are on each [GitHub release](https://github.com/BunnyWay/cli/releases).
 
-Coming from 0.x? Run `bunny migrate` in a project to move its `.bunny/` links and old `bunny.jsonc` into the new format. Your login (`~/.config/bunnynet.json`) carries over as it is.
+Coming from 0.x? Run `bunny migrate` in a project to move its `.bunny/` links and old `bunny.jsonc` into the new format. Your login (`~/.config/bunnynet.json`) carries over as it is. `bunny migrate` also offers to save the import credentials 0.x kept (Vimeo, S3 and the rest) as connections.
 
 ## Use it
 

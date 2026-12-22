@@ -1,11 +1,17 @@
 /**
  * The `Sql` port's live wire (`libsqlOver`) over a fake `fetch`: what goes
  * to the database's address, and how its answers and refusals come back.
- * Nothing reaches the network.
+ * And which address and token a run uses, over an in-memory API. Nothing
+ * reaches the network.
  */
-import { Effect, Exit, Redacted } from "effect";
-import { describe, expect, test } from "vitest";
-import { isEncrypted, libsqlOver } from "./sql.ts";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { apiInMemory } from "@bunny.net/catalogue";
+import { NodeServices } from "@effect/platform-node";
+import { Effect, Exit, Layer, Redacted } from "effect";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { type DatabaseGiven, databaseCredentials, isEncrypted, libsqlOver } from "./sql.ts";
 
 interface Sent {
   readonly url: string;
@@ -103,5 +109,93 @@ describe("libSQL over HTTPS", () => {
     expect(isEncrypted("libsql://shop.lite.bunnydb.net?tls=0")).toBe(false);
     expect(isEncrypted("http://shop.lite.bunnydb.net")).toBe(false);
     expect(isEncrypted("not a url")).toBe(false);
+  });
+});
+
+describe("a run's address and token", () => {
+  const SHOP = "libsql://shop.lite.bunnydb.net";
+  const BLOG = "libsql://blog.lite.bunnydb.net";
+  let cwd: string;
+  const previous = process.cwd();
+  beforeEach(() => {
+    cwd = mkdtempSync(join(tmpdir(), "bunny-credentials-"));
+    process.chdir(cwd);
+  });
+  afterEach(() => process.chdir(previous));
+
+  const env = (url: string, token?: string) =>
+    writeFileSync(
+      join(cwd, ".env"),
+      `BUNNY_DATABASE_URL=${url}\n${token ? `BUNNY_DATABASE_AUTH_TOKEN="${token}"\n` : ""}`,
+    );
+
+  /** The credentials, or the refusal, and the API commands it took. */
+  const resolve = async (flags: DatabaseGiven) => {
+    const keys: Array<string> = [];
+    const api = apiInMemory(
+      {
+        "db.get": { value: { Db: { Id: "db_shop", Url: SHOP } } },
+        "db.list": {
+          value: {
+            Items: [
+              { Id: "db_blog", Url: BLOG },
+              { Id: "db_shop", Url: SHOP },
+            ],
+            HasMoreItems: false,
+          },
+        },
+        "db.tokens.create": { value: { Token: "made" } },
+      },
+      keys,
+    );
+    const exit = await Effect.runPromiseExit(
+      databaseCredentials(flags, Effect.succeed("db_shop")).pipe(
+        Effect.provide(Layer.mergeAll(api, NodeServices.layer)),
+      ),
+    );
+    if (Exit.isFailure(exit)) return { refused: String(exit.cause), keys };
+    const { url, token, database, generated } = exit.value;
+    return { url, token: Redacted.value(token), database, generated, keys };
+  };
+
+  test("the .env above this directory is enough on its own, with no API request", async () => {
+    env(SHOP, "from-env");
+    mkdirSync(join(cwd, "packages"));
+    process.chdir(join(cwd, "packages"));
+    expect(await resolve({})).toEqual({
+      url: SHOP,
+      token: "from-env",
+      database: undefined,
+      generated: false,
+      keys: [],
+    });
+  });
+
+  test("a database given by id never uses .env, which may be another database's", async () => {
+    env(BLOG, "from-env");
+    expect(await resolve({ database: "db_shop" })).toMatchObject({ url: SHOP, token: "made", generated: true });
+  });
+
+  test("the .env token goes only to the .env endpoint; elsewhere the database at the URL gets its own", async () => {
+    env(BLOG, "from-env");
+    expect(await resolve({ url: "https://blog.lite.bunnydb.net" })).toMatchObject({ token: "from-env", keys: [] });
+    expect(await resolve({ url: SHOP })).toMatchObject({ token: "made", database: "db_shop", generated: true });
+    const elsewhere = await resolve({ url: "https://blog.lite.bunnydb.net:8443" });
+    expect(elsewhere.refused).toContain("No database of this account is at blog.lite.bunnydb.net:8443");
+  });
+
+  test("no token is made for a URL that isn't the database's own", async () => {
+    const { refused, keys } = await resolve({ database: "db_shop", url: "https://evil.example.com" });
+    expect(refused).toContain("isn't db_shop's");
+    expect(keys).toEqual(["db.get"]);
+  });
+
+  test("a URL that isn't encrypted is refused even with its own token, from a flag or .env", async () => {
+    const token = Redacted.make("mine");
+    for (const url of ["http://shop.lite.bunnydb.net", `${SHOP}?tls=0`, "not a url"]) {
+      expect(await resolve({ url, token })).toMatchObject({ refused: expect.stringContaining("encrypted"), keys: [] });
+    }
+    env("ws://shop.lite.bunnydb.net", "from-env");
+    expect(await resolve({})).toMatchObject({ refused: expect.stringContaining("encrypted"), keys: [] });
   });
 });

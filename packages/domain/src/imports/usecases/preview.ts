@@ -2,7 +2,7 @@
  * `stream import preview`: what a saved connection would import, for
  * planning one, without asking the source for a download URL.
  */
-import { read } from "@bunny.net/catalogue";
+import { read, resolveName } from "@bunny.net/catalogue";
 import { Effect } from "effect";
 import type { StreamImportPreviewInput } from "../../generated/inputs.ts";
 import { formatRef } from "../../kernel/ports/index.ts";
@@ -45,10 +45,10 @@ export const previewImport = (sources: Readonly<Record<string, SourceSpec>>, inp
       if (video.folder) byFolder.set(video.folder, [...(byFolder.get(video.folder) ?? []), video]);
     }
     const names = new Map(listing.folders.map((folder) => [folder.id, folder.name]));
-    const folders = [...byFolder.entries()].map(([id, videos]) => ({
+    const folders = [...new Set([...names.keys(), ...byFolder.keys()])].map((id) => ({
       id,
       name: names.get(id) ?? id,
-      ...amountOf(videos),
+      ...amountOf(byFolder.get(id) ?? []),
     }));
     const unfiled = listing.videos.filter((video) => !video.folder);
     const preview: Mutable<ImportPreview> = {
@@ -59,10 +59,21 @@ export const previewImport = (sources: Readonly<Record<string, SourceSpec>>, inp
       folders,
       ...(spec.folders && unfiled.length > 0 ? { unfiled: amountOf(unfiled) } : {}),
       unsupported: listing.videos.filter((video) => beyondLimits(video) !== undefined).length,
+      ...(input.videos
+        ? {
+            videos: listing.videos.map(({ id, title, folder, duration, size }) => ({
+              id,
+              title,
+              ...(folder ? { folder: names.get(folder) ?? folder } : {}),
+              ...(duration !== undefined ? { seconds: duration } : {}),
+              ...(size !== undefined ? { bytes: size } : {}),
+            })),
+          }
+        : {}),
     };
     if (input.library === undefined) return preview as ImportPreview;
 
-    const library = yield* libraryIdOf(input.library);
+    const library = yield* libraryIdOf(yield* resolveName("VideoLibraryId", input.library));
     const [details, held] = yield* Effect.all(
       [read("stream.libraries.get", { params: { id: library } }), imported(library, spec.tag)],
       { concurrency: 2 },
@@ -70,13 +81,14 @@ export const previewImport = (sources: Readonly<Record<string, SourceSpec>>, inp
     const tagged = yield* Effect.forEach(listing.videos, (video) =>
       Effect.map(adapter.tagValue(video.id), (value) => ({ ...video, id: value })),
     );
-    const decided = planImport(tagged, held, false);
+    const decided = planImport(tagged, held);
     const left = decided.toImport.map(({ video }) => video);
     preview.library = {
       id: library,
       name: details.Name ?? "",
       alreadyImported: decided.imported.length,
       encoding: decided.encoding.length,
+      stalled: decided.encoding.filter(({ copy }) => copy.stalled).length,
       failedOnStream: decided.failed.length,
       toImport: amountOf(left),
     };

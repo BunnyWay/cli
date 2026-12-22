@@ -44,6 +44,9 @@ pnpm bunny apps deploy --app <app> --dry-run  # docker build and push, then roll
 pnpm bunny apps console --app <app> -- ls /app   # one command in a running container, its exit code
 pnpm bunny registry list                # bunny.net's container registry (preview)
 pnpm bunny api GET /pullzone?page=2     # a raw request, for what no command covers yet; writes ask first
+pnpm bunny db shell my-db "SELECT * FROM users" --mode csv > users.csv   # or a .sql file, or SQL piped in
+pnpm bunny db shell my-db .dump --mode default > backup.sql               # `db shell other-db backup.sql` restores it
+pnpm bunny db shell                     # a SQL shell: history, saved views, .help; uses .env's BUNNY_DATABASE_URL if set
 cat zone.json | pnpm bunny api POST /dnszone --force   # the body piped in, or --body -, or --file zone.json
 pnpm bunny skills install               # an agent skill (AGENTS.md, .agents/skills) generated from these commands
 pnpm bunny --completions zsh > ~/.zfunc/_bunny  # shell completions: bash, zsh, fish or sh
@@ -71,7 +74,7 @@ These come from one place (`packages/cli/src/output.ts`, `confirm.ts`, `credenti
 | Ctrl-C                                       | Nothing more, once cleanup has run                                             | 130  |
 
 - **The error document** is always `{ error, hint, status, field, validationErrors }` (plus `completed` when a change stopped part-way), from the CLI and the MCP server alike. API failures come in five kinds (`ApiRejected`, `ApiDrift`, `ApiGarbled`, `ApiUnreachable`, `ApiInputRejected`), in `packages/catalogue/src/failures.ts`.
-- **Destructive commands** (generated deletes, commands the overlay marks `destructive` like `storage reset-password`, actions like `tokens rotate`, `bunny deploy`) ask first. `--force` skips the question. With nobody to answer (piped, or `--output json`) they fail with "pass `--force`" and never assume yes.
+- **Destructive commands** (generated deletes, commands the overlay marks `destructive` like `storage reset-password`, actions like `tokens rotate`, `bunny deploy`) ask first. `--force` skips the question. With nobody to answer (piped, or `--output json`) they fail with "pass `--force`" and never assume yes. `stream import start` asks too, once it knows how many videos it would import, and needs `--force` in a script.
 - **Credentials**, highest wins: `--api-key`, `BUNNYNET_API_KEY`, then the profile named by `--profile` (or `BUNNYNET_PROFILE`, else `default`). `BUNNYNET_API_URL` or a profile's `api_url` points at another host. `bunny deploy` also reads the key from the project's env file, before profiles.
 - **`--verbose`** traces each request and response on stderr. Secret fields (`Password`, `ApiKey`, ...) and script code are withheld, and the key itself is never printed.
 - **Retries and timeouts** (`packages/catalogue/src/resilience.ts`, so MCP and the Edge Script behave the same): a request that's safe to send twice (GET, HEAD, PUT, DELETE, and the POSTs the overlay marks `idempotent`, like `pullzones update`) is sent again after no answer, a timeout, 429, 502, 503 or 504, up to three times, with exponential backoff and jitter, never sooner than `Retry-After` (one over 30 seconds is the answer instead). A create is never sent twice. Each request has 60 seconds to answer: `--timeout <seconds>` or `BUNNYNET_TIMEOUT` changes it, 0 for no limit (a large upload). `--verbose` prints each retry: `↻ GET …/pullzone/1: answered 503, retry 1 of 3 in 412ms`.

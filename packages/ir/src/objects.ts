@@ -86,6 +86,8 @@ export type Choices = typeof Choices.Type;
  *   platform's credentials, by `source:name`), in the OS keychain or a file
  *   only its owner reads. An action reaching it gets the values; nothing it
  *   returns, plans or prints holds them.
+ * - `studio`: serves a web page over a Bunny Database on this machine, to a
+ *   person's browser here, until they stop it.
  *
  * The CLI offers all of them. MCP offers `probe` and `web` only: a server,
  * often an Edge Script, has no disk, programs, repository or person of the
@@ -107,6 +109,7 @@ export const Capability = Schema.Literals([
   "terminal",
   "remote",
   "vault",
+  "studio",
 ]);
 export type Capability = typeof Capability.Type;
 
@@ -200,6 +203,8 @@ export const ObjectField = Schema.Struct({
    * ones first). With one, an action's id is a flag (`--site`).
    */
   positional: opt(Schema.Boolean),
+  /** Its flag's one-letter form: `m` for `-m`. */
+  short: opt(Schema.String),
   /**
    * Left out, it's this key of the bunny.jsonc entry the project links (a
    * path, as `migrations: "db/migrations"` in a `databases` entry), so
@@ -240,6 +245,12 @@ export const ObjectAction = Schema.Struct({
   target: Schema.Literals(["one", "none"]),
   readOnly: Schema.Boolean,
   destructive: opt(Schema.Boolean),
+  /**
+   * With `destructive`: what a person agrees to when it isn't destroying
+   * something (`db studio` puts a token in a browser). Shown before the
+   * question, in place of the "can't be undone" one.
+   */
+  warning: opt(Schema.String),
   fields: Schema.Array(ObjectField),
   /** Checked in order before anything is sent; the first that holds is the problem. */
   rules: Schema.Array(Rule),
@@ -277,6 +288,22 @@ export const ObjectAction = Schema.Struct({
    */
   unlink: opt(Schema.Boolean),
   /**
+   * It asks before it changes anything, once it knows what it would do
+   * ("Import 1,204 videos into talks?"): the interface asks at a terminal
+   * and takes `--force` to skip it. Without a terminal the CLI refuses to
+   * run without it. A consumer that ignores it goes ahead, as MCP does, so
+   * it was added without a version bump.
+   */
+  confirms: opt(Schema.Boolean),
+  /**
+   * With target `one`: a generated command that makes one
+   * (`stream.libraries.create`), offered beside the existing ones when the
+   * id is picked at a terminal. Its `prompts` are asked, and its answer's id
+   * is used. A consumer that ignores it only offers the existing ones, so it
+   * was added without a version bump.
+   */
+  offers: opt(Schema.String),
+  /**
    * A dotted path in the document to files the interface writes to this
    * machine once the action has run: a list of `{ path, bytes }`, each path
    * relative to where it runs (or absolute). The document is shown without
@@ -299,6 +326,16 @@ export const ObjectAction = Schema.Struct({
    */
   exitCode: opt(Schema.String),
   /**
+   * The database it acts on can be given by its address instead of its id
+   * (target `one`): the interface takes `--url` and `--token` for it, else
+   * the project's `.env` (`BUNNY_DATABASE_URL`, `BUNNY_DATABASE_AUTH_TOKEN`)
+   * when no id is given, and connects there. The handler never sees either:
+   * its id is the database's, or the address's host when that's all that's
+   * known. A consumer that ignores it takes ids only, so it was added
+   * without a version bump.
+   */
+  byAddress: opt(Schema.Boolean),
+  /**
    * It shows its own output on standard output while it runs (a remote
    * command's, a shell's), so a terminal gets no document after it; JSON
    * output still gets the document, with what was shown in it.
@@ -311,13 +348,32 @@ export const ObjectAction = Schema.Struct({
    */
   text: opt(Schema.String),
   /**
+   * With `text`: the field choosing how that text is laid out (`mode`), so
+   * the text only renders the rest of the result. Given, the text is printed
+   * even when piped (`--mode csv > rows.csv`), and `--output json` is
+   * refused; JSON output leaves the text out. A consumer that ignores it
+   * shows the document with its text, so it was added without a version bump.
+   */
+  textBy: opt(Schema.String),
+  /**
+   * Lists in the result a person reads row by row (`failed`, with why):
+   * text output counts each beside the other fields, then shows it as a
+   * table of its own. A consumer that ignores it shows them as any other
+   * list, so it was added without a version bump.
+   */
+  tables: opt(Strings),
+  /**
    * A session over one field (a SQL shell's statement). Given, the action
    * runs once. Left out with standard input piped in, the input is the
    * field. Left out at a terminal, the interface asks for it again and again,
    * running the action on each answer and showing each result, until the
    * person quits: lines are joined until one ends with `end`, unless the
    * first starts with `commands` (`.tables`); `quit` ends the session, as
-   * Ctrl+D does.
+   * Ctrl+D does. What `set`, `timing`, `history` and `saved` name are the
+   * session's own commands: the interface answers them, keeps their state,
+   * and refuses them outside one. A consumer that ignores those passes them
+   * to the handler, which doesn't know them, so they were added without a
+   * version bump; `confirm` belongs to an action only the CLI offers.
    */
   session: opt(
     Schema.Struct({
@@ -332,6 +388,53 @@ export const ObjectAction = Schema.Struct({
       quit: opt(Strings),
       /** Said once when it starts: `Type .help for commands`. */
       hint: opt(Schema.String),
+      /** The field can also be given as an argument with this name, after the id: `shell <id> "SELECT 1"`. */
+      argument: opt(Schema.String),
+      /** What the name of a file of entries ends with (`.sql`): an entry can be a path to one, and saved ones are. */
+      files: opt(Schema.String),
+      /**
+       * Entries that change another field for the rest of the session: to
+       * `value`, or to the word after the command (`.mode csv`).
+       */
+      set: opt(
+        Schema.Array(
+          Schema.Struct({ command: Schema.String, field: Schema.String, value: opt(Value), says: opt(Schema.String) }),
+        ),
+      ),
+      /**
+       * Commands asked about before they run; `{}` in the question is the
+       * word after the command. With no word, `bare` is asked, else nothing
+       * is, and the handler says what's missing. One that's `destructive`
+       * runs in a session only.
+       */
+      confirm: opt(
+        Schema.Array(
+          Schema.Struct({
+            command: Schema.String,
+            question: Schema.String,
+            bare: opt(Schema.String),
+            destructive: opt(Schema.Boolean),
+          }),
+        ),
+      ),
+      /** The entry that shows, or stops showing, how long each one takes. */
+      timing: opt(Schema.String),
+      /** What was typed, kept between sessions in this file of the CLI's own config folder; `clear` forgets it. */
+      history: opt(Schema.Struct({ file: Schema.String, clear: Schema.String })),
+      /**
+       * Entries saved by name, a file each, in this folder of the CLI's own
+       * config folder, by the object's id (or where `--<folder>-dir` says).
+       * `save` takes the last entry that ran and wasn't a command.
+       */
+      saved: opt(
+        Schema.Struct({
+          folder: Schema.String,
+          save: Schema.String,
+          run: Schema.String,
+          list: Schema.String,
+          remove: Schema.String,
+        }),
+      ),
     }),
   ),
 });

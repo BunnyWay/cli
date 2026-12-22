@@ -492,13 +492,26 @@ const fakeStdin = (stdin: RunOptions["stdin"], log: MachineLog) => {
   return {
     isTerminal: typed !== undefined,
     readAll: Effect.succeed(typeof stdin === "string" ? stdin : ""),
-    lines: Effect.succeed((prompt: string) =>
+    lines: (before: ReadonlyArray<string>) =>
       Effect.sync(() => {
-        log.prompts.push(prompt);
-        const line = typed?.shift();
-        return line === undefined ? Option.none<string>() : Option.some(line);
+        const history = [...before];
+        const next = (prompt: string) => {
+          log.prompts.push(prompt);
+          return typed?.shift();
+        };
+        return {
+          read: (prompt: string) =>
+            Effect.sync(() => {
+              const line = next(prompt);
+              if (line?.trim()) history.unshift(line);
+              return Option.fromUndefinedOr(line);
+            }),
+          confirm: (question: string) => Effect.sync(() => next(question) === "y"),
+          history: () => history,
+          forget: Effect.sync(() => void history.splice(0)),
+          stopped: Effect.never,
+        };
       }),
-    ),
   };
 };
 

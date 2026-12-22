@@ -188,12 +188,11 @@ const mapFilter = (f: FilterCondition): [string, string] => {
     case "LIKE":
       return [f.column, `like.${f.value}`];
     case "NOT LIKE":
-      return [f.column, `neq.${f.value}`]; // approximate
+      return [f.column, `not.like.${f.value}`];
     case "IS NULL":
       return [f.column, "is.null"];
     case "IS NOT NULL":
-      // Use neq approach - filter where column is not null
-      return [f.column, `neq.`]; // We'll handle this specially
+      return [f.column, "not.is.null"];
     default:
       return [f.column, `eq.${f.value}`];
   }
@@ -205,7 +204,7 @@ export const fetchTableRows = async (
   limit = 50,
   filters: FilterCondition[] = [],
   sort?: { column: string; order: "asc" | "desc" },
-  _filterMode: FilterMode = "and",
+  filterMode: FilterMode = "and",
 ): Promise<RowsResponse> => {
   const start = performance.now();
   const offset = (page - 1) * limit;
@@ -219,18 +218,9 @@ export const fetchTableRows = async (
   }
 
   for (const f of filters) {
-    // Handle IS NOT NULL specially - the rest handler doesn't have a "not null" operator,
-    // but we can skip it or handle it via is.false workaround
-    if (f.operator === "IS NULL") {
-      params.append(f.column, "is.null");
-    } else if (f.operator === "IS NOT NULL") {
-      // No direct PostgREST equivalent for IS NOT NULL - skip for now
-      // TODO: Add "not" operator support to database-rest
-    } else {
-      const [key, value] = mapFilter(f);
-      params.append(key, value);
-    }
+    params.append(...mapFilter(f));
   }
+  if (filterMode === "or") params.set("match", "any");
 
   const res = await fetch(`${BASE}/api/${encodeURIComponent(name)}?${params}`);
   if (!res.ok) {

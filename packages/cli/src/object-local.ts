@@ -143,7 +143,7 @@ export const withoutWritten = (action: Action, document: unknown): unknown => {
   return strip(document, [head as string, ...rest]);
 };
 
-/** The printed document: without the bytes it wrote, and without what only goes to .env (`unprinted`). */
+/** The printed document: without the bytes it wrote, what only goes to .env (`unprinted`), or its own rendering (`textBy`). */
 export const printable = (action: Action, document: unknown): unknown => {
   const drop = (value: unknown, keys: ReadonlyArray<string>): unknown => {
     if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
@@ -151,7 +151,7 @@ export const printable = (action: Action, document: unknown): unknown => {
     const { [key]: inner, ...others } = value as Record<string, unknown>;
     return deeper.length === 0 ? others : { ...others, [key]: drop(inner, deeper) };
   };
-  return (action.unprinted ?? []).reduce(
+  return [...(action.unprinted ?? []), ...(action.textBy && action.text ? [action.text] : [])].reduce(
     (current, path) => drop(current, path.split(".")),
     withoutWritten(action, document),
   );
@@ -384,30 +384,33 @@ const pick = (object: BusinessObject, choices: ReadonlyArray<{ readonly title: s
 /**
  * The id: given, else the one bunny.jsonc links (asking which when it links
  * several), else picked in a terminal, else a clear failure. `live` runs a
- * choices effect with the run's credentials. An id from the object's own
- * section comes with its entry.
+ * choices effect with the run's credentials; `make`, when given, makes one,
+ * offered first in the picker (and done at once when there are none). An id
+ * from the object's own section comes with its entry.
  */
-export const resolveId = <R>(
+export const resolveId = <R, E = never, S = never>(
   object: BusinessObject,
   given: Option.Option<Id>,
   live: (
     effect: Effect.Effect<ReadonlyArray<Choice>, unknown, never>,
   ) => Effect.Effect<ReadonlyArray<Choice>, unknown, R>,
+  make?: Effect.Effect<Id, E, S>,
 ) =>
   Effect.gen(function* () {
-    const id = yield* resolveIdOnly(object, given, live);
+    const id = yield* resolveIdOnly(object, given, live, make);
     if (Option.isSome(given) || !object.section) return { id };
     const own = yield* linkedEntries(object.section);
     const linked = own.find((each) => each.id === id);
     return linked ? { id, link: { key: linked.key, entry: linked.entry } satisfies Link } : { id };
   });
 
-const resolveIdOnly = <R>(
+const resolveIdOnly = <R, E, S>(
   object: BusinessObject,
   given: Option.Option<Id>,
   live: (
     effect: Effect.Effect<ReadonlyArray<Choice>, unknown, never>,
   ) => Effect.Effect<ReadonlyArray<Choice>, unknown, R>,
+  make: Effect.Effect<Id, E, S> | undefined,
 ) =>
   Effect.gen(function* () {
     if (Option.isSome(given)) return given.value;
@@ -427,10 +430,14 @@ const resolveIdOnly = <R>(
     const legacy = yield* legacyHint(object);
     if (legacy && canPrompt) yield* say(legacy);
     if (canPrompt && object.choose) {
-      const choices = yield* live(object.choose as Effect.Effect<ReadonlyArray<Choice>, unknown, never>).pipe(
-        Effect.orElseSucceed((): ReadonlyArray<Choice> => []),
-      );
-      if (choices.length > 0) return yield* pick(object, choices as ReadonlyArray<{ title: string; value: Id }>);
+      const listed = yield* Effect.option(live(object.choose as Effect.Effect<ReadonlyArray<Choice>, unknown, never>));
+      const choices = Option.getOrElse(listed, (): ReadonlyArray<Choice> => []);
+      if (make && Option.isSome(listed)) {
+        const made = { title: `A new ${object.singular}`, value: "" };
+        const picked = choices.length === 0 ? "" : yield* pick(object, [made, ...choices]);
+        return picked === "" ? yield* make : picked;
+      }
+      if (choices.length > 0) return yield* pick(object, choices);
       return yield* Prompt.run(yield* typedId(object));
     }
 
