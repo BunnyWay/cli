@@ -16,6 +16,7 @@
     "@bunny.net/catalogue": "workspace:*",
     "@bunny.net/config": "workspace:*",
     "@bunny.net/database-client": "0.0.3",
+    "@bunny.net/database-studio": "workspace:*",
     "@bunny.net/domain": "workspace:*",
     "@bunny.net/ir": "workspace:*",
     "@bunny.net/mcp": "workspace:*",

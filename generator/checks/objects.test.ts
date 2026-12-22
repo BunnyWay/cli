@@ -357,6 +357,11 @@ describe("a field filled from the link, and a session", () => {
       's.field: "sql" must be an optional string flag',
     ]);
     expect(checkSession("s", { ...session, prompt: " " }, [objectField("sql")])).toEqual(["s.prompt is empty"]);
+    const own = { ...session, commands: ".", timing: ".time", set: [{ command: ".time", field: "sql" }] };
+    expect(checkSession("s", own, [objectField("sql")])).toEqual([
+      's: ".time" is given twice',
+      's.set: "sql" is not another field of the action',
+    ]);
   });
 });
 

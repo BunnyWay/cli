@@ -102,8 +102,12 @@ export interface Download {
   readonly url: string;
   /** Empty when the source has none: the listing's title is used. */
   readonly title: string;
+  readonly description?: string;
+  readonly tags?: ReadonlyArray<string>;
   /** Headers Stream sends with the fetch (a source that wants them). */
   readonly headers?: Readonly<Record<string, string>>;
+  /** Hosted outside the source (JW Player's external media), so its host isn't one of the source's. */
+  readonly external?: boolean;
 }
 
 /** A video already in the library, by what its tag and status say. */
@@ -113,7 +117,22 @@ export interface LibraryVideo {
   readonly status: "playable" | "encoding" | "failed";
   /** The source id its tag holds. */
   readonly source: string;
+  /** Percent encoded. */
+  readonly progress?: number;
+  /** Bytes it takes in the library. */
+  readonly size?: number;
+  /** When Stream made it, ISO 8601. */
+  readonly uploaded?: string;
+  /** Still on its way with no bytes after `STALLED_AFTER_MINUTES`: Stream's fetch probably died. */
+  readonly stalled?: boolean;
+  /** Why Stream failed it. */
+  readonly reason?: string;
+  /** Failed for a reason the same file would fail for again. */
+  readonly permanent?: boolean;
 }
+
+/** Stream gives no "stuck" signal, so this long at zero bytes is the best proxy for a fetch that died. */
+export const STALLED_AFTER_MINUTES = 30;
 
 /** Stream refuses longer videos, and anything over 2160p. */
 export const MAX_DURATION_SECONDS = 72 * 3600;
@@ -134,7 +153,7 @@ export const beyondLimits = (video: SourceVideo): string | undefined => {
 };
 
 /** Whether a download URL is one Stream may be sent to fetch: https, on one of the source's hosts. */
-export const allowedUrl = (spec: SourceSpec, url: string) => {
+export const allowedUrl = (spec: SourceSpec, { url, external }: Pick<Download, "url" | "external">) => {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -143,7 +162,11 @@ export const allowedUrl = (spec: SourceSpec, url: string) => {
   }
   if (parsed.protocol !== "https:") return false;
   const host = parsed.hostname.toLowerCase();
-  return spec.hosts.length === 0 || spec.hosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+  return (
+    external ||
+    spec.hosts.length === 0 ||
+    spec.hosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`))
+  );
 };
 
 export const DEFAULT_CONCURRENCY = 3;
@@ -161,6 +184,59 @@ export const pacing = (
     delay: input.delay ?? large?.delay ?? 0,
   };
 };
+
+const plural = (count: number, noun: string) => `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
+export const videosOf = (count: number) => plural(count, "video");
+
+const about = (seconds: number) => {
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes < 60) return `${minutes}m`;
+  return minutes % 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes / 60}h`;
+};
+
+/** What to tell a person about a large import's pace, and flags that go against it; nothing for a small one. */
+export const paceNotes = (
+  spec: SourceSpec,
+  size: number,
+  toImport: number,
+  input: Pick<StreamImportStartInput, "concurrency" | "delay">,
+): ReadonlyArray<string> => {
+  const { large } = spec;
+  if (!large || size <= large.over || toImport === 0) return [];
+  const { concurrency, delay } = pacing(spec, size, input);
+  const unwise = "videos may fail to import (the import then slows down by itself)";
+  return [
+    `Large library (${videosOf(size)}): pacing the import with --concurrency ${concurrency} --delay ${delay}`,
+    ...(concurrency > large.concurrency
+      ? [`--concurrency ${concurrency} is above the recommended ${large.concurrency}; ${unwise}`]
+      : []),
+    ...(delay < large.delay ? [`--delay ${delay} is below the recommended ${large.delay}; ${unwise}`] : []),
+    ...(delay > 0
+      ? [
+          `Handing over ${videosOf(toImport)} takes about ${about(toImport * delay)}. Stop at any time: running it again goes on from there.`,
+        ]
+      : []),
+  ];
+};
+
+const shellWord = (text: string) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replace(/'/g, "'\\''")}'`);
+
+/** The command that goes on with this import; `slower` after Stream's fetches failed, from the widest gap (seconds) it reached. */
+export const resumeCommand = (
+  library: number,
+  input: Pick<StreamImportStartInput, "connection" | "folder" | "s3Prefix" | "includeTs">,
+  slower?: number,
+) =>
+  [
+    `bunny stream import start ${library} --connection ${input.connection.replace(/:this-run$/, "")}`,
+    ...(input.folder ? [`--folder ${shellWord(input.folder)}`] : []),
+    ...(input.s3Prefix ? [`--s3-prefix ${shellWord(input.s3Prefix)}`] : []),
+    ...(input.includeTs ? ["--include-ts"] : []),
+    ...(slower !== undefined ? [`--concurrency 1 --delay ${Math.min(Math.max(slower * 2, 30), 600)}`] : []),
+  ].join(" ");
+
+/** An error's text without the query of any URL in it, which can hold a signature. */
+export const withoutSignatures = (text: string) => text.replace(/(https?:\/\/[^\s?"'<>]+)\?[^\s"'<>]*/g, "$1?...");
 
 /** Sources without folders: `--folder` means nothing to them. */
 const FOLDERLESS: Readonly<Record<string, string>> = {
@@ -182,44 +258,71 @@ export const importLimits = (
   if (run.urlTtl !== undefined && (run.urlTtl < 3600 || run.urlTtl > 604_800)) {
     return "--url-ttl must be between 3600 and 604800 seconds";
   }
+  if (run.waitTimeout !== undefined && (run.waitTimeout < 1 || run.waitTimeout > 10_080)) {
+    return "--wait-timeout must be between 1 and 10080 minutes";
+  }
   const source = typeof input.connection === "string" ? input.connection.split(":")[0] : undefined;
   const label = source ? FOLDERLESS[source] : undefined;
   if (input.folder !== undefined && label) return `${label} has no folders: drop --folder`;
   return undefined;
 };
 
-/** A connection's values that a pattern can't check: an S3 endpoint is https. */
-export const connectionLimits = (input: { readonly s3Endpoint?: string | undefined }): string | undefined =>
-  input.s3Endpoint !== undefined && !/^https:\/\/[^/]+/.test(input.s3Endpoint)
-    ? "--s3-endpoint must be an https:// URL"
-    : undefined;
+const isBucket = (name: string) =>
+  /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(name) && !/\.\.|\.-|-\.|^\d+\.\d+\.\d+\.\d+$/.test(name);
+
+/** A connection's values that a pattern can't check: an S3 endpoint is https, a bucket and AWS region could exist. */
+export const connectionLimits = (input: {
+  readonly s3Endpoint?: string | undefined;
+  readonly s3Bucket?: string | undefined;
+  readonly awsRegion?: string | undefined;
+}): string | undefined => {
+  if (input.s3Endpoint !== undefined && !/^https:\/\/[^/]+/.test(input.s3Endpoint)) {
+    return "--s3-endpoint must be an https:// URL";
+  }
+  if (input.s3Bucket !== undefined && !isBucket(input.s3Bucket)) return "--s3-bucket isn't a valid bucket name";
+  // S3-compatible providers have region names of their own, such as `auto`.
+  if (input.awsRegion && !input.s3Endpoint && !/^[a-z]{2}(-[a-z]+)+-\d+$/.test(input.awsRegion)) {
+    return "--aws-region isn't an AWS region (eu-west-1)";
+  }
+  return undefined;
+};
 
 /**
  * What a run does with each video at the source, given what the library
- * holds: skip it (imported, or still encoding), import it, or leave it (a
- * copy Stream failed on, unless `cleanFailed` says to delete it and try
- * again; or one beyond Stream's limits).
+ * holds: skip it (imported, or still encoding), import it (a copy Stream
+ * failed on too, unless the same file would fail again), or leave it (such
+ * a copy, or one beyond Stream's limits). `cleanFailed` deletes failed
+ * copies first and tries every one again; `retryStalled` does so for
+ * copies stuck at zero bytes.
  */
 export const planImport = (
   videos: ReadonlyArray<SourceVideo>,
   library: ReadonlyArray<LibraryVideo>,
-  cleanFailed: boolean,
+  {
+    cleanFailed = false,
+    retryStalled = false,
+  }: { readonly cleanFailed?: boolean; readonly retryStalled?: boolean } = {},
 ) => {
   const bySource = new Map<string, LibraryVideo[]>();
   for (const video of library) bySource.set(video.source, [...(bySource.get(video.source) ?? []), video]);
   const imported: SourceVideo[] = [];
-  const encoding: SourceVideo[] = [];
-  const failed: Array<{ readonly video: SourceVideo; readonly copies: ReadonlyArray<string> }> = [];
+  const encoding: Array<{ readonly video: SourceVideo; readonly copy: LibraryVideo }> = [];
+  const failed: Array<{ readonly video: SourceVideo; readonly copies: ReadonlyArray<LibraryVideo> }> = [];
   const unsupported: Array<{ readonly video: SourceVideo; readonly reason: string }> = [];
   const toImport: Array<{ readonly video: SourceVideo; readonly replaces: ReadonlyArray<string> }> = [];
   for (const video of videos) {
     const copies = bySource.get(video.id) ?? [];
     const reason = beyondLimits(video);
+    const underway = copies.find((copy) => copy.status === "encoding" && !(retryStalled && copy.stalled));
+    const failures = copies.filter((copy) => copy.status === "failed");
     if (copies.some((copy) => copy.status === "playable")) imported.push(video);
-    else if (copies.some((copy) => copy.status === "encoding")) encoding.push(video);
+    else if (underway) encoding.push({ video, copy: underway });
     else if (reason) unsupported.push({ video, reason });
-    else if (copies.length > 0 && !cleanFailed) failed.push({ video, copies: copies.map((copy) => copy.guid) });
-    else toImport.push({ video, replaces: copies.map((copy) => copy.guid) });
+    else if (!cleanFailed && failures.some((copy) => copy.permanent)) failed.push({ video, copies: failures });
+    else {
+      const replaced = copies.filter((copy) => copy.status !== "failed" || cleanFailed);
+      toImport.push({ video, replaces: replaced.map((copy) => copy.guid) });
+    }
   }
 
   return { imported, encoding, failed, unsupported, toImport };
@@ -245,6 +348,8 @@ export const ImportRun = Schema.Struct({
   alreadyImported: Schema.Number,
   /** In the library and still encoding: skipped. */
   encoding: Schema.Number,
+  /** Of `encoding`, those stuck at zero bytes: `--retry-stalled` deletes and imports them again. */
+  stalled: Schema.Number,
   /** Handed to Stream in this run: it fetches and encodes them in the background, unless `--wait`. */
   queued: Schema.Array(
     Schema.Struct({
@@ -256,8 +361,10 @@ export const ImportRun = Schema.Struct({
       encoded: Schema.optionalKey(Schema.Literals(["playable", "failed", "encoding"])),
     }),
   ),
-  /** Copies Stream failed on: imported again only with `--clean-failed`, which deletes them first. */
-  failedOnStream: Schema.Array(Schema.Struct({ ...Video.fields, copies: Schema.Array(Schema.String) })),
+  /** Copies Stream refused for good: imported again only with `--clean-failed`, which deletes them first. */
+  failedOnStream: Schema.Array(
+    Schema.Struct({ ...Video.fields, copies: Schema.Array(Schema.String), reason: Schema.String }),
+  ),
   /** Beyond Stream's limits (length, resolution): not handed over. */
   unsupported: Schema.Array(Schema.Struct({ ...Video.fields, reason: Schema.String })),
   /** Left for another run by `--limit`. */
@@ -266,14 +373,29 @@ export const ImportRun = Schema.Struct({
 });
 export type ImportRun = typeof ImportRun.Type;
 
+const Held = Schema.Struct({ video: Schema.String, title: Schema.String, source: Schema.String });
+
 export const ImportStatus = Schema.Struct({
   library: Library,
   source: Schema.String,
   /** The library's videos tagged as imported from the source. */
   total: Schema.Number,
   playable: Schema.Number,
-  encoding: Schema.Array(Schema.Struct({ video: Schema.String, title: Schema.String, source: Schema.String })),
-  failed: Schema.Array(Schema.Struct({ video: Schema.String, title: Schema.String, source: Schema.String })),
+  encoding: Schema.Array(
+    Schema.Struct({
+      ...Held.fields,
+      /** Percent encoded. */
+      progress: Schema.Number,
+      bytes: Schema.Number,
+      stalled: Schema.Boolean,
+      queuedAt: Schema.optionalKey(Schema.String),
+    }),
+  ),
+  /** Of `encoding`, those stuck at zero bytes for over half an hour. */
+  stalled: Schema.Number,
+  failed: Schema.Array(Schema.Struct({ ...Held.fields, reason: Schema.String })),
+  /** What the CLI exits with: 1 when any failed. */
+  exitCode: Schema.Number,
 });
 export type ImportStatus = typeof ImportStatus.Type;
 
@@ -297,6 +419,19 @@ export const ImportPreview = Schema.Struct({
   unfiled: Schema.optionalKey(Schema.Struct(Amount)),
   /** Beyond Stream's limits (length, resolution): an import would leave them. */
   unsupported: Schema.Number,
+  /** With `--videos`: each one. */
+  videos: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        title: Schema.String,
+        /** Its folder's name. */
+        folder: Schema.optionalKey(Schema.String),
+        seconds: Schema.optionalKey(Schema.Number),
+        bytes: Schema.optionalKey(Schema.Number),
+      }),
+    ),
+  ),
   /** With `--library`: what it holds from the source already, by the tags on its videos, and what's left. */
   library: Schema.optionalKey(
     Schema.Struct({
@@ -304,6 +439,7 @@ export const ImportPreview = Schema.Struct({
       name: Schema.String,
       alreadyImported: Schema.Number,
       encoding: Schema.Number,
+      stalled: Schema.Number,
       failedOnStream: Schema.Number,
       toImport: Schema.Struct(Amount),
     }),

@@ -5,12 +5,14 @@
 The code targets Node 26, the current LTS (`@effect/platform-node`, Vitest). What ships runs on Node 22 and later, or as a standalone binary with no Node at all.
 
 ```sh
-pnpm build:cli        # bundle → packages/cli/dist/bunny.mjs, one 2.2 MB file for Node 22+
+pnpm build:cli        # bundle → packages/cli/dist/bunny.mjs, one 3.3 MB file for Node 22+
 pnpm build:binary     # and a standalone binary for this machine → packages/cli/dist/binaries/<target>/bunny
 pnpm stage:cli        # lay the bundle out as the npm package a release publishes (packages/cli/dist/npm/cli)
 ```
 
 The workspace packages export their TypeScript sources, so there is no `tsc` build: Node 26 runs them directly in development. What ships is the bundle (`packages/cli/scripts/build.ts`), and the binaries `bun build --compile` makes from it.
+
+`db studio`'s web client is built first (`pnpm build:studio`) and embedded in the bundle, gzipped.
 
 Bun is only a build tool for the CLI: the bundle, the binaries and the Edge bundle. Nothing in the CLI's packages depends on it. (The [libraries](libraries.md) use Bun for their tests and some builds.)
 
@@ -29,7 +31,7 @@ Nearly all of the source run is Node loading and stripping types from a few hund
 
 | What           | Where                                                                                                                                                                                                                                                                                                    |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| npm            | `@bunny.net/cli`: the bundle and a small wrapper (`packages/cli/bin/bunny.cjs`) that checks for Node 22+ and imports it. No dependencies, about 2 MB. `packages/cli/scripts/stage.ts` writes it; the workspace manifest stays private                                                                    |
+| npm            | `@bunny.net/cli`: the bundle and a small wrapper (`packages/cli/bin/bunny.cjs`) that checks for Node 22+ and imports it. No dependencies, about 3 MB. `packages/cli/scripts/stage.ts` writes it; the workspace manifest stays private                                                                    |
 | GitHub release | Ten standalone binaries, `bunny-<os>-<arch>[-musl][-baseline][.exe]`: macOS (arm64, x64), Linux glibc and musl (arm64, x64), Windows x64, and `-baseline` builds of the x64 ones for CPUs without AVX2. Compiled from the bundle; macOS ones re-signed ad hoc. With `SHA256SUMS` and a build attestation |
 | `install.sh`   | Served at `https://cli.bunny.net/install.sh`. Picks this machine's binary from the latest (or a pinned) GitHub release, checks it against `SHA256SUMS`, and installs it to `~/.bunny/bin`                                                                                                                |
 

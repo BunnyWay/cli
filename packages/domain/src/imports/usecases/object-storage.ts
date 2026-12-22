@@ -2,7 +2,7 @@
 import { CommandInputError } from "@bunny.net/catalogue";
 import { Clock, Effect } from "effect";
 import { sha256, webText } from "../../kernel/ports/index.ts";
-import { isS3Video, s3Error, s3Page, s3Video } from "../mapping.ts";
+import { isS3Video, s3Error, s3Object, s3Page, s3Prefix, s3Video } from "../mapping.ts";
 import { DEFAULT_URL_TTL, type SourceSpec } from "../model.ts";
 import { type Adapter, optional, required, type SourceInput } from "./adapter.ts";
 import { call } from "./http.ts";
@@ -29,17 +29,16 @@ export const s3 = (spec: SourceSpec, input: SourceInput): Effect.Effect<Adapter,
       : pathStyle
         ? `https://s3.${credentials.region}.amazonaws.com/${bucket}`
         : `https://${bucket}.s3.${credentials.region}.amazonaws.com`;
-    const prefixOf = (folder: string | undefined) => {
-      const prefix = folder ?? input.s3Prefix ?? "";
-      return prefix === "" || prefix.endsWith("/") ? prefix : `${prefix}/`;
-    };
+    // Folders are relative to it: `--folder 2024` is `<prefix>2024/`.
+    const root = s3Prefix(input.s3Prefix ?? "");
+    const hint = "The credentials need s3:ListBucket on the bucket and s3:GetObject on its objects.";
     const includeTs = input.includeTs === true;
 
     return {
       tagValue: sha256,
       list: (folder) =>
         Effect.gen(function* () {
-          const prefix = prefixOf(folder);
+          const prefix = `${root}${s3Prefix(folder ?? "")}`;
           const keys: Array<{ readonly key: string; readonly size: number }> = [];
           let token: string | undefined;
           do {
@@ -48,9 +47,17 @@ export const s3 = (spec: SourceSpec, input: SourceInput): Effect.Effect<Adapter,
             if (prefix) url.searchParams.set("prefix", prefix);
             if (token) url.searchParams.set("continuation-token", token);
             const signed = yield* signS3(credentials, "GET", url, yield* Clock.currentTimeMillis, { query: false });
-            const answer = yield* call("S3", { url: signed.url, headers: signed.headers }).pipe(
+            const answer = yield* call("S3", { url: signed.url, headers: signed.headers }, hint).pipe(
               Effect.catchTag("ApiRejected", (error) => {
                 const xml = typeof error.reason === "string" ? s3Error(error.reason) : undefined;
+                if (error.status === 301 || xml?.code === "AuthorizationHeaderMalformed") {
+                  return Effect.fail(
+                    new CommandInputError({
+                      message: `The S3 bucket ${bucket} isn't in ${credentials.region}`,
+                      hint: "Pass its region with --aws-region, or set AWS_REGION.",
+                    }),
+                  );
+                }
                 return Effect.fail(
                   xml?.code === "NoSuchBucket"
                     ? new CommandInputError({ message: `There's no S3 bucket ${bucket} in ${credentials.region}` })
@@ -62,10 +69,10 @@ export const s3 = (spec: SourceSpec, input: SourceInput): Effect.Effect<Adapter,
             keys.push(...page.keys.filter((each) => isS3Video(each.key, includeTs)));
             token = page.next;
           } while (token);
-          const videos = keys.map(({ key, size }) => s3Video(bucket, key, prefix, size));
+          const videos = keys.map(({ key, size }) => s3Video(bucket, key, root, size));
           const folders = [...new Set(videos.flatMap((video) => (video.folder ? [video.folder] : [])))].map((each) => ({
             id: each,
-            name: each.replace(/\/$/, ""),
+            name: each,
           }));
           return { folders, videos };
         }),
@@ -78,11 +85,18 @@ export const s3 = (spec: SourceSpec, input: SourceInput): Effect.Effect<Adapter,
               .map((part) => awsEncode(part))
               .join("/")}`,
           );
+          // A key that can read objects but not their headers still imports them, so a refused HEAD says nothing.
+          const head = yield* signS3(credentials, "HEAD", url, yield* Clock.currentTimeMillis, { query: false });
+          const { archived, ...metadata } = yield* call("S3", { method: "HEAD", ...head }).pipe(
+            Effect.map((answer) => s3Object(answer.headers)),
+            Effect.catch(() => Effect.succeed(s3Object({}))),
+          );
+          if (archived) return yield* new CommandInputError({ message: archived });
           const signed = yield* signS3(credentials, "GET", url, yield* Clock.currentTimeMillis, {
             query: true,
             expires: input.urlTtl ?? DEFAULT_URL_TTL,
           });
-          return { url: signed.url, title: video.title };
+          return { url: signed.url, title: video.title, ...metadata };
         }),
     } satisfies Adapter;
   });

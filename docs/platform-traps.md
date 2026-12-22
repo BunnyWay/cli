@@ -41,6 +41,7 @@ Facts about bunny.net's APIs and edge that the v0.x CLI learned the hard way. Th
 
 - **A failed upload's video is deleted only when it never received bytes.** An unreadable status keeps it, since a lost response isn't a rejection.
 - **The cleanup dry run returns only a status**, so the list of what would go has to be worked out locally from the video's resolutions.
+- **The videos list runs behind.** A new video takes about 5 seconds to be listed, and can show no tags until it's encoded; reading it by id is always right. An import checks unfinished, untagged videos by id, and ends only once what it handed over is listed.
 - **Stream gives no signal when a fetch dies silently.** Flag long-running fetches as stalled by elapsed time.
 
 ## Magic Containers

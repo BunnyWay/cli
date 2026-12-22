@@ -6,7 +6,7 @@
  *
  * - `stream.import.start`: list the source, skip what the library holds by
  *   its tags, make collections for folders, have Stream fetch the rest by URL.
- * - `stream.import.status`: what the library holds from a source.
+ * - `stream.import.status`: what the library holds from a source, and how far along it is.
  * - `stream.import.sources`: the sources and their credentials, from `args`.
  * - `stream.import.preview`: what a saved connection would import.
  * - `stream.import.connect`, `stream.import.connections.list|remove`: the

@@ -29,6 +29,7 @@ import { LocalEffects, RunCredential, withLocalPlan, withProgress } from "./loca
 import { remoteLive } from "./remote.ts";
 import { timeoutFlag, verboseFlag } from "./settings.ts";
 import { sqlLive } from "./sql.ts";
+import { studioLive } from "./studio.ts";
 import { terminalLive } from "./terminal.ts";
 
 /** The HTTP transport. Fetch in real runs; tests swap in a fake API. */
@@ -149,6 +150,7 @@ export const credentialLayer = (credential: Credential) =>
         accountLive,
         terminalLive,
         remoteLive,
+        Layer.provideMerge(studioLive, apiLive),
         yield* LocalEffects,
       ),
       Layer.merge(
