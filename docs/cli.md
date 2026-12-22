@@ -79,6 +79,7 @@ These come from one place (`packages/cli/src/output.ts`, `confirm.ts`, `credenti
 - **`--verbose`** traces each request and response on stderr. Secret fields (`Password`, `ApiKey`, ...) and script code are withheld, and the key itself is never printed.
 - **Retries and timeouts** (`packages/catalogue/src/resilience.ts`, so MCP and the Edge Script behave the same): a request that's safe to send twice (GET, HEAD, PUT, DELETE, and the POSTs the overlay marks `idempotent`, like `pullzones update`) is sent again after no answer, a timeout, 429, 502, 503 or 504, up to three times, with exponential backoff and jitter, never sooner than `Retry-After` (one over 30 seconds is the answer instead). A create is never sent twice. Each request has 60 seconds to answer: `--timeout <seconds>` or `BUNNYNET_TIMEOUT` changes it, 0 for no limit (a large upload). `--verbose` prints each retry: `↻ GET …/pullzone/1: answered 503, retry 1 of 3 in 412ms`.
 - **Files** (`.env`, ids written to `bunny.jsonc`) are written atomically, never through a symlink out of the project, and a new `.env` is `0600`.
+- **Directories**: a directory flag (`sites deploy dist`, `--assets`) can't be a symbolic link out of the folder you run in; give the directory it points at. `sites deploy` also refuses symbolic links among the files it uploads and names the first; replace it with a copy.
 
 ## Logging in
 

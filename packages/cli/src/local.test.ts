@@ -158,6 +158,8 @@ describe("the workspace", () => {
       await symlink(join(outside, "secret"), join(dir, "app/dist/linked"));
       const linked = await run((workspace) => workspace.files("app/dist"));
       expect(Exit.map(linked, ({ links }) => links)).toEqual(Exit.succeed(["linked"]));
+      await symlink(outside, join(dir, "elsewhere"));
+      expect(Exit.isFailure(await run((workspace) => workspace.files("elsewhere")))).toBe(true);
       expect(await run((workspace) => workspace.files("app/none"))).toEqual(Exit.succeed({ files: [] }));
       expect(Exit.isFailure(await run((workspace) => workspace.files("..")))).toBe(true);
       expect(await run((workspace) => workspace.remove("app"))).toEqual(Exit.void);

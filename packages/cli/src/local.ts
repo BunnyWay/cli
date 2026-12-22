@@ -57,6 +57,7 @@ import {
 import { Context, Duration, Effect, FileSystem, Layer, Path, Redacted, Stream } from "effect";
 import type { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { leavesFolder } from "./leaves-folder.ts";
 import { say } from "./output.ts";
 import { vaultLive } from "./vault.ts";
 
@@ -245,6 +246,11 @@ export const workspaceLive: Layer.Layer<Workspace, never, FileSystem.FileSystem 
           (clean) =>
             Effect.gen(function* () {
               if (!(yield* fs.exists(clean))) return { files: [] };
+              const leaves = yield* leavesFolder(clean).pipe(
+                Effect.provideService(Path.Path, path),
+                Effect.provideService(FileSystem.FileSystem, fs),
+              );
+              if (leaves) return yield* Effect.fail({ message: "is a symbolic link out of this folder" });
               const { files, links } = yield* listDirectory(clean).pipe(
                 Effect.mapError((reason) => ({ message: reason })),
                 Effect.provideService(Path.Path, path),
