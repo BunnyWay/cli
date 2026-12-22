@@ -308,7 +308,7 @@ export interface ProductOverlay {
    */
   readonly agentTools?: Readonly<Record<string, string>>;
 
-  /** Fields agents never see unless they ask for them by name. */
+  /** Fields agents never see, unless the MCP server was started with `--secret-fields`. */
   readonly secretFields?: ReadonlyArray<string>;
 
   /**

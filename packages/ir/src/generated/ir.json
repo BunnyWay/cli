@@ -44128,6 +44128,7 @@
       "Certificate",
       "CertificateKey",
       "ZoneSecurityKey",
+      "LogForwardingToken",
       "Secret",
       "Key",
       "password",

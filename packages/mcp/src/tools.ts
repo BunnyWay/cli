@@ -111,6 +111,8 @@ export interface Options {
   readonly transport: "stdio" | "http";
   readonly groups: ReadonlyArray<string>;
   readonly readOnly: boolean;
+  /** Whether results may hold secret fields asked for by name or with `full`. Set when the server starts; a connection can't turn it on. */
+  readonly secretFields?: boolean;
   /**
    * The key for stdio, resolved by the host (the CLI reads `--api-key`, the
    * environment and profiles). Without it, stdio falls back to BUNNYNET_API_KEY.
@@ -257,11 +259,11 @@ const splitShaping = (meta: CommandMeta, payload: Readonly<Record<string, unknow
   return { input, shaping };
 };
 
-const toShapeOptions = (shaping: Record<string, unknown>): ShapeOptions => ({
+const toShapeOptions = (options: Options, shaping: Record<string, unknown>): ShapeOptions => ({
   fields: Array.isArray(shaping.fields) ? shaping.fields.map(String) : undefined,
   full: shaping.full === true,
   limit: typeof shaping.limit === "number" ? shaping.limit : DEFAULT_LIMIT,
-  redact: true,
+  redact: options.secretFields ? "unasked" : "always",
 });
 
 const runCommand = (options: Options, meta: CommandMeta, payload: Readonly<Record<string, unknown>>) =>
@@ -280,7 +282,7 @@ const runCommand = (options: Options, meta: CommandMeta, payload: Readonly<Recor
       return yield* api.run(meta.id, invocation);
     }).pipe(Effect.provide(ports));
 
-    return text(shape(meta, result, toShapeOptions(shaping)) ?? { ok: true });
+    return text(shape(meta, result, toShapeOptions(options, shaping)) ?? { ok: true });
   }).pipe(
     // The same error document the CLI prints, plus the API's raw body: agents can use the detail.
     Effect.catch((error) =>

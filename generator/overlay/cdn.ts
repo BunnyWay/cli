@@ -499,7 +499,14 @@ export const overlay: ProductOverlay = {
   // POSTs that set state rather than add to it, so a retry after a lost answer changes nothing more.
   idempotent: ["pullzones.update", "pullzones.purge", "purge.url"],
 
-  secretFields: ["AWSSigningKey", "AWSSigningSecret", "Certificate", "CertificateKey", "ZoneSecurityKey"],
+  secretFields: [
+    "AWSSigningKey",
+    "AWSSigningSecret",
+    "Certificate",
+    "CertificateKey",
+    "ZoneSecurityKey",
+    "LogForwardingToken",
+  ],
 
   undeclaredBodies: [
     // POST /pullzone documents its 201 without content; the API returns the new zone.

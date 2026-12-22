@@ -29,7 +29,13 @@ const env = (name: string) => globalThis.Deno?.env.get(name);
 const mode: Mode = MODES.find((m) => m === env("MCP_MODE")) ?? "agent";
 
 const routes = httpLayer(
-  { transport: "http", mode, groups: splitList(env("MCP_GROUPS") ?? ""), readOnly: env("MCP_READ_ONLY") === "1" },
+  {
+    transport: "http",
+    mode,
+    groups: splitList(env("MCP_GROUPS") ?? ""),
+    readOnly: env("MCP_READ_ONLY") === "1",
+    secretFields: env("MCP_SECRET_FIELDS") === "1",
+  },
   { stateless: true },
 );
 
