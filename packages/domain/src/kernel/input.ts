@@ -30,7 +30,7 @@ export const LocalDirectory = Schema.Struct({
   /**
    * Symbolic links met under it, relative to it (with `/`). Their files are
    * listed as any others; an action that mustn't publish through one (an Edge
-   * Script's assets) refuses them.
+   * Script's assets, a site) refuses them.
    */
   links: Schema.optionalKey(Schema.Array(Schema.String)),
 });

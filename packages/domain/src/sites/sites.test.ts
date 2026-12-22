@@ -1078,6 +1078,37 @@ describe("sites: builds and CI", () => {
     });
   });
 
+  test("a symbolic link among what ships stops the deploy before anything is uploaded", async () => {
+    const { layer, calls } = setup();
+    const files = [file("index.html", "<h1>hi</h1>")];
+    const linked = (links: ReadonlyArray<string>) =>
+      Effect.runPromiseExit(
+        deploySite(ZONE_ID, {
+          dir: { path: "dist", files: listed(files), links },
+          wait: false,
+          build: false,
+          deployId: "v1",
+        }).pipe(
+          Effect.provide(layer),
+          Effect.provide(
+            Layer.mergeAll(
+              gitInMemory(undefined),
+              probeInMemory(() => undefined),
+              workspaceInMemory(),
+              localFileInMemory(onDisk("dist", files)),
+              processInMemory(() => ({})),
+            ),
+          ),
+        ),
+      );
+    expect(await linked(["img/logo.svg"])).toMatchObject({
+      cause: { reasons: [{ error: { message: expect.stringContaining("dist/img/logo.svg is a symbolic link") } }] },
+    });
+    expect(calls.filter((call) => call.method === "put")).toEqual([]);
+    // A dotfile stays behind anyway.
+    expect((await linked([".cache"]))._tag).toBe("Success");
+  });
+
   test("deploy --build builds, then uploads what the build wrote, not what was there before", async () => {
     const { layer, calls } = setup();
     const files = project({ "package.json": vite });

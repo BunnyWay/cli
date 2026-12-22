@@ -31,6 +31,12 @@ export interface WorkspaceFile {
   readonly size: number;
 }
 
+/** What `files` lists: every file, and the symbolic links met on the way (as in `LocalDirectory`). */
+export interface WorkspaceListing {
+  readonly files: ReadonlyArray<WorkspaceFile>;
+  readonly links?: ReadonlyArray<string>;
+}
+
 /** Folders `files` never reads: version control and installed packages are never content, and can be huge. */
 export const NEVER_READ: ReadonlySet<string> = new Set([".git", "node_modules"]);
 
@@ -50,7 +56,7 @@ export interface WorkspaceService {
    * reads each when it's wanted); `.git` and `node_modules` are skipped. For
    * a use case that lists a directory after making it (a build's output).
    */
-  readonly files: (dir: string) => Effect.Effect<ReadonlyArray<WorkspaceFile>, WorkspaceFailed>;
+  readonly files: (dir: string) => Effect.Effect<WorkspaceListing, WorkspaceFailed>;
   /** A file's text, or undefined when there's no such file. */
   readonly read: (path: string) => Effect.Effect<string | undefined, WorkspaceFailed>;
   /** Write a file's text, atomically, making its directory. */
@@ -136,13 +142,13 @@ export const workspaceInMemory = (
           .sort(),
       ),
     files: (dir) =>
-      Effect.map(insideWorkspace(dir, true), (clean) =>
-        [...files.entries()]
+      Effect.map(insideWorkspace(dir, true), (clean) => ({
+        files: [...files.entries()]
           .filter(([path]) => under(clean)(path))
           .map(([path, text]) => ({ path: below(clean, path), size: new TextEncoder().encode(text).length }))
           .filter(({ path }) => !path.split("/").some((part) => NEVER_READ.has(part)))
           .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
-      ),
+      })),
     read: (path) => Effect.map(insideWorkspace(path), (clean) => files.get(clean)),
     write: (path, text, writeOptions) =>
       Effect.map(insideWorkspace(path), (clean) => {

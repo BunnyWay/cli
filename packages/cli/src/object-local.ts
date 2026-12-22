@@ -39,6 +39,7 @@ import {
 } from "@bunny.net/domain";
 import { Console, Effect, FileSystem, Option, Path } from "effect";
 import { Argument, Flag, Prompt, TerminalCapabilities } from "effect/cli";
+import { leavesFolder } from "./leaves-folder.ts";
 import { linkedEntries, linkedIn } from "./names.ts";
 import { say } from "./output.ts";
 
@@ -67,6 +68,9 @@ export const readLocal = (field: Field, given: string, mayBeMade = false) =>
       return [{ path: path.basename(given), bytes: yield* fs.readFile(given) }];
     }
     if (info.type !== "Directory") return yield* missing("isn't a directory");
+    if (yield* leavesFolder(given)) {
+      return yield* missing("is a symbolic link out of this folder: give the directory it points at instead");
+    }
     // Listed, not read: an upload reads each file when its turn comes (`LocalFile`), so a build stays on disk.
     // The directory as given travels with its files: the local ports work there (the git repository it's in).
     return yield* listDirectory(given).pipe(Effect.mapError((reason) => missing(reason)));
