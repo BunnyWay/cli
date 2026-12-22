@@ -14,7 +14,7 @@ pnpm check                    # types, lint, tests, spec lint: should pass befor
 
 Commands that call the API use the key from `pnpm bunny login` (saved in `~/.config/bunnynet.json`, shared with the v0.x CLI), `BUNNYNET_API_KEY`, or `--api-key`. Add `--dry-run` to anything that changes the account: it reads, but never writes. Tests never need a key.
 
-You'll need [Bun](https://bun.sh) to build the release bundle and the Edge Script bundle (`pnpm build:cli`, `pnpm build:edge`), and to work on the standalone libraries (`database-*`, `openapi-client`, `sandbox`, `stream-import*`, …), which test with it. Nothing in the CLI's packages depends on it. This page is about the CLI; the libraries have [their own page](docs/libraries.md).
+You'll need [Bun](https://bun.sh) to build the release bundle and the Edge Script bundle (`pnpm build:cli`, `pnpm build:edge`), and for some of the standalone libraries' scripts and tests (`openapi-client` and `stream-import*` still test with it). Nothing in the CLI's packages depends on it. This page is about the CLI; the libraries have [their own page](docs/libraries.md).
 
 ## The mental model
 

@@ -1,15 +1,33 @@
 import { configDefaults, defineConfig } from "vitest/config";
 
-// The CLI's tests. The libraries beside it run theirs with `bun test` (pnpm test:libs),
-// and agent worktrees under .claude/ hold copies that aren't ours.
+// Agent worktrees under .claude/ hold copies that aren't ours.
+const exclude = [...configDefaults.exclude, ".claude/**"];
+
+// `pnpm test` runs the CLI's tests, `pnpm test:libs` the libraries'.
 export default defineConfig({
   test: {
-    include: [
-      "generator/**/*.test.ts",
-      "scripts/**/*.test.ts",
-      "apps/**/*.test.ts",
-      ...["ir", "catalogue", "domain", "config", "mcp", "cli"].map((name) => `packages/${name}/**/*.test.ts`),
+    projects: [
+      {
+        test: {
+          name: "cli",
+          include: [
+            "generator/**/*.test.ts",
+            "scripts/**/*.test.ts",
+            "apps/**/*.test.ts",
+            ...["ir", "catalogue", "domain", "config", "mcp", "cli"].map((name) => `packages/${name}/**/*.test.ts`),
+          ],
+          exclude,
+        },
+      },
+      {
+        // openapi-client and stream-import still run theirs with `bun test`.
+        resolve: { tsconfigPaths: true },
+        test: {
+          name: "libs",
+          include: ["packages/{database-*,framework-detector,sandbox}/**/*.test.ts", "templates/**/*.test.ts"],
+          exclude,
+        },
+      },
     ],
-    exclude: [...configDefaults.exclude, ".claude/**"],
   },
 });

@@ -32,7 +32,7 @@
   "types": "./dist/index.d.ts",
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
-    "test": "bun test",
+    "test": "vitest run --root ../.. packages/database-client/",
     "typecheck": "bun run tsc --noEmit"
   },
   "exports": {

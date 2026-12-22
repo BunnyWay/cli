@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
 import { detectFrameworkFrom, detectPackageManagerFrom } from "./detect.ts";
 
 test("a meta-framework wins over the vite it depends on", () => {

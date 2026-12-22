@@ -1,6 +1,6 @@
 /**
  * The slice of a database connection this adapter needs. `Database` from
- * `@bunny.net/database-client` satisfies it; tests back it with `bun:sqlite`
+ * `@bunny.net/database-client` satisfies it; tests back it with `node:sqlite`
  * so introspection runs against a real SQLite engine.
  */
 export interface AdapterClient {

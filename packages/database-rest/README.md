@@ -350,7 +350,7 @@ const { data } = await client.GET("/users", {
 Run the tests:
 
 ```bash
-bun test
+pnpm test
 ```
 
 A throwaway playground is available under `examples/` for hacking on the

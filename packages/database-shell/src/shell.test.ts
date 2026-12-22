@@ -1,4 +1,3 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
@@ -9,6 +8,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RawResult } from "@bunny.net/database-client";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   columnMaskType,
   csvEscape,

@@ -1,16 +1,16 @@
-import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, expect, test } from "bun:test";
 import { request } from "node:http";
+import { DatabaseSync } from "node:sqlite";
 import { sqliteClient } from "@bunny.net/database-adapter/sqlite";
+import { afterAll, beforeAll, expect, test } from "vitest";
 import { type RunningStudio, startStudio } from "./server.ts";
 
 let studio: RunningStudio;
 let base: string;
 
 beforeAll(async () => {
-  const db = new Database(":memory:");
-  db.run("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)");
-  db.run("INSERT INTO users (name) VALUES ('Ada'), ('Bo')");
+  const db = new DatabaseSync(":memory:");
+  db.exec("CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)");
+  db.exec("INSERT INTO users (name) VALUES ('Ada'), ('Bo')");
   studio = await startStudio({ client: sqliteClient(db), port: 0 });
   base = `http://127.0.0.1:${studio.port}`;
 });
@@ -49,7 +49,7 @@ test("a Host that isn't loopback is refused, as DNS rebinding would send", async
 test("a port in use says so", async () => {
   await expect(
     startStudio({
-      client: sqliteClient(new Database(":memory:")),
+      client: sqliteClient(new DatabaseSync(":memory:")),
       port: studio.port,
     }),
   ).rejects.toThrow("already in use");

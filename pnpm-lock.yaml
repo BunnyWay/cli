@@ -404,6 +404,9 @@ importers:
       typescript:
         specifier: ^5
         version: 5.9.3
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
   packages/ir:
     dependencies:
@@ -438,9 +441,6 @@ importers:
 
   packages/sandbox:
     dependencies:
-      '@bunny.net/openapi-client':
-        specifier: workspace:*
-        version: link:../openapi-client
       '@types/ssh2':
         specifier: ^1.15.0
         version: 1.15.6
