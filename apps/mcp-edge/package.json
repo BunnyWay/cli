@@ -1,0 +1,14 @@
+{
+  "name": "@bunny.net/mcp-edge",
+  "version": "0.0.0",
+  "description": "The bunny.net MCP server as a bunny.net Edge Script",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "bun build script.ts --target=browser --format=esm --minify --external @bunny.net/edgescript-sdk --outfile dist/edge.js"
+  },
+  "dependencies": {
+    "@bunny.net/mcp": "workspace:*",
+    "effect": "^4.2.1"
+  }
+}

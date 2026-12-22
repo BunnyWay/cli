@@ -1,0 +1,23 @@
+{
+  "command": "dns.records.list",
+  "operationId": "DnsZonePublic_ListDnsZoneRecords",
+  "client": "core",
+  "request": {
+    "method": "GET",
+    "path": "/dnszone/819216/records",
+    "query": {
+      "perPage": "5"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "Items": [],
+      "CurrentPage": 1,
+      "TotalItems": 0,
+      "HasMoreItems": false
+    },
+    "json": true
+  },
+  "recordedAt": "2026-12-16"
+}

@@ -15,10 +15,10 @@ Runs on Bun and Node 20.3 or newer.
 ## Quick start
 
 ```ts
-import { createStreamClient } from "@bunny.net/openapi-client";
 import {
   BunnyStream,
   createFileStateStore,
+  createStreamClient,
   DEFAULT_PROCESSING_TIMEOUT,
   DEFAULT_REQUEST_TIMEOUT,
   MigrationService,
@@ -70,7 +70,7 @@ const state = await service.runMigration({ concurrency: 3 }); // do it
 ## How an import works
 
 1. **Discover.** The adapter lists folders and videos. Folders become Stream collections with the same name (matched case-insensitively, created when missing). Sources without folders put everything in the library root.
-2. **De-duplicate.** Existing Stream videos are indexed by a per-source metaTag (`vimeoId`, `s3Source`, and so on). A video whose tag is already present is skipped, so re-running an import is safe; one whose tagged copy bunny.net failed to fetch or encode is imported again (counted as `failedOnBunny` in the summary). metaTags are public (they render as `<meta>` tags in embeds), so an adapter whose IDs are sensitive implements `dedupValue(sourceId)` to write a hash instead; S3 does. The tag is merged into the video's existing metaTags, never replacing them.
+2. **De-duplicate.** Existing Stream videos are indexed by a per-source metaTag (`vimeoId`, `s3Source`, and so on). A video whose tag is already present is skipped, so re-running an import is safe; one whose tagged copy bunny.net failed to fetch or encode is imported again (counted as `failedOnBunny` in the summary). metaTags are public (they render as `<meta>` tags in embeds), so an adapter whose IDs are sensitive implements `dedupValue(sourceId)` to write a hash instead; S3 does. The listing runs a few seconds behind and can leave out a new video's tags until it is encoded, so an unfinished video without tags is read on its own, and a run that queued videos ends once they are listed (or after a minute). The tag is merged into the video's existing metaTags, never replacing them.
 3. **Fetch.** For each new video the adapter resolves a download URL, the engine checks it against the adapter's host allowlist (HTTPS only by default), and bunny.net is asked to fetch it. The metaTag is written immediately after, and a resumed run re-asserts it for any video interrupted between those two steps. If the fetch request times out, its outcome is unknown, so the next run looks for an untagged video with the same title created after the request and tags it instead of fetching again; when the match is ambiguous (two lost fetches share a title, or two untagged videos fit) those videos are fetched again.
 4. **Wait, if asked.** With `wait: true` the engine polls until bunny.net finishes encoding, fails, or the processing timeout elapses (a JIT library's video counts as finished once its JIT playlists exist), working `concurrency` videos at a time. By default it returns once every video is queued and tagged; `refreshMigrationState(state, bunny)` later pulls Bunny's progress into the saved state without needing the source adapter.
 

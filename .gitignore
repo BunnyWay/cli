@@ -1,4 +1,4 @@
-# dependencies (bun install)
+# dependencies
 node_modules
 
 # output
@@ -51,3 +51,9 @@ bsql
 
 # Throwaway local testing
 .test
+
+# The CLI (cli-mcp)
+*.log
+dist-bin
+.claude/worktrees/
+.claude/settings.local.json

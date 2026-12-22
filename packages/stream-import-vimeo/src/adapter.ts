@@ -5,7 +5,7 @@ import type {
   SourceContext,
   SourceFolder,
   SourceVideo,
-} from "@bunny.net/stream-import";
+} from "@bunny.net/stream-import/source";
 import {
   extractFolderId,
   extractVideoId,
@@ -19,10 +19,13 @@ export class VimeoSourceAdapter implements SourceAdapter {
   readonly id = "vimeo";
   readonly dedupTag = "vimeoId";
 
-  constructor(
-    private readonly client: VimeoClient,
-    private readonly ctx: SourceContext,
-  ) {}
+  private readonly client: VimeoClient;
+  private readonly ctx: SourceContext;
+
+  constructor(client: VimeoClient, ctx: SourceContext) {
+    this.client = client;
+    this.ctx = ctx;
+  }
 
   validateCredentials(): Promise<void> {
     return this.client.validateCredentials();
@@ -73,12 +76,13 @@ export class VimeoSourceAdapter implements SourceAdapter {
       folders: result.folders.map((f) => ({
         id: extractFolderId(f.uri),
         name: f.name,
-        videoCount: f.metadata.connections.videos.total,
+        videoCount: videos.get(extractFolderId(f.uri))?.length ?? 0,
       })),
       videos,
       uncategorizedVideos: result.uncategorizedVideos.map((v) =>
         toSourceVideo(v, null),
       ),
+      order: result.order,
     };
   }
 
@@ -109,7 +113,7 @@ function toSourceVideo(
     displayName: video.name,
     folderId,
     // Undefined rather than 0 when Vimeo reports no download size, so the summary can tell "no videos" from "size unknown".
-    size: video.download?.[0]?.size,
+    size: selectDownload(video)?.size,
     duration: video.duration || undefined,
     width: video.width || undefined,
     height: video.height || undefined,

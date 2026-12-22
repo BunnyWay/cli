@@ -40,13 +40,13 @@ import { createExecutor } from "@bunny.net/database-adapter";
 const executor = createExecutor({ client: connect() });
 ```
 
-For local development and tests, `@bunny.net/database-adapter/sqlite` backs the same surface with `bun:sqlite`:
+For local development and tests, `@bunny.net/database-adapter/sqlite` backs the same surface with `node:sqlite` or `bun:sqlite`:
 
 ```ts
-import { Database } from "bun:sqlite";
+import { DatabaseSync } from "node:sqlite";
 import { sqliteClient } from "@bunny.net/database-adapter/sqlite";
 
-const executor = createExecutor({ client: sqliteClient(new Database(":memory:")) });
+const executor = createExecutor({ client: sqliteClient(new DatabaseSync(":memory:")) });
 ```
 
 ### `introspect({ client, version?, exclude?, include? }): Promise<DatabaseSchema>`

@@ -1,0 +1,43 @@
+{
+  // Everything this project needs on bunny.net. `bunny deploy` creates what has
+  // no id yet and writes the id back here, so commit this file after deploying.
+  "$schema": "../../packages/config/bunny.schema.json",
+  "version": "2026-12-15",
+  "name": "shop",
+
+  "databases": {
+    "main": { "regions": { "primary": ["DE"] } }
+  },
+
+  "storage": {
+    "assets": { "region": "DE", "tier": "hdd" }
+  },
+
+  "scripts": {
+    "api": {
+      "entry": "script.js",
+      // Plain values. ${...} reads the env file or another resource's outputs.
+      "vars": {
+        "ASSETS_URL": "${pullzones.cdn.url}",
+        "DATABASE_URL": "${databases.main.url}"
+      },
+      // Never values. ${NAME} reads the env file (.env, or .env.<environment>);
+      // ${databases.main.token} has deploy mint a token for the database.
+      "secrets": {
+        "DATABASE_TOKEN": "${databases.main.token}",
+        "STRIPE_KEY": "${STRIPE_KEY}"
+      }
+    }
+  },
+
+  "pullzones": {
+    "cdn": { "origin": { "storage": "assets" } }
+  },
+
+  "environments": {
+    // Staging gets its own copies; ids here never fall back to the ones above.
+    "staging": {
+      "storage": { "assets": { "region": "UK" } }
+    }
+  }
+}

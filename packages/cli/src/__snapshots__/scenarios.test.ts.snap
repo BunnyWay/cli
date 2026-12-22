@@ -1,0 +1,324 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`--dry-run on business-object actions > a create of three steps lists every write, sends none, and writes no .env 1`] = `
+{
+  "dryRun": true,
+  "local": [
+    "would write BUNNY_STORAGE_ZONE, BUNNY_STORAGE_PASSWORD, BUNNY_STORAGE_REGION, BUNNY_STORAGE_HOSTNAME, BUNNY_STORAGE_CDN_URL to .env",
+  ],
+  "writes": [
+    {
+      "body": {
+        "Name": "assets",
+        "Region": "DE",
+        "ZoneTier": 0,
+      },
+      "command": "storage.zones.create",
+      "method": "POST",
+      "step": 1,
+      "url": "https://api.bunny.net/storagezone",
+    },
+    {
+      "body": {
+        "Name": "assets",
+        "OriginType": 2,
+        "StorageZoneId": "<id from step 1>",
+      },
+      "command": "pullzones.create",
+      "method": "POST",
+      "step": 2,
+      "url": "https://api.bunny.net/pullzone",
+    },
+    {
+      "body": {
+        "Hostname": "cdn.example.com",
+      },
+      "command": "pullzones.hostnames.add",
+      "method": "POST",
+      "step": 3,
+      "url": "https://api.bunny.net/pullzone/<id from step 2>/addHostname",
+    },
+  ],
+}
+`;
+
+exports[`business objects > status: one script built from four resources (recorded) 1`] = `
+{
+  "exit": 0,
+  "requests": [
+    {
+      "command": "scripts.get",
+      "method": "GET",
+      "path": "/compute/script/61406",
+    },
+    {
+      "command": "pullzones.get",
+      "method": "GET",
+      "path": "/pullzone/5203173",
+    },
+    {
+      "command": "scripts.secrets.list",
+      "method": "GET",
+      "path": "/compute/script/61406/secrets",
+    },
+    {
+      "command": "scripts.releases.active",
+      "method": "GET",
+      "path": "/compute/script/61406/releases/active",
+    },
+  ],
+  "stderr": "",
+  "stdout": "{"id":61406,"name":"script-1","kind":"standalone","pullZone":5203173,"domains":[{"name":"pullzone-4.bunny.run","system":true,"https":true,"forceSsl":false}],"variables":[],"secrets":[],"release":{"id":514777,"publishedAt":"2026-01-22T11:32:04.000Z","note":null},"updatedAt":"2026-10-17T13:57:40.000Z"}",
+}
+`;
+
+exports[`confirmation > --force deletes 1`] = `
+{
+  "exit": 0,
+  "requests": [
+    {
+      "command": "pullzones.delete",
+      "method": "DELETE",
+      "path": "/pullzone/5",
+    },
+  ],
+  "stderr": "",
+  "stdout": "{"ok":true}",
+}
+`;
+
+exports[`confirmation > a delete nobody can confirm fails and sends nothing 1`] = `
+{
+  "exit": 1,
+  "requests": [],
+  "stderr": "",
+  "stdout": "{"error":"bunny pullzones delete needs confirmation, and nobody can answer here","hint":"Pass --force to go ahead without asking."}",
+}
+`;
+
+exports[`credentials > no key anywhere: not logged in, nothing sent 1`] = `
+{
+  "exit": 1,
+  "requests": [],
+  "stderr": "",
+  "stdout": "{"error":"No bunny.net API key found","hint":"Run \`bunny login\`, set BUNNYNET_API_KEY, or pass --api-key."}",
+}
+`;
+
+exports[`deploy > --force applies and writes the new id back 1`] = `
+{
+  "exit": 0,
+  "requests": [
+    {
+      "body": {
+        "Name": "shop-assets",
+        "Region": "DE",
+        "ZoneTier": 0,
+      },
+      "command": "storage.zones.create",
+      "method": "POST",
+      "path": "/storagezone",
+    },
+  ],
+  "stderr": "",
+  "stdout": "{"deployed":[{"resource":"storage.assets","action":"create","id":55,"name":"shop-assets"}]}",
+}
+`;
+
+exports[`deploy > a plan nobody can confirm stops before any change 1`] = `
+{
+  "exit": 1,
+  "requests": [],
+  "stderr": "",
+  "stdout": "{"error":"bunny deploy needs confirmation, and nobody can answer here","hint":"Pass --force to go ahead without asking."}",
+}
+`;
+
+exports[`failures and exit codes > a 401 hints at the key 1`] = `
+{
+  "exit": 1,
+  "requests": [
+    {
+      "command": "pullzones.list",
+      "method": "GET",
+      "path": "/pullzone",
+    },
+  ],
+  "stderr": "✗ HTTP 401 from pullZonePublicIndexAll: Authorization has been denied for this request.
+  Check the API key: \`--profile\`, \`--api-key\` or BUNNYNET_API_KEY. Find it under Account → API.",
+  "stdout": "",
+}
+`;
+
+exports[`failures and exit codes > an HTML page where JSON was due is garbled 1`] = `
+{
+  "exit": 1,
+  "requests": [
+    {
+      "command": "pullzones.get",
+      "method": "GET",
+      "path": "/pullzone/1",
+    },
+  ],
+  "stderr": "",
+  "stdout": "{"error":"pullZonePublicIndex answered 200 with something that isn't JSON","status":200,"hint":"Often a proxy or outage page. A change may still have worked: check before trying again."}",
+}
+`;
+
+exports[`failures and exit codes > no answer: exit 2 1`] = `
+{
+  "exit": 2,
+  "requests": [],
+  "stderr": "",
+  "stdout": "{"error":"Couldn't reach the bunny.net API (ECONNREFUSED)","hint":"Check your connection, or BUNNYNET_API_URL if you set it."}",
+}
+`;
+
+exports[`failures and exit codes > the API refuses: exit 1, the error document with the API's reason 1`] = `
+{
+  "exit": 1,
+  "requests": [
+    {
+      "command": "pullzones.get",
+      "method": "GET",
+      "path": "/pullzone/99",
+    },
+  ],
+  "stderr": "",
+  "stdout": "{"error":"HTTP 404 from pullZonePublicIndex: Pull zone not found","status":404}",
+}
+`;
+
+exports[`output > in a terminal: a table 1`] = `
+{
+  "exit": 0,
+  "requests": [
+    {
+      "command": "pullzones.list",
+      "method": "GET",
+      "path": "/pullzone",
+    },
+  ],
+  "stderr": "",
+  "stdout": "Id  Name    Enabled  OriginUrl                   Hostnames
+1   assets  true     https://assets.example.com  assets.b-cdn.net
+2   site    true     https://site.example.com    site.b-cdn.net",
+}
+`;
+
+exports[`output > piped: one JSON document on stdout 1`] = `
+{
+  "exit": 0,
+  "requests": [
+    {
+      "command": "pullzones.list",
+      "method": "GET",
+      "path": "/pullzone",
+    },
+  ],
+  "stderr": "",
+  "stdout": "[{"Id":1,"Name":"assets","Enabled":true,"OriginUrl":"https://assets.example.com","Hostnames":[{"Value":"assets.b-cdn.net","HasCertificate":true,"ForceSSL":false}]},{"Id":2,"Name":"site","Enabled":true,"OriginUrl":"https://site.example.com","Hostnames":[{"Value":"site.b-cdn.net","HasCertificate":true,"ForceSSL":false}]}]",
+}
+`;
+
+exports[`pagination > --all reads every page 1`] = `
+{
+  "exit": 0,
+  "requests": [
+    {
+      "command": "dns.zones.list",
+      "method": "GET",
+      "path": "/dnszone",
+      "query": {
+        "page": "1",
+        "perPage": "100",
+      },
+    },
+    {
+      "command": "dns.zones.list",
+      "method": "GET",
+      "path": "/dnszone",
+      "query": {
+        "page": "2",
+        "perPage": "100",
+      },
+    },
+    {
+      "command": "dns.zones.list",
+      "method": "GET",
+      "path": "/dnszone",
+      "query": {
+        "page": "3",
+        "perPage": "100",
+      },
+    },
+  ],
+  "stderr": "",
+  "stdout": "{"Items":[{"Id":1,"Domain":"zone1.example","DnsSecEnabled":false},{"Id":2,"Domain":"zone2.example","DnsSecEnabled":false},{"Id":3,"Domain":"zone3.example","DnsSecEnabled":false}],"TotalItems":3,"HasMoreItems":false}",
+}
+`;
+
+exports[`settings groups (business objects from the overlay) > status reads the library and its pull zone (recorded) 1`] = `
+{
+  "exit": 0,
+  "requests": [
+    {
+      "command": "stream.libraries.get",
+      "method": "GET",
+      "path": "/videolibrary/659796",
+    },
+    {
+      "command": "pullzones.get",
+      "method": "GET",
+      "path": "/pullzone/5848454",
+    },
+  ],
+  "stderr": "",
+  "stdout": "{"embed":false,"cdn":false,"bind-ip":false}",
+}
+`;
+
+exports[`storage zones (a business object that replaces a generated command) > create --pull-zone --save-env creates both and writes .env (0600) 1`] = `
+{
+  "exit": 0,
+  "requests": [
+    {
+      "body": {
+        "Name": "assets",
+        "Region": "DE",
+        "ZoneTier": 0,
+      },
+      "command": "storage.zones.create",
+      "method": "POST",
+      "path": "/storagezone",
+    },
+    {
+      "body": {
+        "Name": "assets",
+        "OriginType": 2,
+        "StorageZoneId": 42,
+      },
+      "command": "pullzones.create",
+      "method": "POST",
+      "path": "/pullzone",
+    },
+  ],
+  "stderr": "",
+  "stdout": "{"id":42,"name":"assets","region":"DE","tier":"hdd","replicas":[],"pullZones":[{"id":7,"name":"assets","url":"https://assets.b-cdn.net"}],"connection":{"hostname":"storage.bunnycdn.com","region":"de","password":"secret-pass"}}",
+}
+`;
+
+exports[`storage zones (a business object that replaces a generated command) > status reads the zone and the pull zones serving it (recorded) 1`] = `
+{
+  "exit": 0,
+  "requests": [
+    {
+      "command": "storage.zones.get",
+      "method": "GET",
+      "path": "/storagezone/1204139",
+    },
+  ],
+  "stderr": "",
+  "stdout": "{"id":1204139,"name":"pullzone-2","region":"UK","tier":"hdd","replicas":[],"pullZones":[{"id":4815178,"name":"pullzone-2","url":"https://pullzone-2.b-cdn.net"}],"connection":{"hostname":"uk.storage.bunnycdn.com","region":"uk","password":"<scrubbed>"}}",
+}
+`;

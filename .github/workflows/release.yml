@@ -1,3 +1,13 @@
+# Releases every published package from main. See docs/releasing.md.
+#
+# 1. `changesets` opens (or updates) the "Release" pull request while there are
+#    changesets. Merging it bumps the versions.
+# 2. `version` compares each package's version with npm, and a job publishes
+#    each one that changed. A version already on npm is skipped, so a failed run
+#    can be run again.
+#
+# The CLI ships as a Node bundle on npm (@bunny.net/cli) and as standalone
+# binaries on the GitHub release `v<version>`, which install.sh downloads.
 name: Release
 
 on:
@@ -10,6 +20,10 @@ concurrency: ${{ github.workflow }}-${{ github.ref }}
 permissions:
   contents: read
 
+env:
+  # The bun the CLI's bundle and binaries are built with, the one they were verified on.
+  CLI_BUN_VERSION: "1.4.4"
+
 jobs:
   changesets:
     name: Changesets
@@ -21,15 +35,17 @@ jobs:
       hasChangesets: ${{ steps.changesets-action.outputs.hasChangesets }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - name: Create Release Pull Request
         id: changesets-action
         uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
         with:
-          version: bun run version
+          version: pnpm run version
           title: "Release"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -40,231 +56,311 @@ jobs:
     needs: changesets
     if: needs.changesets.outputs.hasChangesets == 'false'
     outputs:
-      cli-version: ${{ steps.check-cli.outputs.version }}
-      database-client-version: ${{ steps.check-database-client.outputs.version }}
-      database-shell-version: ${{ steps.check-database-shell.outputs.version }}
-      framework-detector-version: ${{ steps.check-framework-detector.outputs.version }}
-      openapi-client-version: ${{ steps.check-openapi-client.outputs.version }}
-      sandbox-version: ${{ steps.check-sandbox.outputs.version }}
-      stream-import-version: ${{ steps.check-stream-import.outputs.version }}
-      stream-import-adapters-version: ${{ steps.check-stream-import-adapters.outputs.version }}
-      scriptable-dns-types-version: ${{ steps.check-scriptable-dns-types.outputs.version }}
+      cli-version: ${{ steps.check.outputs.cli }}
+      database-client-version: ${{ steps.check.outputs.database-client }}
+      database-shell-version: ${{ steps.check.outputs.database-shell }}
+      framework-detector-version: ${{ steps.check.outputs.framework-detector }}
+      openapi-client-version: ${{ steps.check.outputs.openapi-client }}
+      sandbox-version: ${{ steps.check.outputs.sandbox }}
+      stream-import-version: ${{ steps.check.outputs.stream-import }}
+      stream-import-adapters-version: ${{ steps.check.outputs.stream-import-adapters }}
+      scriptable-dns-types-version: ${{ steps.check.outputs.scriptable-dns-types }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - name: Check openapi-client version
-        id: check-openapi-client
+      # Each output is the package's new version, or empty when npm has it already.
+      - name: Compare versions with npm
+        id: check
         run: |
-          VERSION=$(node -p "require('./packages/openapi-client/package.json').version")
-          PUBLISHED=$(npm view @bunny.net/openapi-client version 2>/dev/null || echo "0.0.0")
-          if [ "$VERSION" != "$PUBLISHED" ]; then
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "New version detected: $VERSION (published: $PUBLISHED)"
-          else
-            echo "No version change: $VERSION"
-          fi
-      - name: Check sandbox version
-        id: check-sandbox
-        run: |
-          VERSION=$(node -p "require('./packages/sandbox/package.json').version")
-          PUBLISHED=$(npm view @bunny.net/sandbox version 2>/dev/null || echo "0.0.0")
-          if [ "$VERSION" != "$PUBLISHED" ]; then
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "New version detected: $VERSION (published: $PUBLISHED)"
-          else
-            echo "No version change: $VERSION"
-          fi
-      - name: Check stream-import version
-        id: check-stream-import
-        run: |
-          VERSION=$(node -p "require('./packages/stream-import/package.json').version")
-          PUBLISHED=$(npm view @bunny.net/stream-import version 2>/dev/null || echo "0.0.0")
-          if [ "$VERSION" != "$PUBLISHED" ]; then
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "New version detected: $VERSION (published: $PUBLISHED)"
-          else
-            echo "No version change: $VERSION"
-          fi
-      - name: Check stream-import adapter versions
-        id: check-stream-import-adapters
-        run: |
-          for pkg in stream-import-vimeo stream-import-s3 stream-import-wistia stream-import-mux stream-import-cloudflare stream-import-jwplayer stream-import-brightcove; do
-            VERSION=$(node -p "require('./packages/$pkg/package.json').version")
-            PUBLISHED=$(npm view @bunny.net/$pkg version 2>/dev/null || echo "0.0.0")
-            if [ "$VERSION" != "$PUBLISHED" ]; then
-              echo "version=changed" >> $GITHUB_OUTPUT
-              echo "New version detected for $pkg: $VERSION (published: $PUBLISHED)"
+          changed() {
+            local version published
+            version=$(node -p "require('./packages/$1/package.json').version")
+            published=$(npm view "@bunny.net/$1" version 2>/dev/null || echo "0.0.0")
+            if [ "$version" != "$published" ]; then
+              echo "New version of @bunny.net/$1: $version (published: $published)" >&2
+              echo "$version"
             fi
+          }
+          for pkg in cli database-client database-shell framework-detector openapi-client sandbox stream-import scriptable-dns-types; do
+            echo "$pkg=$(changed "$pkg")" >> "$GITHUB_OUTPUT"
           done
-      - name: Check scriptable-dns-types version
-        id: check-scriptable-dns-types
-        run: |
-          VERSION=$(node -p "require('./packages/scriptable-dns-types/package.json').version")
-          PUBLISHED=$(npm view @bunny.net/scriptable-dns-types version 2>/dev/null || echo "0.0.0")
-          if [ "$VERSION" != "$PUBLISHED" ]; then
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "New version detected: $VERSION (published: $PUBLISHED)"
-          else
-            echo "No version change: $VERSION"
-          fi
-      - name: Check CLI version
-        id: check-cli
-        run: |
-          VERSION=$(node -p "require('./packages/cli/package.json').version")
-          PUBLISHED=$(npm view @bunny.net/cli version 2>/dev/null || echo "0.0.0")
-          if [ "$VERSION" != "$PUBLISHED" ]; then
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "New version detected: $VERSION (published: $PUBLISHED)"
-          else
-            echo "No version change: $VERSION"
-          fi
-      - name: Check database-client version
-        id: check-database-client
-        run: |
-          VERSION=$(node -p "require('./packages/database-client/package.json').version")
-          PUBLISHED=$(npm view @bunny.net/database-client version 2>/dev/null || echo "0.0.0")
-          if [ "$VERSION" != "$PUBLISHED" ]; then
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "New version detected: $VERSION (published: $PUBLISHED)"
-          else
-            echo "No version change: $VERSION"
-          fi
-      - name: Check framework-detector version
-        id: check-framework-detector
-        run: |
-          VERSION=$(node -p "require('./packages/framework-detector/package.json').version")
-          PUBLISHED=$(npm view @bunny.net/framework-detector version 2>/dev/null || echo "0.0.0")
-          if [ "$VERSION" != "$PUBLISHED" ]; then
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "New version detected: $VERSION (published: $PUBLISHED)"
-          else
-            echo "No version change: $VERSION"
-          fi
-      - name: Check database-shell version
-        id: check-database-shell
-        run: |
-          VERSION=$(node -p "require('./packages/database-shell/package.json').version")
-          PUBLISHED=$(npm view @bunny.net/database-shell version 2>/dev/null || echo "0.0.0")
-          if [ "$VERSION" != "$PUBLISHED" ]; then
-            echo "version=$VERSION" >> $GITHUB_OUTPUT
-            echo "New version detected: $VERSION (published: $PUBLISHED)"
-          else
-            echo "No version change: $VERSION"
-          fi
+          for pkg in stream-import-vimeo stream-import-s3 stream-import-wistia stream-import-mux stream-import-cloudflare stream-import-jwplayer stream-import-brightcove; do
+            if [ -n "$(changed "$pkg")" ]; then echo "stream-import-adapters=changed" >> "$GITHUB_OUTPUT"; fi
+          done
 
-  build-cli-binaries:
-    name: Build ${{ matrix.npm-pkg }}
+  # ---------------------------------------------------------------------------
+  # The CLI: a bundle for npm, binaries for the GitHub release
+  # ---------------------------------------------------------------------------
+
+  cli-bundle:
+    name: CLI bundle
+    runs-on: ubuntu-latest
     needs: version
     if: needs.version.outputs.cli-version
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Generated files are current
+        run: |
+          pnpm generate
+          git diff --exit-code || (echo "Run pnpm generate and commit the result." && exit 1)
+
+      - run: pnpm check
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.CLI_BUN_VERSION }}
+
+      - run: pnpm build:cli
+
+      - name: Smoke-test the bundle
+        env:
+          HOME: ${{ runner.temp }}/home
+          BUNNYNET_API_KEY: not-a-key
+        run: |
+          mkdir -p "$HOME"
+          node packages/cli/dist/bunny.mjs --help > /dev/null
+          node packages/cli/dist/bunny.mjs dns records add 123 --type cname --name www --value example.b-cdn.net --dry-run
+
+      - name: Stage and pack the npm package
+        run: |
+          node packages/cli/scripts/stage.ts
+          mkdir -p tarball
+          (cd packages/cli/dist/npm/cli && npm pack --pack-destination "$GITHUB_WORKSPACE/tarball")
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-bundle
+          path: packages/cli/dist/bunny.mjs
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-tarball
+          path: tarball/
+          if-no-files-found: error
+
+  # The npm package as someone installs it, on the oldest Node it supports and the newest.
+  cli-package-smoke:
+    name: Install the CLI on Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    needs: [version, cli-bundle]
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["22", "26"]
+    steps:
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: ${{ matrix.node }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-tarball
+          path: tarball
+
+      - name: Install and run
+        env:
+          HOME: ${{ runner.temp }}/home
+          BUNNYNET_API_KEY: not-a-key
+          VERSION: ${{ needs.version.outputs.cli-version }}
+        run: |
+          mkdir -p "$HOME" "$RUNNER_TEMP/try"
+          cd "$RUNNER_TEMP/try"
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund "$GITHUB_WORKSPACE/tarball/bunny.net-cli-$VERSION.tgz"
+          out=$(npx bunny --version)
+          [ "$out" = "bunny v$VERSION" ] || { echo "expected \"bunny v$VERSION\", got \"$out\""; exit 1; }
+          npx bunny dns records add 123 --type cname --name www --value example.b-cdn.net --dry-run
+
+  cli-binaries:
+    name: Build ${{ matrix.asset }}
+    needs: [version, cli-bundle]
     strategy:
       matrix:
         include:
-          - target: bun-linux-x64
-            os: ubuntu-latest
-            npm-pkg: cli-linux-x64
-            binary: bunny
-          - target: bun-linux-arm64
-            os: ubuntu-latest
-            npm-pkg: cli-linux-arm64
-            binary: bunny
-          - target: bun-linux-x64-musl
-            os: ubuntu-latest
-            npm-pkg: cli-linux-x64-musl
-            binary: bunny
-          - target: bun-linux-arm64-musl
-            os: ubuntu-latest
-            npm-pkg: cli-linux-arm64-musl
-            binary: bunny
-          - target: bun-darwin-x64
-            os: macos-latest
-            npm-pkg: cli-darwin-x64
-            binary: bunny
-          - target: bun-darwin-arm64
-            os: macos-latest
-            npm-pkg: cli-darwin-arm64
-            binary: bunny
-          - target: bun-windows-x64
-            os: ubuntu-latest
-            npm-pkg: cli-windows-x64
-            binary: bunny.exe
-
+          # Baseline targets avoid AVX2, for pre-Haswell x64 CPUs that crash the default build with SIGILL.
+          - { target: bun-linux-x64, os: ubuntu-latest, asset: bunny-linux-x64 }
+          - { target: bun-linux-x64-baseline, os: ubuntu-latest, asset: bunny-linux-x64-baseline }
+          - { target: bun-linux-arm64, os: ubuntu-latest, asset: bunny-linux-arm64 }
+          - { target: bun-linux-x64-musl, os: ubuntu-latest, asset: bunny-linux-x64-musl }
+          - { target: bun-linux-x64-musl-baseline, os: ubuntu-latest, asset: bunny-linux-x64-musl-baseline }
+          - { target: bun-linux-arm64-musl, os: ubuntu-latest, asset: bunny-linux-arm64-musl }
+          - { target: bun-darwin-arm64, os: macos-latest, asset: bunny-darwin-arm64 }
+          - { target: bun-darwin-x64, os: macos-latest, asset: bunny-darwin-x64 }
+          - { target: bun-darwin-x64-baseline, os: macos-latest, asset: bunny-darwin-x64-baseline }
+          - { target: bun-windows-x64, os: ubuntu-latest, asset: bunny-windows-x64.exe }
     runs-on: ${{ matrix.os }}
-
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-bundle
+          path: packages/cli/dist
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
+          bun-version: ${{ env.CLI_BUN_VERSION }}
 
-      - name: Build database studio
-        run: bun run --filter @bunny.net/database-studio build:client
-
-      - name: Build binary
-        run: bun build packages/cli/src/index.ts --compile --minify --sourcemap --target=${{ matrix.target }} --outfile ${{ matrix.binary }}
+      # Compiled from the bundle, so a binary runs the same code as the npm package.
+      - name: Compile
+        run: |
+          bun packages/cli/scripts/build.ts --skip-bundle --compile ${{ matrix.target }}
+          mkdir -p release
+          mv packages/cli/dist/binaries/${{ matrix.target }}/bunny* release/${{ matrix.asset }}
 
       # bun --compile leaves an invalid signature (ad-hoc on arm64, Bun's own Developer ID on x64), so replace it with a valid ad-hoc one.
       - name: Re-sign macOS binary
         if: runner.os == 'macOS'
         run: |
-          codesign --sign - --force --identifier net.bunny.cli ${{ matrix.binary }}
-          codesign --verify --strict --verbose=2 ${{ matrix.binary }}
+          codesign --sign - --force --identifier net.bunny.cli release/${{ matrix.asset }}
+          codesign --verify --strict --verbose=2 release/${{ matrix.asset }}
 
-      - name: Prepare npm package
-        run: cp ${{ matrix.binary }} packages/${{ matrix.npm-pkg }}/
+      - name: Smoke-test on macOS
+        if: matrix.target == 'bun-darwin-arm64'
+        env:
+          HOME: ${{ runner.temp }}/home
+          BUNNYNET_API_KEY: not-a-key
+          EXPECTED: bunny v${{ needs.version.outputs.cli-version }}
+        run: |
+          mkdir -p "$HOME"
+          out=$(release/${{ matrix.asset }} --version)
+          [ "$out" = "$EXPECTED" ] || { echo "expected \"$EXPECTED\", got \"$out\""; exit 1; }
+          release/${{ matrix.asset }} dns records add 123 --type cname --name www --value example.b-cdn.net --dry-run
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.npm-pkg }}
-          path: packages/${{ matrix.npm-pkg }}/
+          name: ${{ matrix.asset }}
+          path: release/${{ matrix.asset }}
           if-no-files-found: error
 
-  build-cli-baseline:
-    name: Build ${{ matrix.binary }}
-    needs: version
-    if: needs.version.outputs.cli-version
+  # A binary that exits 0 is not enough: a glibc build under gcompat once ran as plain Bun, so check the exact version output.
+  cli-smoke:
+    name: Smoke ${{ matrix.asset }} on ${{ matrix.image }}
+    needs: [version, cli-binaries]
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - target: bun-linux-x64-baseline
-            os: ubuntu-latest
-            binary: bunny-linux-x64-baseline
-          - target: bun-linux-x64-musl-baseline
-            os: ubuntu-latest
-            binary: bunny-linux-x64-musl-baseline
-          - target: bun-darwin-x64-baseline
-            os: macos-latest
-            binary: bunny-darwin-x64-baseline
-
-    runs-on: ${{ matrix.os }}
-
+          - { asset: bunny-linux-x64, runner: ubuntu-latest, image: "ubuntu:24.04" }
+          - { asset: bunny-linux-x64, runner: ubuntu-latest, image: "debian:12-slim" }
+          - { asset: bunny-linux-x64-baseline, runner: ubuntu-latest, image: "ubuntu:24.04" }
+          - { asset: bunny-linux-arm64, runner: ubuntu-24.04-arm, image: "ubuntu:24.04" }
+          - {
+              asset: bunny-linux-x64-musl,
+              runner: ubuntu-latest,
+              image: "alpine:3.21",
+              setup: apk add -q libstdc++ libgcc,
+            }
+          - {
+              asset: bunny-linux-x64-musl-baseline,
+              runner: ubuntu-latest,
+              image: "alpine:3.21",
+              setup: apk add -q libstdc++ libgcc,
+            }
+          - {
+              asset: bunny-linux-arm64-musl,
+              runner: ubuntu-24.04-arm,
+              image: "alpine:3.21",
+              setup: apk add -q libstdc++ libgcc,
+            }
+    runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
+          name: ${{ matrix.asset }}
+          path: bin
 
-      - name: Build database studio
-        run: bun run --filter @bunny.net/database-studio build:client
-
-      # Baseline targets avoid AVX2, so the binary runs on pre-Haswell x64 CPUs that crash the default build with SIGILL.
-      - name: Build binary
-        run: bun build packages/cli/src/index.ts --compile --minify --sourcemap --target=${{ matrix.target }} --outfile ${{ matrix.binary }}
-
-      # bun --compile leaves an invalid signature (ad-hoc on arm64, Bun's own Developer ID on x64), so replace it with a valid ad-hoc one.
-      - name: Re-sign macOS binary
-        if: runner.os == 'macOS'
+      - name: Run in a clean container
+        env:
+          BINARY: ${{ matrix.asset }}
+          EXPECTED: bunny v${{ needs.version.outputs.cli-version }}
+          SETUP: ${{ matrix.setup || 'true' }}
         run: |
-          codesign --sign - --force --identifier net.bunny.cli ${{ matrix.binary }}
-          codesign --verify --strict --verbose=2 ${{ matrix.binary }}
+          chmod +x "bin/$BINARY"
+          docker run --rm -v "$PWD/bin:/smoke" -e BINARY -e EXPECTED -e SETUP -e BUNNYNET_API_KEY=not-a-key -e HOME=/tmp ${{ matrix.image }} sh -c '
+            set -e
+            eval "$SETUP"
+            out=$("/smoke/$BINARY" --version)
+            [ "$out" = "$EXPECTED" ] || { echo "expected \"$EXPECTED\", got \"$out\""; exit 1; }
+            "/smoke/$BINARY" --help | grep -q "bunny <subcommand>" || { echo "--help did not print bunny usage"; exit 1; }
+            "/smoke/$BINARY" dns records add 123 --type cname --name www --value example.b-cdn.net --dry-run > /dev/null
+            echo "ok: $out"
+          '
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+  publish-cli:
+    name: Publish CLI
+    runs-on: ubuntu-latest
+    needs: [version, cli-package-smoke, cli-binaries, cli-smoke]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.cli-version }}
+    steps:
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          name: ${{ matrix.binary }}
-          path: ${{ matrix.binary }}
-          if-no-files-found: error
+          node-version: "26"
+          registry-url: "https://registry.npmjs.org"
+
+      # Trusted publishing (OIDC) needs npm 11.5.1 or later.
+      - name: Install npm with trusted publishing support
+        run: npm install -g npm@11.21.3
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bunny-*
+          path: release
+          merge-multiple: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-tarball
+          path: tarball
+
+      # Everything that can fail runs before the npm publish, which cannot be undone.
+      - name: Generate checksums
+        working-directory: release
+        run: |
+          set -- bunny-*
+          [ "$#" -eq 10 ] || { echo "Expected 10 binaries, got $#: $*"; exit 1; }
+          sha256sum bunny-* > SHA256SUMS
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: release/SHA256SUMS
+
+      # @bunny.net/cli exists on npm already, so trusted publishing needs no token.
+      - name: Publish @bunny.net/cli
+        run: |
+          if [ -n "$(npm view "@bunny.net/cli@$VERSION" version 2>/dev/null)" ]; then
+            echo "Skipping @bunny.net/cli@$VERSION (already published)"
+          else
+            npm publish "tarball/bunny.net-cli-$VERSION.tgz" --access public
+          fi
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          tag_name: v${{ env.VERSION }}
+          name: v${{ env.VERSION }}
+          generate_release_notes: true
+          files: |
+            release/bunny-*
+            release/SHA256SUMS
+          fail_on_unmatched_files: true
+
+  # ---------------------------------------------------------------------------
+  # The libraries
+  # ---------------------------------------------------------------------------
 
   build-database-shell-binaries:
     name: Build ${{ matrix.npm-pkg }}
@@ -273,38 +369,26 @@ jobs:
     strategy:
       matrix:
         include:
-          - target: bun-linux-x64
-            os: ubuntu-latest
-            npm-pkg: database-shell-linux-x64
-            binary: bsql
-          - target: bun-linux-arm64
-            os: ubuntu-latest
-            npm-pkg: database-shell-linux-arm64
-            binary: bsql
-          - target: bun-darwin-x64
-            os: macos-latest
-            npm-pkg: database-shell-darwin-x64
-            binary: bsql
-          - target: bun-darwin-arm64
-            os: macos-latest
-            npm-pkg: database-shell-darwin-arm64
-            binary: bsql
-          - target: bun-windows-x64
-            os: ubuntu-latest
-            npm-pkg: database-shell-windows-x64
-            binary: bsql.exe
-
+          - { target: bun-linux-x64, os: ubuntu-latest, npm-pkg: database-shell-linux-x64, binary: bsql }
+          - { target: bun-linux-arm64, os: ubuntu-latest, npm-pkg: database-shell-linux-arm64, binary: bsql }
+          - { target: bun-darwin-x64, os: macos-latest, npm-pkg: database-shell-darwin-x64, binary: bsql }
+          - { target: bun-darwin-arm64, os: macos-latest, npm-pkg: database-shell-darwin-arm64, binary: bsql }
+          - { target: bun-windows-x64, os: ubuntu-latest, npm-pkg: database-shell-windows-x64, binary: bsql.exe }
     runs-on: ${{ matrix.os }}
-
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
 
       - name: Build binary
-        run: bun build packages/database-shell/src/cli.ts --compile --minify --sourcemap --target=${{ matrix.target }} --outfile ${{ matrix.binary }}
+        run: bun build packages/database-shell/src/cli.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --minify --sourcemap --target=${{ matrix.target }} --outfile ${{ matrix.binary }}
 
       # bun --compile leaves an invalid signature (ad-hoc on arm64, Bun's own Developer ID on x64), so replace it with a valid ad-hoc one.
       - name: Re-sign macOS binary
@@ -330,25 +414,24 @@ jobs:
     strategy:
       matrix:
         include:
-          - target: bun-linux-x64-baseline
-            os: ubuntu-latest
-            binary: bsql-linux-x64-baseline
-          - target: bun-darwin-x64-baseline
-            os: macos-latest
-            binary: bsql-darwin-x64-baseline
-
+          - { target: bun-linux-x64-baseline, os: ubuntu-latest, binary: bsql-linux-x64-baseline }
+          - { target: bun-darwin-x64-baseline, os: macos-latest, binary: bsql-darwin-x64-baseline }
     runs-on: ${{ matrix.os }}
-
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "26"
+          cache: pnpm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
 
       # Baseline targets avoid AVX2, so the binary runs on pre-Haswell x64 CPUs that crash the default build with SIGILL.
       - name: Build binary
-        run: bun build packages/database-shell/src/cli.ts --compile --minify --sourcemap --target=${{ matrix.target }} --outfile ${{ matrix.binary }}
+        run: bun build packages/database-shell/src/cli.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --minify --sourcemap --target=${{ matrix.target }} --outfile ${{ matrix.binary }}
 
       # bun --compile leaves an invalid signature (ad-hoc on arm64, Bun's own Developer ID on x64), so replace it with a valid ad-hoc one.
       - name: Re-sign macOS binary
@@ -364,272 +447,6 @@ jobs:
           path: ${{ matrix.binary }}
           if-no-files-found: error
 
-  # A binary that exits 0 is not enough: a glibc build under gcompat once ran as plain Bun, so check the exact version output.
-  smoke-test-cli:
-    name: Smoke ${{ matrix.binary }} on ${{ matrix.image }}
-    needs:
-      - version
-      - build-cli-binaries
-      - build-cli-baseline
-    if: needs.version.outputs.cli-version
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - artifact: cli-linux-x64
-            binary: bunny
-            platform: linux-x64
-            runner: ubuntu-latest
-            image: ubuntu:24.04
-          - artifact: cli-linux-x64
-            binary: bunny
-            platform: linux-x64
-            runner: ubuntu-latest
-            image: debian:12-slim
-          - artifact: cli-linux-x64-musl
-            binary: bunny
-            platform: linux-x64
-            runner: ubuntu-latest
-            image: alpine:3.21
-            setup: apk add -q libstdc++ libgcc
-          - artifact: cli-linux-arm64
-            binary: bunny
-            platform: linux-arm64
-            runner: ubuntu-24.04-arm
-            image: ubuntu:24.04
-          - artifact: cli-linux-arm64-musl
-            binary: bunny
-            platform: linux-arm64
-            runner: ubuntu-24.04-arm
-            image: alpine:3.21
-            setup: apk add -q libstdc++ libgcc
-          - artifact: bunny-linux-x64-baseline
-            binary: bunny-linux-x64-baseline
-            platform: linux-x64
-            runner: ubuntu-latest
-            image: ubuntu:24.04
-          - artifact: bunny-linux-x64-musl-baseline
-            binary: bunny-linux-x64-musl-baseline
-            platform: linux-x64
-            runner: ubuntu-latest
-            image: alpine:3.21
-            setup: apk add -q libstdc++ libgcc
-
-    runs-on: ${{ matrix.runner }}
-
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ matrix.artifact }}
-          path: bin
-
-      - name: Run in a clean container
-        env:
-          BINARY: ${{ matrix.binary }}
-          EXPECTED: ${{ needs.version.outputs.cli-version }} ${{ matrix.platform }}
-          SETUP: ${{ matrix.setup || 'true' }}
-        run: |
-          chmod +x "bin/$BINARY"
-          docker run --rm -v "$PWD/bin:/smoke" -e BINARY -e EXPECTED -e SETUP ${{ matrix.image }} sh -c '
-            set -e
-            eval "$SETUP"
-            out=$("/smoke/$BINARY" -v)
-            [ "$out" = "$EXPECTED" ] || { echo "expected \"$EXPECTED\", got \"$out\""; exit 1; }
-            "/smoke/$BINARY" --help | grep -q "bunny <command>" || { echo "--help did not print bunny usage"; exit 1; }
-            echo "ok: $out"
-          '
-
-  publish-cli:
-    name: Publish CLI
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    needs:
-      - version
-      - build-cli-binaries
-      - build-cli-baseline
-      - smoke-test-cli
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "24"
-          registry-url: "https://registry.npmjs.org"
-
-      # Trusted publishing (OIDC) needs npm 11.5.1 or later.
-      - name: Install npm with trusted publishing support
-        run: npm install -g npm@11.21.3
-
-      - name: Download all platform artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: npm-artifacts
-
-      - name: Copy binaries into npm packages
-        run: |
-          for pkg in cli-linux-x64 cli-linux-arm64 cli-linux-x64-musl cli-linux-arm64-musl cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
-            cp -r npm-artifacts/$pkg/* packages/$pkg/
-          done
-
-      # x64 packages also ship a baseline binary the wrapper falls back to on AVX2-less CPUs.
-      - name: Copy baseline binaries into x64 npm packages
-        run: |
-          cp npm-artifacts/bunny-linux-x64-baseline/bunny-linux-x64-baseline packages/cli-linux-x64/bunny-baseline
-          cp npm-artifacts/bunny-linux-x64-musl-baseline/bunny-linux-x64-musl-baseline packages/cli-linux-x64-musl/bunny-baseline
-          cp npm-artifacts/bunny-darwin-x64-baseline/bunny-darwin-x64-baseline packages/cli-darwin-x64/bunny-baseline
-
-      - name: Set execute permissions
-        run: |
-          chmod +x packages/cli-linux-x64/bunny
-          chmod +x packages/cli-linux-arm64/bunny
-          chmod +x packages/cli-linux-x64-musl/bunny
-          chmod +x packages/cli-linux-arm64-musl/bunny
-          chmod +x packages/cli-darwin-x64/bunny
-          chmod +x packages/cli-darwin-arm64/bunny
-          chmod +x packages/cli-linux-x64/bunny-baseline
-          chmod +x packages/cli-linux-x64-musl/bunny-baseline
-          chmod +x packages/cli-darwin-x64/bunny-baseline
-
-      # Everything that can fail runs before the npm publish, which cannot be undone.
-      - name: Collect release binaries
-        run: |
-          mkdir release
-          mv npm-artifacts/cli-linux-x64/bunny release/bunny-linux-x64
-          mv npm-artifacts/cli-linux-arm64/bunny release/bunny-linux-arm64
-          mv npm-artifacts/cli-linux-x64-musl/bunny release/bunny-linux-x64-musl
-          mv npm-artifacts/cli-linux-arm64-musl/bunny release/bunny-linux-arm64-musl
-          mv npm-artifacts/cli-darwin-x64/bunny release/bunny-darwin-x64
-          mv npm-artifacts/cli-darwin-arm64/bunny release/bunny-darwin-arm64
-          mv npm-artifacts/cli-windows-x64/bunny.exe release/bunny-windows-x64.exe
-          mv npm-artifacts/bunny-linux-x64-baseline/bunny-linux-x64-baseline release/
-          mv npm-artifacts/bunny-linux-x64-musl-baseline/bunny-linux-x64-musl-baseline release/
-          mv npm-artifacts/bunny-darwin-x64-baseline/bunny-darwin-x64-baseline release/
-
-      - name: Generate checksums
-        working-directory: release
-        run: sha256sum bunny-* > SHA256SUMS
-
-      - name: Attest build provenance
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-checksums: release/SHA256SUMS
-
-      - name: Publish platform packages
-        run: |
-          for pkg in cli-linux-x64 cli-linux-arm64 cli-linux-x64-musl cli-linux-arm64-musl cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
-            .github/scripts/npm-publish.sh packages/$pkg
-          done
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-      - name: Wait for platform packages on npm
-        run: |
-          VERSION=$(node -p "require('./packages/cli/package.json').version")
-          for pkg in cli-linux-x64 cli-linux-arm64 cli-linux-x64-musl cli-linux-arm64-musl cli-darwin-x64 cli-darwin-arm64 cli-windows-x64; do
-            for i in $(seq 1 120); do
-              [ -n "$(npm view "@bunny.net/$pkg@$VERSION" version --prefer-online 2>/dev/null)" ] && break
-              [ "$i" = 120 ] && { echo "@bunny.net/$pkg@$VERSION never became available"; exit 1; }
-              echo "Waiting for @bunny.net/$pkg@$VERSION ($i/120)"
-              sleep 15
-            done
-          done
-
-      - name: Publish @bunny.net/cli
-        run: .github/scripts/npm-publish.sh packages/cli
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
-        with:
-          tag_name: v${{ needs.version.outputs.cli-version }}
-          name: v${{ needs.version.outputs.cli-version }}
-          generate_release_notes: true
-          files: |
-            release/bunny-linux-x64
-            release/bunny-linux-arm64
-            release/bunny-linux-x64-musl
-            release/bunny-linux-arm64-musl
-            release/bunny-darwin-x64
-            release/bunny-darwin-arm64
-            release/bunny-windows-x64.exe
-            release/bunny-linux-x64-baseline
-            release/bunny-linux-x64-musl-baseline
-            release/bunny-darwin-x64-baseline
-            release/SHA256SUMS
-          fail_on_unmatched_files: true
-
-  publish-database-client:
-    name: Publish database-client
-    runs-on: ubuntu-latest
-    needs: version
-    if: needs.version.outputs.database-client-version
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
-
-      - name: Build package
-        run: bun run --filter @bunny.net/database-client build
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "24"
-          registry-url: "https://registry.npmjs.org"
-
-      # Trusted publishing (OIDC) needs npm 11.5.1 or later.
-      - name: Install npm with trusted publishing support
-        run: npm install -g npm@11.21.3
-
-      - name: Publish @bunny.net/database-client
-        run: .github/scripts/npm-publish.sh packages/database-client
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-  publish-framework-detector:
-    name: Publish framework-detector
-    runs-on: ubuntu-latest
-    needs: version
-    if: needs.version.outputs.framework-detector-version
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
-
-      - name: Build package
-        run: bun run --filter @bunny.net/framework-detector build
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "24"
-          registry-url: "https://registry.npmjs.org"
-
-      # Trusted publishing (OIDC) needs npm 11.5.1 or later.
-      - name: Install npm with trusted publishing support
-        run: npm install -g npm@11.21.3
-
-      - name: Publish @bunny.net/framework-detector
-        run: .github/scripts/npm-publish.sh packages/framework-detector
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-
   publish-database-shell:
     name: Publish database-shell
     runs-on: ubuntu-latest
@@ -642,23 +459,28 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
-
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          node-version: "24"
+          node-version: "26"
           registry-url: "https://registry.npmjs.org"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support
         run: npm install -g npm@11.21.3
 
-      - name: Download all platform artifacts
+      - name: Download the platform binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: database-shell-*
+          path: npm-artifacts
+
+      - name: Download the baseline binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: bsql-*
           path: npm-artifacts
 
       - name: Copy binaries into npm packages
@@ -695,6 +517,72 @@ jobs:
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
+  publish-database-client:
+    name: Publish database-client
+    runs-on: ubuntu-latest
+    needs: version
+    if: needs.version.outputs.database-client-version
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "26"
+          registry-url: "https://registry.npmjs.org"
+          cache: pnpm
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build package
+        run: pnpm --filter @bunny.net/database-client build
+
+      # Trusted publishing (OIDC) needs npm 11.5.1 or later.
+      - name: Install npm with trusted publishing support
+        run: npm install -g npm@11.21.3
+
+      - name: Publish @bunny.net/database-client
+        run: .github/scripts/npm-publish.sh packages/database-client
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  publish-framework-detector:
+    name: Publish framework-detector
+    runs-on: ubuntu-latest
+    needs: version
+    if: needs.version.outputs.framework-detector-version
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "26"
+          registry-url: "https://registry.npmjs.org"
+          cache: pnpm
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build package
+        run: pnpm --filter @bunny.net/framework-detector build
+
+      # Trusted publishing (OIDC) needs npm 11.5.1 or later.
+      - name: Install npm with trusted publishing support
+        run: npm install -g npm@11.21.3
+
+      - name: Publish @bunny.net/framework-detector
+        run: .github/scripts/npm-publish.sh packages/framework-detector
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+
   publish-openapi-client:
     name: Publish openapi-client
     runs-on: ubuntu-latest
@@ -705,18 +593,19 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "26"
+          registry-url: "https://registry.npmjs.org"
+          cache: pnpm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
 
       - name: Build package
-        run: bun run --filter @bunny.net/openapi-client build
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "24"
-          registry-url: "https://registry.npmjs.org"
+        run: pnpm --filter @bunny.net/openapi-client build
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support
@@ -737,22 +626,19 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "26"
+          registry-url: "https://registry.npmjs.org"
+          cache: pnpm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
-
-      # Sandbox's build type-checks against openapi-client's package exports (dist/), so build it first.
-      - name: Build openapi-client
-        run: bun run --filter @bunny.net/openapi-client build
+      - run: pnpm install --frozen-lockfile
 
       - name: Build package
-        run: bun run --filter @bunny.net/sandbox build
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "24"
-          registry-url: "https://registry.npmjs.org"
+        run: pnpm --filter @bunny.net/sandbox build
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support
@@ -773,15 +659,16 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "26"
+          registry-url: "https://registry.npmjs.org"
+          cache: pnpm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "24"
-          registry-url: "https://registry.npmjs.org"
+      - run: pnpm install --frozen-lockfile
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support
@@ -795,32 +682,26 @@ jobs:
   publish-stream-import:
     name: Publish stream-import
     runs-on: ubuntu-latest
-    needs:
-      - version
-      - publish-openapi-client
-    # stream-import depends on the published openapi-client version, so it publishes after it.
-    if: ${{ !cancelled() && needs.version.outputs.stream-import-version && (needs.publish-openapi-client.result == 'success' || !needs.version.outputs.openapi-client-version) }}
+    needs: version
+    if: needs.version.outputs.stream-import-version
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "26"
+          registry-url: "https://registry.npmjs.org"
+          cache: pnpm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
-
-      # The build type-checks against openapi-client's package exports (dist/), so build it first.
-      - name: Build openapi-client
-        run: bun run --filter @bunny.net/openapi-client build
+      - run: pnpm install --frozen-lockfile
 
       - name: Build package
-        run: bun run --filter @bunny.net/stream-import build
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "24"
-          registry-url: "https://registry.npmjs.org"
+        run: pnpm --filter @bunny.net/stream-import build
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support
@@ -854,23 +735,21 @@ jobs:
           - stream-import-brightcove
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "26"
+          registry-url: "https://registry.npmjs.org"
+          cache: pnpm
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .tool-versions
-      - run: bun install --frozen-lockfile
-
-      - name: Build openapi-client and stream-import
-        run: |
-          bun run --filter @bunny.net/openapi-client build
-          bun run --filter @bunny.net/stream-import build
+      - run: pnpm install --frozen-lockfile
 
       - name: Build package
-        run: bun run --filter @bunny.net/${{ matrix.pkg }} build
-
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
-        with:
-          node-version: "24"
-          registry-url: "https://registry.npmjs.org"
+        run: |
+          pnpm --filter @bunny.net/stream-import build
+          pnpm --filter @bunny.net/${{ matrix.pkg }} build
 
       # Trusted publishing (OIDC) needs npm 11.5.1 or later.
       - name: Install npm with trusted publishing support

@@ -1,0 +1,38 @@
+{
+  "command": "scripts.releases.list",
+  "operationId": "GetEdgeScriptReleaseEndpoint_GetReleases",
+  "client": "compute",
+  "request": {
+    "method": "GET",
+    "path": "/compute/script/61406/releases",
+    "query": {
+      "perPage": "5"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "Items": [
+        {
+          "Id": 514777,
+          "Deleted": false,
+          "Code": "<scrubbed>",
+          "Uuid": "oJ6pVlPX",
+          "Note": null,
+          "Author": "<scrubbed>",
+          "AuthorEmail": "user@example.com",
+          "CommitSha": null,
+          "Source": null,
+          "Status": 1,
+          "DateReleased": "2026-01-22T11:32:04",
+          "DatePublished": "2026-01-22T11:32:04"
+        }
+      ],
+      "CurrentPage": 1,
+      "TotalItems": 1,
+      "HasMoreItems": false
+    },
+    "json": true
+  },
+  "recordedAt": "2026-12-16"
+}

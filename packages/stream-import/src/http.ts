@@ -6,8 +6,9 @@
  * instead of parsing messages.
  */
 
-import { UserError } from "@bunny.net/openapi-client";
 import { MAX_RATE_LIMIT_RETRIES } from "./constants.ts";
+import type { Fetch } from "./contracts.ts";
+import { UserError } from "./errors.ts";
 import { trimTrailingSlashes } from "./sanitize.ts";
 import { sleep } from "./time.ts";
 
@@ -22,12 +23,12 @@ const RETRYABLE_STATUS = new Set([500, 502, 503, 504]);
 export class TransientHttpError extends UserError {}
 
 export class HttpError extends Error {
-  constructor(
-    message: string,
-    public status: number,
-    public body: unknown,
-  ) {
+  status: number;
+  body: unknown;
+  constructor(message: string, status: number, body: unknown) {
     super(message);
+    this.status = status;
+    this.body = body;
     this.name = "HttpError";
   }
 }
@@ -53,6 +54,8 @@ export interface HttpOptions {
   /** Per-request deadline in milliseconds. */
   timeout: number;
   userAgent: string;
+  /** Sends each request; the global `fetch` by default. */
+  fetch?: Fetch;
   /** Called before each back-off with a human-readable line. */
   onRetry?: (message: string) => void;
   /** Injected by tests so a back-off does not really wait; must return early when `signal` aborts. */
@@ -145,6 +148,7 @@ async function parseBody(response: Response): Promise<unknown> {
 
 export function createHttp(options: HttpOptions): Http {
   const wait = options.wait ?? sleep;
+  const send: Fetch = options.fetch ?? ((url, init) => fetch(url, init));
   const baseHeaders: Record<string, string> = {
     Accept: "application/json",
     "User-Agent": options.userAgent,
@@ -174,7 +178,7 @@ export function createHttp(options: HttpOptions): Http {
       const deadline = AbortSignal.timeout(options.timeout);
       let response: Response;
       try {
-        response = await fetch(url, {
+        response = await send(url, {
           method,
           headers: { ...baseHeaders, ...init.headers },
           body: init.body,

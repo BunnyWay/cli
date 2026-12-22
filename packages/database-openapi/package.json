@@ -8,7 +8,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "bun test",
+    "test": "vitest run --root ../.. packages/database-openapi/",
     "typecheck": "bun run tsc --noEmit"
   },
   "devDependencies": {

@@ -39,7 +39,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
-    }
+    },
+    "./source": "./src/source.ts"
   },
   "files": [
     "dist",
@@ -47,7 +48,6 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@bunny.net/openapi-client": "workspace:*",
     "openapi-fetch": "^0.17.0",
     "zod": "^4.6.6"
   },
@@ -55,6 +55,16 @@
     "typescript": "^5"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./source": {
+        "types": "./dist/source.d.ts",
+        "import": "./dist/source.js"
+      }
+    }
   }
 }

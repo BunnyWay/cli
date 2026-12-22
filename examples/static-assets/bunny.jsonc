@@ -1,0 +1,36 @@
+{
+  // Files on Edge Storage, served through a pull zone on your own domain.
+  // `bunny deploy` makes the storage zone and the pull zone;
+  // `bunny storage files upload --dir public` puts the files in it.
+  "$schema": "../../packages/config/bunny.schema.json",
+  "version": "2026-12-15",
+  "name": "docs",
+
+  "storage": {
+    "files": {
+      // The main copy lives in DE. Region and tier can't change later.
+      "region": "DE",
+      "tier": "hdd",
+      // Copies kept closer to readers. Regions can be added later, never removed.
+      "replicas": ["NY", "SG"]
+    }
+  },
+
+  "pullzones": {
+    "cdn": {
+      "origin": { "storage": "files" },
+      // Point a CNAME at the pull zone's hostname first (bunny deploy prints it).
+      "domains": ["docs.example.com"]
+    }
+  },
+
+  "environments": {
+    // `bunny deploy --env staging`: its own storage zone and pull zone, named
+    // docs-files-staging and docs-cdn-staging, with the settings above unless
+    // they're set again here. Secrets and the API key come from .env.staging.
+    "staging": {
+      "storage": { "files": { "replicas": [] } },
+      "pullzones": { "cdn": { "domains": ["staging.docs.example.com"] } }
+    }
+  }
+}

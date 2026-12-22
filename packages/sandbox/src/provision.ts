@@ -1,8 +1,4 @@
-import {
-  ApiError,
-  type ClientOptions,
-  createMcClient,
-} from "@bunny.net/openapi-client";
+import { createMcClient, type McClient } from "./api.ts";
 import { SandboxError } from "./errors.ts";
 import type { SandboxAuth, SandboxImage } from "./types.ts";
 
@@ -14,8 +10,6 @@ const PROVISION_TIMEOUT_MS = 120_000;
 const PUBLIC_HOST_TIMEOUT_MS = 60_000;
 const REGISTRY_RETRIES = 3;
 const REGISTRY_RETRY_DELAY_MS = 4000;
-
-type McClient = ReturnType<typeof createMcClient>;
 
 interface AppContainer {
   id?: string;
@@ -44,14 +38,11 @@ export function resolveApiKey(auth: SandboxAuth): string {
 }
 
 export function mcClient(auth: SandboxAuth): McClient {
-  const options: ClientOptions = {
+  return createMcClient({
     apiKey: resolveApiKey(auth),
     baseUrl: auth.apiUrl,
-    verbose: auth.verbose,
-    userAgent: "bunny-sandbox-sdk",
-    onDebug: auth.onDebug,
-  };
-  return createMcClient(options);
+    onDebug: auth.verbose ? auth.onDebug : undefined,
+  });
 }
 
 export function extractAnycastHost(app: App): string | null {
@@ -93,16 +84,11 @@ export async function setContainerEnv(
   containerId: string,
   env: Record<string, string>,
 ): Promise<void> {
-  const { error } = await (client as any).PUT(
-    "/apps/{appId}/containers/{containerId}/env",
-    {
-      params: { path: { appId, containerId } },
-      body: env,
-    },
+  await client(
+    "PUT",
+    `${appPath(appId)}/containers/${encodeURIComponent(containerId)}/env`,
+    env,
   );
-  if (error) {
-    throw new SandboxError(`Failed to update environment: ${str(error)}`);
-  }
 }
 
 /** Map each CDN-exposed container port to its public host. */
@@ -130,22 +116,19 @@ export function splitHost(host: string): { host: string; port: number } {
   return { host: h, port: Number(p) };
 }
 
+const appPath = (appId: string) => `/apps/${encodeURIComponent(appId)}`;
+
 export async function getApp(client: McClient, appId: string): Promise<App> {
-  const { data, error } = await client.GET("/apps/{appId}", {
-    params: { path: { appId } },
-  });
-  if (error) throw new SandboxError(`Failed to fetch app: ${str(error)}`);
-  return data as App;
+  const app = await client<App>("GET", appPath(appId));
+  if (!app) throw new SandboxError("Failed to fetch app: empty response.");
+  return app;
 }
 
 export async function deleteApp(
   client: McClient,
   appId: string,
 ): Promise<void> {
-  const { error } = await client.DELETE("/apps/{appId}", {
-    params: { path: { appId } },
-  });
-  if (error) throw new SandboxError(`Failed to delete app: ${str(error)}`);
+  await client("DELETE", appPath(appId));
 }
 
 export async function createApp(
@@ -204,15 +187,11 @@ export async function createApp(
     ],
   };
 
-  const data = await withRegistryRetry(async () => {
-    const res = await (client as any).POST("/apps", { body });
-    if (res.error || !res.data) {
-      throw new SandboxError(`Failed to create sandbox: ${str(res.error)}`);
-    }
-    return res.data as App;
-  });
+  const data = await withRegistryRetry(() =>
+    client<App>("POST", "/apps", body),
+  );
 
-  const appId = data.id;
+  const appId = data?.id;
   if (!appId) throw new SandboxError("Create returned no app ID.");
   return appId;
 }
@@ -233,10 +212,7 @@ async function withRegistryRetry<T>(fn: () => Promise<T>): Promise<T> {
 
 /** Detect the catch-all MC registry error so it can be retried. */
 function isRegistryError(err: unknown): boolean {
-  const message =
-    err instanceof ApiError || err instanceof SandboxError
-      ? err.message
-      : String(err);
+  const message = err instanceof Error ? err.message : String(err);
   return message.toLowerCase().includes("container registry");
 }
 
@@ -274,21 +250,18 @@ export async function addCdnEndpoint(
   const existing = await findEndpointId(client, appId, displayName);
   if (existing) return existing;
 
-  const { data, error } = await (client as any).POST(
-    "/apps/{appId}/containers/{containerId}/endpoints",
+  const created = await client<{ id?: string }>(
+    "POST",
+    `${appPath(appId)}/containers/${encodeURIComponent(containerId)}/endpoints`,
     {
-      params: { path: { appId, containerId } },
-      body: {
-        displayName,
-        cdn: {
-          isSslEnabled: false,
-          portMappings: [{ containerPort: port, protocols: ["Tcp"] }],
-        },
+      displayName,
+      cdn: {
+        isSslEnabled: false,
+        portMappings: [{ containerPort: port, protocols: ["Tcp"] }],
       },
     },
   );
-  if (error) throw new SandboxError(`Failed to expose port: ${str(error)}`);
-  const id = (data as { id?: string })?.id;
+  const id = created?.id;
   if (!id) throw new SandboxError("Endpoint creation returned no ID.");
   return id;
 }
@@ -306,17 +279,29 @@ export async function waitForPublicHost(
     if (app.status === "failing" || app.status === "suspended") {
       throw new SandboxError(`Sandbox entered terminal state: ${app.status}`);
     }
-    const { data } = await client.GET("/apps/{appId}/endpoints", {
-      params: { path: { appId } },
-    });
-    const items = (data?.items ?? []) as Array<{
-      id?: string;
-      publicHost?: string;
-    }>;
+    const items = await listEndpoints(client, appId);
     const found = items.find((e) => e.id === endpointId);
     if (found?.publicHost) return found.publicHost;
   }
   return null;
+}
+
+interface Endpoint {
+  id?: string;
+  type?: string;
+  displayName?: string;
+  publicHost?: string;
+}
+
+async function listEndpoints(
+  client: McClient,
+  appId: string,
+): Promise<Endpoint[]> {
+  const page = await client<{ items?: Endpoint[] }>(
+    "GET",
+    `${appPath(appId)}/endpoints`,
+  );
+  return page?.items ?? [];
 }
 
 /** Find an existing CDN endpoint by display name, returning its ID or null. */
@@ -325,22 +310,11 @@ async function findEndpointId(
   appId: string,
   displayName: string,
 ): Promise<string | null> {
-  const { data } = await client.GET("/apps/{appId}/endpoints", {
-    params: { path: { appId } },
-  });
-  const items = (data?.items ?? []) as Array<{
-    id?: string;
-    type?: string;
-    displayName?: string;
-  }>;
+  const items = await listEndpoints(client, appId);
   return (
     items.find((e) => e.type === "cdn" && e.displayName === displayName)?.id ??
     null
   );
-}
-
-function str(error: unknown): string {
-  return typeof error === "string" ? error : JSON.stringify(error);
 }
 
 async function sleep(ms: number, signal?: AbortSignal): Promise<void> {

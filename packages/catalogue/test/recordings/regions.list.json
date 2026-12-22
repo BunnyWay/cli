@@ -1,0 +1,53 @@
+{
+  "command": "regions.list",
+  "operationId": "RegionPublic_Index",
+  "client": "core",
+  "request": {
+    "method": "GET",
+    "path": "/region"
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "Id": 1,
+        "Name": "EU: London, UK",
+        "PricePerGigabyte": 0.01,
+        "RegionCode": "UK",
+        "ContinentCode": "EU",
+        "CountryCode": "GB",
+        "Latitude": 51.5073509,
+        "Longitude": -0.127758299999982,
+        "AllowLatencyRouting": true
+      },
+      {
+        "Id": 2,
+        "Name": "NA: New York City, NY",
+        "PricePerGigabyte": 0.01,
+        "RegionCode": "NY",
+        "ContinentCode": "NA",
+        "CountryCode": "US",
+        "Latitude": 40.7517,
+        "Longitude": -73.9972,
+        "AllowLatencyRouting": true
+      },
+      {
+        "Id": 3,
+        "Name": "NA: Seattle, WA",
+        "PricePerGigabyte": 0.01,
+        "RegionCode": "WA",
+        "ContinentCode": "NA",
+        "CountryCode": "US",
+        "Latitude": 47.608013,
+        "Longitude": -122.335167,
+        "AllowLatencyRouting": true
+      }
+    ],
+    "json": true
+  },
+  "recordedAt": "2026-12-16",
+  "truncated": {
+    "at": "",
+    "from": 121
+  }
+}

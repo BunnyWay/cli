@@ -1,0 +1,32 @@
+{
+  "command": "dns.zones.get",
+  "operationId": "DnsZonePublic_Index2",
+  "client": "core",
+  "request": {
+    "method": "GET",
+    "path": "/dnszone/819216"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "Id": 819216,
+      "Domain": "zone-1.example",
+      "Records": [],
+      "DateModified": "2026-06-30T08:25:58",
+      "DateCreated": "2026-06-30T08:25:58",
+      "NameserversDetected": true,
+      "CustomNameserversEnabled": false,
+      "Nameserver1": "kiki.bunny.net",
+      "Nameserver2": "coco.bunny.net",
+      "SoaEmail": "user@example.com",
+      "NameserversNextCheck": "2026-06-30T08:30:58",
+      "LoggingEnabled": false,
+      "LoggingIPAnonymizationEnabled": true,
+      "LogAnonymizationType": 0,
+      "DnsSecEnabled": false,
+      "CertificateKeyType": 0
+    },
+    "json": true
+  },
+  "recordedAt": "2026-12-16"
+}

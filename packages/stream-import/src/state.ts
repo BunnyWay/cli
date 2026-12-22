@@ -14,9 +14,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
-import { UserError } from "@bunny.net/openapi-client";
 import { z } from "zod";
 import type { MigrationState, StateStore } from "./contracts.ts";
+import { UserError } from "./errors.ts";
 
 const videoMigrationStatus = z.enum([
   "pending",

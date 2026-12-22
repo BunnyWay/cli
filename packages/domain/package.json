@@ -1,0 +1,23 @@
+{
+  "name": "@bunny.net/domain",
+  "version": "0.0.0",
+  "description": "bunny.net business objects (a storage zone, an Edge Script, a site) modelled over the generated API resources",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@bunny.net/api-client-effect-v4-compute": "^1.4.202612150610",
+    "@bunny.net/api-client-effect-v4-core": "^1.6.202612030613",
+    "@bunny.net/api-client-effect-v4-database": "^1.0.202611301935",
+    "@bunny.net/api-client-effect-v4-magic-containers": "^1.5.202611300846",
+    "@bunny.net/catalogue": "workspace:*",
+    "@bunny.net/framework-detector": "0.2.0",
+    "@bunny.net/ir": "workspace:*",
+    "@bunny.net/stream-import": "workspace:*",
+    "@bunny.net/stream-import-vimeo": "workspace:*",
+    "effect": "^4.2.1",
+    "jsonc-parser": "^3.3.1"
+  }
+}

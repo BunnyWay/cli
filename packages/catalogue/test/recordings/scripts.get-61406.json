@@ -1,0 +1,39 @@
+{
+  "command": "scripts.get",
+  "operationId": "GetEdgeScriptByIdEndpoint_GetEdgeScriptById",
+  "client": "compute",
+  "request": {
+    "method": "GET",
+    "path": "/compute/script/61406"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "Id": 61406,
+      "Name": "script-1",
+      "LastModified": "2026-10-17T13:57:40",
+      "ScriptType": 1,
+      "CurrentReleaseId": 514777,
+      "EdgeScriptVariables": [],
+      "Deleted": false,
+      "LinkedPullZones": [
+        {
+          "Id": 5203173,
+          "PullZoneName": "pullzone-4",
+          "DefaultHostname": "https://pullzone-4.bunny.run"
+        }
+      ],
+      "Integration": null,
+      "DefaultHostname": "https://pullzone-4.bunny.run",
+      "SystemHostname": "https://pullzone-4.b-cdn.net",
+      "DeploymentKey": "<scrubbed>",
+      "RepositoryId": null,
+      "IntegrationId": null,
+      "MonthlyCost": 0,
+      "MonthlyRequestCount": 0,
+      "MonthlyCpuTime": 0
+    },
+    "json": true
+  },
+  "recordedAt": "2026-12-16"
+}

@@ -182,7 +182,9 @@ GET /users?role=in.(admin,moderator)
 GET /users?deleted_at=is.null
 ```
 
-**Operators**: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `like`, `ilike`, `is`, `in`
+**Operators**: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `like`, `ilike`, `is`, `in`. Put `not.` in front to negate one (`not.is.null`). When reading rows, `match=any` returns those that meet any filter rather than all of them
+
+A filter on an unknown column, or with an unknown operator or a malformed `in` list, returns `400` rather than being ignored.
 
 #### Order
 
@@ -228,7 +230,7 @@ Filters are **required** - deletes without filters return `400` to prevent accid
 
 ### Single-resource endpoints (`/{table}/{pk}`)
 
-Generated for tables with a single-column primary key. Returns a single object (`{ data: {...} }`) instead of an array.
+Generated for tables with a single-column primary key; for a composite key, filter the collection by each column. Returns a single object (`{ data: {...} }`) instead of an array.
 
 #### Get by ID
 
@@ -259,7 +261,7 @@ Returns `404` if the row doesn't exist.
 
 ### Unique column lookup endpoints (`/{table}/by-{column}/{value}`)
 
-Generated for columns with a unique index (excluding the primary key). Supports GET, PATCH, and DELETE.
+Generated for columns with a unique index (excluding the primary key and partial indexes). Supports GET, PATCH, and DELETE.
 
 ```bash
 # Get by unique column
@@ -350,7 +352,7 @@ const { data } = await client.GET("/users", {
 Run the tests:
 
 ```bash
-bun test
+pnpm test
 ```
 
 A throwaway playground is available under `examples/` for hacking on the

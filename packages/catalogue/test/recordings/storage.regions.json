@@ -1,0 +1,59 @@
+{
+  "command": "storage.regions",
+  "operationId": "StorageZonePublic_GetStorageZoneRegions",
+  "client": "core",
+  "request": {
+    "method": "GET",
+    "path": "/storagezone/regions"
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "Code": "<scrubbed>",
+        "Name": "Sao Paulo",
+        "Continent": "SA",
+        "Latitude": -23.550394,
+        "Longitude": -46.633947,
+        "PricePerGigabyte": 0.01,
+        "Tier": 0,
+        "IsMainRegionSupported": true,
+        "IsS3Supported": false,
+        "Endpoint": "br.storage.bunnycdn.com",
+        "S3Endpoint": null
+      },
+      {
+        "Code": "<scrubbed>",
+        "Name": "Frankfurt",
+        "Continent": "EU",
+        "Latitude": 50.110556,
+        "Longitude": 8.682222,
+        "PricePerGigabyte": 0.01,
+        "Tier": 0,
+        "IsMainRegionSupported": true,
+        "IsS3Supported": true,
+        "Endpoint": "storage.bunnycdn.com",
+        "S3Endpoint": "de-s3.storage.bunnycdn.com"
+      },
+      {
+        "Code": "<scrubbed>",
+        "Name": "Johannesburg",
+        "Continent": "AF",
+        "Latitude": -26.204361,
+        "Longitude": 28.041639,
+        "PricePerGigabyte": 0.01,
+        "Tier": 0,
+        "IsMainRegionSupported": true,
+        "IsS3Supported": true,
+        "Endpoint": "jh.storage.bunnycdn.com",
+        "S3Endpoint": "jh-s3.storage.bunnycdn.com"
+      }
+    ],
+    "json": true
+  },
+  "recordedAt": "2026-12-16",
+  "truncated": {
+    "at": "",
+    "from": 24
+  }
+}

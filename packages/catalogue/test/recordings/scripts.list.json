@@ -1,0 +1,135 @@
+{
+  "command": "scripts.list",
+  "operationId": "ListEdgeScriptsEndpoint_ListEdgeScriptsByAccount",
+  "client": "compute",
+  "request": {
+    "method": "GET",
+    "path": "/compute/script",
+    "query": {
+      "includeLinkedPullzones": "true"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "Items": [
+        {
+          "Id": 61406,
+          "Name": "script-1",
+          "LastModified": "2026-10-17T13:57:40",
+          "ScriptType": 1,
+          "CurrentReleaseId": 514777,
+          "EdgeScriptVariables": [],
+          "Deleted": false,
+          "LinkedPullZones": [
+            {
+              "Id": 5203173,
+              "PullZoneName": "pullzone-4",
+              "DefaultHostname": "https://pullzone-4.bunny.run"
+            }
+          ],
+          "Integration": null,
+          "DefaultHostname": "https://pullzone-4.bunny.run",
+          "SystemHostname": "https://pullzone-4.b-cdn.net",
+          "DeploymentKey": "<scrubbed>",
+          "RepositoryId": null,
+          "IntegrationId": null,
+          "MonthlyCost": 0,
+          "MonthlyRequestCount": 0,
+          "MonthlyCpuTime": 0
+        },
+        {
+          "Id": 93105,
+          "Name": "script-2",
+          "LastModified": "2026-12-14T18:44:20",
+          "ScriptType": 1,
+          "CurrentReleaseId": 1115214,
+          "EdgeScriptVariables": [
+            {
+              "Id": 31443,
+              "Name": "RESEND_FROM",
+              "Required": true,
+              "DefaultValue": "<scrubbed>"
+            },
+            {
+              "Id": 31444,
+              "Name": "RESEND_TO",
+              "Required": true,
+              "DefaultValue": "<scrubbed>"
+            }
+          ],
+          "Deleted": false,
+          "LinkedPullZones": [
+            {
+              "Id": 6710166,
+              "PullZoneName": "pullzone-5",
+              "DefaultHostname": "https://pullzone-5.bunny.run"
+            }
+          ],
+          "Integration": null,
+          "DefaultHostname": "https://pullzone-5.bunny.run",
+          "SystemHostname": "https://pullzone-5.b-cdn.net",
+          "DeploymentKey": "<scrubbed>",
+          "RepositoryId": 1090141978,
+          "IntegrationId": 924,
+          "MonthlyCost": 0,
+          "MonthlyRequestCount": 19,
+          "MonthlyCpuTime": 206
+        },
+        {
+          "Id": 93103,
+          "Name": "script-3",
+          "LastModified": "2026-09-29T11:12:59",
+          "ScriptType": 1,
+          "CurrentReleaseId": 1115376,
+          "EdgeScriptVariables": [
+            {
+              "Id": 31434,
+              "Name": "AI_GATEWAY_URL",
+              "Required": false,
+              "DefaultValue": "<scrubbed>"
+            },
+            {
+              "Id": 31435,
+              "Name": "AI_MODEL",
+              "Required": false,
+              "DefaultValue": "<scrubbed>"
+            },
+            {
+              "Id": 31442,
+              "Name": "AI_REASONING_EFFORT",
+              "Required": false,
+              "DefaultValue": "<scrubbed>"
+            }
+          ],
+          "Deleted": false,
+          "LinkedPullZones": [
+            {
+              "Id": 6710139,
+              "PullZoneName": "pullzone-6",
+              "DefaultHostname": "https://pullzone-6.bunny.run"
+            }
+          ],
+          "Integration": null,
+          "DefaultHostname": "https://pullzone-6.bunny.run",
+          "SystemHostname": "https://pullzone-6.b-cdn.net",
+          "DeploymentKey": "<scrubbed>",
+          "RepositoryId": null,
+          "IntegrationId": null,
+          "MonthlyCost": 0,
+          "MonthlyRequestCount": 3,
+          "MonthlyCpuTime": 48
+        }
+      ],
+      "CurrentPage": 1,
+      "TotalItems": 139,
+      "HasMoreItems": false
+    },
+    "json": true
+  },
+  "recordedAt": "2026-12-16",
+  "truncated": {
+    "at": "Items",
+    "from": 139
+  }
+}

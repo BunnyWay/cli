@@ -1,0 +1,14 @@
+{
+  "name": "@bunny.net/ir",
+  "version": "0.0.0",
+  "description": "The bunny.net intermediate representation: operations and business objects, as data every generator reads",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts",
+    "./data": "./src/data.ts"
+  },
+  "dependencies": {
+    "effect": "^4.2.1"
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "command": "stream.libraries.languages",
+  "operationId": "GetVideoLibraryLanguagesEndpoint_GetVideoLibraryLanguages",
+  "client": "core",
+  "request": {
+    "method": "GET",
+    "path": "/videolibrary/languages"
+  },
+  "response": {
+    "status": 200,
+    "body": [
+      {
+        "ShortCode": "af",
+        "Name": "Afrikaans",
+        "SupportPlayerTranslation": true,
+        "SupportTranscribing": true,
+        "TranscribingAccuracy": 70
+      },
+      {
+        "ShortCode": "ar",
+        "Name": "Arabic",
+        "SupportPlayerTranslation": true,
+        "SupportTranscribing": true,
+        "TranscribingAccuracy": 70
+      },
+      {
+        "ShortCode": "hy",
+        "Name": "Armenian",
+        "SupportPlayerTranslation": true,
+        "SupportTranscribing": true,
+        "TranscribingAccuracy": 70
+      }
+    ],
+    "json": true
+  },
+  "recordedAt": "2026-12-16",
+  "truncated": {
+    "at": "",
+    "from": 57
+  }
+}

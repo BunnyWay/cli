@@ -1,0 +1,17 @@
+{
+  "command": "pullzones.count",
+  "operationId": "PullZonePublic_Count",
+  "client": "core",
+  "request": {
+    "method": "GET",
+    "path": "/pullzone/count"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "Count": 227
+    },
+    "json": true
+  },
+  "recordedAt": "2026-12-16"
+}

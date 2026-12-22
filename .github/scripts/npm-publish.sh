@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Usage: npm-publish.sh <package-dir>. Packs with bun (rewrites workspace: deps) and publishes with npm trusted publishing.
+# Usage: npm-publish.sh <package-dir>. Packs the package and publishes it with npm trusted publishing.
+# pnpm pack rewrites workspace: dependencies to versions; npm pack keeps file modes (the bsql binaries),
+# so a package with workspace: dependencies, or publishConfig.exports (which only pnpm applies), packs with pnpm and any other with npm.
 set -euo pipefail
 
 cd "$1"
@@ -12,7 +14,11 @@ if [ -n "$(npm view "$name@$version" version 2>/dev/null)" ]; then
 fi
 
 dest=$(mktemp -d)
-bun pm pack --destination "$dest"
+if grep -q '"workspace:' package.json || node -e 'process.exit(require("./package.json").publishConfig?.exports ? 0 : 1)'; then
+  pnpm pack --pack-destination "$dest"
+else
+  npm pack --pack-destination "$dest"
+fi
 tarball=$(ls "$dest"/*.tgz)
 
 if [ -z "$(npm view "$name" name 2>/dev/null)" ]; then

@@ -1,10 +1,17 @@
 import type {
+  ColumnDefinition,
   DatabaseSchema,
   GenerateOptions,
 } from "@bunny.net/database-openapi";
 import { generateOpenAPISpec } from "@bunny.net/database-openapi";
 import type { DatabaseExecutor } from "./executor.ts";
-import { parseQueryParams } from "./parser.ts";
+import {
+  BadRequestError,
+  type FilterCondition,
+  parseQueryParams,
+  parseSelect,
+  parseValue,
+} from "./parser.ts";
 import {
   buildCountQuery,
   buildDeleteQuery,
@@ -22,8 +29,12 @@ export interface RestHandlerOptions {
   onError?: (err: unknown) => void;
 }
 
+/** JSON has no 64-bit integers, so one past 2^53 is sent as text rather than rounded. */
+const exact = (_key: string, value: unknown) =>
+  typeof value === "bigint" ? value.toString() : value;
+
 const json = (data: unknown, status = 200, headers?: Record<string, string>) =>
-  new Response(JSON.stringify(data), {
+  new Response(JSON.stringify(data, exact), {
     status,
     headers: { "Content-Type": "application/json", ...headers },
   });
@@ -72,12 +83,12 @@ const parseRoute = (
   return null;
 };
 
-const parsePathValue = (raw: string): string | number => {
-  const num = Number(raw);
-  if (!Number.isNaN(num) && raw.trim() !== "") {
-    return num;
+const readJson = async (req: Request): Promise<unknown> => {
+  try {
+    return await req.json();
+  } catch {
+    throw new BadRequestError("Request body must be valid JSON");
   }
-  return raw;
 };
 
 export const createRestHandler = (
@@ -135,9 +146,12 @@ export const createRestHandler = (
       return errorResponse("Table not found", 404, "NOT_FOUND");
     }
 
+    const columns = schema.tables[route.table]?.columns ?? [];
+
     try {
       if (route.kind === "single") {
-        const column = resolveSingleColumn(route);
+        const name = resolveSingleColumn(route);
+        const column = columns.find((c) => c.name === name);
         if (!column) {
           return errorResponse("Not found", 404, "NOT_FOUND");
         }
@@ -177,17 +191,20 @@ export const createRestHandler = (
 
       switch (req.method) {
         case "GET":
-          return await handleGet(executor, route.table, url);
+          return await handleGet(executor, route.table, columns, url);
         case "POST":
           return await handlePost(executor, route.table, req);
         case "PATCH":
-          return await handlePatch(executor, route.table, url, req);
+          return await handlePatch(executor, route.table, columns, url, req);
         case "DELETE":
-          return await handleDelete(executor, route.table, url);
+          return await handleDelete(executor, route.table, columns, url);
         default:
           return errorResponse("Method not allowed", 405, "METHOD_NOT_ALLOWED");
       }
     } catch (err: unknown) {
+      if (err instanceof BadRequestError) {
+        return errorResponse(err.message, 400, "BAD_REQUEST");
+      }
       // The detail goes to the host's logger, not the response: a mounted handler must not leak schema names or file paths.
       try {
         options.onError?.(err);
@@ -204,9 +221,10 @@ export const createRestHandler = (
 const handleGet = async (
   executor: DatabaseExecutor,
   table: string,
+  columns: ColumnDefinition[],
   url: URL,
 ): Promise<Response> => {
-  const query = parseQueryParams(url);
+  const query = parseQueryParams(url, columns);
   const selectQuery = buildSelectQuery(table, query);
   const countQuery = buildCountQuery(table, query);
 
@@ -228,7 +246,7 @@ const handlePost = async (
   table: string,
   req: Request,
 ): Promise<Response> => {
-  const body = await req.json();
+  const body = await readJson(req);
 
   if (body === null || typeof body !== "object") {
     return errorResponse(
@@ -264,11 +282,12 @@ const handlePost = async (
 const handlePatch = async (
   executor: DatabaseExecutor,
   table: string,
+  columns: ColumnDefinition[],
   url: URL,
   req: Request,
 ): Promise<Response> => {
-  const query = parseQueryParams(url);
-  const body = await req.json();
+  const query = parseQueryParams(url, columns);
+  const body = await readJson(req);
 
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return errorResponse(
@@ -303,9 +322,10 @@ const handlePatch = async (
 const handleDelete = async (
   executor: DatabaseExecutor,
   table: string,
+  columns: ColumnDefinition[],
   url: URL,
 ): Promise<Response> => {
-  const query = parseQueryParams(url);
+  const query = parseQueryParams(url, columns);
 
   if (query.filters.length === 0) {
     return errorResponse(
@@ -323,19 +343,25 @@ const handleDelete = async (
 
 // Single-resource handlers
 
+const keyFilter = (
+  column: ColumnDefinition,
+  value: string,
+): FilterCondition => ({
+  column: column.name,
+  operator: "eq",
+  value: parseValue(value, column.type),
+});
+
 const handleGetOne = async (
   executor: DatabaseExecutor,
   table: string,
-  pkColumn: string,
-  pkValue: string,
+  column: ColumnDefinition,
+  value: string,
   url: URL,
 ): Promise<Response> => {
-  const query = parseQueryParams(url);
   const selectQuery = buildSelectQuery(table, {
-    select: query.select,
-    filters: [
-      { column: pkColumn, operator: "eq", value: parsePathValue(pkValue) },
-    ],
+    select: parseSelect(url.searchParams.get("select")),
+    filters: [keyFilter(column, value)],
     order: [],
     limit: 1,
   });
@@ -352,11 +378,11 @@ const handleGetOne = async (
 const handlePatchOne = async (
   executor: DatabaseExecutor,
   table: string,
-  pkColumn: string,
-  pkValue: string,
+  column: ColumnDefinition,
+  value: string,
   req: Request,
 ): Promise<Response> => {
-  const body = await req.json();
+  const body = await readJson(req);
 
   if (body === null || typeof body !== "object" || Array.isArray(body)) {
     return errorResponse(
@@ -371,7 +397,7 @@ const handlePatchOne = async (
   }
 
   const updateQuery = buildUpdateQuery(table, body as Record<string, unknown>, [
-    { column: pkColumn, operator: "eq", value: parsePathValue(pkValue) },
+    keyFilter(column, value),
   ]);
   const result = await executor.execute(updateQuery.sql, updateQuery.args);
 
@@ -385,12 +411,10 @@ const handlePatchOne = async (
 const handleDeleteOne = async (
   executor: DatabaseExecutor,
   table: string,
-  pkColumn: string,
-  pkValue: string,
+  column: ColumnDefinition,
+  value: string,
 ): Promise<Response> => {
-  const deleteQuery = buildDeleteQuery(table, [
-    { column: pkColumn, operator: "eq", value: parsePathValue(pkValue) },
-  ]);
+  const deleteQuery = buildDeleteQuery(table, [keyFilter(column, value)]);
   const result = await executor.execute(deleteQuery.sql, deleteQuery.args);
 
   if (result.rows.length === 0) {

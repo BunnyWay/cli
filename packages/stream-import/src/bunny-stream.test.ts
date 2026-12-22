@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { createStreamClient } from "@bunny.net/openapi-client";
 import { BunnyStream } from "./bunny-stream.ts";
 import { MAX_RATE_LIMIT_RETRIES } from "./constants.ts";
 import type { Logger } from "./contracts.ts";
+import { createStreamClient } from "./stream-client.ts";
 
 const silentLogger: Logger = {
   log: () => {},
@@ -277,6 +277,29 @@ describe("fetchVideoFromUrl", () => {
     });
     expect(rejected.success).toBe(false);
     expect(rejected.error).toContain("Invalid URL");
+  });
+});
+
+describe("waitForListing", () => {
+  const rateLimited = () =>
+    new BunnyStream({
+      client: createStreamClient({ apiKey: "test-key" }),
+      libraryId: 12345,
+      requestTimeout: 5_000,
+      processingTimeout: 30_000,
+      logger: silentLogger,
+    });
+
+  test("gives up at its deadline or a pause, even inside a five-minute rate-limit wait", async () => {
+    fetchMock.mockImplementation(async () =>
+      json({}, { status: 429, headers: { "retry-after": "300" } }),
+    );
+
+    expect(await rateLimited().waitForListing(["v1"], undefined, 20)).toBe(
+      false,
+    );
+    const paused = AbortSignal.timeout(20);
+    expect(await rateLimited().waitForListing(["v1"], paused)).toBe(false);
   });
 });
 

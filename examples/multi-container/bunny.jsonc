@@ -1,0 +1,35 @@
+{
+  // Two prebuilt images in one app: a web server and a Redis cache beside it.
+  // Nothing to build, so `bunny deploy` makes the whole app.
+  "$schema": "../../packages/config/bunny.schema.json",
+  "version": "2026-12-15",
+  "name": "shop",
+
+  "apps": {
+    "api": {
+      // It always runs in each of these regions (bunny apps regions list).
+      "regions": ["DE", "NY"],
+      "scaling": { "min": 1, "max": 4 },
+      "containers": {
+        "web": {
+          // Pulled through the registry connected for its host (docker.io here).
+          // Set "registry" to an id from `bunny apps registries list` to pick one.
+          "image": "nginx:1.27-alpine",
+          "port": 80
+        },
+        "cache": {
+          "image": "redis:7-alpine",
+          // Replaces the image's command: a cache capped at 64 MB.
+          "command": ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+        }
+      }
+    }
+  },
+
+  "environments": {
+    // A smaller staging app: one region, one instance.
+    "staging": {
+      "apps": { "api": { "regions": ["DE"], "scaling": { "min": 1, "max": 1 } } }
+    }
+  }
+}

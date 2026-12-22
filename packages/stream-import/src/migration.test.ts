@@ -59,8 +59,8 @@ function fakeAdapter(overrides: Partial<SourceAdapter> = {}): SourceAdapter {
 }
 
 function fakeBunny(overrides: Record<string, unknown> = {}): BunnyStream {
-  return {
-    listVideos: mock(async () => []),
+  const bunny = {
+    listVideos: mock(async (): Promise<Array<{ guid: string }>> => []),
     getOrCreateCollection: mock(async (name: string) => ({
       guid: `col-${name}`,
       name,
@@ -71,8 +71,14 @@ function fakeBunny(overrides: Record<string, unknown> = {}): BunnyStream {
     })),
     setVideoMetadata: mock(async () => {}),
     waitForVideoProcessing: mock(async () => ({ success: true })),
+    getVideo: mock(
+      async (id: string) =>
+        (await bunny.listVideos()).find((v) => v.guid === id) ?? null,
+    ),
+    waitForListing: mock(async () => true),
     ...overrides,
-  } as unknown as BunnyStream;
+  };
+  return bunny as unknown as BunnyStream;
 }
 
 function service(opts: {
@@ -189,6 +195,29 @@ describe("runMigration", () => {
     expect(state.videoMigrations[0]).toMatchObject({
       bunnyVideoId: "existing",
       status: "completed",
+    });
+  });
+
+  test("does not import again a video the listing shows without its tags yet", async () => {
+    const tagged = {
+      guid: "new",
+      status: 2,
+      metaTags: [{ property: "vimeoId", value: "111" }],
+    };
+    const bunny = fakeBunny({
+      listVideos: mock(async () => [{ ...tagged, metaTags: [] }]),
+      getVideo: mock(async () => tagged),
+    });
+
+    const state = await service({
+      adapter: fakeAdapter({ listContent: async () => oneVideo() }),
+      bunny,
+    }).runMigration();
+
+    expect(bunny.fetchVideoFromUrl).not.toHaveBeenCalled();
+    expect(state.videoMigrations[0]).toMatchObject({
+      bunnyVideoId: "new",
+      status: "processing",
     });
   });
 
@@ -803,6 +832,45 @@ describe("resume", () => {
     expect(state.videoMigrations.map((m) => m.bunnyVideoId).sort()).toEqual([
       "bunny-1",
       "orphan",
+    ]);
+  });
+
+  test("a fresh run looks up a recent video the listing lacks, and not one queued long ago", async () => {
+    const saved = (id: string, startedAt: string) => ({
+      sourceVideoId: id,
+      videoName: id,
+      sourceFolderId: null,
+      bunnyVideoId: `guid-${id}`,
+      bunnyCollectionId: null,
+      status: "processing" as const,
+      error: null,
+      startedAt,
+      completedAt: null,
+      encodeProgress: 0,
+    });
+    const { store } = memoryStore(
+      savedState({
+        videoMigrations: [
+          saved("111", new Date().toISOString()),
+          saved("222", "2026-01-01T00:00:00.000Z"),
+        ],
+      }),
+    );
+    const bunny = fakeBunny({
+      getVideo: mock(async (id: string) => ({ guid: id, status: 1 })),
+    });
+
+    const state = await service({
+      adapter: fakeAdapter({ listContent: async () => twoVideos() }),
+      bunny,
+      store,
+    }).runMigration();
+
+    expect(bunny.getVideo).toHaveBeenCalledTimes(1);
+    expect(bunny.fetchVideoFromUrl).toHaveBeenCalledTimes(1);
+    expect(state.videoMigrations.map((m) => m.bunnyVideoId).sort()).toEqual([
+      "bunny-1",
+      "guid-111",
     ]);
   });
 

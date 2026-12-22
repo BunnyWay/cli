@@ -1,0 +1,852 @@
+{
+  "command": "db.regions",
+  "operationId": "listConfigV3",
+  "client": "database",
+  "request": {
+    "method": "GET",
+    "path": "/database/v3/config"
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "StorageRegionAvailable": [
+        {
+          "Id": "eu-west-1",
+          "Name": "Europe",
+          "Group": "EU"
+        },
+        {
+          "Id": "us-east-1",
+          "Name": "North America",
+          "Group": "NA"
+        }
+      ],
+      "PrimaryRegions": [
+        {
+          "Id": "AMS",
+          "Name": "Amsterdam",
+          "Latitude": 52.370216,
+          "Longitude": 4.895168,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "NL"
+          }
+        },
+        {
+          "Id": "ASB",
+          "Name": "Ashburn",
+          "Latitude": 39.04372,
+          "Longitude": -77.48749,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "AT",
+          "Name": "Vienna",
+          "Latitude": 48.210033,
+          "Longitude": 16.363449,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "AT"
+          }
+        },
+        {
+          "Id": "BO",
+          "Name": "Boston",
+          "Latitude": 42.361145,
+          "Longitude": -71.057083,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "BR",
+          "Name": "Sao Paulo",
+          "Latitude": -23.944841,
+          "Longitude": -46.330376,
+          "Group": "SA",
+          "Country": {
+            "Alpha2": "BR"
+          }
+        },
+        {
+          "Id": "BU",
+          "Name": "Bucharest",
+          "Latitude": 44.30588,
+          "Longitude": 25.723294,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "RO"
+          }
+        },
+        {
+          "Id": "CA",
+          "Name": "Toronto",
+          "Latitude": 43.653908,
+          "Longitude": -79.384293,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "CA"
+          }
+        },
+        {
+          "Id": "CO",
+          "Name": "Bogota",
+          "Latitude": 4.624335,
+          "Longitude": -74.063644,
+          "Group": "SA",
+          "Country": {
+            "Alpha2": "CO"
+          }
+        },
+        {
+          "Id": "CZ",
+          "Name": "Prague",
+          "Latitude": 50.08804,
+          "Longitude": 14.42076,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "CZ"
+          }
+        },
+        {
+          "Id": "DE",
+          "Name": "Frankfurt",
+          "Latitude": 50.47788,
+          "Longitude": 8.682127,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "DE"
+          }
+        },
+        {
+          "Id": "DEN",
+          "Name": "Denver",
+          "Latitude": 39.742043,
+          "Longitude": -104.991531,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "DK",
+          "Name": "Copenhagen",
+          "Latitude": 55.676098,
+          "Longitude": 12.568337,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "DK"
+          }
+        },
+        {
+          "Id": "ES",
+          "Name": "Madrid",
+          "Latitude": 40.416775,
+          "Longitude": -3.70379,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "ES"
+          }
+        },
+        {
+          "Id": "FR",
+          "Name": "Paris",
+          "Latitude": 48.864716,
+          "Longitude": 2.349014,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "FR"
+          }
+        },
+        {
+          "Id": "GA",
+          "Name": "Atlanta",
+          "Latitude": 35.9140196,
+          "Longitude": -81.5389849,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "GR",
+          "Name": "Athens",
+          "Latitude": 37.9838,
+          "Longitude": 23.7278,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "GR"
+          }
+        },
+        {
+          "Id": "HK",
+          "Name": "Hong Kong",
+          "Latitude": 22.396428,
+          "Longitude": 114.109497,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "HK"
+          }
+        },
+        {
+          "Id": "HR",
+          "Name": "Zagreb",
+          "Latitude": 45.815399,
+          "Longitude": 15.966568,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "HR"
+          }
+        },
+        {
+          "Id": "ID",
+          "Name": "Jakarta",
+          "Latitude": -6.2,
+          "Longitude": 106.816666,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "ID"
+          }
+        },
+        {
+          "Id": "IL",
+          "Name": "Chicago",
+          "Latitude": 41.881832,
+          "Longitude": -87.623177,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "ISR",
+          "Name": "Tel Aviv",
+          "Latitude": 32.109333,
+          "Longitude": 34.855499,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "IL"
+          }
+        },
+        {
+          "Id": "IT",
+          "Name": "Milan",
+          "Latitude": 45.464211,
+          "Longitude": 9.191383,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "IT"
+          }
+        },
+        {
+          "Id": "JH",
+          "Name": "Johannesburg",
+          "Latitude": -26.195246,
+          "Longitude": 28.034088,
+          "Group": "AF",
+          "Country": {
+            "Alpha2": "ZA"
+          }
+        },
+        {
+          "Id": "JP",
+          "Name": "Tokyo",
+          "Latitude": 35.652832,
+          "Longitude": 139.839478,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "JP"
+          }
+        },
+        {
+          "Id": "LA",
+          "Name": "Los Angeles",
+          "Latitude": 34.0522342,
+          "Longitude": -118.2436849,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "MI",
+          "Name": "Miami",
+          "Latitude": 25.761681,
+          "Longitude": -80.191788,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "MX",
+          "Name": "Mexico City",
+          "Latitude": 19.432608,
+          "Longitude": -99.133209,
+          "Group": "SA",
+          "Country": {
+            "Alpha2": "MX"
+          }
+        },
+        {
+          "Id": "MY",
+          "Name": "Kuala Lampur",
+          "Latitude": 3.140853,
+          "Longitude": 101.693207,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "MY"
+          }
+        },
+        {
+          "Id": "NG",
+          "Name": "Lagos",
+          "Latitude": 6.465422,
+          "Longitude": 3.406448,
+          "Group": "AF",
+          "Country": {
+            "Alpha2": "NG"
+          }
+        },
+        {
+          "Id": "NY",
+          "Name": "New York City",
+          "Latitude": 40.7517,
+          "Longitude": -73.9972,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "PH",
+          "Name": "Manila",
+          "Latitude": 14.599512,
+          "Longitude": 120.984222,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "PH"
+          }
+        },
+        {
+          "Id": "PL",
+          "Name": "Warsaw",
+          "Latitude": 52.2296756,
+          "Longitude": 21.0122287,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "PL"
+          }
+        },
+        {
+          "Id": "SE",
+          "Name": "Stockholm",
+          "Latitude": 59.334591,
+          "Longitude": 18.06324,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "SE"
+          }
+        },
+        {
+          "Id": "SG",
+          "Name": "Singapore",
+          "Latitude": 1.352083,
+          "Longitude": 103.819836,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "SG"
+          }
+        },
+        {
+          "Id": "SIL",
+          "Name": "San Jose",
+          "Latitude": 37.279518,
+          "Longitude": -121.867905,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "SYD",
+          "Name": "Sydney",
+          "Latitude": -33.8674869,
+          "Longitude": 151.2069902,
+          "Group": "OC",
+          "Country": {
+            "Alpha2": "AU"
+          }
+        },
+        {
+          "Id": "TH",
+          "Name": "Bangkok",
+          "Latitude": 13.736717,
+          "Longitude": 100.523186,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "TH"
+          }
+        },
+        {
+          "Id": "TR",
+          "Name": "Istanbul",
+          "Latitude": 41.015137,
+          "Longitude": 28.97953,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "TR"
+          }
+        },
+        {
+          "Id": "TX",
+          "Name": "Dallas",
+          "Latitude": 32.7766642,
+          "Longitude": -96.7969879,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "UK",
+          "Name": "London",
+          "Latitude": 51.5073509,
+          "Longitude": -0.127758299999982,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "GB"
+          }
+        },
+        {
+          "Id": "WA",
+          "Name": "Seattle",
+          "Latitude": 47.608013,
+          "Longitude": -122.335167,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        }
+      ],
+      "ReplicaRegions": [
+        {
+          "Id": "AMS",
+          "Name": "Amsterdam",
+          "Latitude": 52.370216,
+          "Longitude": 4.895168,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "NL"
+          }
+        },
+        {
+          "Id": "ASB",
+          "Name": "Ashburn",
+          "Latitude": 39.04372,
+          "Longitude": -77.48749,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "AT",
+          "Name": "Vienna",
+          "Latitude": 48.210033,
+          "Longitude": 16.363449,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "AT"
+          }
+        },
+        {
+          "Id": "BO",
+          "Name": "Boston",
+          "Latitude": 42.361145,
+          "Longitude": -71.057083,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "BR",
+          "Name": "Sao Paulo",
+          "Latitude": -23.944841,
+          "Longitude": -46.330376,
+          "Group": "SA",
+          "Country": {
+            "Alpha2": "BR"
+          }
+        },
+        {
+          "Id": "BU",
+          "Name": "Bucharest",
+          "Latitude": 44.30588,
+          "Longitude": 25.723294,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "RO"
+          }
+        },
+        {
+          "Id": "CA",
+          "Name": "Toronto",
+          "Latitude": 43.653908,
+          "Longitude": -79.384293,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "CA"
+          }
+        },
+        {
+          "Id": "CO",
+          "Name": "Bogota",
+          "Latitude": 4.624335,
+          "Longitude": -74.063644,
+          "Group": "SA",
+          "Country": {
+            "Alpha2": "CO"
+          }
+        },
+        {
+          "Id": "CZ",
+          "Name": "Prague",
+          "Latitude": 50.08804,
+          "Longitude": 14.42076,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "CZ"
+          }
+        },
+        {
+          "Id": "DE",
+          "Name": "Frankfurt",
+          "Latitude": 50.47788,
+          "Longitude": 8.682127,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "DE"
+          }
+        },
+        {
+          "Id": "DEN",
+          "Name": "Denver",
+          "Latitude": 39.742043,
+          "Longitude": -104.991531,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "DK",
+          "Name": "Copenhagen",
+          "Latitude": 55.676098,
+          "Longitude": 12.568337,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "DK"
+          }
+        },
+        {
+          "Id": "ES",
+          "Name": "Madrid",
+          "Latitude": 40.416775,
+          "Longitude": -3.70379,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "ES"
+          }
+        },
+        {
+          "Id": "FR",
+          "Name": "Paris",
+          "Latitude": 48.864716,
+          "Longitude": 2.349014,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "FR"
+          }
+        },
+        {
+          "Id": "GA",
+          "Name": "Atlanta",
+          "Latitude": 35.9140196,
+          "Longitude": -81.5389849,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "GR",
+          "Name": "Athens",
+          "Latitude": 37.9838,
+          "Longitude": 23.7278,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "GR"
+          }
+        },
+        {
+          "Id": "HK",
+          "Name": "Hong Kong",
+          "Latitude": 22.396428,
+          "Longitude": 114.109497,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "HK"
+          }
+        },
+        {
+          "Id": "HR",
+          "Name": "Zagreb",
+          "Latitude": 45.815399,
+          "Longitude": 15.966568,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "HR"
+          }
+        },
+        {
+          "Id": "ID",
+          "Name": "Jakarta",
+          "Latitude": -6.2,
+          "Longitude": 106.816666,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "ID"
+          }
+        },
+        {
+          "Id": "IL",
+          "Name": "Chicago",
+          "Latitude": 41.881832,
+          "Longitude": -87.623177,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "ISR",
+          "Name": "Tel Aviv",
+          "Latitude": 32.109333,
+          "Longitude": 34.855499,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "IL"
+          }
+        },
+        {
+          "Id": "IT",
+          "Name": "Milan",
+          "Latitude": 45.464211,
+          "Longitude": 9.191383,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "IT"
+          }
+        },
+        {
+          "Id": "JH",
+          "Name": "Johannesburg",
+          "Latitude": -26.195246,
+          "Longitude": 28.034088,
+          "Group": "AF",
+          "Country": {
+            "Alpha2": "ZA"
+          }
+        },
+        {
+          "Id": "JP",
+          "Name": "Tokyo",
+          "Latitude": 35.652832,
+          "Longitude": 139.839478,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "JP"
+          }
+        },
+        {
+          "Id": "LA",
+          "Name": "Los Angeles",
+          "Latitude": 34.0522342,
+          "Longitude": -118.2436849,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "MI",
+          "Name": "Miami",
+          "Latitude": 25.761681,
+          "Longitude": -80.191788,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "MX",
+          "Name": "Mexico City",
+          "Latitude": 19.432608,
+          "Longitude": -99.133209,
+          "Group": "SA",
+          "Country": {
+            "Alpha2": "MX"
+          }
+        },
+        {
+          "Id": "MY",
+          "Name": "Kuala Lampur",
+          "Latitude": 3.140853,
+          "Longitude": 101.693207,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "MY"
+          }
+        },
+        {
+          "Id": "NG",
+          "Name": "Lagos",
+          "Latitude": 6.465422,
+          "Longitude": 3.406448,
+          "Group": "AF",
+          "Country": {
+            "Alpha2": "NG"
+          }
+        },
+        {
+          "Id": "NY",
+          "Name": "New York City",
+          "Latitude": 40.7517,
+          "Longitude": -73.9972,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "PH",
+          "Name": "Manila",
+          "Latitude": 14.599512,
+          "Longitude": 120.984222,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "PH"
+          }
+        },
+        {
+          "Id": "PL",
+          "Name": "Warsaw",
+          "Latitude": 52.2296756,
+          "Longitude": 21.0122287,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "PL"
+          }
+        },
+        {
+          "Id": "SE",
+          "Name": "Stockholm",
+          "Latitude": 59.334591,
+          "Longitude": 18.06324,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "SE"
+          }
+        },
+        {
+          "Id": "SG",
+          "Name": "Singapore",
+          "Latitude": 1.352083,
+          "Longitude": 103.819836,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "SG"
+          }
+        },
+        {
+          "Id": "SIL",
+          "Name": "San Jose",
+          "Latitude": 37.279518,
+          "Longitude": -121.867905,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "SYD",
+          "Name": "Sydney",
+          "Latitude": -33.8674869,
+          "Longitude": 151.2069902,
+          "Group": "OC",
+          "Country": {
+            "Alpha2": "AU"
+          }
+        },
+        {
+          "Id": "TH",
+          "Name": "Bangkok",
+          "Latitude": 13.736717,
+          "Longitude": 100.523186,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "TH"
+          }
+        },
+        {
+          "Id": "TR",
+          "Name": "Istanbul",
+          "Latitude": 41.015137,
+          "Longitude": 28.97953,
+          "Group": "ASIA",
+          "Country": {
+            "Alpha2": "TR"
+          }
+        },
+        {
+          "Id": "TX",
+          "Name": "Dallas",
+          "Latitude": 32.7766642,
+          "Longitude": -96.7969879,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        },
+        {
+          "Id": "UK",
+          "Name": "London",
+          "Latitude": 51.5073509,
+          "Longitude": -0.127758299999982,
+          "Group": "EU",
+          "Country": {
+            "Alpha2": "GB"
+          }
+        },
+        {
+          "Id": "WA",
+          "Name": "Seattle",
+          "Latitude": 47.608013,
+          "Longitude": -122.335167,
+          "Group": "NA",
+          "Country": {
+            "Alpha2": "US"
+          }
+        }
+      ]
+    },
+    "json": true
+  },
+  "recordedAt": "2026-12-16"
+}

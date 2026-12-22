@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { DatabaseError } from "./errors.ts";
 import { decodeValue, encodeValue, normalizeUrl } from "./protocol.ts";
 

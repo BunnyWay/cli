@@ -7,11 +7,7 @@
  * in a generated client.
  */
 
-import {
-  ApiError,
-  type createStreamClient,
-  UserError,
-} from "@bunny.net/openapi-client";
+import type { Middleware } from "openapi-fetch";
 import type {
   BunnyCollection,
   BunnyMetaTag,
@@ -20,15 +16,29 @@ import type {
 } from "./bunny-types.ts";
 import { MAX_RATE_LIMIT_RETRIES } from "./constants.ts";
 import type { Logger } from "./contracts.ts";
+import { ApiError, UserError } from "./errors.ts";
 import { createRateLimitMiddleware } from "./rate-limit.ts";
 import { failureReason, videoHealth } from "./source-index.ts";
+import type { createStreamClient } from "./stream-client.ts";
 import { sleep } from "./time.ts";
 
 export type StreamClient = ReturnType<typeof createStreamClient>;
 
+type Call = (path: any, init: any) => Promise<{ data?: unknown }>;
+
+/** Any `openapi-fetch` client for Stream, such as one from `@bunny.net/openapi-client`. */
+export interface StreamClientLike {
+  GET: Call;
+  POST: Call;
+  DELETE: Call;
+  use: (...middleware: Middleware[]) => void;
+}
+
 /** The listing endpoints' documented ceiling, so a large library takes a tenth of the requests the default page would. */
 const PAGE_SIZE = 1_000;
 const PROCESSING_POLL_INTERVAL_MS = 5_000;
+/** A new video usually takes about 5 seconds to show up in the listing. */
+const LISTING_TIMEOUT_MS = 60_000;
 /** Consecutive failed polls tolerated while waiting, so one transient error does not fail an encode that is still running. */
 const MAX_CONSECUTIVE_POLL_ERRORS = 3;
 
@@ -37,7 +47,7 @@ type FetchVideoResponse = BunnyStatusModel & { id?: string | null };
 
 export interface BunnyStreamOptions {
   /** A Stream client authenticated with the library's own API key. */
-  client: StreamClient;
+  client: StreamClientLike;
   libraryId: number;
   requestTimeout: number;
   processingTimeout: number;
@@ -102,7 +112,7 @@ export class BunnyStream {
     this.processingTimeout = processingTimeout;
     this.pollInterval = options.pollIntervalMs ?? PROCESSING_POLL_INTERVAL_MS;
     this.logger = logger;
-    this.stream = client;
+    this.stream = client as StreamClient;
 
     // Registered after the client's own auth middleware, so it sees a 429 first; it also owns the per-request deadline.
     this.stream.use(
@@ -186,7 +196,10 @@ export class BunnyStream {
 
   // ── Videos ─────────────────────────────────────────────────────────
 
-  async listVideos(collectionId?: string): Promise<BunnyVideo[]> {
+  async listVideos(
+    collectionId?: string,
+    signal?: AbortSignal,
+  ): Promise<BunnyVideo[]> {
     const videos: BunnyVideo[] = [];
 
     for (let page = 1; ; page++) {
@@ -199,6 +212,7 @@ export class BunnyStream {
             ...(collectionId ? { collection: collectionId } : {}),
           },
         },
+        signal,
       });
 
       const items = data?.items ?? [];
@@ -207,6 +221,31 @@ export class BunnyStream {
     }
 
     return videos;
+  }
+
+  /** Polls until the listing, which runs behind, has every one of these videos. False when the time runs out or `signal` aborts first. */
+  async waitForListing(
+    videoIds: string[],
+    signal?: AbortSignal,
+    timeoutMs = LISTING_TIMEOUT_MS,
+  ): Promise<boolean> {
+    // Bounds the requests too: a rate-limited one can wait minutes on its own.
+    const limit = AbortSignal.any([
+      AbortSignal.timeout(timeoutMs),
+      ...(signal ? [signal] : []),
+    ]);
+    try {
+      while (!limit.aborted) {
+        const videos = await this.listVideos(undefined, limit);
+        const listed = new Set(videos.map((v) => v.guid));
+        if (videoIds.every((id) => listed.has(id))) return true;
+        await sleep(this.pollInterval, limit);
+      }
+    } catch (error) {
+      if (!limit.aborted) throw error;
+    }
+
+    return false;
   }
 
   /** Returns null for a video that no longer exists. */

@@ -9,7 +9,7 @@
     "./sqlite": "./src/sqlite.ts"
   },
   "scripts": {
-    "test": "bun test",
+    "test": "vitest run --root ../.. packages/database-adapter/",
     "typecheck": "bun run tsc --noEmit"
   },
   "dependencies": {

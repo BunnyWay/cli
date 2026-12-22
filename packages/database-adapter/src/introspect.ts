@@ -18,7 +18,8 @@ const mapColumnType = (sqliteType: string): ColumnType => {
     upper.includes("TEXT")
   )
     return "TEXT";
-  if (upper.includes("BLOB") || upper === "") return "BLOB";
+  // A STRICT table's ANY column keeps values as they came, like an untyped one.
+  if (upper.includes("BLOB") || upper === "" || upper === "ANY") return "BLOB";
   if (
     upper.includes("REAL") ||
     upper.includes("FLOA") ||
@@ -63,7 +64,8 @@ const getColumns = async (
     name: row.name as string,
     type: mapColumnType(row.type as string),
     nullable: row.notnull === 0,
-    primaryKey: row.pk === 1,
+    // `pk` is the column's 1-based place in the key, so a composite key counts past 1.
+    primaryKey: Number(row.pk) > 0,
     defaultValue: row.dflt_value as string | number | null,
   }));
 };
@@ -94,7 +96,8 @@ const getIndexes = async (
 
   for (const row of indexList.rows) {
     const indexName = row.name as string;
-    const unique = row.unique === 1;
+    // A partial unique index only covers some rows, so its column does not identify one.
+    const unique = row.unique === 1 && row.partial !== 1;
     const indexInfo = await query(
       client,
       `PRAGMA index_info("${indexName.replace(/"/g, '""')}")`,

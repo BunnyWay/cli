@@ -1,0 +1,165 @@
+{
+  "command": "db.list",
+  "operationId": "listDatabasesV3",
+  "client": "database",
+  "request": {
+    "method": "GET",
+    "path": "/database/v3/databases",
+    "query": {
+      "page": "1",
+      "perPage": "5"
+    }
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "Items": [
+        {
+          "Name": "db-1",
+          "Id": "db_01KBHT023B5V2FN37S044S4GXE",
+          "Url": "libsql://01KBHT01R37QPT1X1Z2F1TDWV7-db-1.lite.bunnydb.net/",
+          "BlockReads": false,
+          "BlockWrites": false,
+          "SizeMaxBytes": 1024000000,
+          "CurrentSizeBytes": 32768,
+          "StorageRegion": "eu-west-1",
+          "PrimaryRegions": [
+            "AMS",
+            "AT",
+            "BU",
+            "CZ",
+            "DE",
+            "DK",
+            "ES",
+            "FR",
+            "GR",
+            "IT",
+            "PL",
+            "SE",
+            "UK"
+          ],
+          "ReplicasRegions": [
+            "AT",
+            "BU",
+            "CZ",
+            "DE",
+            "DK",
+            "ES",
+            "FR",
+            "GR",
+            "HR",
+            "IT",
+            "PL",
+            "SE",
+            "UK"
+          ]
+        },
+        {
+          "Name": "db-2",
+          "Id": "db_01KCHBG8C5KSFGG0VRNFQ7EK7X",
+          "Url": "libsql://01KBHT01R37QPT1X1Z2F1TDWV7-db-2.lite.bunnydb.net/",
+          "BlockReads": false,
+          "BlockWrites": false,
+          "SizeMaxBytes": 1024000000,
+          "CurrentSizeBytes": 20480,
+          "StorageRegion": "eu-west-1",
+          "PrimaryRegions": [
+            "AMS",
+            "AT",
+            "BU",
+            "CZ",
+            "DE",
+            "DK",
+            "ES",
+            "FR",
+            "GR",
+            "IT",
+            "PL",
+            "SE",
+            "UK"
+          ],
+          "ReplicasRegions": [
+            "AT",
+            "BU",
+            "CZ",
+            "DE",
+            "DK",
+            "ES",
+            "FR",
+            "GR",
+            "HR",
+            "IT",
+            "PL",
+            "SE",
+            "UK"
+          ]
+        },
+        {
+          "Name": "db-3",
+          "Id": "db_01KCNSPCSGCZJB9AFGKK5RXF7H",
+          "Url": "libsql://01KCNSPCERBMQ2KJK8VPAJW3D4-db-3.lite.bunnydb.net/",
+          "BlockReads": false,
+          "BlockWrites": false,
+          "SizeMaxBytes": 1024000000,
+          "CurrentSizeBytes": 237568,
+          "StorageRegion": "eu-west-1",
+          "PrimaryRegions": [
+            "AMS",
+            "ASB",
+            "AT",
+            "BO",
+            "BR",
+            "BU",
+            "CA",
+            "CO",
+            "CZ",
+            "DE",
+            "DEN",
+            "DK",
+            "ES",
+            "FR",
+            "GA",
+            "GR",
+            "HR",
+            "IL",
+            "IT",
+            "LA",
+            "MI",
+            "MX",
+            "NY",
+            "PL",
+            "SE",
+            "SIL",
+            "TX",
+            "WA"
+          ],
+          "ReplicasRegions": [
+            "AMS",
+            "AT",
+            "BU",
+            "CZ",
+            "DE",
+            "DK",
+            "ES",
+            "FR",
+            "GR",
+            "HR",
+            "IT",
+            "PL",
+            "SE",
+            "UK"
+          ]
+        }
+      ],
+      "CurrentPage": 1,
+      "TotalItems": 61,
+      "HasMoreItems": true
+    },
+    "json": true
+  },
+  "recordedAt": "2026-12-16",
+  "truncated": {
+    "at": "Items",
+    "from": 5
+  }
+}

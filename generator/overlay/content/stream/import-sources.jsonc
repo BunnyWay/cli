@@ -1,0 +1,237 @@
+// The platforms `bunny stream import` moves a video library in from: what
+// each is called, the metaTag a video imported from it carries (so a second
+// run skips it), whether its folders become collections, the hosts a
+// download URL from it may be on, how to authenticate (`auth`, naming its
+// fields), and gentler pacing for a `large` library. The shape is
+// `SourceSpec` in packages/domain/src/imports/model.ts; how to list a
+// platform's videos and get one's download URL is a small adapter per
+// platform there, over the `Web` port.
+//
+// `connection`: what reaches the source's account, its credentials and the
+// account, bucket or site they're for. `bunny stream import connect` takes
+// them (asking for each with `ask` at a terminal) and saves them on this
+// machine; an import or a preview names the connection and never takes
+// them itself. `run`: how one run reads the source. Each field becomes a
+// flag (its key in kebab case) with the platform's name in front of its
+// description; the CLI reads it from `env` when the flag isn't given.
+//
+// Owner: the Stream team (see .github/CODEOWNERS).
+{
+  "vimeo": {
+    "label": "Vimeo",
+    "tag": "vimeoId",
+    "folders": true,
+    "hosts": [
+      "vimeo.com",
+      "vimeocdn.com",
+      "vod-progressive.akamaized.net",
+      "vod-adaptive-ak.vimeocdn.com",
+      "player.vimeo.com"
+    ],
+    "auth": { "scheme": "bearer", "token": "vimeoToken" },
+    "large": { "over": 500, "concurrency": 2, "delay": 10 },
+    "connection": [
+      {
+        "key": "vimeoToken",
+        "description": "an access token with the public, private and video_files scopes",
+        "env": ["VIMEO_ACCESS_TOKEN"],
+        "secret": true,
+        "required": true,
+        "ask": "Vimeo access token"
+      }
+    ]
+  },
+  "s3": {
+    "label": "AWS S3",
+    "tag": "s3Source",
+    "folders": true,
+    "hosts": [],
+    "auth": {
+      "scheme": "aws-sigv4",
+      "key": "awsAccessKeyId",
+      "secret": "awsSecretAccessKey",
+      "session": "awsSessionToken"
+    },
+    "connection": [
+      { "key": "s3Bucket", "description": "the bucket", "env": ["S3_BUCKET"], "required": true, "ask": "S3 bucket" },
+      {
+        "key": "awsRegion",
+        "description": "the bucket's region (us-east-1 if none is given)",
+        "env": ["AWS_REGION", "AWS_DEFAULT_REGION"],
+        "ask": "The bucket's region (empty for us-east-1)"
+      },
+      {
+        "key": "awsAccessKeyId",
+        "description": "the access key id",
+        "env": ["AWS_ACCESS_KEY_ID"],
+        "secret": true,
+        "required": true,
+        "ask": "AWS access key id"
+      },
+      {
+        "key": "awsSecretAccessKey",
+        "description": "the secret access key",
+        "env": ["AWS_SECRET_ACCESS_KEY"],
+        "secret": true,
+        "required": true,
+        "ask": "AWS secret access key"
+      },
+      {
+        "key": "awsSessionToken",
+        "description": "a session token, for temporary credentials",
+        "env": ["AWS_SESSION_TOKEN"],
+        "secret": true
+      },
+      {
+        "key": "s3Endpoint",
+        "description": "an https endpoint, for an S3-compatible provider",
+        "env": ["S3_ENDPOINT", "AWS_ENDPOINT_URL_S3"]
+      }
+    ],
+    "run": [
+      {
+        "key": "s3Prefix",
+        "description": "only keys under this prefix; its subfolders become collections",
+        "env": ["S3_PREFIX"]
+      },
+      {
+        "key": "urlTtl",
+        "description": "how long, in seconds, the signed URLs Stream fetches stay valid, 3600-604800 (6 hours if none is given)",
+        "env": ["S3_PRESIGNED_URL_TTL"],
+        "type": "integer"
+      },
+      {
+        "key": "includeTs",
+        "description": "import .ts files too (off by default: HLS buckets hold thousands of segments)",
+        "env": ["S3_INCLUDE_TS"],
+        "type": "boolean"
+      }
+    ]
+  },
+  "mux": {
+    "label": "Mux",
+    "tag": "muxAssetId",
+    "folders": false,
+    "hosts": ["mux.com"],
+    "auth": { "scheme": "basic", "user": "muxTokenId", "password": "muxTokenSecret" },
+    "connection": [
+      {
+        "key": "muxTokenId",
+        "description": "an access token's id",
+        "env": ["MUX_TOKEN_ID"],
+        "secret": true,
+        "required": true,
+        "ask": "Mux access token id"
+      },
+      {
+        "key": "muxTokenSecret",
+        "description": "the access token's secret",
+        "env": ["MUX_TOKEN_SECRET"],
+        "secret": true,
+        "required": true,
+        "ask": "Mux access token secret"
+      }
+    ]
+  },
+  "wistia": {
+    "label": "Wistia",
+    "tag": "wistiaId",
+    "folders": true,
+    "hosts": ["wistia.com", "wistia.net"],
+    "auth": { "scheme": "bearer", "token": "wistiaToken" },
+    "connection": [
+      {
+        "key": "wistiaToken",
+        "description": "an API token that can read all data",
+        "env": ["WISTIA_ACCESS_TOKEN"],
+        "secret": true,
+        "required": true,
+        "ask": "Wistia API token"
+      }
+    ]
+  },
+  "cloudflare": {
+    "label": "Cloudflare Stream",
+    "tag": "cfStreamId",
+    "folders": false,
+    "hosts": ["cloudflarestream.com", "videodelivery.net"],
+    "auth": { "scheme": "bearer", "token": "cloudflareToken" },
+    "connection": [
+      {
+        "key": "cloudflareToken",
+        "description": "an API token with Stream:Edit",
+        "env": ["CLOUDFLARE_API_TOKEN"],
+        "secret": true,
+        "required": true,
+        "ask": "Cloudflare API token"
+      },
+      {
+        "key": "cloudflareAccount",
+        "description": "the account id",
+        "env": ["CLOUDFLARE_ACCOUNT_ID"],
+        "required": true,
+        "ask": "Cloudflare account id"
+      }
+    ]
+  },
+  "jwplayer": {
+    "label": "JW Player",
+    "tag": "jwPlayerId",
+    "folders": false,
+    "hosts": ["cdn.jwplayer.com"],
+    "auth": { "scheme": "bearer", "token": "jwplayerKey" },
+    "connection": [
+      {
+        "key": "jwplayerKey",
+        "description": "a v2 API key",
+        "env": ["JWPLAYER_API_KEY"],
+        "secret": true,
+        "required": true,
+        "ask": "JW Player v2 API key"
+      },
+      {
+        "key": "jwplayerSite",
+        "description": "the property's site id",
+        "env": ["JWPLAYER_SITE_ID"],
+        "required": true,
+        "ask": "JW Player site id"
+      }
+    ]
+  },
+  "brightcove": {
+    "label": "Brightcove",
+    "tag": "brightcoveId",
+    "folders": true,
+    "hosts": [],
+    "auth": {
+      "scheme": "oauth-client-credentials",
+      "user": "brightcoveClientId",
+      "password": "brightcoveClientSecret"
+    },
+    "connection": [
+      {
+        "key": "brightcoveClientId",
+        "description": "an OAuth client's id, with CMS video read",
+        "env": ["BRIGHTCOVE_CLIENT_ID"],
+        "secret": true,
+        "required": true,
+        "ask": "Brightcove client id"
+      },
+      {
+        "key": "brightcoveClientSecret",
+        "description": "the OAuth client's secret",
+        "env": ["BRIGHTCOVE_CLIENT_SECRET"],
+        "secret": true,
+        "required": true,
+        "ask": "Brightcove client secret"
+      },
+      {
+        "key": "brightcoveAccount",
+        "description": "the account id",
+        "env": ["BRIGHTCOVE_ACCOUNT_ID"],
+        "required": true,
+        "ask": "Brightcove account id"
+      }
+    ]
+  }
+}

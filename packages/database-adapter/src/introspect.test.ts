@@ -1,14 +1,14 @@
-import { Database } from "bun:sqlite";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { DatabaseSync } from "node:sqlite";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { AdapterClient } from "./client.ts";
 import { introspect } from "./introspect.ts";
 import { sqliteClient } from "./sqlite.ts";
 
-let db: Database;
+let db: DatabaseSync;
 let client: AdapterClient;
 
 beforeAll(async () => {
-  db = new Database(":memory:");
+  db = new DatabaseSync(":memory:");
   client = sqliteClient(db);
 
   db.exec(`
@@ -119,6 +119,19 @@ describe("introspect", () => {
     expect(posts.foreignKeys).toHaveLength(1);
     expect(posts.foreignKeys[0]?.column).toBe("user_id");
     expect(posts.foreignKeys[0]?.referencesTable).toBe("users");
+  });
+
+  test("reads every column of a composite key, no partial unique index as unique, and ANY as untyped", async () => {
+    const local = new DatabaseSync(":memory:");
+    local.exec(`
+      CREATE TABLE members (org INTEGER, usr INTEGER, email TEXT, live INTEGER, extra ANY, PRIMARY KEY (org, usr)) STRICT;
+      CREATE UNIQUE INDEX live_email ON members (email) WHERE live = 1;
+    `);
+    const { tables } = await introspect({ client: sqliteClient(local) });
+    expect(tables.members?.primaryKey).toEqual(["org", "usr"]);
+    expect(tables.members?.uniqueColumns).toEqual([]);
+    expect(tables.members?.columns.at(-1)?.type).toBe("BLOB");
+    local.close();
   });
 
   test("uses custom version", async () => {
