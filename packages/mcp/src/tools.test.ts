@@ -597,7 +597,7 @@ describe("connections saved on the person's machine (vault)", () => {
       const path = new URL(request.url).pathname;
       const page = (data: ReadonlyArray<object>) => ({ json: { data, paging: { next: null } } });
       if (path === "/me/projects") return page([{ uri: "/users/1/projects/9", name: "Talks" }]);
-      if (path === "/me/projects/9/videos") return page([{ uri: "/videos/100", name: "Keynote" }]);
+      if (path === "/me/projects/9/videos") return page([{ uri: "/videos/100", name: "Keynote", duration: 600 }]);
       if (path === "/me/videos") {
         return page([
           { uri: "/videos/100", name: "Keynote", duration: 600 },

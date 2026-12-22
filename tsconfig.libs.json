@@ -23,6 +23,7 @@
       "@bunny.net/openapi-client/*": ["./packages/openapi-client/src/*"],
       "@bunny.net/sandbox": ["./packages/sandbox/src/index.ts"],
       "@bunny.net/stream-import": ["./packages/stream-import/src/index.ts"],
+      "@bunny.net/stream-import/source": ["./packages/stream-import/src/source.ts"],
       "@bunny.net/stream-import-brightcove": ["./packages/stream-import-brightcove/src/index.ts"],
       "@bunny.net/stream-import-cloudflare": ["./packages/stream-import-cloudflare/src/index.ts"],
       "@bunny.net/stream-import-jwplayer": ["./packages/stream-import-jwplayer/src/index.ts"],

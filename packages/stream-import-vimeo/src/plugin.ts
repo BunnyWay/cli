@@ -1,4 +1,7 @@
-import type { SourceContext, SourcePlugin } from "@bunny.net/stream-import";
+import type {
+  SourceContext,
+  SourcePlugin,
+} from "@bunny.net/stream-import/source";
 import { z } from "zod";
 import { VimeoSourceAdapter } from "./adapter.ts";
 import { VimeoClient } from "./client.ts";
