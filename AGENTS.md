@@ -584,8 +584,8 @@ Hard-won, not inferable from the code, and expensive to rediscover.
 ## Build & distribution
 
 ```bash
-bun build packages/cli/src/index.ts --compile --outfile bunny
-bun build packages/cli/src/index.ts --compile --target=bun-linux-x64 --outfile bunny-linux-x64
+bun build packages/cli/src/index.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile bunny
+bun build packages/cli/src/index.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --target=bun-linux-x64 --outfile bunny-linux-x64
 ```
 
 Produces a single native executable with the runtime, dependencies, and source inside. Cross-targets: `bun-linux-x64`, `bun-linux-arm64`, `bun-darwin-x64`, `bun-darwin-arm64`, `bun-windows-x64`.
