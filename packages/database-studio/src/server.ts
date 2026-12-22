@@ -88,6 +88,19 @@ const describe = (err: unknown) =>
 /** Studio requests are small JSON documents, so anything bigger is refused. */
 const MAX_BODY_BYTES = 10 * 1024 * 1024;
 
+const BLOB_PREVIEW_BYTES = 64;
+
+/** A blob as SQL writes it, cut short: JSON has no bytes. */
+const readable = (value: unknown) => {
+  if (!(value instanceof Uint8Array)) return value;
+  const hex = Buffer.from(value.subarray(0, BLOB_PREVIEW_BYTES))
+    .toString("hex")
+    .toUpperCase();
+  return value.length > BLOB_PREVIEW_BYTES
+    ? `X'${hex}…' (${value.length} bytes)`
+    : `X'${hex}'`;
+};
+
 const toRequest = async (
   req: IncomingMessage,
   url: URL,
@@ -130,7 +143,20 @@ export async function startStudio(
   const { client, port = 4488, onError = console.error } = options;
 
   const schema = await introspect({ client });
-  const executor = createExecutor({ client });
+  const { execute } = createExecutor({ client });
+  const executor: ReturnType<typeof createExecutor> = {
+    execute: async (sql, args) => {
+      const { columns, rows } = await execute(sql, args);
+      return {
+        columns,
+        rows: rows.map((row) =>
+          Object.fromEntries(
+            Object.entries(row).map(([name, value]) => [name, readable(value)]),
+          ),
+        ),
+      };
+    },
+  };
   // Random per-startup token. The browser URL carries it once as ?token=…;
   // the client posts it to /api/auth which then sets an HttpOnly cookie that
   // gates every subsequent /api/* request.

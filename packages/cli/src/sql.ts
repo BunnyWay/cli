@@ -25,7 +25,7 @@ import { readEnvFile } from "./env-file.ts";
 export const TOKEN_MINUTES = 30;
 
 /** Made again when it has less than this left. */
-const MARGIN_MS = 60_000;
+export const MARGIN_MS = 60_000;
 
 /** One database, at its address, with a token: what the port runs statements over. */
 export interface SqlConnection {

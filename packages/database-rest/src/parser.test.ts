@@ -229,3 +229,27 @@ describe("parseQueryParams", () => {
     expect(result.filters).toEqual([]);
   });
 });
+
+describe("filters the studio offers", () => {
+  const query = (params: string) =>
+    parseQueryParams(new URL(`http://localhost/t?${params}`));
+
+  test("not. negates any operator", () => {
+    expect(query("a=not.is.null&b=not.like.x%25").filters).toEqual([
+      { column: "a", operator: "is", value: null, negated: true },
+      { column: "b", operator: "like", value: "x%", negated: true },
+    ]);
+  });
+
+  test("match=any is a mode, and anything else named match is a column", () => {
+    expect(query("match=any&a=eq.1").matchAny).toBe(true);
+    expect(query("match=eq.any").filters).toHaveLength(1);
+  });
+
+  test("a number that wouldn't survive being one stays text", () => {
+    const values = ["7", "1.5", "007", "9223372036854775807"];
+    expect(
+      values.map((value) => query(`a=eq.${value}`).filters[0]?.value),
+    ).toEqual([7, 1.5, "007", "9223372036854775807"]);
+  });
+});
