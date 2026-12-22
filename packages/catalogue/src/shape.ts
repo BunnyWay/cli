@@ -3,11 +3,11 @@
  *
  * 1. Turn integer enums into names (`"Type": 2` → `"Type": "CNAME"`).
  * 2. Project each item to the command's default view (or the caller's `fields`).
- * 3. Drop secret fields for agents unless they were asked for by name.
+ * 3. Drop secret fields for agents (`redact`).
  * 4. Strip nulls, empty strings and empty arrays/objects. `false` and `0` stay.
  * 5. Cap lists for agents, with a note on how to get the rest.
  *
- * `full` skips all of it and returns the API's response as decoded, numbers included.
+ * `full` skips the rest and returns the API's response as decoded, numbers included, secret fields dropped by the same rule.
  */
 
 import { Catalogue, type CommandMeta } from "./catalogue.ts";
@@ -19,8 +19,8 @@ export interface ShapeOptions {
   readonly full?: boolean;
   /** Maximum items in a list. */
   readonly limit?: number;
-  /** Drop secret fields not asked for by name. */
-  readonly redact?: boolean;
+  /** Drop secret fields: `always`, or only those not asked for (`unasked`), by name or with `full`. */
+  readonly redact?: "always" | "unasked";
 }
 
 type Json = Record<string, unknown>;
@@ -76,6 +76,7 @@ export const pick = (value: unknown, paths: ReadonlyArray<string>): unknown => {
 };
 
 const secrets = new Set(Catalogue.secretFields);
+const NONE: ReadonlySet<string> = new Set();
 
 const redact = (value: unknown, asked: ReadonlySet<string>): unknown => {
   if (Array.isArray(value)) {
@@ -93,11 +94,11 @@ const redact = (value: unknown, asked: ReadonlySet<string>): unknown => {
 };
 
 export const shape = (command: CommandMeta, value: unknown, options: ShapeOptions = {}): unknown => {
-  if (options.full || value === undefined) {
-    return value;
-  }
+  if (value === undefined) return value;
+  if (options.full) return options.redact === "always" ? redact(value, NONE) : value;
   const fields = options.fields?.length ? options.fields : command.view;
-  const asked = new Set((options.fields ?? []).map((field) => field.split(".")[0] as string));
+  const asked =
+    options.redact === "always" ? NONE : new Set((options.fields ?? []).map((field) => field.split(".")[0] as string));
   const enums = command.response?.model ? Catalogue.enums[command.response.model] : undefined;
   const shapeItem = (item: unknown) => {
     const named = mapEnums(item, enums, toName);

@@ -33,7 +33,7 @@ const sample = (schema: Schema, depth = 0): unknown => {
 };
 
 const pullZone = (id: number) => ({ ...(sample({ $ref: "PullZoneModel" }) as object), Id: id, Name: `zone-${id}` });
-const agent = { limit: 25, redact: true } as const;
+const agent = { limit: 25, redact: "always" } as const;
 
 const command = (id: string) => {
   const meta = findCommand(id);
@@ -83,14 +83,15 @@ describe("shape", () => {
     expect(page.TotalItems).toBe(50);
   });
 
-  test("keeps secrets out unless they are asked for by name", () => {
+  test("drops secret fields, asked for or not, unless `unasked` allows them by name", () => {
     const get = command("pullzones.get");
     const zone = pullZone(1);
 
     expect(shape(get, zone, { ...agent, fields: ["Id", "Hostnames"] })).not.toHaveProperty(
       "Hostnames.0.CertificateKey",
     );
-    expect(shape(get, zone, { ...agent, fields: ["Id", "ZoneSecurityKey"] })).toEqual({
+    expect(shape(get, zone, { ...agent, fields: ["Id", "ZoneSecurityKey"] })).toEqual({ Id: 1 });
+    expect(shape(get, zone, { ...agent, redact: "unasked", fields: ["Id", "ZoneSecurityKey"] })).toEqual({
       Id: 1,
       ZoneSecurityKey: "sample-value",
     });
@@ -115,8 +116,12 @@ describe("shape", () => {
     });
   });
 
-  test("full returns the response untouched", () => {
-    expect(shape(list, zones, { ...agent, full: true })).toBe(zones);
+  test("full returns the whole response, its secret fields by the same rule", () => {
+    const [zone] = shape(list, zones, { ...agent, full: true }) as Array<Record<string, unknown>>;
+    expect(zone).toHaveProperty("EnableLogging");
+    expect(zone).not.toHaveProperty("ZoneSecurityKey");
+    expect(shape(list, zones, { ...agent, redact: "unasked", full: true })).toBe(zones);
+    expect(shape(list, zones, { full: true })).toBe(zones);
   });
 
   test("a default pull zone list is a small fraction of the raw response", () => {

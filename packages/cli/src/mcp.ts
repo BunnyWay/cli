@@ -76,8 +76,12 @@ export const mcpCommand = Command.make(
       Flag.withDescription("Only expose commands and actions that read"),
       Flag.withDefault(false),
     ),
+    secretFields: Flag.Boolean("secret-fields").pipe(
+      Flag.withDescription("Let tools return secret fields (passwords, keys) when a call asks for them"),
+      Flag.withDefault(false),
+    ),
   },
-  ({ http, host, port, mode, groups, readOnly }) =>
+  ({ http, host, port, mode, groups, readOnly, secretFields }) =>
     Effect.gen(function* () {
       // Over stdio the server acts for one account: the same key the CLI would use.
       // Not found yet is fine; each tool call then explains what to set.
@@ -92,6 +96,7 @@ export const mcpCommand = Command.make(
         port,
         mode,
         readOnly,
+        secretFields,
         groups: Option.match(groups, { onNone: () => [], onSome: splitList }),
         timeout: yield* requestTimeout,
         ...(credential && Option.isSome(credential) ? { credential: credential.value } : {}),

@@ -227,6 +227,21 @@ describe("secrets are withheld from results", () => {
     expect(result.text).not.toContain("zone-read-pass");
   });
 
+  test("naming a secret field or asking for full returns it only when the server allows it", async () => {
+    const asks = [{ fields: ["Name", "Password"] }, { full: true }];
+    for (const ask of asks) {
+      for (const overrides of [{}, { readOnly: true }]) {
+        const { options } = setup({ mode: "search", ...overrides });
+        const result = await call(options, "bunny_run", { tool: "bunny_storage_zones_get", input: { id: 42 }, ...ask });
+        expect(result.body.Name).toBe("assets");
+        expect(result.text).not.toContain("zone-pass");
+      }
+      const { options } = setup({ mode: "search", secretFields: true });
+      const allowed = await call(options, "bunny_run", { tool: "bunny_storage_zones_get", input: { id: 42 }, ...ask });
+      expect(allowed.text).toContain("zone-pass");
+    }
+  });
+
   test("an action's secrets", async () => {
     const { options, keys } = setup();
     const result = await call(options, "bunny_storage_zones_status", { id: 42 });

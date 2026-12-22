@@ -46,7 +46,7 @@ A long-lived server, for local testing or self-hosting. It holds no key: each re
 pnpm build:edge                       # bundles to apps/mcp-edge/dist/edge.js (~1.5 MB, SDK external)
 ```
 
-Upload the bundle as an Edge Script (with the current CLI, or the dashboard). The script holds no key either: each request sends `AccessKey: <key>` (or `Authorization: Bearer <key>`), so one deployment serves every account. `MCP_MODE`, `MCP_GROUPS` and `MCP_READ_ONLY` env vars set the ceiling for a deployment, and a connection can narrow it with query parameters, never widen it:
+Upload the bundle as an Edge Script (with the current CLI, or the dashboard). The script holds no key either: each request sends `AccessKey: <key>` (or `Authorization: Bearer <key>`), so one deployment serves every account. `MCP_MODE`, `MCP_GROUPS`, `MCP_READ_ONLY` and `MCP_SECRET_FIELDS` env vars set the ceiling for a deployment, and a connection can narrow it with query parameters, never widen it:
 
 ```
 https://<script-url>/mcp?groups=dns&readOnly=1   # DNS read tools + search; writes unreachable even through bunny_run
@@ -67,7 +67,7 @@ The MCP server decides what reaches the agent in both directions. All of it is c
 **Results (out)**, in `packages/catalogue/src/shape.ts`, for every call:
 
 1. `views`: default fields per response model, like `kubectl get` columns. A pull zone returns 12 of its 171 fields. Agents pass `fields` for others, or `full: true`.
-2. `secretFields`: storage passwords, API keys, signing keys and certificate keys are dropped unless asked for by name.
+2. `secretFields`: storage passwords, API keys, signing keys and certificate keys are dropped, even when a call names them or passes `full: true`. A server started with `bunny mcp --secret-fields` (on Edge, `MCP_SECRET_FIELDS=1`) returns the ones a call asks for either way; a connection can't turn that on.
 3. Nulls, empty strings and empty arrays are stripped. `false` and `0` stay.
 4. Lists are capped at 25 items for agents, with `TotalItems` and a note on how to get more.
 
