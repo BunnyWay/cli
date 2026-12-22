@@ -34,6 +34,8 @@ claude mcp add bunny -e BUNNYNET_API_KEY=$BUNNYNET_API_KEY -- node /path/to/cli-
 pnpm mcp:http                         # Streamable HTTP at /mcp, health at /health (PORT or --port, default 8787)
 ```
 
+It listens on 127.0.0.1. `--host` sets another address: `bunny mcp --http --host 0.0.0.0` serves other machines (in a container, for instance).
+
 A long-lived server, for local testing or self-hosting. It holds no key: each request sends its own `AccessKey` header, and a connection can narrow itself with `?groups=`, `?readOnly=1` or `?mode=`. Because it's long-lived it keeps sessions, so it also serves clients on the 2025 MCP revisions.
 
 ### Remote, on Edge Scripting
