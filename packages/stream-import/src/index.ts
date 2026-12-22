@@ -1,10 +1,9 @@
-// Re-exported so adapter packages depend on this package alone.
-export { ApiError, UserError } from "@bunny.net/openapi-client";
 export type {
   BunnyStreamOptions,
   FetchVideoResult,
   ProcessingResult,
   StreamClient,
+  StreamClientLike,
 } from "./bunny-stream.ts";
 export { BunnyStream } from "./bunny-stream.ts";
 export type {
@@ -30,6 +29,7 @@ export {
   parseSourceConfig,
   resolveSourceConfig,
 } from "./credentials.ts";
+export { ApiError, UserError } from "./errors.ts";
 export type { Http, HttpOptions, Query, RequestOptions } from "./http.ts";
 export {
   createHttp,
@@ -78,5 +78,7 @@ export {
   isStalled,
   refreshMigrationState,
 } from "./status.ts";
+export type { StreamClientOptions, StreamPaths } from "./stream-client.ts";
+export { createStreamClient } from "./stream-client.ts";
 export { largeLibraryProfile, SourceRejectedError } from "./throttle.ts";
 export { parseBunnyDate } from "./time.ts";

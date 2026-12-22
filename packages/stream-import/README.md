@@ -15,10 +15,10 @@ Runs on Bun and Node 20.3 or newer.
 ## Quick start
 
 ```ts
-import { createStreamClient } from "@bunny.net/openapi-client";
 import {
   BunnyStream,
   createFileStateStore,
+  createStreamClient,
   DEFAULT_PROCESSING_TIMEOUT,
   DEFAULT_REQUEST_TIMEOUT,
   MigrationService,

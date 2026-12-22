@@ -4,8 +4,8 @@
  * the real constraint.
  */
 
-import { UserError } from "@bunny.net/openapi-client";
 import type { CredentialField, SourcePlugin } from "./contracts.ts";
+import { UserError } from "./errors.ts";
 
 export type Env = Record<string, string | undefined>;
 export type SourceConfigValues = Record<string, string | number>;

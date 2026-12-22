@@ -453,9 +453,6 @@ importers:
 
   packages/stream-import:
     dependencies:
-      '@bunny.net/openapi-client':
-        specifier: workspace:*
-        version: link:../openapi-client
       openapi-fetch:
         specifier: ^0.17.0
         version: 0.17.0
