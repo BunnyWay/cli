@@ -47,6 +47,19 @@ Every published package in this repo, the CLI and the [libraries](libraries.md),
 
 Publishing uses npm trusted publishing (OIDC). A package's very first publish needs the `NPM_TOKEN` secret, since trusted publishing is set up per existing package (`.github/scripts/npm-publish.sh`). A version already on npm is skipped, so a failed run can be run again.
 
+### Prereleases (`next`)
+
+Pushing a `v<version>-next.<n>` tag publishes that commit's `@bunny.net/cli` to npm's `next` tag, with the version from the tag:
+
+```sh
+git fetch origin v1
+git tag v1.0.0-next.0 origin/v1
+git push origin v1.0.0-next.0
+npm install -g @bunny.net/cli@next
+```
+
+It publishes nothing else: no library, no binary and no GitHub release, so npm's `latest`, install.sh and the v0.x CLI's update notice stay on the stable version. Count `<n>` up for each one; npm never takes a version twice. The changesets stay unapplied until the real release.
+
 To check the npm package locally, without publishing anything:
 
 ```sh
