@@ -184,6 +184,8 @@ GET /users?deleted_at=is.null
 
 **Operators**: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `like`, `ilike`, `is`, `in`
 
+A filter on an unknown column, or with an unknown operator, returns `400` rather than being ignored.
+
 #### Order
 
 ```
@@ -228,7 +230,7 @@ Filters are **required** - deletes without filters return `400` to prevent accid
 
 ### Single-resource endpoints (`/{table}/{pk}`)
 
-Generated for tables with a single-column primary key. Returns a single object (`{ data: {...} }`) instead of an array.
+Generated for tables with a single-column primary key; for a composite key, filter the collection by each column. Returns a single object (`{ data: {...} }`) instead of an array.
 
 #### Get by ID
 
@@ -259,7 +261,7 @@ Returns `404` if the row doesn't exist.
 
 ### Unique column lookup endpoints (`/{table}/by-{column}/{value}`)
 
-Generated for columns with a unique index (excluding the primary key). Supports GET, PATCH, and DELETE.
+Generated for columns with a unique index (excluding the primary key and partial indexes). Supports GET, PATCH, and DELETE.
 
 ```bash
 # Get by unique column

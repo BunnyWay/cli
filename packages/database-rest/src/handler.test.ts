@@ -558,6 +558,44 @@ describe("method handling", () => {
   });
 });
 
+describe("requests that can't be read safely", () => {
+  const send = (method: string, path: string, body?: string) =>
+    handler(new Request(`http://localhost${path}`, { method, body }));
+
+  const unreadable: [method: string, path: string, body: string][] = [
+    ["DELETE", "/users?nope=neq.1", ""],
+    ["DELETE", "/users?id=gt.0&name=starts.A", ""],
+    ["DELETE", "/users?age=is.nul", ""],
+    ["PATCH", "/users?nope=neq.1", '{"age":1}'],
+    ["POST", "/users", "{nope"],
+    ["GET", "/users?limit=abc", ""],
+    ["GET", "/users?offset=-1", ""],
+  ];
+
+  test.each(unreadable)(
+    "%s %s answers 400 and changes nothing",
+    async (method, path, body) => {
+      const before = db.prepare("SELECT * FROM users").all();
+      expect((await send(method, path, body || undefined)).status).toBe(400);
+      expect(db.prepare("SELECT * FROM users").all()).toEqual(before);
+    },
+  );
+
+  test("offset works without limit", async () => {
+    const res = await send("GET", "/posts?order=id&offset=1");
+    expect(res.status).toBe(200);
+  });
+
+  test("a text value that looks like a number keeps its zeros", async () => {
+    db.exec("INSERT INTO users (name, email) VALUES ('Bond', '007')");
+    expect((await send("GET", "/users/by-email/007")).status).toBe(200);
+    const res = await send("GET", "/users?email=in.(007,8)");
+    const { data } = (await res.json()) as { data: unknown[] };
+    expect(data).toHaveLength(1);
+    db.exec("DELETE FROM users WHERE email = '007'");
+  });
+});
+
 describe("internal errors", () => {
   const boom = "no such column: secret_internal_column";
   const failing: DatabaseExecutor = {

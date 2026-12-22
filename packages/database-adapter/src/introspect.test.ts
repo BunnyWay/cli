@@ -121,6 +121,18 @@ describe("introspect", () => {
     expect(posts.foreignKeys[0]?.referencesTable).toBe("users");
   });
 
+  test("reads every column of a composite key, and no partial unique index as unique", async () => {
+    const local = new DatabaseSync(":memory:");
+    local.exec(`
+      CREATE TABLE members (org INTEGER, usr INTEGER, email TEXT, live INTEGER, PRIMARY KEY (org, usr));
+      CREATE UNIQUE INDEX live_email ON members (email) WHERE live = 1;
+    `);
+    const { tables } = await introspect({ client: sqliteClient(local) });
+    expect(tables.members?.primaryKey).toEqual(["org", "usr"]);
+    expect(tables.members?.uniqueColumns).toEqual([]);
+    local.close();
+  });
+
   test("uses custom version", async () => {
     const schema = await introspect({ client, version: "2.0.0" });
     expect(schema.version).toBe("2.0.0");
