@@ -48,9 +48,6 @@ import {
   deployIdentity,
   deploySite,
   deployTarget,
-  detectFramework,
-  FRAMEWORKS,
-  frameworkBuild,
   initCi,
   listDeploys,
   listSites,
@@ -59,10 +56,9 @@ import {
   publishDeploy,
   readSite,
   removeDomain,
+  SITES_WORKFLOW_PATH,
   Site,
   ships,
-  siteWorkflow,
-  WORKFLOW_PATH,
 } from "./index.ts";
 import { STATE_PATH } from "./mapping.ts";
 
@@ -1048,19 +1044,6 @@ describe("sites: builds and CI", () => {
   const project = (files: Record<string, string>) => new Map(Object.entries(files));
   const vite = JSON.stringify({ devDependencies: { vite: "^7" }, scripts: { build: "vite build" } });
 
-  test("detects the framework from package.json and the files here", () => {
-    expect(detectFramework({ entries: ["package.json"], packageJson: JSON.parse(vite) })?.id).toBe("vite");
-    expect(
-      detectFramework({ entries: ["package.json"], packageJson: { dependencies: { astro: "5", vite: "7" } } })?.id,
-    ).toBe("astro");
-    expect(detectFramework({ entries: ["hugo.toml"] })?.id).toBe("hugo");
-    expect(detectFramework({ entries: ["config.toml", "templates"] })?.id).toBe("zola");
-    expect(detectFramework({ entries: ["index.html"] })).toBeUndefined();
-    const nuxt = FRAMEWORKS.find((framework) => framework.id === "nuxt");
-    if (!nuxt) throw new Error("no nuxt");
-    expect(frameworkBuild(nuxt, "npm")).toEqual({ command: "npx", args: ["--no-install", "nuxt", "generate"] });
-  });
-
   const build = (files: Map<string, string>, exitCode = 0) => {
     const ran: Array<ProcessRequest> = [];
     const layer = Layer.mergeAll(
@@ -1134,28 +1117,38 @@ describe("sites: builds and CI", () => {
       );
     expect(await init(false)).toMatchObject({
       _tag: "Success",
-      value: { path: WORKFLOW_PATH, framework: "vite", packageManager: "bun", directory: "dist" },
+      value: { path: SITES_WORKFLOW_PATH, framework: "vite", packageManager: "bun", directory: "dist" },
     });
-    const workflow = files.get(WORKFLOW_PATH) ?? "";
+    const workflow = files.get(SITES_WORKFLOW_PATH) ?? "";
     expect(workflow).toContain("- uses: oven-sh/setup-bun@v2");
     expect(workflow).toContain("- run: bun run build");
     expect(workflow).toContain('site: "docs"');
     expect(workflow).toContain('directory: "dist"');
     const again = await init(false);
     expect(Exit.isFailure(again) && Cause.squash(again.cause)).toMatchObject({
-      message: `${WORKFLOW_PATH} is there already`,
+      message: `${SITES_WORKFLOW_PATH} is there already`,
     });
     expect(await init(true)).toMatchObject({ _tag: "Success" });
   });
 
-  test("the workflow for a toolchain without JavaScript, and for static files", () => {
-    const hugo = FRAMEWORKS.find((framework) => framework.id === "hugo");
-    const flat = FRAMEWORKS.find((framework) => framework.id === "static");
-    if (!hugo || !flat) throw new Error("presets");
-    const hugoFlow = siteWorkflow({ site: "docs", framework: hugo, manager: "npm", branch: "release" });
-    expect(hugoFlow).toContain("peaceiris/actions-hugo@v3");
-    expect(hugoFlow).toContain("- run: hugo --minify");
-    expect(hugoFlow).toContain('branches: ["release"]');
-    expect(siteWorkflow({ site: "docs", framework: flat, manager: "npm", branch: "main" })).toContain("No build step");
+  test("a Blazor project's own .NET version reaches the build and the workflow", async () => {
+    const csproj =
+      '<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly"><TargetFrameworks>net8.0;net9.0</TargetFrameworks></Project>';
+    const files = project({ "App.csproj": csproj });
+    const { ran, layer } = build(files);
+    await Effect.runPromise(buildSite({}).pipe(Effect.provide(layer)));
+    expect(ran[0]).toMatchObject({
+      command: "dotnet",
+      args: ["publish", "App.csproj", "-c", "Release", "-f", "net9.0", "-o", "bin/publish"],
+    });
+    await Effect.runPromise(
+      initCi(ZONE_ID, { branch: "release", overwrite: false }).pipe(
+        Effect.provide(setup().layer),
+        Effect.provide(workspaceInMemory(files)),
+      ),
+    );
+    const workflow = files.get(SITES_WORKFLOW_PATH);
+    expect(workflow).toContain('dotnet-version: "9.0.x"');
+    expect(workflow).toContain('branches: ["release"]');
   });
 });

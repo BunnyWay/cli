@@ -9,16 +9,16 @@ import type { StorageZoneId } from "../../kernel/ids.ts";
 import { commandLine, Process, Workspace } from "../../kernel/ports/index.ts";
 import {
   type BuildCommand,
-  detectFramework,
-  detectPackageManager,
-  FRAMEWORKS,
-  type Framework,
+  detectFrameworkFrom,
+  detectPackageManagerFrom,
+  type FrameworkPreset,
+  findPreset,
   frameworkBuild,
   type ProjectSnapshot,
   type SiteBuild,
   shellBuild,
 } from "../model/builds.ts";
-import { type SiteWorkflow, siteWorkflow, WORKFLOW_PATH } from "../model/ci.ts";
+import { renderSitesWorkflow, SITES_WORKFLOW_PATH, type SiteWorkflow } from "../model/ci.ts";
 import { readParts, ref } from "./state.ts";
 
 /** What detection reads from the working directory: its entries, package.json, the Gemfile and any .csproj. */
@@ -33,7 +33,7 @@ const snapshot = Effect.gen(function* () {
   const gemfile = entries.includes("Gemfile") ? yield* workspace.read("Gemfile") : undefined;
   const csprojs = yield* Effect.forEach(
     entries.filter((entry) => entry.endsWith(".csproj")),
-    (entry) => Effect.map(workspace.read(entry), (text) => text ?? ""),
+    (name) => Effect.map(workspace.read(name), (text) => ({ name, text: text ?? "" })),
   );
   const project: ProjectSnapshot = {
     entries,
@@ -44,7 +44,7 @@ const snapshot = Effect.gen(function* () {
   return project;
 });
 
-const frameworkNamed = (id: string | undefined) => FRAMEWORKS.find((framework) => framework.id === id);
+const frameworkNamed = (id: string | undefined) => (id === undefined ? undefined : findPreset(id));
 
 /**
  * The build to run here: the command given (by sh), else the framework's
@@ -53,8 +53,8 @@ const frameworkNamed = (id: string | undefined) => FRAMEWORKS.find((framework) =
 const resolveBuild = (command: string | undefined, named?: string) =>
   Effect.gen(function* () {
     const project = yield* snapshot;
-    const framework = frameworkNamed(named) ?? detectFramework(project);
-    const manager = detectPackageManager(project.entries);
+    const framework = frameworkNamed(named) ?? detectFrameworkFrom(project);
+    const manager = detectPackageManagerFrom(project.entries);
     if (command !== undefined) return { framework, build: shellBuild(command) };
     const preset = framework ? frameworkBuild(framework, manager) : undefined;
     if (preset) return { framework, build: preset };
@@ -106,23 +106,29 @@ export const initCi = (id: StorageZoneId, input: SitesCiInitInput) =>
     const parts = yield* readParts(id);
     const workspace = yield* Workspace;
     const project = yield* snapshot;
-    const framework: Framework =
-      frameworkNamed(input.framework) ?? detectFramework(project) ?? (frameworkNamed("static") as Framework);
-    const manager = detectPackageManager(project.entries);
-    if (!input.overwrite && (yield* workspace.exists(WORKFLOW_PATH))) {
+    const framework: FrameworkPreset =
+      frameworkNamed(input.framework) ?? detectFrameworkFrom(project) ?? (frameworkNamed("static") as FrameworkPreset);
+    const manager = detectPackageManagerFrom(project.entries);
+    if (!input.overwrite && (yield* workspace.exists(SITES_WORKFLOW_PATH))) {
       return yield* new CommandInputError({
-        message: `${WORKFLOW_PATH} is there already`,
+        message: `${SITES_WORKFLOW_PATH} is there already`,
         hint: "Pass --overwrite to replace it.",
       });
     }
     const directory = input.dir ?? framework.dir;
     yield* workspace.write(
-      WORKFLOW_PATH,
-      siteWorkflow({ site: parts.state.name, framework, manager, branch: input.branch, dir: directory }),
+      SITES_WORKFLOW_PATH,
+      renderSitesWorkflow({
+        site: parts.state.name,
+        preset: framework,
+        packageManager: manager,
+        branch: input.branch,
+        dir: directory,
+      }),
     );
     const written: SiteWorkflow = {
       site: ref(parts),
-      path: WORKFLOW_PATH,
+      path: SITES_WORKFLOW_PATH,
       framework: framework.id,
       packageManager: manager,
       directory,

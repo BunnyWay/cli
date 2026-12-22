@@ -45,9 +45,16 @@ const fromObject = (file: string, from: string) => {
 /** What each layer may import. Relative imports are listed by file name. */
 const rules: Record<string, (from: string) => boolean> = {
   // The business object: types, brands and invariants. Pure: Effect's Schema, shared ids, and what the IR
-  // declares for it (generated tiers and invariants, checked with the kernel's rule helpers).
+  // declares for it (generated tiers and invariants, checked with the kernel's rule helpers), and the published
+  // framework detection, which is pure too.
   "model.ts": (from) =>
-    from === "effect" || ["../kernel/ids.ts", "../kernel/input.ts", "../generated/inputs.ts"].includes(from),
+    [
+      "effect",
+      "@bunny.net/framework-detector",
+      "../kernel/ids.ts",
+      "../kernel/input.ts",
+      "../generated/inputs.ts",
+    ].includes(from),
   // Resources to the business object. The only file that knows the wire shapes.
   "mapping.ts": (from) =>
     from === "effect" ||
