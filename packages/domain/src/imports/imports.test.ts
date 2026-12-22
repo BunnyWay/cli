@@ -321,6 +321,29 @@ describe("Vimeo", () => {
     expect(web.calls.every((call) => call.headers.Authorization === "Bearer vt")).toBe(true);
   });
 
+  test("keeps Vimeo's order across folders, then what only a folder lists", async () => {
+    const web = withWeb((request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/me/projects") return page([{ uri: "/users/1/projects/9", name: "Talks" }]);
+      return path === "/me/projects/9/videos"
+        ? page([{ uri: "/videos/50" }, { uri: "/videos/100" }])
+        : page([{ uri: "/videos/200" }, { uri: "/videos/100" }, { uri: "/videos/300" }]);
+    });
+    const exit = await web.provide(
+      Effect.flatMap(adapterFor("vimeo", SPECS.vimeo, input({ source: "vimeo", vimeoToken: "vt" })), (adapter) =>
+        Effect.map(adapter.list(undefined), ({ videos }) => videos.map(({ id, folder }) => [id, folder])),
+      ),
+    );
+    expect(exit).toEqual(
+      Exit.succeed([
+        ["200", null],
+        ["100", "9"],
+        ["300", null],
+        ["50", "9"],
+      ]),
+    );
+  });
+
   test("the original file is what Stream fetches; a video gone since the listing has none", async () => {
     const web = withWeb(vimeoAnswers);
     const exit = await web.provide(
