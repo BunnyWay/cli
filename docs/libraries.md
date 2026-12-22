@@ -1,6 +1,6 @@
 # The libraries
 
-Besides the CLI, this repo holds the standalone bunny.net libraries that are published to npm on their own. They came from the v0.x CLI's repo and keep its tooling: they're tested with Bun, built with `tsc` (or a build script), and know nothing of the IR, Effect or the overlay. The CLI's architecture ([architecture.md](architecture.md)) doesn't apply to them.
+Besides the CLI, this repo holds the standalone bunny.net libraries that are published to npm on their own. They came from the v0.x CLI's repo and keep its tooling: they're tested with Vitest (`openapi-client` and `stream-import*` still with Bun), built with `tsc` (or a build script), and know nothing of the IR, Effect or the overlay. The CLI's architecture ([architecture.md](architecture.md)) doesn't apply to them.
 
 The v1 CLI uses two of them, `@bunny.net/database-client` and `@bunny.net/framework-detector`, and takes them from npm like any other dependency. Its sandbox code makes the same choices as `@bunny.net/sandbox` (agent tokens, cleanup on a failed create), without importing it.
 
@@ -32,14 +32,14 @@ pnpm check:libs         # regenerate openapi-client's types, type-check every li
 pnpm openapi:generate   # openapi-client's types, from its pinned specs (gitignored, so run this first)
 pnpm openapi:update     # fetch the latest specs, then generate
 pnpm typecheck:libs     # tsc over every library (tsconfig.libs-check.json)
-pnpm test:libs          # bun test
+pnpm test:libs          # Vitest (the libs project in vitest.config.ts), then bun test for openapi-client and stream-import
 pnpm build:libs         # build openapi-client, stream-import and the adapters into dist/
 pnpm lint:prettier      # their Markdown (Biome formats everything else)
 ```
 
 `pnpm check` at the root covers only the CLI. CI runs both, as separate jobs (`.github/workflows/ci.yml`).
 
-**In-repo tooling resolves the libraries from source.** Their `exports`/`main`/`types` point at `dist/`, but `tsconfig.libs.json` maps every `@bunny.net/<library>` to its `src/` through `paths`, and every library's `tsconfig.json` extends it. `bun test`, `bun build --compile` and `tsc` all honour `paths` over `exports`, so the dev loop needs no prebuild and only publishing needs `dist/`. Published consumers never see the repo tsconfig and fall back to `exports`. The CLI's own `tsconfig.json` is separate and never includes the libraries.
+**In-repo tooling resolves the libraries from source.** Their `exports`/`main`/`types` point at `dist/`, but `tsconfig.libs.json` maps every `@bunny.net/<library>` to its `src/` through `paths`, and every library's `tsconfig.json` extends it. Vitest (`resolve.tsconfigPaths`), `bun test`, `bun build --compile` and `tsc` all honour `paths` over `exports`, so the dev loop needs no prebuild and only publishing needs `dist/`. Published consumers never see the repo tsconfig and fall back to `exports`. The CLI's own `tsconfig.json` is separate and never includes the libraries.
 
 ## Publishing
 

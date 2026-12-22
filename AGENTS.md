@@ -63,10 +63,10 @@ packages/ir         the IR Schema and document
 
 ## The libraries
 
-Everything else in `packages/` is a standalone library from the v0.x repo: TypeScript on Bun's test runner, built with `tsc`, no Effect, no IR. In-repo they resolve each other from source through `tsconfig.libs.json` `paths`. Keep their style when you touch them; don't move CLI rules onto them, and don't make the CLI's packages import them from source.
+Everything else in `packages/` is a standalone library from the v0.x repo: TypeScript tested with Vitest (`openapi-client` and `stream-import*` still use Bun's test runner), built with `tsc`, no Effect, no IR. In-repo they resolve each other from source through `tsconfig.libs.json` `paths`. Keep their style when you touch them; don't move CLI rules onto them, and don't make the CLI's packages import them from source.
 
 ```sh
-pnpm check:libs                  # openapi-client types, tsc over every library, bun test
+pnpm check:libs                  # openapi-client types, tsc over every library, their tests
 pnpm lint:prettier               # their Markdown (Biome formats everything else)
 ```
 

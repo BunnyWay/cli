@@ -9,7 +9,7 @@
   },
   "scripts": {
     "example": "bun run examples/playground.ts",
-    "test": "bun test",
+    "test": "vitest run --root ../.. packages/database-rest/",
     "typecheck": "bun run tsc --noEmit"
   },
   "dependencies": {

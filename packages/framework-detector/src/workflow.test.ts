@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { expect, test } from "vitest";
+import { parse } from "yaml";
 import { findPreset } from "./presets.ts";
 import { renderSitesWorkflow } from "./workflow.ts";
 
@@ -24,11 +25,8 @@ test("a branch with YAML flow syntax stays one branch", () => {
     packageManager: "npm",
     branch: "release,prod]",
   });
-  // Older Bun parses YAML 1.1, where the `on` key reads as the boolean true.
-  const workflow = Bun.YAML.parse(yml) as Record<
-    string,
-    { push?: { branches: string[] } }
-  >;
-  const on = workflow.on ?? workflow.true;
-  expect(on?.push?.branches).toEqual(["release,prod]"]);
+  const workflow = parse(yml) as {
+    on?: { push?: { branches: string[] } };
+  };
+  expect(workflow.on?.push?.branches).toEqual(["release,prod]"]);
 });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "vitest";
 import { connect } from "./client.ts";
 import { ENV_DATABASE_AUTH_TOKEN, ENV_DATABASE_URL } from "./env.ts";
 import { DatabaseError } from "./errors.ts";
