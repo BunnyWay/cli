@@ -16,7 +16,7 @@
  */
 import { type ErrorDocument, present } from "@bunny.net/catalogue";
 import { Cause, Console, Context, Data, Effect, Option } from "effect";
-import { outputFlag, verboseFlag } from "./settings.ts";
+import { OutputSetting, outputFlag, verboseFlag } from "./settings.ts";
 
 /** Which ends are terminals. Tests set this; real runs ask the process. */
 export const Terminals = Context.Reference<{ readonly stdout: boolean; readonly stderr: boolean }>(
@@ -58,8 +58,16 @@ const MAX_CELL = 48;
  * resource named with escape codes can't recolour, move or hide output.
  */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
-const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+const CONTROL = /\u001b\[[0-9;?]*[ -/]*[@-~]|[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 const printable = (text: string) => text.replace(CONTROL, "");
+
+/** Text printed as it is, so a file gets every byte; only a terminal is spared its control characters. */
+export const printVerbatim = (text: string) =>
+  Effect.flatMap(Terminals, ({ stdout }) => Console.log(stdout ? printable(text) : text));
+
+/** The effect with its output as text, whatever stdout is. */
+export const asText = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.provideService(effect, OutputSetting, Option.some("text" as const));
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -81,9 +89,15 @@ const cell = (value: unknown) => {
   return text.length > MAX_CELL ? `${text.slice(0, MAX_CELL - 1)}…` : text;
 };
 
-const table = (rows: ReadonlyArray<Record<string, unknown>>) => {
+/** Rows as a table, each cell cut to `MAX_CELL`; `whole` leaves the last column's (a reason) as long as it is. */
+const table = (rows: ReadonlyArray<Record<string, unknown>>, whole = false) => {
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
-  const cells = rows.map((row) => columns.map((column) => cell(row[column])));
+  const last = whole ? columns.at(-1) : undefined;
+  const cells = rows.map((row) =>
+    columns.map((column) =>
+      column === last ? printable(cellText(row[column] ?? "")).replace(/\s+/g, " ") : cell(row[column]),
+    ),
+  );
   const widths = columns.map((column, index) =>
     Math.max(column.length, ...cells.map((row) => (row[index] as string).length)),
   );
@@ -136,11 +150,25 @@ export const renderText = (value: unknown): string => {
   return value === undefined ? "Done." : printable(String(value));
 };
 
-/** Print a command's result in the run's output mode. */
-export const printResult = (value: unknown) =>
+/** One object whose lists named in `tables` are counted among its fields, then shown a row each below. */
+const renderTables = (value: unknown, tables: ReadonlyArray<string>) => {
+  if (!isRecord(value)) return renderText(value);
+  const lists = tables.flatMap((key) => {
+    const rows = value[key];
+    return Array.isArray(rows) && rows.every(isRecord) ? [{ key, rows }] : [];
+  });
+  const counts = Object.fromEntries(lists.map(({ key, rows }) => [key, rows.length]));
+  return [
+    renderText({ ...value, ...counts }),
+    ...lists.flatMap(({ key, rows }) => (rows.length > 0 ? [`${key}:\n${table(rows, true)}`] : [])),
+  ].join("\n\n");
+};
+
+/** Print a command's result in the run's output mode. `tables`: the lists in it text shows a row each. */
+export const printResult = (value: unknown, tables: ReadonlyArray<string> = []) =>
   Effect.gen(function* () {
     const mode = yield* outputMode;
-    if (mode === "text") return yield* Console.log(renderText(value));
+    if (mode === "text") return yield* Console.log(renderTables(value, tables));
     const { stdout } = yield* Terminals;
 
     return yield* Console.log(
@@ -163,11 +191,40 @@ const documentOf = (failure: Failure) => {
   const where = typeof extra.step === "string" ? extra.step : typeof extra.resource === "string" ? extra.resource : "";
   const document: ErrorDocument & { readonly completed?: unknown } = {
     ...presented.document,
-    error: where ? `${where}: ${presented.document.error}` : presented.document.error,
+    // Some messages open with their step already: `Publishing failed: …`.
+    error:
+      where && !presented.document.error.startsWith(where)
+        ? `${where}: ${presented.document.error}`
+        : presented.document.error,
     ...(extra.completed !== undefined ? { completed: extra.completed } : {}),
   };
 
   return { ...presented, document };
+};
+
+const MAX_LISTED = 20;
+
+/** What a failure left done, on one line, its long lists cut: JSON output has them whole. */
+const brief = (value: unknown) =>
+  JSON.stringify(value, (_, each: unknown) =>
+    Array.isArray(each) && each.length > MAX_LISTED
+      ? [...each.slice(0, MAX_LISTED), `and ${each.length - MAX_LISTED} more`]
+      : each,
+  );
+
+/** What a failure left done, as text: lists of objects a row each, anything simpler on one line. */
+const leftDone = (completed: unknown) => {
+  const lists = isRecord(completed)
+    ? Object.entries(completed).filter(
+        (entry): entry is [string, Array<Record<string, unknown>>] =>
+          Array.isArray(entry[1]) && entry[1].length > 0 && entry[1].every(isRecord),
+      )
+    : [];
+  if (lists.length === 0) return [`  completed: ${brief(completed)}`];
+  return lists.flatMap(([key, rows]) => [
+    `\n${key} (${rows.length}):\n${table(rows.slice(0, MAX_LISTED), true)}`,
+    ...(rows.length > MAX_LISTED ? [`and ${rows.length - MAX_LISTED} more: --output json lists them all`] : []),
+  ]);
 };
 
 /** Print a failure and set the exit code: 1, or 2 when it's unexpected. */
@@ -177,7 +234,7 @@ export const printFailure = (failure: Failure) =>
     (yield* ExitCode).set(unexpected ? 2 : 1);
     if ((yield* outputMode) === "json") return yield* Console.log(JSON.stringify(document));
     const verbose = yield* verboseFlag;
-    const { error, hint, status: _status, validationErrors, ...rest } = document;
+    const { error, hint, status: _status, validationErrors, completed, ...rest } = document;
     // One line per field the API refused: `  name: Missing required field 'name'.`
     const refused = Object.entries((validationErrors ?? {}) as Record<string, ReadonlyArray<string>>).flatMap(
       ([field, messages]) => messages.map((message) => (field ? `  ${field}: ${message}` : `  ${message}`)),
@@ -189,9 +246,10 @@ export const printFailure = (failure: Failure) =>
           ...refused,
           ...(hint ? [`  ${hint}`] : []),
           ...Object.entries(rest).map(
-            ([key, value]) => `  ${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
+            ([key, value]) => `  ${key}: ${typeof value === "string" ? value : brief(value)}`,
           ),
           ...(verbose && detail ? [`  (${detail})`] : []),
+          ...(completed !== undefined ? leftDone(completed) : []),
         ].join("\n"),
       ).replace(/\r/g, ""),
     );
@@ -212,7 +270,8 @@ export const handled = <A, R>(effect: Effect.Effect<A, Failure, R>) =>
   effect.pipe(
     Effect.asVoid,
     Effect.catch((failure: Failure) =>
-      failure._tag === "Declined" ? Console.error("Cancelled.") : printFailure(failure),
+      // `QuitError`: Ctrl+C at a question.
+      failure._tag === "Declined" || failure._tag === "QuitError" ? Console.error("Cancelled.") : printFailure(failure),
     ),
     Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause)

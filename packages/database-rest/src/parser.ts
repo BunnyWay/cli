@@ -23,6 +23,8 @@ export interface FilterCondition {
   column: string;
   operator: FilterOperator;
   value: string | number | boolean | null | (string | number)[];
+  /** Written `not.<operator>.<value>`. */
+  negated?: boolean;
 }
 
 export interface OrderClause {
@@ -34,6 +36,8 @@ export interface OrderClause {
 export interface ParsedQuery {
   select: string[];
   filters: FilterCondition[];
+  /** `match=any`: a row needs to meet one filter, not all of them. */
+  matchAny?: boolean;
   order: OrderClause[];
   limit?: number;
   offset?: number;
@@ -70,6 +74,11 @@ export function parseFilterValue(
   value: string,
   type?: ColumnDefinition["type"],
 ): FilterCondition | null {
+  if (value.startsWith("not.")) {
+    const filter = parseFilterValue(column, value.slice("not.".length), type);
+    return filter && { ...filter, negated: true };
+  }
+
   const dotIndex = value.indexOf(".");
   if (dotIndex === -1) {
     return {
@@ -191,9 +200,14 @@ export function parseQueryParams(
   const offset = parseCount("offset", params.get("offset"));
 
   const filters: FilterCondition[] = [];
+  let matchAny = false;
 
   for (const [key, value] of params.entries()) {
     if (RESERVED_PARAMS.has(key)) {
+      continue;
+    }
+    if (key === "match" && value === "any") {
+      matchAny = true;
       continue;
     }
 
@@ -212,6 +226,7 @@ export function parseQueryParams(
   return {
     select,
     filters,
+    ...(matchAny ? { matchAny } : {}),
     order,
     limit,
     offset,

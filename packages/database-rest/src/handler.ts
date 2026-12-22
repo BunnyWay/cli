@@ -29,8 +29,12 @@ export interface RestHandlerOptions {
   onError?: (err: unknown) => void;
 }
 
+/** JSON has no 64-bit integers, so one past 2^53 is sent as text rather than rounded. */
+const exact = (_key: string, value: unknown) =>
+  typeof value === "bigint" ? value.toString() : value;
+
 const json = (data: unknown, status = 200, headers?: Record<string, string>) =>
-  new Response(JSON.stringify(data), {
+  new Response(JSON.stringify(data, exact), {
     status,
     headers: { "Content-Type": "application/json", ...headers },
   });

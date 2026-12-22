@@ -83,8 +83,6 @@ jobs:
           pnpm build:libs
           rm -rf packages/openapi-client/dist packages/stream-import/dist packages/stream-import-*/dist
       - run: pnpm test:libs
-      - name: Build database studio
-        run: pnpm build:studio
       - name: Build database-shell binary
         run: bun build packages/database-shell/src/cli.ts --compile --minify --sourcemap --outfile bsql
       - name: Lint install.sh (POSIX shellcheck)

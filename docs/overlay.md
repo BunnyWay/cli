@@ -201,7 +201,7 @@ Content a handler takes as `args` (the Dockerfiles `apps init` writes, DNS recor
 
 ### Print a file's contents as the answer
 
-When an action's result includes text meant for another tool's config (`storage connection --format`), name it in `text`. Text output prints that string verbatim, so `>> ~/.s3cfg` works, while JSON still gets the whole document. The templates themselves are overlay content (`generator/overlay/content/storage/formats.jsonc` and a file per client, passed to the handler through `args`), so a new client is an entry and its template. If the text holds a secret, list its field in `secrets` too.
+When an action's result includes text meant for another tool's config (`storage connection --format`), name it in `text`. Text output prints that string verbatim, so `>> ~/.s3cfg` works, while JSON still gets the whole document. When a field picks how that text is laid out (`db shell --mode csv`), name the field in `textBy`: given, the text prints even when piped, and JSON leaves it out. The templates themselves are overlay content (`generator/overlay/content/storage/formats.jsonc` and a file per client, passed to the handler through `args`), so a new client is an entry and its template. If the text holds a secret, list its field in `secrets` too.
 
 ### Keep a minted credential out of what's printed
 
@@ -250,6 +250,8 @@ A field holding another service's credential (an import source's token) sets `se
 2. Write the use case over the ports only: `Git.clone` and `Git.init`, `Workspace` for every file (paths are relative and can't leave the working directory), `Process` for programs (`readOnly: true` for one that changes nothing, like `bun --version`, so a dry run still asks). A child never sees the account key unless the request says `credentials: true`. A tool that fails in a way the person can fix by hand (an install) is a line in the result, not a failure.
 3. Test it with the harness's fake machine: `machine.templates` (what a clone copies, written for real into a temporary directory), `machine.programs` (how each program answers) and `machineLog()` (what was cloned, run and opened). Nothing real is spawned or fetched. Check the `--dry-run` plan too: `would run \`git clone …\``. See `scripts.scenarios.test.ts`.
 4. Assert MCP doesn't list it (`tools.test.ts`, "local capabilities").
+
+An action that changes a lot but destroys nothing (`stream import start`) says `confirms: true`: its use case asks through `Approval` once it knows how much, and the CLI gives it `--force`, required with nobody to ask. `offers: "<command>"` puts "A new ..." first when its id is picked, made with that command. `tables` names the lists in its result that text output shows a row each.
 
 An action that removes the object it acts on (`sites delete`) says `unlink: true`: once it has run, the CLI drops every entry in the object's bunny.jsonc section holding its id, and a dry run says it would.
 

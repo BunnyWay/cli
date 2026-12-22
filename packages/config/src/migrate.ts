@@ -20,7 +20,7 @@
  */
 
 import { CONFIG_FILE, CONFIG_VERSION } from "@bunny.net/ir";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { applyEdits, modify, type ParseError, parse, visit } from "jsonc-parser";
 import { ConfigError, projectName } from "./config.ts";
 
@@ -58,6 +58,11 @@ export interface Migration {
   /** What didn't carry over, and what to do about it. */
   readonly notes: ReadonlyArray<string>;
 }
+
+/** Neither an old-format bunny.jsonc nor a link to carry. */
+export class NothingToMigrate extends Schema.TaggedError<NothingToMigrate>()("NothingToMigrate", {
+  message: Schema.String,
+}) {}
 
 type Json = Record<string, unknown>;
 
@@ -256,7 +261,7 @@ export const migrate = (from: MigrateFrom) =>
           : `${CONFIG_FILE} is this CLI's format (${CONFIG_VERSION})`;
       const left =
         Object.keys(from.links).length === 0 ? "there are no links in .bunny/" : "nothing in .bunny/ is left to carry";
-      return yield* new ConfigError({
+      return yield* new NothingToMigrate({
         message: [`Nothing to migrate: ${why}, and ${left}`, ...notes].join("\n  "),
       });
     }

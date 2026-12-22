@@ -6,7 +6,14 @@
  * released CLI did.
  */
 import { Effect, Schema } from "effect";
-import type { Download, LibraryVideo, SourceFolder, SourceVideo } from "./model.ts";
+import {
+  type Download,
+  type LibraryVideo,
+  type SourceFolder,
+  type SourceVideo,
+  STALLED_AFTER_MINUTES,
+  withoutSignatures,
+} from "./model.ts";
 
 const Opt = <S extends Schema.Top>(schema: S) => Schema.optionalKey(Schema.NullOr(schema));
 const Str = Opt(Schema.String);
@@ -32,8 +39,11 @@ export const StreamVideoWire = Schema.Struct({
   guid: Schema.String,
   title: Str,
   status: Num,
-  collectionId: Str,
   metaTags: Opt(Schema.Array(MetaTag)),
+  encodeProgress: Num,
+  storageSize: Num,
+  dateUploaded: Str,
+  transcodingMessages: Opt(Schema.Array(Schema.Struct({ level: Num, issueCode: Num, message: Str }))),
 });
 export type StreamVideoWire = typeof StreamVideoWire.Type;
 
@@ -44,25 +54,87 @@ export const StreamCollectionWire = Schema.Struct({ guid: Str, name: Str });
 
 export const FetchAnswer = Schema.Struct({ success: Opt(Schema.Boolean), message: Str, id: Str });
 
+/** Transcoding messages at this level mean the video most likely won't play. */
+const ERROR_LEVEL = 3;
+/** Resolution, framerate, video or audio length, corrupted original: the same file fails again. */
+const PERMANENT_ISSUES = [3, 4, 5, 6, 7];
+
+/** Stream's dates are UTC, but come without a zone. */
+const utc = (date: string) => (/(z|[+-]\d\d:?\d\d)$/i.test(date) ? date : `${date}Z`);
+
+/** Stream is done with it: finished, failed, or a just-in-time library's playlists made. */
+export const isSettled = ({ status }: StreamVideoWire) => [4, 5, 6, 8].includes(status ?? 0);
+
 /** A library video imported from the source whose tag is `tag`, by its status. Others: none. */
-export const libraryVideo = (tag: string, video: StreamVideoWire): LibraryVideo | undefined => {
+export const libraryVideo = (tag: string, video: StreamVideoWire, now: number): LibraryVideo | undefined => {
   const source = video.metaTags?.find((each) => each.property === tag)?.value;
   if (!source) return undefined;
-  const status = video.status ?? 0;
-  return {
+  const { status, dateUploaded } = video;
+  const uploaded = dateUploaded ? utc(dateUploaded) : undefined;
+  const held = {
     guid: video.guid,
     title: video.title ?? "",
     source,
-    // Finished, or a just-in-time library's playlists made; Error and UploadFailed; the rest still on its way.
-    status: status === 4 || status === 8 ? "playable" : status === 5 || status === 6 ? "failed" : "encoding",
+    ...(uploaded ? { uploaded } : {}),
+    ...(video.storageSize ? { size: video.storageSize } : {}),
+  };
+  // Finished, or a just-in-time library's playlists made.
+  if (status === 4 || status === 8) return { ...held, status: "playable" };
+  // Error, UploadFailed.
+  if (status === 5 || status === 6) {
+    const errors = (video.transcodingMessages ?? []).filter((each) => each.level === ERROR_LEVEL);
+    const said = errors.flatMap((each) => (each.message ? [each.message] : []));
+    const what = status === 6 ? "Stream couldn't fetch the file from the source" : "Stream couldn't encode it";
+    return {
+      ...held,
+      status: "failed",
+      reason: withoutSignatures([what, ...(said.length > 0 ? [said.join("; ")] : [])].join(": ")),
+      permanent: errors.some((each) => PERMANENT_ISSUES.includes(each.issueCode ?? 0)),
+    };
+  }
+  return {
+    ...held,
+    status: "encoding",
+    progress: video.encodeProgress ?? 0,
+    stalled:
+      uploaded !== undefined && !video.storageSize && now - Date.parse(uploaded) > STALLED_AFTER_MINUTES * 60_000,
   };
 };
 
-/** The tags a video keeps, with the source's set (an update replaces the whole list). */
-export const withTag = (existing: ReadonlyArray<MetaTag>, tag: string, value: string) => [
-  ...existing.filter((each) => each.property !== tag),
-  { property: tag, value },
-];
+/** Text from a source, without control characters, cut to `max`. */
+export const clean = (text: string, max: number) =>
+  text
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping terminal escapes and control characters is the point
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]|[\u0000-\u001f\u007f-\u009f]/g, "")
+    .slice(0, max);
+
+/** The tags a video keeps, with the source's set and its description and keywords there (an update replaces the whole list). */
+export const withTag = (
+  existing: ReadonlyArray<MetaTag>,
+  tag: string,
+  value: string,
+  { description, tags }: Pick<Download, "description" | "tags"> = {},
+) => {
+  const keywords = (tags ?? [])
+    .slice(0, 50)
+    .map((each) => clean(each, 100))
+    .filter((each) => each !== "");
+  const set: ReadonlyArray<MetaTag> = [
+    ...(description ? [{ property: "description", value: clean(description, 10_000) }] : []),
+    ...(keywords.length > 0 ? [{ property: "keywords", value: keywords.join(",") }] : []),
+    { property: tag, value },
+  ];
+  return [...existing.filter((each) => !set.some(({ property }) => property === each.property)), ...set];
+};
+
+/** A source's description and tags, where it has them. */
+const details = (
+  description: string | null | undefined,
+  tags: ReadonlyArray<string | null | undefined> | null = [],
+) => {
+  const named = (tags ?? []).flatMap((tag) => (tag ? [tag] : []));
+  return { ...(description ? { description } : {}), ...(named.length > 0 ? { tags: named } : {}) };
+};
 
 // Vimeo ----------------------------------------------------------------------
 
@@ -74,6 +146,8 @@ export const VimeoFolderWire = Schema.Struct({ uri: Schema.String, name: Str });
 export const VimeoVideoWire = Schema.Struct({
   uri: Schema.String,
   name: Str,
+  description: Str,
+  tags: Opt(Schema.Array(Schema.Struct({ name: Str }))),
   duration: Num,
   width: Num,
   height: Num,
@@ -119,7 +193,16 @@ export const vimeoDownload = (video: VimeoVideoWire): Download | undefined => {
     )
     .sort(byHeight)[0];
   const link = original?.link ?? progressive?.link;
-  return link ? { url: link, title: video.name ?? "" } : undefined;
+  return link
+    ? {
+        url: link,
+        title: video.name ?? "",
+        ...details(
+          video.description,
+          video.tags?.map((tag) => tag.name),
+        ),
+      }
+    : undefined;
 };
 
 // S3 -------------------------------------------------------------------------
@@ -131,6 +214,7 @@ const unescapeXml = (text: string) =>
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
+    .replace(/&#x([\da-f]+);/gi, (_, code: string) => String.fromCodePoint(Number.parseInt(code, 16)))
     .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
     .replace(/&amp;/g, "&");
 
@@ -167,6 +251,8 @@ export const S3_VIDEO_EXTENSIONS = [
   ".ogv",
   ".m2ts",
   ".mxf",
+  ".vod",
+  ".amv",
 ];
 
 export const isS3Video = (key: string, includeTs: boolean) => {
@@ -177,11 +263,36 @@ export const isS3Video = (key: string, includeTs: boolean) => {
   );
 };
 
-/** A key's folder (its prefix, `courses/intro/`), the collection it lands in; none at the bucket's root. */
+/** `/videos/2024` → `videos/2024/`; empty for the bucket's root. */
+export const s3Prefix = (text: string) => {
+  const trimmed = text.replace(/^\/+/, "");
+  return trimmed === "" || trimmed.endsWith("/") ? trimmed : `${trimmed}/`;
+};
+
+/** A key's folder: its first path segment under the import's prefix, as the released CLI made collections. */
 export const s3Folder = (key: string, prefix: string) => {
-  const rest = key.slice(prefix.length);
-  const at = rest.lastIndexOf("/");
-  return at < 0 ? null : `${prefix}${rest.slice(0, at + 1)}`;
+  const [folder, ...rest] = key.slice(prefix.length).split("/");
+  return folder && rest.length > 0 ? folder : null;
+};
+
+/** From a `HEAD`: why an archived object can't be fetched yet, and the user metadata an import keeps. */
+export const s3Object = (headers: Readonly<Record<string, string>>) => {
+  const storage = headers["x-amz-storage-class"];
+  const restore = headers["x-amz-restore"] ?? "";
+  const tier = storage === "GLACIER" || storage === "DEEP_ARCHIVE" ? storage : headers["x-amz-archive-status"];
+  const archived =
+    !tier || restore.includes('ongoing-request="false"')
+      ? undefined
+      : restore.includes('ongoing-request="true"')
+        ? `it's in ${tier} and its restore is still in progress`
+        : `it's in ${tier}; restore it in S3 first`;
+  return {
+    archived,
+    ...details(
+      headers["x-amz-meta-description"],
+      headers["x-amz-meta-tags"]?.split(",").map((tag) => tag.trim()),
+    ),
+  };
 };
 
 export const s3Video = (bucket: string, key: string, prefix: string, size?: number): SourceVideo => ({
@@ -191,7 +302,7 @@ export const s3Video = (bucket: string, key: string, prefix: string, size?: numb
     key
       .split("/")
       .at(-1)
-      ?.replace(/\.[^.]+$/, "") ?? key,
+      ?.replace(/(?<=.)\.[^.]+$/, "") ?? key,
   folder: s3Folder(key, prefix),
 });
 
@@ -268,6 +379,7 @@ export const WistiaProjectWire = Schema.Struct({ id: Schema.Number, hashedId: Sc
 export const WistiaMediaWire = Schema.Struct({
   hashed_id: Schema.String,
   name: Str,
+  description: Str,
   type: Str,
   status: Str,
   duration: Num,
@@ -298,7 +410,9 @@ export const wistiaDownload = (media: WistiaMediaWire): Download | undefined => 
   const asset =
     WISTIA_ASSETS.map((type) => assets.find((each) => each.type === type && each.url)).find(Boolean) ??
     assets.find((each) => each.url && each.contentType?.includes("video/mp4"));
-  return asset?.url ? { url: asset.url.replace(/^http:\/\//, "https://"), title: media.name ?? "" } : undefined;
+  return asset?.url
+    ? { url: asset.url.replace(/^http:\/\//, "https://"), title: media.name ?? "", ...details(media.description) }
+    : undefined;
 };
 
 // Cloudflare Stream ----------------------------------------------------------
@@ -309,7 +423,8 @@ export const CloudflareVideoWire = Schema.Struct({
   readyToStream: Opt(Schema.Boolean),
   requireSignedURLs: Opt(Schema.Boolean),
   duration: Num,
-  meta: Opt(Schema.Struct({ name: Str })),
+  size: Num,
+  meta: Opt(Schema.Struct({ name: Str, description: Str })),
   input: Opt(Schema.Struct({ width: Num, height: Num })),
 });
 export type CloudflareVideoWire = typeof CloudflareVideoWire.Type;
@@ -317,7 +432,12 @@ export type CloudflareVideoWire = typeof CloudflareVideoWire.Type;
 export const CloudflareList = Schema.Struct({ result: Opt(Schema.Array(CloudflareVideoWire)) });
 export const CloudflareOne = Schema.Struct({ result: CloudflareVideoWire });
 export const CloudflareDownloads = Schema.Struct({
-  result: Opt(Schema.Struct({ default: Opt(Schema.Struct({ status: Str, url: Str })) })),
+  result: Opt(Schema.Struct({ default: Opt(Schema.Struct({ status: Str, url: Str, error: Str })) })),
+});
+
+export const cloudflareDetails = (video: CloudflareVideoWire) => ({
+  title: video.meta?.name ?? "",
+  ...details(video.meta?.description),
 });
 
 export const cloudflareVideo = (video: CloudflareVideoWire): SourceVideo => ({
@@ -325,23 +445,26 @@ export const cloudflareVideo = (video: CloudflareVideoWire): SourceVideo => ({
   title: video.meta?.name || video.uid,
   folder: null,
   ...(video.duration && video.duration > 0 ? { duration: video.duration } : {}),
+  ...(video.size ? { size: video.size } : {}),
   ...(video.input?.width && video.input.width > 0 ? { width: video.input.width } : {}),
   ...(video.input?.height && video.input.height > 0 ? { height: video.input.height } : {}),
 });
 
 // JW Player ------------------------------------------------------------------
 
+const JwSource = Schema.Struct({ file: Str, type: Str, width: Num });
+
 export const JwMediaWire = Schema.Struct({
   id: Schema.String,
   status: Str,
   hosting_type: Str,
-  metadata: Opt(Schema.Struct({ title: Str, duration: Num })),
+  sources: Opt(Schema.Array(JwSource)),
+  metadata: Opt(Schema.Struct({ title: Str, description: Str, tags: Opt(Schema.Array(Schema.String)), duration: Num })),
 });
 export type JwMediaWire = typeof JwMediaWire.Type;
 
 export const JwList = Schema.Struct({ media: Opt(Schema.Array(JwMediaWire)), total: Num });
 
-const JwSource = Schema.Struct({ file: Str, type: Str, width: Num });
 export const JwDelivery = Schema.Struct({
   playlist: Opt(Schema.Array(Schema.Struct({ sources: Opt(Schema.Array(JwSource)) }))),
 });
@@ -353,19 +476,33 @@ export const jwVideo = (media: JwMediaWire): SourceVideo => ({
   ...(media.metadata?.duration ? { duration: media.metadata.duration } : {}),
 });
 
-/** The widest MP4 the delivery API lists. */
-export const jwDownload = (media: JwMediaWire, delivery: typeof JwDelivery.Type): Download | undefined => {
-  const best = (delivery.playlist?.[0]?.sources ?? [])
+/** The widest MP4 the media lists (the management API sometimes leaves them out), else the delivery API does. */
+export const jwDownload = (media: JwMediaWire, delivery?: typeof JwDelivery.Type): Download | undefined => {
+  const best = ((delivery ? delivery.playlist?.[0]?.sources : media.sources) ?? [])
     .filter((source) => source.file && (source.type === "video/mp4" || source.file.endsWith(".mp4")))
     .sort(byWidth)[0];
-  return best?.file ? { url: best.file, title: media.metadata?.title ?? "" } : undefined;
+  return best?.file
+    ? {
+        url: best.file,
+        title: media.metadata?.title ?? "",
+        ...details(media.metadata?.description, media.metadata?.tags),
+        ...(media.hosting_type === "external" ? { external: true } : {}),
+      }
+    : undefined;
 };
 
 // Brightcove -----------------------------------------------------------------
 
 export const BrightcoveToken = Schema.Struct({ access_token: Schema.String, expires_in: Num });
 export const BrightcoveFolderWire = Schema.Struct({ id: Schema.String, name: Str });
-export const BrightcoveVideoWire = Schema.Struct({ id: Schema.String, name: Str, state: Str, duration: Num });
+export const BrightcoveVideoWire = Schema.Struct({
+  id: Schema.String,
+  name: Str,
+  description: Str,
+  tags: Opt(Schema.Array(Schema.String)),
+  state: Str,
+  duration: Num,
+});
 export type BrightcoveVideoWire = typeof BrightcoveVideoWire.Type;
 export const BrightcoveSources = Schema.Array(Schema.Struct({ src: Str, container: Str, type: Str, width: Num }));
 
@@ -387,5 +524,5 @@ export const brightcoveDownload = (
       (source) => source.src?.startsWith("https://") && (source.container === "MP4" || source.type === "video/mp4"),
     )
     .sort(byWidth)[0];
-  return best?.src ? { url: best.src, title: video.name ?? "" } : undefined;
+  return best?.src ? { url: best.src, title: video.name ?? "", ...details(video.description, video.tags) } : undefined;
 };

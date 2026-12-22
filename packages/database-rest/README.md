@@ -182,7 +182,7 @@ GET /users?role=in.(admin,moderator)
 GET /users?deleted_at=is.null
 ```
 
-**Operators**: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `like`, `ilike`, `is`, `in`
+**Operators**: `eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `like`, `ilike`, `is`, `in`. Put `not.` in front to negate one (`not.is.null`). When reading rows, `match=any` returns those that meet any filter rather than all of them
 
 A filter on an unknown column, or with an unknown operator or a malformed `in` list, returns `400` rather than being ignored.
 

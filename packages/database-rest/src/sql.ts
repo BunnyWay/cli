@@ -9,7 +9,7 @@ interface WhereClause {
   args: (string | number | boolean | null)[];
 }
 
-function buildWhere(filters: FilterCondition[]): WhereClause {
+function buildWhere(filters: FilterCondition[], matchAny = false): WhereClause {
   if (filters.length === 0) {
     return { sql: "", args: [] };
   }
@@ -71,10 +71,11 @@ function buildWhere(filters: FilterCondition[]): WhereClause {
         break;
       }
     }
+    if (filter.negated) conditions.push(`NOT (${conditions.pop()})`);
   }
 
   return {
-    sql: ` WHERE ${conditions.join(" AND ")}`,
+    sql: ` WHERE ${conditions.join(matchAny ? " OR " : " AND ")}`,
     args,
   };
 }
@@ -112,7 +113,7 @@ export function buildSelectQuery(
   query: ParsedQuery,
 ): SelectQuery {
   const select = buildSelect(query.select);
-  const where = buildWhere(query.filters);
+  const where = buildWhere(query.filters, query.matchAny);
   const orderBy = buildOrderBy(query.order);
 
   let sql = `SELECT ${select} FROM ${quoteIdentifier(table)}${where.sql}${orderBy}`;
@@ -131,7 +132,7 @@ export function buildSelectQuery(
 }
 
 export function buildCountQuery(table: string, query: ParsedQuery): CountQuery {
-  const where = buildWhere(query.filters);
+  const where = buildWhere(query.filters, query.matchAny);
   return {
     sql: `SELECT COUNT(*) as count FROM ${quoteIdentifier(table)}${where.sql}`,
     args: where.args,
