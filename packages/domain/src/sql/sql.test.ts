@@ -22,6 +22,7 @@ import {
   checksum,
   columnMask,
   createMigration,
+  isFinished,
   listMigrations,
   maskEmail,
   migrationStatuses,
@@ -86,7 +87,7 @@ describe("statements", () => {
           DELETE FROM u;
         END;
       `),
-    ).toEqual({
+    ).toMatchObject({
       statements: [
         `INSERT INTO t VALUES ('a;b', "c;d", [e;f])`,
         "SELECT 'it''s'",
@@ -339,5 +340,38 @@ describe("migrations", () => {
     expect(failure(await run(listMigrations(ID, { dir: "../elsewhere", pattern: "*.sql" })))).toContain(
       "isn't inside the working directory",
     );
+  });
+});
+
+describe("the shell's edges", () => {
+  test("typed SQL is finished where a statement ends, not at a ; inside a trigger or quotes", () => {
+    const trigger = "CREATE TRIGGER t AFTER INSERT ON a BEGIN\n  DELETE FROM b;";
+    expect(["SELECT 1;", ";", `${trigger}\nEND;`].map(isFinished)).toEqual([true, true, true]);
+    expect(["SELECT 1", "SELECT 'a;", "-- later;", trigger].map(isFinished)).toEqual([false, false, false, false]);
+  });
+
+  test("BEGIN is refused before anything runs, since a ROLLBACK would undo nothing", async () => {
+    const { run, calls } = setup({ "seed.sql": "BEGIN; CREATE TABLE a (id); COMMIT;" });
+    expect(
+      failure(await run(runShell(ID, { execute: "BEGIN; CREATE TABLE a (id); ROLLBACK;", unmask: false }))),
+    ).toContain("BEGIN");
+    expect(failure(await run(runShell(ID, { execute: "seed.sql", unmask: false })))).toContain("BEGIN");
+    expect(calls).toEqual([]);
+  });
+
+  test("a dump runs back into an empty database, whatever order its tables come in", async () => {
+    const schema = `
+      CREATE TABLE z (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, upper TEXT GENERATED ALWAYS AS (upper(name)));
+      CREATE TABLE a (z_id INTEGER REFERENCES z(id), data BLOB);
+      CREATE INDEX a_z ON a (z_id);
+      CREATE VIEW names AS SELECT name FROM z;
+      CREATE TRIGGER doubled AFTER INSERT ON z BEGIN INSERT INTO a VALUES (new.id, NULL); END;
+      INSERT INTO z (name) VALUES ('it''s; "here"');`;
+    const first = setup({ "schema.sql": schema });
+    ok(await first.run(runShell(ID, { execute: "schema.sql", unmask: false })));
+    const dumped = ok(await first.run(runShell(ID, { execute: ".dump", unmask: false })));
+    const second = setup({ "dump.sql": String(dumped) });
+    ok(await second.run(runShell(ID, { execute: "dump.sql", unmask: false })));
+    expect(ok(await second.run(runShell(ID, { execute: ".dump", unmask: false })))).toBe(dumped);
   });
 });

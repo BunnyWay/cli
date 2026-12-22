@@ -311,9 +311,12 @@ describe("db shell", () => {
     expect(result.exit, result.stderr).toBe(0);
     expect(result.stdout).toBe(
       [
+        "PRAGMA defer_foreign_keys = ON;",
+        "",
         "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT, password_hash TEXT);",
-        `INSERT INTO "users" VALUES (1, 'Ada', 'ada@example.com', 'x1');`,
-        `INSERT INTO "users" VALUES (2, 'Bo', 'bo@example.com', 'x2');`,
+        "",
+        `INSERT INTO "users" ("id", "name", "email", "password_hash") VALUES (1, 'Ada', 'ada@example.com', 'x1');`,
+        `INSERT INTO "users" ("id", "name", "email", "password_hash") VALUES (2, 'Bo', 'bo@example.com', 'x2');`,
       ].join("\n"),
     );
     expect(tokensMade(result)).toEqual([expect.objectContaining({ Authorization: "read-only" })]);

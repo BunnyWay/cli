@@ -71,17 +71,36 @@ type Row = ReadonlyArray<string>;
 
 const linesOf = (cell: string) => cell.split("\n");
 
+/** As a terminal shows it: escape codes and control characters gone, so they don't count in a column's width. */
+const visible = (text: string) =>
+  text
+    .replace(/\t/g, "    ")
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
+    .replace(/\u001b\[[0-9;?]*[ -/]*[@-~]|[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, "");
+
+const graphemes = new Intl.Segmenter();
+const WIDE =
+  /^(?:\p{Emoji_Presentation}|[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|[\u{20000}-\u{3fffd}])|\ufe0f/u;
+
+/** How many terminal columns text takes: two for a wide character or an emoji. */
+const widthOf = (text: string) =>
+  /^[\x20-\x7e]*$/.test(text)
+    ? text.length
+    : [...graphemes.segment(text)].reduce((sum, { segment }) => sum + (WIDE.test(segment) ? 2 : 1), 0);
+
+const padded = (text: string, width: number) => text + " ".repeat(Math.max(0, width - widthOf(text)));
+
 /** How wide each column is. */
 const widthsOf = (rows: ReadonlyArray<Row>) =>
   (rows[0] ?? []).map((_, index) =>
-    rows.reduce((widest, row) => Math.max(widest, ...linesOf(row[index] ?? "").map((line) => line.length)), 0),
+    rows.reduce((widest, row) => Math.max(widest, ...linesOf(row[index] ?? "").map(widthOf)), 0),
   );
 
 /** A row as the lines it takes, padded into columns: several when a value has several. */
 const aligned = (row: Row, widths: ReadonlyArray<number>, gap: string) => {
   const cells = row.map(linesOf);
   return Array.from({ length: Math.max(1, ...cells.map((lines) => lines.length)) }, (_, line) =>
-    cells.map((lines, index) => (lines[line] ?? "").padEnd(widths[index] ?? 0)).join(gap),
+    cells.map((lines, index) => padded(lines[line] ?? "", widths[index] ?? 0)).join(gap),
   );
 };
 
@@ -118,9 +137,12 @@ const resultText = (answer: Answer, mode: SqlMode, unmask: boolean) => {
         "\n",
       );
     case "table":
-      return `${boxed(answer.columns, rows)}\n${noteOf(answer, unmask)}`;
+      return `${boxed(
+        answer.columns,
+        rows.map((row) => row.map(visible)),
+      )}\n${noteOf(answer, unmask)}`;
     default:
-      return `${plain([answer.columns, ...rows])}\n${noteOf(answer, unmask)}`;
+      return `${plain([answer.columns, ...rows.map((row) => row.map(visible))])}\n${noteOf(answer, unmask)}`;
   }
 };
 

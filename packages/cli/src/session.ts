@@ -7,7 +7,7 @@
  */
 import { createInterface, type Interface } from "node:readline";
 import { CommandInputError } from "@bunny.net/catalogue";
-import type { Action } from "@bunny.net/domain";
+import { type Action, DatabaseSql } from "@bunny.net/domain";
 import { Clock, Context, Data, Effect, Option, type Scope } from "effect";
 import { printResult, say } from "./output.ts";
 import { HISTORY_SIZE, readHistory, savedFolder, savedIn, writeHistory } from "./session-files.ts";
@@ -144,6 +144,10 @@ export type Session = NonNullable<Action["session"]>;
 /** `sql> ` continues as `...> `. */
 const continuation = (prompt: string) => `${".".repeat(Math.max(3, prompt.trimEnd().length - 1))}> `;
 
+/** SQL ends where a statement does: a trigger's body, or text in quotes, has `;` of its own. */
+const isEnded = (session: Session, entry: string) =>
+  session.end === undefined || (session.end === ";" ? DatabaseSql.isFinished(entry) : entry.endsWith(session.end));
+
 /**
  * The next entry typed: lines joined until one ends with the session's
  * `end` (`;`), or one line starting with `commands` (`.tables`). None when
@@ -169,7 +173,7 @@ export const nextEntry = (session: Session, readLine: ReadLine) =>
       const trimmed = entry.trim();
       const command = isCommand(session, trimmed);
       if ((session.quit ?? []).includes(trimmed.replace(/;+$/, ""))) return Option.none<string>();
-      if (command || session.end === undefined || trimmed.endsWith(session.end)) return Option.some(trimmed);
+      if (command || isEnded(session, trimmed)) return Option.some(trimmed);
     }
   });
 

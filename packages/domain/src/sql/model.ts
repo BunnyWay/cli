@@ -73,11 +73,11 @@ const inBlockBody = (current: string) => {
  * SQL split into statements: SQLite's quoting (`'`, `"`, `` ` ``, `[]`,
  * doubled to escape), `--` and block comments dropped, a trigger's body
  * kept whole. An unterminated quote or comment is a problem rather than a
- * silently shortened migration.
+ * silently shortened migration. `ended`: nothing follows the last `;`.
  */
 export const splitStatements = (
   sql: string,
-): { readonly statements: ReadonlyArray<string> } | { readonly problem: string } => {
+): { readonly statements: ReadonlyArray<string>; readonly ended: boolean } | { readonly problem: string } => {
   const statements: Array<string> = [];
   let current = "";
   let quote: string | undefined;
@@ -123,9 +123,20 @@ export const splitStatements = (
     current += ch;
   }
   if (quote) return { problem: `Unterminated quoted value at ${where(sql, quoteStart)}` };
-  if (current.trim()) statements.push(current.trim());
-  return { statements };
+  const ended = current.trim() === "";
+  if (!ended) statements.push(current.trim());
+  return { statements, ended };
 };
+
+/** Whether typed SQL is finished: its last `;` ends a statement, rather than being in quotes, a comment or a trigger's body. */
+export const isFinished = (sql: string) => {
+  const split = splitStatements(sql);
+  return "statements" in split && split.ended && (split.statements.length > 0 || /^[\s;]+$/.test(sql));
+};
+
+/** Statements that open or close a transaction, which a database reached one request at a time can't keep open. */
+export const controlsTransaction = (statement: string) =>
+  /^(?:BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b/i.test(statement);
 
 /** A name in SQL, quoted: `"my table"`. */
 export const quoteName = (name: string) => `"${name.replace(/"/g, '""')}"`;

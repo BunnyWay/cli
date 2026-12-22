@@ -38,6 +38,7 @@ import { appliedFrom, shown, sqlRowsFrom } from "./mapping.ts";
 import {
   type AppliedMigration,
   checksumText,
+  controlsTransaction,
   DEFAULT_MIGRATIONS_DIR,
   DRIFT,
   driftSummary,
@@ -82,14 +83,39 @@ interface Show {
   readonly mode?: SqlMode | undefined;
 }
 
+/** Refuses `BEGIN` and the like: `ROLLBACK` would undo nothing. */
+const noTransaction = (statements: ReadonlyArray<string>, hint: string) => {
+  const control = statements.find(controlsTransaction);
+  return control === undefined
+    ? Effect.void
+    : Effect.fail(
+        new CommandInputError({ message: `${control.split(/\s/)[0]?.toUpperCase()} doesn't work here`, hint }),
+      );
+};
+
 /** The statements in `sql`, run in order: what each did, with its rows. */
 const runStatements = (database: DatabaseId, sql: string, show: Show) =>
   Effect.gen(function* () {
     const statements = yield* statementsOf(sql, "the SQL given");
+    yield* noTransaction(
+      statements,
+      "Each statement takes effect on its own. Put them in a .sql file to run them in one transaction.",
+    );
     const answers = yield* Sql.use((port) =>
       port.run(
         database,
         statements.map((statement): SqlStatement => ({ sql: statement })),
+      ),
+    ).pipe(
+      Effect.catchTag("SqlFailed", (error) =>
+        Effect.fail(
+          (error.statement ?? 1) > 1
+            ? new SqlFailed({
+                ...error,
+                hint: "The statements before it ran. Put them in a .sql file to run all of them or none.",
+              })
+            : error,
+        ),
       ),
     );
     return sqlRowsFrom(database, statements, answers, show);
@@ -106,6 +132,7 @@ const runFile = (database: DatabaseId, path: string, show: Show) =>
       });
     }
     const statements = yield* statementsOf(sql, path);
+    yield* noTransaction(statements, `${path} already runs in one transaction: take that statement out.`);
     const answers = yield* Sql.use((port) =>
       port.transaction(
         database,
@@ -162,6 +189,52 @@ const tableNames = (database: string) =>
   Effect.map(read(database, "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"), (answer) =>
     answer.rows.map((row) => String(row[0])),
   );
+
+/**
+ * Schema and data as SQL that `.read` takes back: the tables, their rows,
+ * then what's built on them. Foreign keys are checked at the end, since a
+ * row can come before the one it references. SQLite's own tables, and
+ * those behind a full-text index, make themselves.
+ */
+const dump = (database: string, table: string | undefined) =>
+  Effect.gen(function* () {
+    const listed = yield* read(
+      database,
+      "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type IN ('table', 'virtual') AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
+    );
+    const names = listed.rows.map((row) => String(row[0]));
+    if (table !== undefined && !names.includes(table)) return yield* noTable(table);
+    const tables = yield* Effect.forEach(table === undefined ? names : [table], (name) =>
+      Effect.gen(function* () {
+        const schema = yield* read(database, "SELECT sql FROM sqlite_master WHERE type='table' AND name = ?", [name]);
+        // Leaves out generated columns, which take no value.
+        const info = yield* read(database, "SELECT name FROM pragma_table_info(?)", [name]);
+        const columns = info.rows.map((row) => quoteName(String(row[0]))).join(", ");
+        const data = yield* read(database, `SELECT ${columns} FROM ${quoteName(name)}`);
+        return {
+          schema: `${String(schema.rows[0]?.[0])};`,
+          inserts: data.rows.map(
+            (row) => `INSERT INTO ${quoteName(name)} (${columns}) VALUES (${row.map(literal).join(", ")});`,
+          ),
+        };
+      }),
+    );
+    const rest = yield* read(
+      database,
+      "SELECT sql, tbl_name FROM sqlite_master WHERE type IN ('index', 'trigger', 'view') AND sql IS NOT NULL ORDER BY rowid",
+    );
+    const built = rest.rows.filter((row) => table === undefined || row[1] === table).map((row) => `${String(row[0])};`);
+    const parts = [
+      ["PRAGMA defer_foreign_keys = ON;"],
+      tables.map((each) => each.schema),
+      ...tables.map((each) => each.inserts),
+      built,
+    ];
+    return parts
+      .filter((lines) => lines.length > 0)
+      .map((lines) => lines.join("\n"))
+      .join("\n\n");
+  });
 
 const deleted = (rows: number) => `${rows} row${rows === 1 ? "" : "s"} deleted`;
 
@@ -251,23 +324,8 @@ const dotCommand = (database: DatabaseId, text: string, show: Show) =>
           rowsAffected: 0,
         });
       }
-      case ".dump": {
-        const names = table ? [table] : yield* tableNames(database);
-        const parts = yield* Effect.forEach(names, (name) =>
-          Effect.gen(function* () {
-            const schema = yield* read(database, "SELECT sql FROM sqlite_master WHERE type='table' AND name = ?", [
-              name,
-            ]);
-            if (schema.rows.length === 0) return yield* noTable(name);
-            const data = yield* read(database, `SELECT * FROM ${quoteName(name)}`);
-            return [
-              `${String(schema.rows[0]?.[0])};`,
-              ...data.rows.map((row) => `INSERT INTO ${quoteName(name)} VALUES (${row.map(literal).join(", ")});`),
-            ].join("\n");
-          }),
-        );
-        return parts.join("\n\n");
-      }
+      case ".dump":
+        return yield* dump(database, table);
       case ".read": {
         if (!table) return yield* new CommandInputError({ message: "Usage: .read FILE" });
         return yield* runFile(database, table, show);
