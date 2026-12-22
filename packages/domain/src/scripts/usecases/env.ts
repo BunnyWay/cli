@@ -42,10 +42,16 @@ export const pullEnv = (id: ScriptId, input: ScriptsEnvPullInput) =>
     return pulled;
   });
 
-/** The name as the script holds it (exactly as typed first, then in any case), else upper-cased: the API's names are case-sensitive. */
-const heldAs = (names: ReadonlyArray<string>, typed: string) => {
-  const name = typed.toUpperCase();
-  return names.find((each) => each === typed) ?? names.find((each) => each.toUpperCase() === name) ?? name;
+const sameName = (typed: string) => (name: string) => name.toUpperCase() === typed.toUpperCase();
+
+/** The name the script holds for what was typed: exactly that, else the one that differs only by case. Several is a refusal. */
+const heldAs = (script: string, names: ReadonlyArray<string>, typed: string) => {
+  const found = names.includes(typed) ? [typed] : names.filter(sameName(typed));
+  return found.length > 1
+    ? Effect.fail(
+        new CommandInputError({ message: `${script} has ${found.join(" and ")}: write the one you mean exactly` }),
+      )
+    : Effect.succeed(found[0]);
 };
 
 const upper = (names: ReadonlyArray<string> | undefined) => new Set((names ?? []).map((name) => name.toUpperCase()));
@@ -55,7 +61,7 @@ const upper = (names: ReadonlyArray<string> | undefined) => new Set((names ?? []
  * CLI's `scripts env push --all`: names upper-cased (one the script holds
  * in another case keeps it, or the API would add a second), each a secret when
  * `--secrets` says so or it looks like a credential (unless `--plain` says
- * otherwise). A name the script already holds as the other kind is
+ * otherwise). A name the script holds only as the other kind is
  * skipped, since the API can't turn a variable into a secret. A failure
  * part-way is `Incomplete`, saying what was set.
  */
@@ -79,13 +85,21 @@ export const pushEnv = (id: ScriptId, input: ScriptsEnvPushInput) =>
     if (chosen.length === 0) return yield* new CommandInputError({ message: `${input.file} sets no variables` });
 
     const script = yield* readScript(id);
-    const variables = new Set(script.variables.map((variable) => variable.name.toUpperCase()));
-    const held = new Set(script.secrets.map((name) => name.toUpperCase()));
+    const variables = script.variables.map((variable) => variable.name);
+    // Every name is settled before the first write, so an unclear one changes nothing.
+    const planned = yield* Effect.forEach(chosen, (entry) =>
+      Effect.gen(function* () {
+        const name = entry.key.toUpperCase();
+        const secret = secrets.has(name) || (!plain.has(name) && looksSecret(name));
+        const [own, other] = secret ? [script.secrets, variables] : [variables, script.secrets];
+        const held = yield* heldAs(script.name, own, entry.key);
+        const skipped = held === undefined && other.some(sameName(name));
+        return { name: held ?? name, value: entry.value, secret, held: held !== undefined, skipped };
+      }),
+    );
     const pushed: Array<EnvPushed> = [];
-    for (const entry of chosen) {
-      const name = entry.key.toUpperCase();
-      const secret = secrets.has(name) || (!plain.has(name) && looksSecret(name));
-      if ((secret && variables.has(name)) || (!secret && held.has(name))) {
+    for (const { name, value, secret, held, skipped } of planned) {
+      if (skipped) {
         pushed.push({
           name,
           secret,
@@ -94,22 +108,20 @@ export const pushEnv = (id: ScriptId, input: ScriptsEnvPushInput) =>
         });
         continue;
       }
-      const names = secret ? script.secrets : script.variables.map((variable) => variable.name);
-      const Name = heldAs(names, entry.key);
       const sent = secret
-        ? run("scripts.secrets.set", { params: { id }, body: { Name, Secret: entry.value } })
-        : run("scripts.variables.set", { params: { id }, body: { Name, DefaultValue: entry.value } });
+        ? run("scripts.secrets.set", { params: { id }, body: { Name: name, Secret: value } })
+        : run("scripts.variables.set", { params: { id }, body: { Name: name, DefaultValue: value } });
       yield* sent.pipe(
         Effect.mapError(
           stoppedAt(
-            `Setting ${Name}`,
+            `Setting ${name}`,
             Object.fromEntries(
               pushed.filter((each) => each.action !== "skipped").map((each) => [each.name, each.action]),
             ),
           ),
         ),
       );
-      pushed.push({ name: Name, secret, action: (secret ? held : variables).has(name) ? "updated" : "created" });
+      pushed.push({ name, secret, action: held ? "updated" : "created" });
     }
 
     return { id, name: script.name, file: input.file, pushed };
@@ -132,53 +144,61 @@ export const listEnv = (id: ScriptId) => Effect.map(readScript(id), envOf);
 /**
  * Set a variable, or a secret: the name upper-cased, as the released CLI's
  * `scripts env set`, unless the script holds it in another case, which is
- * then the one changed. A name the script holds as the other kind is refused,
+ * then the one changed. A name the script holds only as the other kind is refused,
  * since the API can't turn one into the other. The result is the script's
  * env with the change, not read back.
  */
 export const setEnv = (id: ScriptId, input: ScriptsEnvSetInput) =>
   Effect.gen(function* () {
-    const name = input.name.toUpperCase();
     const env = envOf(yield* readScript(id));
-    const isVariable = env.variables.some((variable) => variable.name.toUpperCase() === name);
-    const isSecret = env.secrets.some((secret) => secret.toUpperCase() === name);
-    if (input.secret ? isVariable : isSecret) {
+    const variableNames = env.variables.map((variable) => variable.name);
+    const [own, other] = input.secret ? [env.secrets, variableNames] : [variableNames, env.secrets];
+    const held = yield* heldAs(env.name, own, input.name);
+    const name = held ?? input.name.toUpperCase();
+    if (held === undefined && other.some(sameName(name))) {
       return yield* new CommandInputError({
         message: `${env.name} has a ${input.secret ? "variable" : "secret"} named ${name}: remove it first (bunny scripts env remove ${name} --script ${id}) to set it as a ${input.secret ? "secret" : "variable"}`,
       });
     }
-    const names = input.secret ? env.secrets : env.variables.map((variable) => variable.name);
-    const Name = heldAs(names, input.name);
     if (input.secret) {
-      yield* run("scripts.secrets.set", { params: { id }, body: { Name, Secret: input.value } });
-      return { ...env, secrets: isSecret ? env.secrets : [...env.secrets, Name] } satisfies ScriptEnv;
+      yield* run("scripts.secrets.set", { params: { id }, body: { Name: name, Secret: input.value } });
+      return { ...env, secrets: held === undefined ? [...env.secrets, name] : env.secrets } satisfies ScriptEnv;
     }
-    yield* run("scripts.variables.set", { params: { id }, body: { Name, DefaultValue: input.value } });
-    const variables = isVariable
-      ? env.variables.map((variable) => (variable.name === Name ? { name: Name, value: input.value } : variable))
-      : [...env.variables, { name: Name, value: input.value }];
+    yield* run("scripts.variables.set", { params: { id }, body: { Name: name, DefaultValue: input.value } });
+    const variables =
+      held === undefined
+        ? [...env.variables, { name, value: input.value }]
+        : env.variables.map((variable) => (variable.name === name ? { name, value: input.value } : variable));
     return { ...env, variables } satisfies ScriptEnv;
   });
 
-/** Remove a variable or a secret by name, whichever the script holds it as. */
+/**
+ * Remove a variable or a secret by name, whichever the script holds. Held
+ * as both, it's the variable that goes, or with `--secret` the secret.
+ */
 export const removeEnv = (id: ScriptId, input: ScriptsEnvRemoveInput) =>
   Effect.gen(function* () {
-    const name = input.name.toUpperCase();
     const env = envOf(yield* readScript(id));
-    const same = (other: string | null | undefined) => other?.toUpperCase() === name;
-    if (env.variables.some((variable) => same(variable.name))) {
+    const names = env.variables.map((variable) => variable.name);
+    // Typed exactly as only a secret is named, a variable in another case isn't the one meant.
+    const onlySecret = input.secret || (!names.includes(input.name) && env.secrets.includes(input.name));
+    const variable = onlySecret ? undefined : yield* heldAs(env.name, names, input.name);
+    if (variable !== undefined) {
       const script = yield* read("scripts.get", { params: { id } });
-      const found = (script.EdgeScriptVariables ?? []).find((variable) => same(variable.Name));
+      const found = (script.EdgeScriptVariables ?? []).find((each) => each.Name === variable);
       const variableId = Option.getOrUndefined(idFrom(VariableId, found?.Id));
       if (variableId !== undefined) yield* run("scripts.variables.delete", { params: { id, variableId } });
-      return { ...env, variables: env.variables.filter((variable) => !same(variable.name)) } satisfies ScriptEnv;
+      return { ...env, variables: env.variables.filter((each) => each.name !== variable) } satisfies ScriptEnv;
     }
-    if (env.secrets.some(same)) {
+    const secret = yield* heldAs(env.name, env.secrets, input.name);
+    if (secret !== undefined) {
       const listed = yield* read("scripts.secrets.list", { params: { id } });
-      const found = (listed.Secrets ?? []).find((secret) => same(secret.Name));
+      const found = (listed.Secrets ?? []).find((each) => each.Name === secret);
       const secretId = Option.getOrUndefined(idFrom(SecretId, found?.Id));
       if (secretId !== undefined) yield* run("scripts.secrets.delete", { params: { id, secretId } });
-      return { ...env, secrets: env.secrets.filter((secret) => !same(secret)) } satisfies ScriptEnv;
+      return { ...env, secrets: env.secrets.filter((each) => each !== secret) } satisfies ScriptEnv;
     }
-    return yield* new CommandInputError({ message: `${env.name} has no variable or secret ${name}` });
+    return yield* new CommandInputError({
+      message: `${env.name} has no ${input.secret ? "" : "variable or "}secret ${input.name.toUpperCase()}`,
+    });
   });
