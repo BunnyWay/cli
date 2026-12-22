@@ -22,7 +22,11 @@ const STREAM = {
 const STREAM_SECTION = "stream";
 
 /** A video library, picked from the account's (by id or name), or the one bunny.jsonc's `stream` section links. */
-const library = { name: "library", schema: "VideoLibraryId" } as const;
+const library = {
+  name: "library",
+  schema: "VideoLibraryId",
+  choices: { from: "stream.libraries.list", value: "Id", title: "{Name} ({Id})" },
+} as const;
 
 /** A video in the library, by its GUID. */
 const videoField: FieldOverlay = {
@@ -319,13 +323,14 @@ const connectionField: FieldOverlay = {
   description:
     "A connection saved with `bunny stream import connect`, as source:name (vimeo:work). On the command line, a bare source (vimeo) takes its credentials from flags or the environment for this run only",
   connection: { savedBy: "connect" },
-  ask: { message: "Connection (source:name, or a source to give its credentials now)" },
+  ask: { message: "Import from" },
 };
 
 const folderField: FieldOverlay = {
   key: "folder",
   type: "string",
-  description: "Only this folder of the source (Vimeo, S3, Wistia and Brightcove): its id, or for S3 a prefix",
+  description:
+    "Only this folder of the source (Vimeo, S3, Wistia and Brightcove): its id from `stream import preview`, or for S3 a path under --s3-prefix",
 };
 
 /**
@@ -383,9 +388,15 @@ const streamImport: ObjectOverlay = {
         folderField,
         {
           key: "library",
-          type: "integer",
+          type: "string",
           description:
-            "A library to compare with: how many it holds already, and what transcribing the rest would cost",
+            "A library's id or name, to compare with: how many it holds already, and what transcribing the rest would cost",
+        },
+        {
+          key: "videos",
+          type: "boolean",
+          default: false,
+          description: "List every video too: id, title, folder, length and size",
         },
         ...RUN_FIELDS.filter((field) => field.key !== "urlTtl").map(asField),
       ],
@@ -393,6 +404,7 @@ const streamImport: ObjectOverlay = {
       handler: "stream.import.preview",
       args: { sources: SOURCES },
       output: "ImportPreview",
+      tables: ["folders", "videos"],
       needs: ["web", "vault"],
     },
     {
@@ -423,33 +435,59 @@ const streamImport: ObjectOverlay = {
           key: "cleanFailed",
           type: "boolean",
           default: false,
-          description: "Delete copies Stream failed to encode, and import those videos again",
+          description:
+            "Delete copies Stream failed on before importing those videos again, and import the ones it refused for good",
+        },
+        {
+          key: "retryStalled",
+          type: "boolean",
+          default: false,
+          description: "Delete copies stuck at zero bytes for over half an hour, and import those videos again",
         },
         {
           key: "wait",
           type: "boolean",
           default: false,
-          description: "Wait until Stream has encoded every video handed over",
+          description: "Wait until Stream has encoded every video, and fail if it couldn't",
+        },
+        {
+          key: "waitTimeout",
+          type: "integer",
+          default: 360,
+          description: "With --wait: minutes to wait at most, 1-10080. Default: 360",
         },
         ...RUN_FIELDS.map(asField),
       ],
-      // Ranges (concurrency 1-20, delay 0-600, url-ttl), and a folder only for a source with folders, are checked in code.
+      // Ranges (concurrency 1-20, delay 0-600, url-ttl, wait-timeout), and a folder only for a source with folders, are checked in code.
       rules: [{ handler: "stream.import.limits" }],
       handler: "stream.import.start",
       args: { sources: SOURCES },
       output: "ImportRun",
+      tables: ["queued", "failedOnStream", "unsupported"],
       needs: ["web", "vault"],
+      confirms: true,
+      offers: "stream.libraries.create",
     },
     {
       name: "status",
-      summary: "Show what a library holds from one source: encoded, still encoding, and failed",
+      summary:
+        "Show how a library's imported videos are doing: encoded, encoding, stalled and failed (exits with 1 if any failed)",
       target: "one",
       readOnly: true,
-      fields: [sourceChoice],
+      fields: [
+        {
+          key: "source",
+          type: "choice",
+          values: [...SOURCE_IDS],
+          description: `Where they were imported from (${SOURCE_IDS.join(", ")}). Default: the only one the library has videos from`,
+        },
+      ],
       // Reads the library's videos and their source tags, so it needs no saved connection.
       handler: "stream.import.status",
       args: { sources: SOURCES },
       output: "ImportStatus",
+      tables: ["encoding", "failed"],
+      exitCode: "exitCode",
     },
     {
       name: "sources",
@@ -696,6 +734,10 @@ export const overlay: ProductOverlay = {
 
   // A fetch's body can hold a presigned URL or a source's auth headers (an import), so it never reaches output or --verbose.
   withheldBodies: ["stream.videos.fetch"],
+
+  prompts: {
+    "stream.libraries.create": { ask: [{ field: "Name", message: "New library's name" }] },
+  },
 
   // The API's own dry run would clash with the CLI's --dry-run (print the request, send nothing).
   flags: { "stream.videos.cleanup": { dryRun: "preview" } },

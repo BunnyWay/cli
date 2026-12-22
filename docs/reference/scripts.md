@@ -262,7 +262,7 @@ Business object: Edge Script. MCP tool `bunny_scripts_env_remove` · destructive
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
-| `<name>` | string matching `[A-Za-z_][A-Za-z0-9_]*` | yes | The variable's name (upper-cased) |  |
+| `<name>` | string matching `[A-Za-z_][A-Za-z0-9_]*` | yes | The variable's name (upper-cased, unless the script has it in another case) |  |
 
 <a id="scripts-env-set"></a>
 
@@ -276,7 +276,7 @@ Business object: Edge Script. MCP tool `bunny_scripts_env_set`. Runs `scripts.en
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
-| `<name>` | string matching `[A-Za-z_][A-Za-z0-9_]*` | yes | The variable's name (upper-cased) |  |
+| `<name>` | string matching `[A-Za-z_][A-Za-z0-9_]*` | yes | The variable's name (upper-cased, unless the script has it in another case) |  |
 | `<value>` | string | yes | Its value |  |
 | `--secret` | boolean |  | Store it as a secret: encrypted, and never readable again |  |
 

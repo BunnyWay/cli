@@ -44,6 +44,7 @@ import {
   processPlanning,
   remotePlanning,
   sqlPlanning,
+  studioPlanning,
   terminalPlanning,
   type Vault,
   vaultPlanning,
@@ -61,7 +62,7 @@ import { say } from "./output.ts";
 import { vaultLive } from "./vault.ts";
 
 /** Variables that hold the CLI's own credentials (see credentials.ts): a child gets them only when asked. */
-export const CREDENTIAL_ENV: ReadonlyArray<string> = ["BUNNYNET_API_KEY"];
+export const CREDENTIAL_ENV: ReadonlyArray<string> = ["BUNNYNET_API_KEY", "BUNNY_API_KEY"];
 
 /** A child's environment: the parent's without the CLI's credentials (unless asked), then what the request sets. */
 export const childEnv = (
@@ -363,6 +364,7 @@ export const withLocalPlan = <A, E, R>(effect: Effect.Effect<A, E, R>, plan: Loc
         terminalPlanning(plan),
         remotePlanning(plan),
         vaultPlanning(plan),
+        studioPlanning(plan),
       ),
     ),
     Effect.provideService(Planning, plan),

@@ -327,10 +327,11 @@ Needs from this machine: `web` (calls an HTTP API outside the catalogue), `vault
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
-| `--connection` | string matching `[a-z0-9]+:[a-z0-9][a-z0-9_-]{0,63}` | yes | A connection saved with `bunny stream import connect`, as source:name (vimeo:work). On the command line, a bare source (vimeo) takes its credentials from flags or the environment for this run only | "Connection (source:name, or a source to give its credentials now)" |
-| `--folder` | string |  | Only this folder of the source (Vimeo, S3, Wistia and Brightcove): its id, or for S3 a prefix |  |
-| `--library` | integer |  | A library to compare with: how many it holds already, and what transcribing the rest would cost |  |
-| `--s3-prefix` | string |  | AWS S3: only keys under this prefix. Default: `$S3_PREFIX` (CLI only) |  |
+| `--connection` | string matching `[a-z0-9]+:[a-z0-9][a-z0-9_-]{0,63}` | yes | A connection saved with `bunny stream import connect`, as source:name (vimeo:work). On the command line, a bare source (vimeo) takes its credentials from flags or the environment for this run only | "Import from" |
+| `--folder` | string |  | Only this folder of the source (Vimeo, S3, Wistia and Brightcove): its id from `stream import preview`, or for S3 a path under --s3-prefix |  |
+| `--library` | string |  | A library's id or name, to compare with: how many it holds already, and what transcribing the rest would cost |  |
+| `--videos` | boolean |  | List every video too: id, title, folder, length and size |  |
+| `--s3-prefix` | string |  | AWS S3: only keys under this prefix; its subfolders become collections. Default: `$S3_PREFIX` (CLI only) |  |
 | `--include-ts` | boolean |  | AWS S3: import .ts files too (off by default: HLS buckets hold thousands of segments). Default: `$S3_INCLUDE_TS` (CLI only) |  |
 
 Checked before anything is sent:
@@ -357,16 +358,22 @@ Needs from this machine: `web` (calls an HTTP API outside the catalogue), `vault
 
 `[library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
+Asks before it changes anything; `--force` goes ahead without asking, and is required without a terminal or with `--output json`.
+
+Without an id, a terminal also offers to make one (`bunny stream libraries create`).
+
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
-| `--connection` | string matching `[a-z0-9]+:[a-z0-9][a-z0-9_-]{0,63}` | yes | A connection saved with `bunny stream import connect`, as source:name (vimeo:work). On the command line, a bare source (vimeo) takes its credentials from flags or the environment for this run only | "Connection (source:name, or a source to give its credentials now)" |
-| `--folder` | string |  | Only this folder of the source (Vimeo, S3, Wistia and Brightcove): its id, or for S3 a prefix |  |
+| `--connection` | string matching `[a-z0-9]+:[a-z0-9][a-z0-9_-]{0,63}` | yes | A connection saved with `bunny stream import connect`, as source:name (vimeo:work). On the command line, a bare source (vimeo) takes its credentials from flags or the environment for this run only | "Import from" |
+| `--folder` | string |  | Only this folder of the source (Vimeo, S3, Wistia and Brightcove): its id from `stream import preview`, or for S3 a path under --s3-prefix |  |
 | `--limit` | integer |  | Hand at most this many videos to Stream in this run; run it again for the rest |  |
 | `--concurrency` | integer |  | Videos handed to Stream at once, 1-20. Default: 3, or the source's gentler pace for a large import |  |
 | `--delay` | integer |  | Seconds between starting two videos, 0-600. Default: 0, or the source's for a large import |  |
-| `--clean-failed` | boolean |  | Delete copies Stream failed to encode, and import those videos again |  |
-| `--wait` | boolean |  | Wait until Stream has encoded every video handed over |  |
-| `--s3-prefix` | string |  | AWS S3: only keys under this prefix. Default: `$S3_PREFIX` (CLI only) |  |
+| `--clean-failed` | boolean |  | Delete copies Stream failed on before importing those videos again, and import the ones it refused for good |  |
+| `--retry-stalled` | boolean |  | Delete copies stuck at zero bytes for over half an hour, and import those videos again |  |
+| `--wait` | boolean |  | Wait until Stream has encoded every video, and fail if it couldn't |  |
+| `--wait-timeout` | integer |  | With --wait: minutes to wait at most, 1-10080. Default: 360 |  |
+| `--s3-prefix` | string |  | AWS S3: only keys under this prefix; its subfolders become collections. Default: `$S3_PREFIX` (CLI only) |  |
 | `--url-ttl` | integer |  | AWS S3: how long, in seconds, the signed URLs Stream fetches stay valid, 3600-604800 (6 hours if none is given). Default: `$S3_PRESIGNED_URL_TTL` (CLI only) |  |
 | `--include-ts` | boolean |  | AWS S3: import .ts files too (off by default: HLS buckets hold thousands of segments). Default: `$S3_INCLUDE_TS` (CLI only) |  |
 
@@ -378,7 +385,7 @@ Checked before anything is sent:
 
 ### `bunny stream import status [library]`
 
-Show what a library holds from one source: encoded, still encoding, and failed.
+Show how a library's imported videos are doing: encoded, encoding, stalled and failed (exits with 1 if any failed).
 
 Business object: video library. MCP tool `bunny_stream_import_status` · read-only. Runs `stream.import.status`, returns `ImportStatus`.
 
@@ -386,7 +393,7 @@ Business object: video library. MCP tool `bunny_stream_import_status` · read-on
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
-| `--source` | vimeo, s3, mux, wistia, cloudflare, jwplayer, brightcove | yes | Where the videos are: vimeo, s3, mux, wistia, cloudflare, jwplayer, brightcove | "Import from": Vimeo, AWS S3, Mux, Wistia, Cloudflare Stream, JW Player, Brightcove |
+| `--source` | vimeo, s3, mux, wistia, cloudflare, jwplayer, brightcove |  | Where they were imported from (vimeo, s3, mux, wistia, cloudflare, jwplayer, brightcove). Default: the only one the library has videos from |  |
 
 <a id="stream-libraries-allowed-referrers-add"></a>
 
@@ -520,13 +527,13 @@ Get Video Library DRM Statistics
 
 <a id="stream-libraries-encoding-disable"></a>
 
-### `bunny stream libraries encoding disable [library]`
+### `bunny stream libraries encoding disable [video-library]`
 
 Turn off encoding. Name at least one: --mp4-fallback, --keep-originals, --early-play, --jit..
 
-Business object: library. MCP tool `bunny_stream_libraries_encoding_disable`. Runs `settings.disable`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_encoding_disable`. Runs `settings.disable`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
@@ -541,13 +548,13 @@ Checked before anything is sent:
 
 <a id="stream-libraries-encoding-enable"></a>
 
-### `bunny stream libraries encoding enable [library]`
+### `bunny stream libraries encoding enable [video-library]`
 
 Turn on encoding. Name at least one: --mp4-fallback, --keep-originals, --early-play, --jit..
 
-Business object: library. MCP tool `bunny_stream_libraries_encoding_enable`. Runs `settings.enable`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_encoding_enable`. Runs `settings.enable`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
@@ -562,13 +569,13 @@ Checked before anything is sent:
 
 <a id="stream-libraries-encoding-set"></a>
 
-### `bunny stream libraries encoding set [library]`
+### `bunny stream libraries encoding set [video-library]`
 
 Change encoding settings: tier, resolutions, codecs. The rest are left alone..
 
-Business object: library. MCP tool `bunny_stream_libraries_encoding_set`. Runs `settings.set`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_encoding_set`. Runs `settings.set`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
@@ -582,13 +589,13 @@ Checked before anything is sent:
 
 <a id="stream-libraries-encoding-status"></a>
 
-### `bunny stream libraries encoding status [library]`
+### `bunny stream libraries encoding status [video-library]`
 
 Show encoding settings.
 
-Business object: library. MCP tool `bunny_stream_libraries_encoding_status` · read-only. Runs `settings.status`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_encoding_status` · read-only. Runs `settings.status`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 <a id="stream-libraries-encoding-stats"></a>
 
@@ -715,13 +722,13 @@ Delete Live Watermark
 
 <a id="stream-libraries-player-disable"></a>
 
-### `bunny stream libraries player disable [library]`
+### `bunny stream libraries player disable [video-library]`
 
 Turn off player. Name at least one: --heatmap, --remember-position, --compact-controls, --captions-in-playlist..
 
-Business object: library. MCP tool `bunny_stream_libraries_player_disable`. Runs `settings.disable`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_player_disable`. Runs `settings.disable`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
@@ -736,13 +743,13 @@ Checked before anything is sent:
 
 <a id="stream-libraries-player-enable"></a>
 
-### `bunny stream libraries player enable [library]`
+### `bunny stream libraries player enable [video-library]`
 
 Turn on player. Name at least one: --heatmap, --remember-position, --compact-controls, --captions-in-playlist..
 
-Business object: library. MCP tool `bunny_stream_libraries_player_enable`. Runs `settings.enable`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_player_enable`. Runs `settings.enable`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
@@ -757,23 +764,23 @@ Checked before anything is sent:
 
 <a id="stream-libraries-player-reset"></a>
 
-### `bunny stream libraries player reset [library]`
+### `bunny stream libraries player reset [video-library]`
 
 Reset the player's language, font, colours, captions, controls and speeds to the defaults.
 
-Business object: library. MCP tool `bunny_stream_libraries_player_reset` · destructive. Runs `settings.send`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_player_reset` · destructive. Runs `settings.send`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 <a id="stream-libraries-player-set"></a>
 
-### `bunny stream libraries player set [library]`
+### `bunny stream libraries player set [video-library]`
 
 Change player settings: language, font, color, caption-color, caption-background, caption-size, controls, speeds, custom-html, player-version. The rest are left alone..
 
-Business object: library. MCP tool `bunny_stream_libraries_player_set`. Runs `settings.set`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_player_set`. Runs `settings.set`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
@@ -794,13 +801,13 @@ Checked before anything is sent:
 
 <a id="stream-libraries-player-status"></a>
 
-### `bunny stream libraries player status [library]`
+### `bunny stream libraries player status [video-library]`
 
 Show player settings.
 
-Business object: library. MCP tool `bunny_stream_libraries_player_status` · read-only. Runs `settings.status`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_player_status` · read-only. Runs `settings.status`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 <a id="stream-libraries-replication-regions-add"></a>
 
@@ -884,43 +891,43 @@ Reset Webhook Signing Secret
 
 <a id="stream-libraries-security-drm-disable"></a>
 
-### `bunny stream libraries security drm disable [library]`
+### `bunny stream libraries security drm disable [video-library]`
 
 Turn off MediaCage DRM..
 
-Business object: library. MCP tool `bunny_stream_libraries_security_drm_disable`. Runs `settings.disable`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_security_drm_disable`. Runs `settings.disable`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 <a id="stream-libraries-security-drm-enable"></a>
 
-### `bunny stream libraries security drm enable [library]`
+### `bunny stream libraries security drm enable [video-library]`
 
 Turn on MediaCage DRM..
 
-Business object: library. MCP tool `bunny_stream_libraries_security_drm_enable`. Runs `settings.enable`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_security_drm_enable`. Runs `settings.enable`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 <a id="stream-libraries-security-drm-status"></a>
 
-### `bunny stream libraries security drm status [library]`
+### `bunny stream libraries security drm status [video-library]`
 
 Show MediaCage DRM settings.
 
-Business object: library. MCP tool `bunny_stream_libraries_security_drm_status` · read-only. Runs `settings.status`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_security_drm_status` · read-only. Runs `settings.status`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 <a id="stream-libraries-security-tokens-disable"></a>
 
-### `bunny stream libraries security tokens disable [library]`
+### `bunny stream libraries security tokens disable [video-library]`
 
 Turn off token authentication. Without options: embed, cdn..
 
-Business object: library. MCP tool `bunny_stream_libraries_security_tokens_disable`. Runs `settings.disable`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_security_tokens_disable`. Runs `settings.disable`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
@@ -930,13 +937,13 @@ Business object: library. MCP tool `bunny_stream_libraries_security_tokens_disab
 
 <a id="stream-libraries-security-tokens-enable"></a>
 
-### `bunny stream libraries security tokens enable [library]`
+### `bunny stream libraries security tokens enable [video-library]`
 
 Turn on token authentication. Without options: embed, cdn..
 
-Business object: library. MCP tool `bunny_stream_libraries_security_tokens_enable`. Runs `settings.enable`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_security_tokens_enable`. Runs `settings.enable`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
@@ -946,33 +953,33 @@ Business object: library. MCP tool `bunny_stream_libraries_security_tokens_enabl
 
 <a id="stream-libraries-security-tokens-rotate"></a>
 
-### `bunny stream libraries security tokens rotate [library]`
+### `bunny stream libraries security tokens rotate [video-library]`
 
 Rotate the CDN and embed token key.
 
-Business object: library. MCP tool `bunny_stream_libraries_security_tokens_rotate` · destructive. Runs `settings.send`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_security_tokens_rotate` · destructive. Runs `settings.send`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 <a id="stream-libraries-security-tokens-status"></a>
 
-### `bunny stream libraries security tokens status [library]`
+### `bunny stream libraries security tokens status [video-library]`
 
 Show token authentication settings.
 
-Business object: library. MCP tool `bunny_stream_libraries_security_tokens_status` · read-only. Runs `settings.status`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_security_tokens_status` · read-only. Runs `settings.status`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 <a id="stream-libraries-transcribing-disable"></a>
 
-### `bunny stream libraries transcribing disable [library]`
+### `bunny stream libraries transcribing disable [video-library]`
 
 Turn off automatic transcribing. Without options: transcribing..
 
-Business object: library. MCP tool `bunny_stream_libraries_transcribing_disable`. Runs `settings.disable`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_transcribing_disable`. Runs `settings.disable`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
@@ -984,13 +991,13 @@ Business object: library. MCP tool `bunny_stream_libraries_transcribing_disable`
 
 <a id="stream-libraries-transcribing-enable"></a>
 
-### `bunny stream libraries transcribing enable [library]`
+### `bunny stream libraries transcribing enable [video-library]`
 
 Turn on automatic transcribing. Without options: transcribing..
 
-Business object: library. MCP tool `bunny_stream_libraries_transcribing_enable`. Runs `settings.enable`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_transcribing_enable`. Runs `settings.enable`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
@@ -1002,13 +1009,13 @@ Business object: library. MCP tool `bunny_stream_libraries_transcribing_enable`.
 
 <a id="stream-libraries-transcribing-set"></a>
 
-### `bunny stream libraries transcribing set [library]`
+### `bunny stream libraries transcribing set [video-library]`
 
 Change automatic transcribing settings: languages. The rest are left alone..
 
-Business object: library. MCP tool `bunny_stream_libraries_transcribing_set`. Runs `settings.set`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_transcribing_set`. Runs `settings.set`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 | Flag | Type | Required | Description | Asked in a terminal |
 | --- | --- | --- | --- | --- |
@@ -1020,13 +1027,13 @@ Checked before anything is sent:
 
 <a id="stream-libraries-transcribing-status"></a>
 
-### `bunny stream libraries transcribing status [library]`
+### `bunny stream libraries transcribing status [video-library]`
 
 Show automatic transcribing settings.
 
-Business object: library. MCP tool `bunny_stream_libraries_transcribing_status` · read-only. Runs `settings.status`, returns `SettingsState`.
+Business object: video library. MCP tool `bunny_stream_libraries_transcribing_status` · read-only. Runs `settings.status`, returns `SettingsState`.
 
-`[library]`: the library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
+`[video-library]`: the video library's id or its `Name`, looked up with `bunny stream libraries list`. Left out, it's the one `bunny.jsonc` links in `stream`, else asked for in a terminal.
 
 <a id="stream-libraries-transcribing-stats"></a>
 

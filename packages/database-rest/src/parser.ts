@@ -16,6 +16,8 @@ export interface FilterCondition {
   column: string;
   operator: FilterOperator;
   value: string | number | boolean | null | (string | number)[];
+  /** Written `not.<operator>.<value>`. */
+  negated?: boolean;
 }
 
 export interface OrderClause {
@@ -27,6 +29,8 @@ export interface OrderClause {
 export interface ParsedQuery {
   select: string[];
   filters: FilterCondition[];
+  /** `match=any`: a row needs to meet one filter, not all of them. */
+  matchAny?: boolean;
   order: OrderClause[];
   limit?: number;
   offset?: number;
@@ -61,6 +65,11 @@ export function parseFilterValue(
   column: string,
   value: string,
 ): FilterCondition | null {
+  if (value.startsWith("not.")) {
+    const filter = parseFilterValue(column, value.slice("not.".length));
+    return filter && { ...filter, negated: true };
+  }
+
   const dotIndex = value.indexOf(".");
   if (dotIndex === -1) {
     return {
@@ -117,9 +126,10 @@ function parseIsValue(raw: string): boolean | null {
   return null;
 }
 
-function parseValue(raw: string): string | number {
+export function parseValue(raw: string): string | number {
   const num = Number(raw);
-  if (!Number.isNaN(num) && raw.trim() !== "") {
+  // "007" and integers past 2^53 stay text, which SQLite converts to the column's type exactly.
+  if (String(num) === raw && Number.isFinite(num)) {
     return num;
   }
   return raw;
@@ -158,9 +168,14 @@ export function parseQueryParams(url: URL): ParsedQuery {
   const offset = offsetParam ? parseInt(offsetParam, 10) : undefined;
 
   const filters: FilterCondition[] = [];
+  let matchAny = false;
 
   for (const [key, value] of params.entries()) {
     if (RESERVED_PARAMS.has(key)) {
+      continue;
+    }
+    if (key === "match" && value === "any") {
+      matchAny = true;
       continue;
     }
 
@@ -173,6 +188,7 @@ export function parseQueryParams(url: URL): ParsedQuery {
   return {
     select,
     filters,
+    ...(matchAny ? { matchAny } : {}),
     order,
     limit,
     offset,

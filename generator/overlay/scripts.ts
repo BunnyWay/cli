@@ -80,13 +80,13 @@ const SCRIPTS = {
 /** The id the script's sub-objects take: `--script` once a positional comes first. */
 const scriptId = { name: "script", schema: "ScriptId", choices: { handler: "scripts.choices" } } as const;
 
-/** A variable or secret's name, as `apps env` takes one; upper-cased before it's sent, as the released CLI did. */
+/** A variable or secret's name, as `apps env` takes one; upper-cased before it's sent, as the released CLI did, unless the script holds it in another case. */
 const variableName: FieldOverlay = {
   key: "name",
   type: "string",
   required: true,
   positional: true,
-  description: "The variable's name (upper-cased)",
+  description: "The variable's name (upper-cased, unless the script has it in another case)",
   pattern: { regex: "[A-Za-z_][A-Za-z0-9_]*", message: "letters, digits and _, not starting with a digit" },
 };
 

@@ -1,19 +1,32 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { join } from "node:path";
-import { createExecutor, introspect } from "@bunny.net/database-adapter";
-import type { Database } from "@bunny.net/database-client";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
+import type { AddressInfo } from "node:net";
+import {
+  type AdapterClient,
+  createExecutor,
+  introspect,
+} from "@bunny.net/database-adapter";
 import { createRestHandler, requireAuth } from "@bunny.net/database-rest";
-import { assets } from "./client-manifest.ts";
+import { readAsset } from "./assets.ts";
 
 export interface StudioOptions {
-  client: Database;
+  client: AdapterClient;
+  /** 0 picks a free port. */
   port?: number;
-  open?: boolean;
-  dev?: boolean;
-  logger?: {
-    log(msg: string): void;
-    error(msg: string): void;
-  };
+  /** Errors stay in the terminal: the browser only gets a generic message. */
+  onError?: (message: string) => void;
+}
+
+export interface RunningStudio {
+  /** The studio's address, with the one-off session token the page signs in with. */
+  url: string;
+  port: number;
+  sessionToken: string;
+  close: () => Promise<void>;
 }
 
 // Hostnames that are safe to accept on a loopback-bound server. Requests with
@@ -69,154 +82,156 @@ const handleAuth = async (
   });
 };
 
-export async function startStudio(options: StudioOptions): Promise<void> {
-  const {
-    client,
-    port = 4488,
-    open = true,
-    dev = false,
-    logger = console,
-  } = options;
+const describe = (err: unknown) =>
+  `API error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`;
 
-  const clientDir = join(import.meta.dir, "..", "client");
-  const distDir = join(import.meta.dir, "..", "dist", "client");
+/** Studio requests are small JSON documents, so anything bigger is refused. */
+const MAX_BODY_BYTES = 10 * 1024 * 1024;
+
+const BLOB_PREVIEW_BYTES = 64;
+
+/** A blob as SQL writes it, cut short: JSON has no bytes. */
+const readable = (value: unknown) => {
+  if (!(value instanceof Uint8Array)) return value;
+  const hex = Buffer.from(value.subarray(0, BLOB_PREVIEW_BYTES))
+    .toString("hex")
+    .toUpperCase();
+  return value.length > BLOB_PREVIEW_BYTES
+    ? `X'${hex}…' (${value.length} bytes)`
+    : `X'${hex}'`;
+};
+
+const toRequest = async (
+  req: IncomingMessage,
+  url: URL,
+): Promise<Request | undefined> => {
+  const method = req.method ?? "GET";
+  const headers = new Headers();
+  for (const [name, value] of Object.entries(req.headers)) {
+    if (value !== undefined) headers.set(name, String(value));
+  }
+  if (method === "GET" || method === "HEAD") {
+    return new Request(url.href, { method, headers });
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) return undefined;
+    chunks.push(chunk);
+  }
+  return new Request(url.href, {
+    method,
+    headers,
+    body: size > 0 ? Buffer.concat(chunks) : undefined,
+  });
+};
+
+const send = async (res: ServerResponse, response: Response) => {
+  const body = Buffer.from(await response.arrayBuffer());
+  res.writeHead(response.status, Object.fromEntries(response.headers));
+  res.end(body);
+};
+
+/**
+ * Serve the studio on 127.0.0.1 until `close`. Opening a browser, printing the
+ * URL and stopping on Ctrl+C are the host's.
+ */
+export async function startStudio(
+  options: StudioOptions,
+): Promise<RunningStudio> {
+  const { client, port = 4488, onError = console.error } = options;
 
   const schema = await introspect({ client });
-  const executor = createExecutor({ client });
-  // Random per-startup token. The auto-opened browser URL carries it once as
-  // ?token=…; the client posts it to /api/auth which then sets an HttpOnly
-  // cookie that gates every subsequent /api/* request.
+  const { execute } = createExecutor({ client });
+  const executor: ReturnType<typeof createExecutor> = {
+    execute: async (sql, args) => {
+      const { columns, rows } = await execute(sql, args);
+      return {
+        columns,
+        rows: rows.map((row) =>
+          Object.fromEntries(
+            Object.entries(row).map(([name, value]) => [name, readable(value)]),
+          ),
+        ),
+      };
+    },
+  };
+  // Random per-startup token. The browser URL carries it once as ?token=…;
+  // the client posts it to /api/auth which then sets an HttpOnly cookie that
+  // gates every subsequent /api/* request.
   const sessionToken = randomBytes(32).toString("hex");
   const handleRest = requireAuth(
     createRestHandler(executor, schema, {
       basePath: "/api",
-      onError: (err) =>
-        logger.error(
-          `API error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
-        ),
+      onError: (err) => onError(describe(err)),
     }),
     { token: sessionToken, cookieName: AUTH_COOKIE },
   );
 
-  let server: ReturnType<typeof Bun.serve>;
-  try {
-    server = Bun.serve({
-      port,
-      hostname: "127.0.0.1",
-      async fetch(req) {
-        // Reject requests whose Host header isn't a loopback hostname.
-        // Protects against DNS-rebinding even if the server is reachable via
-        // a non-loopback address (e.g. when the caller overrides hostname).
-        if (!isAllowedHost(req.headers.get("host"))) {
-          return new Response("Forbidden", { status: 403 });
-        }
-
-        const url = new URL(req.url);
-        const pathname = url.pathname;
-
-        // API routes - delegate to REST handler
-        if (pathname.startsWith("/api")) {
-          // /api/auth is the handshake endpoint: public but only succeeds
-          // with the correct session token.
-          if (pathname === "/api/auth") {
-            return await handleAuth(req, sessionToken);
-          }
-          try {
-            return await handleRest(req);
-          } catch (err: unknown) {
-            // Detail goes to the terminal running the studio, not to the browser.
-            logger.error(
-              `API error: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
-            );
-            return new Response(JSON.stringify({ message: "Internal error" }), {
-              status: 500,
-              headers: { "Content-Type": "application/json" },
-            });
-          }
-        }
-
-        if (!dev) {
-          const lookup = pathname === "/" ? "/index.html" : pathname;
-
-          // Try embedded manifest first (works in compiled binary)
-          const assetPath = assets[lookup];
-          if (assetPath) return new Response(Bun.file(assetPath));
-
-          // Fall back to filesystem (works in source mode without manifest)
-          try {
-            const filePath = join(distDir, lookup);
-            const file = Bun.file(filePath);
-            if (await file.exists()) return new Response(file);
-          } catch {
-            // fall through
-          }
-
-          // SPA fallback - serve index.html
-          const indexAsset = assets["/index.html"];
-          if (indexAsset) return new Response(Bun.file(indexAsset));
-          try {
-            const indexFile = Bun.file(join(distDir, "index.html"));
-            if (await indexFile.exists()) return new Response(indexFile);
-          } catch {
-            // fall through
-          }
-        }
-
-        return new Response("Not Found", { status: 404 });
-      },
-    });
-  } catch (err: unknown) {
-    const code = (err as { code?: string })?.code;
-    if (code === "EADDRINUSE") {
-      throw new Error(
-        `Port ${port} is already in use. Try a different port with --port <number>.`,
-      );
+  const respond = async (req: IncomingMessage): Promise<Response> => {
+    // Reject requests whose Host header isn't a loopback hostname, to protect
+    // against DNS rebinding.
+    if (!isAllowedHost(req.headers.host ?? null)) {
+      return new Response("Forbidden", { status: 403 });
     }
-    throw err;
-  }
+    const url = URL.parse(req.url ?? "/", "http://localhost");
+    if (!url) return new Response("Bad Request", { status: 400 });
 
-  // In dev mode, spawn Vite dev server - it proxies /api back to this server
-  let viteProc: ReturnType<typeof Bun.spawn> | undefined;
-  let browserUrl: string;
+    if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
+      const request = await toRequest(req, url);
+      if (!request) return new Response("Payload Too Large", { status: 413 });
+      // The handshake endpoint: public, but it only succeeds with the session token.
+      if (url.pathname === "/api/auth") {
+        return await handleAuth(request, sessionToken);
+      }
+      return await handleRest(request);
+    }
 
-  if (dev) {
-    viteProc = Bun.spawn(["bunx", "--bun", "vite"], {
-      cwd: clientDir,
-      stdout: "inherit",
-      stderr: "inherit",
+    // Any other path is the app's own route.
+    const asset =
+      (await readAsset(url.pathname)) ?? (await readAsset("/index.html"));
+    if (!asset) return new Response("Not Found", { status: 404 });
+    return new Response(new Uint8Array(asset.body), {
+      headers: { "Content-Type": asset.type },
     });
-    // Give Vite a moment to bind its port
-    await new Promise((r) => setTimeout(r, 1000));
-    browserUrl = `http://localhost:5173/?token=${sessionToken}`;
-    logger.log(`Studio API running at http://localhost:${server.port}`);
-    logger.log(`Studio dev server at ${browserUrl}`);
-  } else {
-    browserUrl = `http://localhost:${server.port}/?token=${sessionToken}`;
-    logger.log(`Studio running at ${browserUrl}`);
-    logger.log("Press Ctrl+C to stop.");
-  }
+  };
 
-  if (open) {
-    const proc = Bun.spawn(
-      process.platform === "darwin"
-        ? ["open", browserUrl]
-        : ["xdg-open", browserUrl],
-      { stdout: "ignore", stderr: "ignore" },
-    );
-    await proc.exited;
-  }
+  // Read before listening, so a client that was never built fails here and not in the browser.
+  await readAsset("/index.html");
 
-  // Keep the process alive until interrupted
-  await new Promise<void>((resolve) => {
-    process.on("SIGINT", () => {
-      viteProc?.kill();
-      server.stop();
-      resolve();
-    });
-    process.on("SIGTERM", () => {
-      viteProc?.kill();
-      server.stop();
-      resolve();
-    });
+  const server = createServer((req, res) => {
+    respond(req)
+      .catch((err: unknown) => {
+        onError(describe(err));
+        return Response.json({ message: "Internal error" }, { status: 500 });
+      })
+      .then((response) => send(res, response))
+      .catch(() => res.destroy());
   });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", (err: Error & { code?: string }) => {
+      reject(
+        err.code === "EADDRINUSE"
+          ? new Error(
+              `Port ${port} is already in use. Try a different port with --port <number>.`,
+            )
+          : err,
+      );
+    });
+    server.listen(port, "127.0.0.1", resolve);
+  });
+
+  const bound = (server.address() as AddressInfo).port;
+  return {
+    url: `http://localhost:${bound}/?token=${sessionToken}`,
+    port: bound,
+    sessionToken,
+    close: () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  };
 }

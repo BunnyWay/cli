@@ -79,13 +79,13 @@ describe("db shell", () => {
           sql: "SELECT name, email, password_hash FROM users ORDER BY id",
           columns: ["name", "email", "password_hash"],
           rowsAffected: 0,
+          items: [
+            { name: "Ada", email: "a••••a@example.com", password_hash: "********" },
+            { name: "Bo", email: "b••••o@example.com", password_hash: "********" },
+          ],
+          note: "2 rows. email, password_hash masked (--unmask to show).",
         },
       ],
-      items: [
-        { name: "Ada", email: "a••••a@example.com", password_hash: "********" },
-        { name: "Bo", email: "b••••o@example.com", password_hash: "********" },
-      ],
-      Note: "2 rows. email, password_hash masked (--unmask to show).",
     });
     // Full access (it's a shell), for 30 minutes from now (the harness's clock), at the database's own address.
     expect(tokensMade(result)).toEqual([{ Authorization: "full-access", ExpiresAt: "2026-12-16T12:30:00.000Z" }]);
@@ -132,11 +132,121 @@ describe("db shell", () => {
     });
     expect(result.exit, result.stdout).toBe(0);
     const document = JSON.parse(result.stdout);
-    expect(document.items).toEqual([{ name: "Cy", email: "cy@example.com" }]);
+    expect(document.statements[1].items).toEqual([{ name: "Cy", email: "cy@example.com" }]);
     expect(document.statements.map((statement: { readonly rowsAffected: number }) => statement.rowsAffected)).toEqual([
       1, 0,
     ]);
-    expect(document.Note).toBe("1 row. 1 row changed.");
+  });
+
+  test("a query as an argument, after the database or without one, laid out by --mode even when piped", async () => {
+    const options = { routes, env: KEY, databases: { [ID]: seeded() } };
+    const csv = "id,email\n1,a••••a@example.com\n2,b••••o@example.com";
+    const after = await runCli(["db", "shell", ID, "SELECT id, email FROM users", "-m", "csv"], options);
+    expect(after.exit, after.stderr).toBe(0);
+    expect(after.stdout).toBe(csv);
+    await writeFile(join(cwd, ".env"), `BUNNY_DATABASE_URL=${database.Url}\nBUNNY_DATABASE_AUTH_TOKEN=from-env\n`);
+    const alone = await runCli(["db", "shell", "SELECT id, email FROM users", "-m", "csv"], {
+      databases: { "shop-x1.lite.bunnydb.net": seeded() },
+    });
+    expect(alone.stdout, alone.stderr).toBe(csv);
+    const failed = await runCli(["db", "shell", ID, "-e", "SELECT * FROM nope", "-m", "csv"], options);
+    expect(failed).toMatchObject({ exit: 1, stdout: "", stderr: expect.stringContaining("no such table: nope") });
+    const both = await runCli(["db", "shell", ID, "-e", "SELECT 1", "-m", "csv", "--output", "json"], options);
+    expect(JSON.parse(both.stdout).error).toContain("takes no --mode");
+  });
+
+  test("a session keeps its settings, saved views and history, where the released CLI keeps them", async () => {
+    const engine = seeded();
+    const config = join(cwd, "config");
+    await mkdir(join(config, "bunny", "views", ID), { recursive: true });
+    await writeFile(join(config, "bunny", "shell_history"), "SELECT 'before';\n");
+    await writeFile(join(config, "bunny", "views", ID, "old.sql"), "SELECT 'from before' AS old;");
+    const log = machineLog();
+    const session = (typed: ReadonlyArray<string>) =>
+      runCli(["db", "shell", ID], {
+        routes,
+        env: { ...KEY, XDG_CONFIG_HOME: config },
+        databases: { [ID]: engine },
+        stdin: { typed },
+        machine: { log },
+        terminal: { stdout: true, stderr: true },
+      });
+    const result = await session([
+      ".mode csv",
+      ".unmask",
+      "SELECT name, email FROM users WHERE id = 1;",
+      "SELECT * FROM nope;",
+      ".save ada",
+      ".mask",
+      ".view ada",
+      ".view old",
+      ".save ../escape",
+      ".truncate users",
+      "n",
+      ".timing",
+      "SELECT 1;",
+    ]);
+    expect(result.exit, result.stderr).toBe(0);
+    expect(result.stdout).toBe(
+      ["name,email\nAda,ada@example.com", "name,email\nAda,a••••a@example.com", "old\nfrom before", "1\n1"].join("\n"),
+    );
+    expect(result.stderr).toMatch(/\d+\.\dms/);
+    expect(result.stderr).toContain("letters, numbers");
+    expect(log.prompts).toContain("Delete all rows from users?");
+    expect(engine.db.prepare("SELECT COUNT(*) AS n FROM users").get()).toEqual({ n: 2 });
+    expect(await readFile(join(config, "bunny", "views", ID, "ada.sql"), "utf8")).toBe(
+      "SELECT name, email FROM users WHERE id = 1;",
+    );
+    const history = (await readFile(join(config, "bunny", "shell_history"), "utf8")).split("\n");
+    expect(history.slice(0, 2)).toEqual(["SELECT 1;", ".timing"]);
+    expect(history.at(-2)).toBe("SELECT 'before';");
+
+    const second = await session([".truncate users", "y", ".unsave ada", ".views", ".clear-history"]);
+    expect(second.stdout).toBe("2 rows deleted from users.\nname  text\nold   SELECT 'from before' AS old;");
+    expect(await readFile(join(config, "bunny", "shell_history"), "utf8")).toBe("");
+  });
+
+  test(".truncate asks first, so it's refused where nobody can answer", async () => {
+    const engine = seeded();
+    const result = await runCli(["db", "shell", ID, "-e", ".truncate users"], {
+      routes,
+      env: KEY,
+      databases: { [ID]: engine },
+    });
+    expect(result.exit).toBe(1);
+    expect(JSON.parse(result.stdout).error).toContain("at a terminal only");
+    expect(engine.db.prepare("SELECT COUNT(*) AS n FROM users").get()).toEqual({ n: 2 });
+  });
+
+  test("a .env with the address and token is enough: no login, no API request, and the token stays out of sight", async () => {
+    await writeFile(join(cwd, ".env"), `BUNNY_DATABASE_URL=${database.Url}\nBUNNY_DATABASE_AUTH_TOKEN=from-env\n`);
+    const log = machineLog();
+    const host = "shop-x1.lite.bunnydb.net";
+    const result = await runCli(["db", "shell", "--execute", "SELECT 1 AS one", "--verbose"], {
+      databases: { [host]: seeded() },
+      machine: { log },
+      terminal: { stderr: true },
+    });
+    expect(result.exit, result.stdout).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ database: host });
+    expect(result.requests).toEqual([]);
+    expect(log.databases).toEqual([{ database: host, url: database.Url, token: "from-env" }]);
+    expect(result.stderr).toContain(`Using ${host} (`);
+    expect(`${result.stdout}\n${result.stderr}`).not.toContain("from-env");
+  });
+
+  test("--url alone finds the account's database there and makes a token for it", async () => {
+    const result = await runCli(["db", "shell", "--url", database.Url, "--execute", "SELECT 1 AS one"], {
+      routes: {
+        ...routes,
+        "db.list": { body: { Items: [database], CurrentPage: 1, TotalItems: 1, HasMoreItems: false } },
+      },
+      env: KEY,
+      databases: { [ID]: seeded() },
+    });
+    expect(result.exit, result.stdout).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ database: ID });
+    expect(tokensMade(result)).toHaveLength(1);
   });
 
   test("a failing statement stops the run with exit 1 and the database's message", async () => {
@@ -201,9 +311,12 @@ describe("db shell", () => {
     expect(result.exit, result.stderr).toBe(0);
     expect(result.stdout).toBe(
       [
+        "PRAGMA defer_foreign_keys = ON;",
+        "",
         "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT, password_hash TEXT);",
-        `INSERT INTO "users" VALUES (1, 'Ada', 'ada@example.com', 'x1');`,
-        `INSERT INTO "users" VALUES (2, 'Bo', 'bo@example.com', 'x2');`,
+        "",
+        `INSERT INTO "users" ("id", "name", "email", "password_hash") VALUES (1, 'Ada', 'ada@example.com', 'x1');`,
+        `INSERT INTO "users" ("id", "name", "email", "password_hash") VALUES (2, 'Bo', 'bo@example.com', 'x2');`,
       ].join("\n"),
     );
     expect(tokensMade(result)).toEqual([expect.objectContaining({ Authorization: "read-only" })]);
@@ -432,5 +545,38 @@ describe("db quickstart", () => {
     expect(result.exit).toBe(0);
     expect(tokensMade(result)).toEqual([]);
     expect(JSON.parse(result.stdout)).toMatchObject({ tokenFrom: "kept" });
+  });
+});
+
+describe("db studio", () => {
+  test("a dry run makes no token, serves nothing and opens nothing", async () => {
+    const log = machineLog();
+    const result = await runCli(["db", "studio", ID, "--dry-run", "--port", "5000"], {
+      routes,
+      env: KEY,
+      machine: { log },
+    });
+    expect(result.exit, result.stdout).toBe(0);
+    expect(JSON.parse(result.stdout).local).toEqual([
+      `would serve a studio for ${ID} at http://localhost:5000`,
+      "would open http://localhost:5000/",
+    ]);
+    expect(tokensMade(result)).toEqual([]);
+    expect(log.opened).toEqual([]);
+  });
+
+  test("a URL and its token need no key and no API", async () => {
+    const args = ["db", "studio", "--url", database.Url, "--token", "mine", "--dry-run", "--no-open"];
+    const result = await runCli(args, { routes });
+    expect(result.exit, result.stdout).toBe(0);
+    expect(result.requests).toEqual([]);
+    expect(result.stdout).not.toContain("mine");
+  });
+
+  test("it asks first, so nobody to ask is a refusal that sends nothing", async () => {
+    const result = await runCli(["db", "studio", ID], { routes, env: KEY });
+    expect(result.exit).toBe(1);
+    expect(result.stdout).toContain("needs confirmation");
+    expect(result.requests).toEqual([]);
   });
 });

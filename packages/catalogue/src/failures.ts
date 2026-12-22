@@ -271,7 +271,10 @@ export const present = (failure: { readonly _tag: string; readonly message: stri
         document: {
           error: tagged.message,
           ...(tagged.status ? { status: tagged.status } : {}),
-          hint: "Often a proxy or outage page. Try again shortly.",
+          hint:
+            tagged.status !== undefined && tagged.status < 300
+              ? "Often a proxy or outage page. A change may still have worked: check before trying again."
+              : "Often a proxy or outage page. Try again shortly.",
         },
         unexpected: false,
       };
@@ -280,7 +283,7 @@ export const present = (failure: { readonly _tag: string; readonly message: stri
         document: {
           error: tagged.message,
           hint: tagged.reason.startsWith("timed out")
-            ? "The API took too long to answer. Try again, or allow longer with --timeout <seconds> (0 for no limit)."
+            ? "The API took too long to answer. A change may still have worked: check before trying again, or allow longer with --timeout <seconds> (0 for no limit)."
             : "Check your connection, or BUNNYNET_API_URL if you set it.",
         },
         unexpected: true,

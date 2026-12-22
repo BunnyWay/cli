@@ -2,7 +2,7 @@
 
 Besides the CLI, this repo holds the standalone bunny.net libraries that are published to npm on their own. They came from the v0.x CLI's repo and keep its tooling: they're tested with Vitest (`openapi-client` and `stream-import*` still with Bun), built with `tsc` (or a build script), and know nothing of the IR, Effect or the overlay. The CLI's architecture ([architecture.md](architecture.md)) doesn't apply to them.
 
-The v1 CLI uses two of them, `@bunny.net/database-client` and `@bunny.net/framework-detector`, and takes them from npm like any other dependency. Its sandbox code makes the same choices as `@bunny.net/sandbox` (agent tokens, cleanup on a failed create), without importing it.
+The v1 CLI takes two of the published ones, `@bunny.net/database-client` and `@bunny.net/framework-detector`, from npm like any other dependency. It also serves `db studio` with `@bunny.net/database-studio`, straight from this workspace: that package and the ones it's made of (`database-rest`, `database-adapter`, `database-openapi`) aren't published, so the CLI's bundle is how they ship. Their sources run on Node as well as Bun because of it. Its sandbox code makes the same choices as `@bunny.net/sandbox` (agent tokens, cleanup on a failed create), without importing it.
 
 ## Packages
 
@@ -19,7 +19,7 @@ The v1 CLI uses two of them, `@bunny.net/database-client` and `@bunny.net/framew
 | `@bunny.net/database-rest`        | no        | Mountable REST surface over a database.                                                      |
 | `@bunny.net/database-adapter`     | no        | Introspection and adapter layer shared by studio and REST.                                   |
 | `@bunny.net/database-openapi`     | no        | OpenAPI description of the REST surface.                                                     |
-| `@bunny.net/database-studio`      | no        | Local web UI for a database. The v1 CLI doesn't serve it yet.                                |
+| `@bunny.net/database-studio`      | no        | Local web UI for a database: a Node server and a React client. `bunny db studio` serves it.  |
 
 `database-shell-<platform>` hold only a `package.json` plus a compiled `bsql`, published by CI. Each package's README is the reference for its public API.
 

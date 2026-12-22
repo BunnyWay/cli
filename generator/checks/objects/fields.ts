@@ -149,7 +149,27 @@ export function checkSession(
     return [`${at}.field: "${session.field}" must be an optional string flag`];
   }
   if (session.prompt.trim() === "") return [`${at}.prompt is empty`];
-  return [];
+  const { history, saved, timing, confirm = [], set = [], commands = "" } = session;
+  const own = [
+    ...[...set, ...confirm].map((each) => each.command),
+    ...(timing ? [timing] : []),
+    ...(history ? [history.clear] : []),
+    ...(saved ? [saved.save, saved.run, saved.list, saved.remove] : []),
+  ];
+  return [
+    ...own
+      .filter((command) => commands === "" || !command.startsWith(commands))
+      .map((command) => `${at}: "${command}" doesn't start with ${at}.commands`),
+    ...own
+      .filter((command, index) => own.indexOf(command) !== index)
+      .map((command) => `${at}: "${command}" is given twice`),
+    ...set
+      .filter((each) => each.field === session.field || !fields.some((field) => field.key === each.field))
+      .map((each) => `${at}.set: "${each.field}" is not another field of the action`),
+    ...[history?.file, saved?.folder]
+      .filter((name) => name !== undefined && !/^[a-z][a-z0-9_-]*$/.test(name))
+      .map((name) => `${at}: "${name}" isn't a plain file name`),
+  ];
 }
 
 /** One field of an overlay action, every check above in turn; throws on the first problem. */
@@ -167,6 +187,12 @@ export function checkField(
     throw new Error(`${at}: a pattern or local path needs type "string"`);
   }
   if (field.pattern) new RegExp(field.pattern.regex);
+  if (field.short !== undefined) {
+    const taken = action.fields.some((each) => each !== field && each.short === field.short);
+    if (!/^[a-z]$/.test(field.short) || "hv".includes(field.short) || taken || field.positional) {
+      throw new Error(`${at}.short: "${field.short}" must be one letter, not h or v, no other field has, for a flag`);
+    }
+  }
   if (field.local && field.ask) throw new Error(`${at}: a local path isn't asked for`);
   if (field.fromLink !== undefined) fail(checkFromLink(at, field, overlay));
   if (field.connection !== undefined) fail(checkConnection(at, field, action, overlay));

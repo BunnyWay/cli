@@ -414,7 +414,8 @@ export type StreamImportConnectInput = typeof StreamImportConnectInput.Type;
 export const StreamImportPreviewInput = Schema.Struct({
   connection: matching("[a-z0-9]+:[a-z0-9][a-z0-9_-]{0,63}", "name a saved connection as source:name (vimeo:work); see `bunny stream import connections list`"),
   folder: Schema.optionalKey(Schema.NonEmptyString),
-  library: Schema.optionalKey(Schema.Int),
+  library: Schema.optionalKey(Schema.NonEmptyString),
+  videos: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false as const))),
   s3Prefix: Schema.optionalKey(Schema.NonEmptyString),
   includeTs: Schema.optionalKey(Schema.Boolean),
 });
@@ -428,7 +429,9 @@ export const StreamImportStartInput = Schema.Struct({
   concurrency: Schema.optionalKey(Schema.Int),
   delay: Schema.optionalKey(Schema.Int),
   cleanFailed: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false as const))),
+  retryStalled: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false as const))),
   wait: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false as const))),
+  waitTimeout: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(360 as const))),
   s3Prefix: Schema.optionalKey(Schema.NonEmptyString),
   urlTtl: Schema.optionalKey(Schema.Int),
   includeTs: Schema.optionalKey(Schema.Boolean),
@@ -438,9 +441,9 @@ export type StreamImportStartInput = typeof StreamImportStartInput.Type;
 /** `--source` of `stream import status`. */
 export const StreamImportStatusSource = Schema.Literals(["vimeo","s3","mux","wistia","cloudflare","jwplayer","brightcove"]);
 export type StreamImportStatusSource = typeof StreamImportStatusSource.Type;
-/** `stream import status`: Show what a library holds from one source: encoded, still encoding, and failed. */
+/** `stream import status`: Show how a library's imported videos are doing: encoded, encoding, stalled and failed (exits with 1 if any failed). */
 export const StreamImportStatusInput = Schema.Struct({
-  source: StreamImportStatusSource,
+  source: Schema.optionalKey(StreamImportStatusSource),
 });
 export type StreamImportStatusInput = typeof StreamImportStatusInput.Type;
 
@@ -478,12 +481,23 @@ export const DbUpdateInput = Schema.Struct({
 });
 export type DbUpdateInput = typeof DbUpdateInput.Type;
 
-/** `db shell`: Run SQL on a database: --execute, SQL piped in, or a shell at a terminal. */
+/** `--mode` of `db shell`. */
+export const DbShellMode = Schema.Literals(["default","table","json","csv","markdown"]);
+export type DbShellMode = typeof DbShellMode.Type;
+/** `db shell`: Run SQL on a database: a query, a .sql file, SQL piped in, or a shell at a terminal. */
 export const DbShellInput = Schema.Struct({
   execute: Schema.optionalKey(Schema.NonEmptyString),
+  mode: Schema.optionalKey(DbShellMode),
   unmask: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false as const))),
 });
 export type DbShellInput = typeof DbShellInput.Type;
+
+/** `db studio`: Browse a database's tables and rows in your browser, served from this machine until Ctrl+C. */
+export const DbStudioInput = Schema.Struct({
+  port: Schema.Int.pipe(Schema.withDecodingDefaultKey(Effect.succeed(4488 as const))),
+  open: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true as const))),
+});
+export type DbStudioInput = typeof DbStudioInput.Type;
 
 /** `--lang` of `db quickstart`. */
 export const DbQuickstartLanguage = Schema.Literals(["typescript","go","rust","dotnet"]);
@@ -1366,6 +1380,7 @@ export const actionInputs = {
   "db.create": DbCreateInput,
   "db.update": DbUpdateInput,
   "db.shell": DbShellInput,
+  "db.studio": DbStudioInput,
   "db.quickstart": DbQuickstartInput,
   "db.migrations.create": DbMigrationsCreateInput,
   "db.migrations.list": DbMigrationsListInput,
@@ -1666,6 +1681,7 @@ export interface ActionTypes {
   readonly "databases.create": { readonly id: undefined; readonly input: DbCreateInput; readonly needs: never };
   readonly "databases.update": { readonly id: (typeof DatabaseId)["Type"]; readonly input: DbUpdateInput; readonly needs: never };
   readonly "databases.shell": { readonly id: (typeof DatabaseId)["Type"]; readonly input: DbShellInput; readonly needs: "workspace" | "sql" };
+  readonly "databases.studio": { readonly id: (typeof DatabaseId)["Type"]; readonly input: DbStudioInput; readonly needs: "browser" | "studio" };
   readonly "databases.quickstart": { readonly id: (typeof DatabaseId)["Type"]; readonly input: DbQuickstartInput; readonly needs: "workspace" };
   readonly "databases.migrations.create": { readonly id: undefined; readonly input: DbMigrationsCreateInput; readonly needs: "workspace" };
   readonly "databases.migrations.list": { readonly id: (typeof DatabaseId)["Type"]; readonly input: DbMigrationsListInput; readonly needs: "workspace" | "sql" };

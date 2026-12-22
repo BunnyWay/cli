@@ -96,5 +96,5 @@ export const signS3 = (
     if (mode.query) return { url: `${url.origin}${url.pathname}?${query}&X-Amz-Signature=${signature}`, headers: {} };
     const sent: Record<string, string> = Object.fromEntries([...headers.entries()].filter(([name]) => name !== "host"));
     sent.authorization = `AWS4-HMAC-SHA256 Credential=${credentials.key}/${scope}, SignedHeaders=${names.join(";")}, Signature=${signature}`;
-    return { url: url.toString(), headers: sent };
+    return { url: `${url.origin}${url.pathname}${query ? `?${query}` : ""}`, headers: sent };
   });

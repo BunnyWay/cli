@@ -33,7 +33,9 @@ import {
   sha256,
   signS3,
 } from "./index.ts";
+import { libraryVideo, withTag } from "./mapping.ts";
 import { connect, listConnections, removeConnection } from "./usecases/connections.ts";
+import { makePacer } from "./usecases/pacer.ts";
 import { previewImport } from "./usecases/preview.ts";
 
 const failureOf = (exit: Exit.Exit<unknown, unknown>) =>
@@ -54,38 +56,50 @@ const held = (source: string, status: LibraryVideo["status"], guid = `g-${source
 
 describe("what a run does with each video", () => {
   const videos = [video("1"), video("2"), video("3"), video("4"), video("5", { duration: 73 * 3600 })];
-  const library = [held("1", "playable"), held("2", "encoding"), held("3", "failed")];
+  const refused = { ...held("3", "failed"), permanent: true };
+  const library = [held("1", "playable"), held("2", "encoding"), refused];
 
-  test("skips imported and encoding ones, leaves failed copies, refuses what Stream can't take, imports the rest", () => {
-    const plan = planImport(videos, library, false);
+  test("skips imported and encoding ones, leaves what Stream refused for good or can't take, imports the rest", () => {
+    const plan = planImport(videos, library);
     expect(plan.imported.map((each) => each.id)).toEqual(["1"]);
-    expect(plan.encoding.map((each) => each.id)).toEqual(["2"]);
-    expect(plan.failed).toEqual([{ video: videos[2], copies: ["g-3"] }]);
+    expect(plan.encoding.map((each) => each.video.id)).toEqual(["2"]);
+    expect(plan.failed).toEqual([{ video: videos[2], copies: [refused] }]);
     expect(plan.unsupported).toEqual([{ video: videos[4], reason: "longer than Stream's 72 hours" }]);
     expect(plan.toImport).toEqual([{ video: videos[3], replaces: [] }]);
   });
 
-  test("--clean-failed imports a failed one again, replacing its copies", () => {
-    const plan = planImport(videos, library, true);
-    expect(plan.failed).toEqual([]);
-    expect(plan.toImport).toEqual([
-      { video: videos[2], replaces: ["g-3"] },
-      { video: videos[3], replaces: [] },
+  test("a failure that may pass is imported again, its copy left; --clean-failed replaces every failed copy", () => {
+    const failed = [held("3", "failed"), { ...held("4", "failed"), permanent: true }];
+    const plan = (cleanFailed: boolean) =>
+      planImport([video("3"), video("4")], failed, { cleanFailed }).toImport.map((each) => [
+        each.video.id,
+        each.replaces,
+      ]);
+    expect(plan(false)).toEqual([["3", []]]);
+    expect(plan(true)).toEqual([
+      ["3", ["g-3"]],
+      ["4", ["g-4"]],
+    ]);
+  });
+
+  test("a stalled copy is waited for, unless --retry-stalled replaces it", () => {
+    const stalled = [{ ...held("1", "encoding"), stalled: true }];
+    expect(planImport([video("1")], stalled).encoding).toHaveLength(1);
+    expect(planImport([video("1")], stalled, { retryStalled: true }).toImport).toEqual([
+      { video: video("1"), replaces: ["g-1"] },
     ]);
   });
 
   test("a playable copy wins over a failed one: nothing to do", () => {
-    const plan = planImport([video("1")], [held("1", "failed", "a"), held("1", "playable", "b")], true);
+    const plan = planImport([video("1")], [held("1", "failed", "a"), held("1", "playable", "b")], {
+      cleanFailed: true,
+    });
     expect(plan.imported).toHaveLength(1);
     expect(plan.toImport).toEqual([]);
   });
 
   test("over 2160p, either way round, is beyond Stream", () => {
-    const plan = planImport(
-      [video("w", { width: 7680, height: 4320 }), video("p", { width: 2160, height: 3840 })],
-      [],
-      false,
-    );
+    const plan = planImport([video("w", { width: 7680, height: 4320 }), video("p", { width: 2160, height: 3840 })], []);
     expect(plan.unsupported.map((each) => each.video.id)).toEqual(["w"]);
   });
 });
@@ -108,7 +122,74 @@ describe("pace and limits", () => {
       importLimits({ connection: "vimeo:work", folder: "9", concurrency: 4, delay: 5, urlTtl: 3600 }),
     ).toBeUndefined();
     expect(connectionLimits({ s3Endpoint: "http://minio.local" })).toBe("--s3-endpoint must be an https:// URL");
-    expect(connectionLimits({ s3Endpoint: "https://minio.local" })).toBeUndefined();
+    expect(connectionLimits({ s3Endpoint: "https://minio.local", awsRegion: "auto" })).toBeUndefined();
+    expect(connectionLimits({ s3Bucket: "media", awsRegion: "us-gov-west-1" })).toBeUndefined();
+    expect(connectionLimits({ s3Bucket: "Media_1" })).toBe("--s3-bucket isn't a valid bucket name");
+    expect(connectionLimits({ awsRegion: "ireland" })).toBe("--aws-region isn't an AWS region (eu-west-1)");
+  });
+});
+
+describe("what the library says of an imported video", () => {
+  const now = Date.UTC(2026, 11, 16, 12);
+  const wire = (more: object) => ({ guid: "g", title: "t", metaTags: [{ property: "vimeoId", value: "1" }], ...more });
+
+  test("one with no bytes after half an hour is stalled; Stream's dates are UTC without saying so", () => {
+    const at = (dateUploaded: string, storageSize = 0) =>
+      libraryVideo("vimeoId", wire({ status: 1, dateUploaded, storageSize }), now)?.stalled;
+    expect(at("2026-12-16T11:29:00")).toBe(true);
+    expect(at("2026-12-16T11:31:00")).toBe(false);
+    expect(at("2026-12-16T11:00:00", 5)).toBe(false);
+  });
+
+  test("a failed one says why, and whether the same file would fail again", () => {
+    const failed = (issueCode: number) =>
+      libraryVideo(
+        "vimeoId",
+        wire({ status: 5, transcodingMessages: [{ level: 3, issueCode, message: "No video stream" }] }),
+        now,
+      );
+    expect(failed(7)).toMatchObject({ permanent: true, reason: "Stream couldn't encode it: No video stream" });
+    expect(failed(1)).toMatchObject({ permanent: false });
+  });
+
+  test("tagging adds the source's description and keywords, without control characters, and keeps other tags", () => {
+    expect(
+      withTag([{ property: "author", value: "a" }], "vimeoId", "1", {
+        description: "\u001b[31mred\u001b[0m",
+        tags: ["x", "y"],
+      }),
+    ).toEqual([
+      { property: "author", value: "a" },
+      { property: "description", value: "red" },
+      { property: "keywords", value: "x,y" },
+      { property: "vimeoId", value: "1" },
+    ]);
+  });
+});
+
+describe("the pace of a run", () => {
+  test("a burst of failed fetches widens the gap once, and ten that work narrow it again", async () => {
+    const clock = instantClock();
+    await Effect.runPromise(
+      clock.provide(
+        Effect.gen(function* () {
+          const pacer = yield* makePacer(0);
+          const turn = yield* pacer.turn;
+          expect(yield* pacer.tooFast(turn)).toBe(15);
+          expect(yield* pacer.tooFast(turn)).toBeUndefined();
+          expect(yield* pacer.tooFast(yield* pacer.turn)).toBe(30);
+          expect(clock.sleeps).toEqual([15_000]);
+          yield* pacer.turn;
+          expect(clock.sleeps).toEqual([15_000, 30_000]);
+          const worked = Array.from({ length: 20 }, () => pacer.worked()).filter(Boolean);
+          expect(worked).toEqual([
+            { seconds: 15, base: false },
+            { seconds: 0, base: true },
+          ]);
+          expect(pacer.widest()).toBe(30);
+        }),
+      ),
+    );
   });
 });
 
@@ -264,9 +345,15 @@ describe("Vimeo", () => {
     });
   });
 
-  test("a rate limit or the source's trouble is tried again, with backoff", async () => {
+  test("a rate limit waits as long as it asks, the source's trouble backs off", async () => {
     const web = withWeb((request, call) =>
-      call < 2 ? { status: call === 0 ? 429 : 503 } : request.url.includes("/me/projects?") ? page([]) : page([]),
+      call < 2
+        ? call === 0
+          ? { status: 429, headers: { "Retry-After": "7" } }
+          : { status: 503 }
+        : request.url.includes("/me/projects?")
+          ? page([])
+          : page([]),
     );
     const exit = await web.provide(
       Effect.flatMap(adapterFor("vimeo", SPECS.vimeo, input({ source: "vimeo", vimeoToken: "vt" })), (adapter) =>
@@ -274,7 +361,7 @@ describe("Vimeo", () => {
       ),
     );
     expect(exit).toEqual(Exit.succeed({ folders: [], videos: [] }));
-    expect(web.clock.sleeps).toEqual([1000, 2000]);
+    expect(web.clock.sleeps).toEqual([7000, 2000]);
   });
 });
 
@@ -311,10 +398,10 @@ describe("S3", () => {
     text: `<?xml version="1.0"?><ListBucketResult>${keys.map((key) => `<Contents><Key>${key}</Key><Size>1</Size></Contents>`).join("")}<IsTruncated>${next ? "true" : "false"}</IsTruncated>${next ? `<NextContinuationToken>${next}</NextContinuationToken>` : ""}</ListBucketResult>`,
   });
 
-  test("lists video keys only, page by page, with folders from their prefixes", async () => {
+  test("lists video keys only, page by page, with folders from their first path segment", async () => {
     const web = withWeb((request) =>
       new URL(request.url).searchParams.get("continuation-token")
-        ? listing(["talks/b.mov", "talks/seg.ts"])
+        ? listing(["talks/2024/b.mov", "talks/seg.ts"])
         : listing(["a.mp4", "notes.txt", "talks/"], "t2"),
     );
     const exit = await web.provide(
@@ -335,10 +422,10 @@ describe("S3", () => {
     );
     expect(exit).toEqual(
       Exit.succeed({
-        folders: [{ id: "talks/", name: "talks" }],
+        folders: [{ id: "talks", name: "talks" }],
         videos: [
           { id: "media/a.mp4", title: "a", folder: null, size: 1 },
-          { id: "media/talks/b.mov", title: "b", folder: "talks/", size: 1 },
+          { id: "media/talks/2024/b.mov", title: "b", folder: "talks", size: 1 },
         ],
       }),
     );
@@ -347,7 +434,7 @@ describe("S3", () => {
   });
 
   test("Stream fetches a presigned URL valid for --url-ttl, path-style on a custom endpoint", async () => {
-    const web = withWeb(() => ({ status: 500 }));
+    const web = withWeb(() => ({ status: 403 }));
     const exit = await web.provide(
       Effect.flatMap(
         adapterFor(
@@ -370,8 +457,52 @@ describe("S3", () => {
     expect(url.origin + url.pathname).toBe("https://minio.example/media/talks/my%20clip.mp4");
     expect(url.searchParams.get("X-Amz-Expires")).toBe("3600");
     expect(url.searchParams.get("X-Amz-Signature")).toMatch(/^[0-9a-f]{64}$/);
-    // Signing makes no request.
-    expect(web.calls).toEqual([]);
+  });
+
+  test("an archived object says so instead of being handed over; one restored imports with its metadata", async () => {
+    const download = (headers: Record<string, string>) =>
+      withWeb(() => ({ headers })).provide(
+        Effect.flatMap(
+          adapterFor("s3", SPECS.s3, input({ s3Bucket: "media", awsAccessKeyId: "AK", awsSecretAccessKey: "SK" })),
+          (adapter) => adapter.download(video("media/a.mp4")),
+        ),
+      );
+    expect(failureOf(await download({ "x-amz-storage-class": "GLACIER" }))).toMatchObject({
+      message: "it's in GLACIER; restore it in S3 first",
+    });
+    const restored = await download({
+      "x-amz-storage-class": "GLACIER",
+      "x-amz-restore": 'ongoing-request="false"',
+      "x-amz-meta-tags": "a, b",
+    });
+    expect(Exit.isSuccess(restored) && restored.value).toMatchObject({ tags: ["a", "b"] });
+  });
+});
+
+describe("JW Player", () => {
+  test("a query at the 10,000 cap is split by creation time until each part is under it", async () => {
+    const windows: string[] = [];
+    const web = withWeb((request) => {
+      windows.push(new URL(request.url).searchParams.get("q") ?? "");
+      return windows.length === 1
+        ? { json: { total: 10_000, media: [] } }
+        : { json: { total: 1, media: [{ id: `m${windows.length}`, status: "ready" }] } };
+    });
+    const spec: SourceSpec = {
+      label: "JW Player",
+      tag: "jwPlayerId",
+      folders: false,
+      hosts: ["cdn.jwplayer.com"],
+      auth: { scheme: "bearer", token: "jwplayerKey" },
+    };
+    const exit = await web.provide(
+      Effect.flatMap(adapterFor("jwplayer", spec, input({ jwplayerKey: "k", jwplayerSite: "s" })), (adapter) =>
+        adapter.list(undefined),
+      ),
+    );
+    expect(Exit.isSuccess(exit) && exit.value.videos.map((each) => each.id)).toEqual(["m2", "m3"]);
+    const [, first, second] = windows.map((q) => /^created:\[(\S+) TO (\S+)\]$/.exec(q)?.slice(1));
+    expect(Date.parse(`${second?.[0]}Z`) - Date.parse(`${first?.[1]}Z`)).toBe(1000);
   });
 });
 

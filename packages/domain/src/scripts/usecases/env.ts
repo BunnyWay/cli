@@ -42,11 +42,18 @@ export const pullEnv = (id: ScriptId, input: ScriptsEnvPullInput) =>
     return pulled;
   });
 
+/** The name as the script holds it (exactly as typed first, then in any case), else upper-cased: the API's names are case-sensitive. */
+const heldAs = (names: ReadonlyArray<string>, typed: string) => {
+  const name = typed.toUpperCase();
+  return names.find((each) => each === typed) ?? names.find((each) => each.toUpperCase() === name) ?? name;
+};
+
 const upper = (names: ReadonlyArray<string> | undefined) => new Set((names ?? []).map((name) => name.toUpperCase()));
 
 /**
  * Set the script's variables and secrets from the env file, as the released
- * CLI's `scripts env push --all`: names upper-cased, each a secret when
+ * CLI's `scripts env push --all`: names upper-cased (one the script holds
+ * in another case keeps it, or the API would add a second), each a secret when
  * `--secrets` says so or it looks like a credential (unless `--plain` says
  * otherwise). A name the script already holds as the other kind is
  * skipped, since the API can't turn a variable into a secret. A failure
@@ -87,20 +94,22 @@ export const pushEnv = (id: ScriptId, input: ScriptsEnvPushInput) =>
         });
         continue;
       }
+      const names = secret ? script.secrets : script.variables.map((variable) => variable.name);
+      const Name = heldAs(names, entry.key);
       const sent = secret
-        ? run("scripts.secrets.set", { params: { id }, body: { Name: name, Secret: entry.value } })
-        : run("scripts.variables.set", { params: { id }, body: { Name: name, DefaultValue: entry.value } });
+        ? run("scripts.secrets.set", { params: { id }, body: { Name, Secret: entry.value } })
+        : run("scripts.variables.set", { params: { id }, body: { Name, DefaultValue: entry.value } });
       yield* sent.pipe(
         Effect.mapError(
           stoppedAt(
-            `Setting ${name}`,
+            `Setting ${Name}`,
             Object.fromEntries(
               pushed.filter((each) => each.action !== "skipped").map((each) => [each.name, each.action]),
             ),
           ),
         ),
       );
-      pushed.push({ name, secret, action: (secret ? held : variables).has(name) ? "updated" : "created" });
+      pushed.push({ name: Name, secret, action: (secret ? held : variables).has(name) ? "updated" : "created" });
     }
 
     return { id, name: script.name, file: input.file, pushed };
@@ -122,7 +131,8 @@ export const listEnv = (id: ScriptId) => Effect.map(readScript(id), envOf);
 
 /**
  * Set a variable, or a secret: the name upper-cased, as the released CLI's
- * `scripts env set`. A name the script holds as the other kind is refused,
+ * `scripts env set`, unless the script holds it in another case, which is
+ * then the one changed. A name the script holds as the other kind is refused,
  * since the API can't turn one into the other. The result is the script's
  * env with the change, not read back.
  */
@@ -137,16 +147,16 @@ export const setEnv = (id: ScriptId, input: ScriptsEnvSetInput) =>
         message: `${env.name} has a ${input.secret ? "variable" : "secret"} named ${name}: remove it first (bunny scripts env remove ${name} --script ${id}) to set it as a ${input.secret ? "secret" : "variable"}`,
       });
     }
+    const names = input.secret ? env.secrets : env.variables.map((variable) => variable.name);
+    const Name = heldAs(names, input.name);
     if (input.secret) {
-      yield* run("scripts.secrets.set", { params: { id }, body: { Name: name, Secret: input.value } });
-      return { ...env, secrets: isSecret ? env.secrets : [...env.secrets, name] } satisfies ScriptEnv;
+      yield* run("scripts.secrets.set", { params: { id }, body: { Name, Secret: input.value } });
+      return { ...env, secrets: isSecret ? env.secrets : [...env.secrets, Name] } satisfies ScriptEnv;
     }
-    yield* run("scripts.variables.set", { params: { id }, body: { Name: name, DefaultValue: input.value } });
+    yield* run("scripts.variables.set", { params: { id }, body: { Name, DefaultValue: input.value } });
     const variables = isVariable
-      ? env.variables.map((variable) =>
-          variable.name.toUpperCase() === name ? { name: variable.name, value: input.value } : variable,
-        )
-      : [...env.variables, { name, value: input.value }];
+      ? env.variables.map((variable) => (variable.name === Name ? { name: Name, value: input.value } : variable))
+      : [...env.variables, { name: Name, value: input.value }];
     return { ...env, variables } satisfies ScriptEnv;
   });
 

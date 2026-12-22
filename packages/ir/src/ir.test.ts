@@ -40,10 +40,10 @@ describe("the IR", () => {
     expect(() => decodeIr({ ...document, irVersion: 1, resources: [] })).toThrow();
   });
 
-  test("version 7: the vault capability (connections saved on this machine); version 6 is refused", () => {
-    expect(IR_VERSION).toBe(7);
-    expect(CAPABILITIES).toContain("vault");
-    expect(() => decodeIr({ ...document, irVersion: 6 })).toThrow();
+  test("version 8: the studio capability (a page over a database, served on this machine); version 7 is refused", () => {
+    expect(IR_VERSION).toBe(8);
+    expect(CAPABILITIES).toContain("studio");
+    expect(() => decodeIr({ ...document, irVersion: 7 })).toThrow();
   });
 
   test("version 6: the remote capability (a sandbox's shell and files over SSH); version 5 is refused", () => {
