@@ -271,7 +271,10 @@ export const present = (failure: { readonly _tag: string; readonly message: stri
         document: {
           error: tagged.message,
           ...(tagged.status ? { status: tagged.status } : {}),
-          hint: "Often a proxy or outage page. Try again shortly.",
+          hint:
+            tagged.status !== undefined && tagged.status < 300
+              ? "Often a proxy or outage page. A change may still have worked: check before trying again."
+              : "Often a proxy or outage page. Try again shortly.",
         },
         unexpected: false,
       };

@@ -161,7 +161,7 @@ exports[`failures and exit codes > an HTML page where JSON was due is garbled 1`
     },
   ],
   "stderr": "",
-  "stdout": "{"error":"pullZonePublicIndex answered 200 with something that isn't JSON","status":200,"hint":"Often a proxy or outage page. Try again shortly."}",
+  "stdout": "{"error":"pullZonePublicIndex answered 200 with something that isn't JSON","status":200,"hint":"Often a proxy or outage page. A change may still have worked: check before trying again."}",
 }
 `;
 

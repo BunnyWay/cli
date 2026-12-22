@@ -327,6 +327,25 @@ describe("scripts env", () => {
     expect(JSON.parse(missing.stdout).error).toBe("--only names NOPE, which .env doesn't set");
   });
 
+  test("a name held in another case keeps it: the API's names are case-sensitive, so MODE would be a second one", async () => {
+    await linked();
+    await writeFile(join(cwd, ".env"), "Mode=live\n");
+    const routes = {
+      ...reads,
+      "scripts.get": { body: { ...script, EdgeScriptVariables: [{ Id: 5, Name: "Mode", DefaultValue: "old" }] } },
+      "scripts.variables.set": { status: 204 },
+    };
+    const run = (...args: ReadonlyArray<string>) => runCli(["scripts", "env", ...args], { routes, env: KEY });
+
+    const set = await run("set", "mode", "live");
+    expect(set.exit, set.stdout + set.stderr).toBe(0);
+    expect(writes(set).map((write) => write.body)).toEqual([{ Name: "Mode", DefaultValue: "live" }]);
+    expect(JSON.parse(set.stdout).variables).toContainEqual({ name: "Mode", value: "live" });
+    const push = await run("push");
+    expect(writes(push).map((write) => write.body)).toEqual([{ Name: "Mode", DefaultValue: "live" }]);
+    expect(JSON.parse(push.stdout).pushed).toEqual([{ name: "Mode", secret: false, action: "updated" }]);
+  });
+
   test("set and remove one at a time, as apps env does: names upper-cased, the other kind refused", async () => {
     await linked();
     const routes = {
@@ -578,6 +597,19 @@ describe("scripts init", () => {
       /^Couldn't finish setting up api\.example\.com: Waiting for api\.example\.com's DNS failed/,
     );
     expect(project.next[0]).toContain("bunny scripts domains add api.example.com --script 31");
+
+    // A refusal waiting can't fix (the key's permissions) stops at once, and doesn't blame DNS.
+    added = false;
+    const log403 = machineLog();
+    const refused = await runCli(["scripts", "domains", "add", "api.example.com", "--script", "31"], {
+      routes: { ...routes, "pullzones.certificates.issue-free": { status: 403, body: { Message: "Not allowed" } } },
+      machine: { log: log403, edge: () => ({ status: 404, headers: { "cdn-pullzone": "90" } }) },
+      env: KEY,
+    });
+    expect(refused.exit).toBe(1);
+    expect(JSON.parse(refused.stdout).error).toContain("certificate failed: HTTP 403");
+    expect(commands(refused).filter((command) => command.endsWith("issue-free"))).toHaveLength(1);
+    expect(log403.sleeps).toEqual([]);
 
     const alone = await runCli(["scripts", "init", "x", "--domain", "api.example.com"], { env: KEY });
     expect(JSON.parse(alone.stdout).error).toContain("--domain goes on the script --create makes: add --create");
