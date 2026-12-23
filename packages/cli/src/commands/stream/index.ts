@@ -6,6 +6,7 @@ import { streamImportNamespace } from "./import/index.ts";
 import { streamLibraryNamespace } from "./library/index.ts";
 import { streamLibraryLinkCommand } from "./library/link.ts";
 import { streamLibraryUnlinkCommand } from "./library/unlink.ts";
+import { streamLiveNamespace } from "./live/index.ts";
 import { streamRegionsCommand } from "./regions.ts";
 import { streamCaptionsHiddenNamespace } from "./video/captions/index.ts";
 import { streamVideoNamespace } from "./video/index.ts";
@@ -19,6 +20,8 @@ export const streamNamespace = withPreviewNotice(
     [
       streamLibraryNamespace,
       streamVideoNamespace,
+      // Hidden from help: registered and runnable, but not listed yet.
+      { ...streamLiveNamespace, describe: false as never },
       streamCollectionNamespace,
       streamImportNamespace,
       streamLibraryLinkCommand,
