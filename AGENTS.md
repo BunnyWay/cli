@@ -296,7 +296,7 @@ A single JSON file holding profiles, matching the Go CLI format for backward com
 3. `~/.bunnynet.json`
 4. `/etc/bunnynet.json`
 
-Writes go to the first existing candidate, else the first candidate overall. Files are written `0o660`.
+Writes go to the first existing candidate, else the first candidate overall. Files are written `0o600`, and the system-wide one keeps its mode.
 
 ### Resolution precedence
 
