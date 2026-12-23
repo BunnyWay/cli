@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createComputeClient } from "@bunny.net/openapi-client";
 import type { components } from "@bunny.net/openapi-client/generated/compute.d.ts";
-import { SCRIPT_MANIFEST } from "@/commands/scripts/constants.ts";
+import { envDirectory } from "@/commands/scripts/config.ts";
 import {
   type ScriptSelectorArgs,
   scriptSelectorBuilder,
@@ -12,7 +12,6 @@ import { resolveConfig } from "@/config/index.ts";
 import { clientOptions } from "@/core/client-options.ts";
 import { defineCommand } from "@/core/define-command.ts";
 import { logger } from "@/core/logger.ts";
-import { manifestDir } from "@/core/manifest.ts";
 import { confirm } from "@/core/ui.ts";
 
 type EdgeScriptVariable = components["schemas"]["EdgeScriptVariableModel"];
@@ -67,6 +66,7 @@ export const scriptsEnvPullCommand = defineCommand<PullArgs>({
     id: rawId,
     [ARG_FORCE]: force,
     link,
+    config: configFile,
     profile,
     output,
     verbose,
@@ -78,6 +78,7 @@ export const scriptsEnvPullCommand = defineCommand<PullArgs>({
     const { script, offerLink } = await selectScript(client, {
       id: rawId,
       link,
+      config: configFile,
       output,
     });
 
@@ -106,7 +107,7 @@ export const scriptsEnvPullCommand = defineCommand<PullArgs>({
       return;
     }
 
-    const dir = manifestDir(SCRIPT_MANIFEST);
+    const dir = envDirectory(rawId, configFile);
     const envPath = join(dir, ".env");
 
     if (existsSync(envPath)) {

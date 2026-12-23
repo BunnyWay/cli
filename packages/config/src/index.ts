@@ -19,12 +19,14 @@ export type {
   EndpointConfig,
   ProbeConfig,
   RegionsConfig,
+  ScriptsConfig,
   SiteConfig,
   VolumeConfig,
 } from "./schema.ts";
 export {
   AppConfigSchema,
   BunnyAppConfigSchema,
+  BunnyConfigDocumentSchema,
   BunnyConfigSchema,
   ContainerConfigSchema,
   CURRENT_VERSION,
@@ -32,6 +34,11 @@ export {
   normalizeRegions,
   ProbeConfigSchema,
   RegionsConfigSchema,
+  ScriptsAssetsSchema,
+  ScriptsConfigSchema,
+  ScriptsEngineSchema,
+  ScriptsPullZoneSchema,
+  ScriptsPullZonesSchema,
   SiteConfigSchema,
   VolumeConfigSchema,
 } from "./schema.ts";

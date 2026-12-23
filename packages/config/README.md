@@ -2,7 +2,7 @@
 
 > **Experimental**: the `bunny.jsonc` format is extremely experimental and can change at any time, including in patch releases.
 
-Shared Zod schemas, inferred types, JSON Schema, and API conversion functions for `bunny.jsonc`, the single bunny.net project config file. It holds an optional `app` block (Magic Containers) and an optional `sites` block (static sites); both are optional, so app-only, sites-only, and combined files all validate.
+Shared Zod schemas, inferred types, JSON Schema, and API conversion functions for `bunny.jsonc`, the single bunny.net project config file. It holds an optional `app` block (Magic Containers), an optional `sites` block (static sites) and an optional `scripts` block (Edge Scripts); each is optional, so a file with any of them validates.
 
 ## Installation
 
@@ -46,18 +46,22 @@ The `$schema` property enables editor autocompletion and validation.
 
 Zod schemas define the config structure. Types are inferred from schemas (single source of truth).
 
-| Schema                  | Type              | Description                                            |
-| ----------------------- | ----------------- | ------------------------------------------------------ |
-| `BunnyConfigSchema`     | `BunnyConfig`     | The whole file; `app` and `sites` both optional        |
-| `AppConfigSchema`       | `AppConfig`       | The `app` block: name, scaling, regions, containers    |
-| `SiteConfigSchema`      | `SiteConfig`      | The `sites` block: `name`, `dir`, `build`              |
-| `BunnyAppConfigSchema`  | `BunnyAppConfig`  | `BunnyConfigSchema` narrowed to require an `app` block |
-| `ContainerConfigSchema` | `ContainerConfig` | Container: image, env, probes, etc.                    |
-| `EndpointConfigSchema`  | `EndpointConfig`  | CDN or Anycast endpoint                                |
-| `VolumeConfigSchema`    | `VolumeConfig`    | Persistent volume mount                                |
-| `ProbeConfigSchema`     | `ProbeConfig`     | Health check probe (http/tcp/grpc)                     |
+| Schema                      | Type              | Description                                                                        |
+| --------------------------- | ----------------- | ---------------------------------------------------------------------------------- |
+| `BunnyConfigSchema`         | `BunnyConfig`     | The whole file; `app`, `sites` and `scripts` all optional                          |
+| `BunnyConfigDocumentSchema` | -                 | The whole file with the strict `scripts` block; the JSON Schema is built from it   |
+| `AppConfigSchema`           | `AppConfig`       | The `app` block: name, scaling, regions, containers                                |
+| `SiteConfigSchema`          | `SiteConfig`      | The `sites` block: `name`, `dir`, `build`                                          |
+| `ScriptsConfigSchema`       | `ScriptsConfig`   | The `scripts` block: `id`, `name`, `type`, `main`, `engine`, `pullZones`, `assets` |
+| `BunnyAppConfigSchema`      | `BunnyAppConfig`  | `BunnyConfigSchema` narrowed to require an `app` block                             |
+| `ContainerConfigSchema`     | `ContainerConfig` | Container: image, env, probes, etc.                                                |
+| `EndpointConfigSchema`      | `EndpointConfig`  | CDN or Anycast endpoint                                                            |
+| `VolumeConfigSchema`        | `VolumeConfig`    | Persistent volume mount                                                            |
+| `ProbeConfigSchema`         | `ProbeConfig`     | Health check probe (http/tcp/grpc)                                                 |
 
-`BunnyConfigSchema` is the permissive root the generated JSON Schema is built from. `BunnyAppConfigSchema` is the same shape with `app` required, used by the apps commands and the API conversion functions.
+`BunnyConfigSchema` is the permissive root. It carries a `scripts` block without judging it, so the apps and sites commands keep the block when they save the file and never fail on it. `BunnyConfigDocumentSchema` is the same root with the strict `scripts` block; the generated JSON Schema is built from it. `BunnyAppConfigSchema` is the root with `app` required, used by the apps commands and the API conversion functions.
+
+`ScriptsConfigSchema` is strict: a key it does not have is refused, in the block and inside `engine`, `assets` and each `pullZones` entry. A `pullZones` entry has an `id`, a `name`, or both: with an `id` it is the zone that id names and the `name` is a label; with a `name` alone it is a zone to create. No id is listed twice, and no name twice among the entries without an id. `assets` needs a `directory`; `binding` names the storage zone and `uploadMode` has one value, `"in-sync"`.
 
 ```typescript
 import { BunnyConfigSchema, type BunnyConfig } from "@bunny.net/config";

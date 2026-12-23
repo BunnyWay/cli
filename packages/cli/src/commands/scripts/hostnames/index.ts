@@ -4,7 +4,8 @@ import {
 } from "@bunny.net/openapi-client";
 import type { components } from "@bunny.net/openapi-client/generated/compute.d.ts";
 import { fetchScript } from "@/commands/scripts/api.ts";
-import { SCRIPT_MANIFEST } from "@/commands/scripts/constants.ts";
+import { resolveScriptId } from "@/commands/scripts/config.ts";
+import { CONFIG_OPTION } from "@/commands/scripts/interactive.ts";
 import { resolveConfig } from "@/config/index.ts";
 import { clientOptions } from "@/core/client-options.ts";
 import { UserError } from "@/core/errors.ts";
@@ -12,7 +13,6 @@ import {
   createHostnamesCommands,
   type ResolvedPullZone,
 } from "@/core/hostnames/index.ts";
-import { resolveManifestId } from "@/core/manifest.ts";
 
 type EdgeScript = components["schemas"]["EdgeScriptModel"];
 
@@ -55,20 +55,21 @@ function resolvePullZoneId(script: EdgeScript, flag?: number): number {
   return id;
 }
 
-/** Resolve a script's pull zone (from manifest/[id]/--id) plus a core client. */
+/** Resolve a script's pull zone (from [id]/--id, bunny.jsonc or the link) plus a core client. */
 async function resolveScriptPullZone(args: {
   profile: string;
   apiKey?: string;
   verbose: boolean;
   id?: number;
   "pull-zone"?: number;
+  config?: string;
 }): Promise<ResolvedPullZone> {
   const config = resolveConfig(args.profile, args.apiKey, args.verbose);
   const options = clientOptions(config, args.verbose);
   const computeClient = createComputeClient(options);
   const coreClient = createCoreClient(options);
 
-  const scriptId = resolveManifestId(SCRIPT_MANIFEST, args.id, "script");
+  const scriptId = resolveScriptId(args.id, args.config);
   const script = await fetchScript(computeClient, scriptId);
   const pullZoneId = resolvePullZoneId(script, args["pull-zone"]);
 
@@ -83,14 +84,17 @@ export const scriptsHostnamesCommands = createHostnamesCommands({
   hiddenAliases: ["hostnames"],
   targetPositional: {
     name: "id",
-    describe: "Edge Script ID (uses linked script if omitted)",
+    describe:
+      "Edge Script ID (default: scripts.id of bunny.jsonc, else the linked script)",
   },
   target: (yargs) =>
-    yargs.option("pull-zone", {
-      type: "number",
-      describe:
-        "Pull zone ID (required if the script has multiple linked zones)",
-    }),
+    yargs
+      .option("pull-zone", {
+        type: "number",
+        describe:
+          "Pull zone ID (required if the script has multiple linked zones)",
+      })
+      .option("config", CONFIG_OPTION),
   resolve: (args) =>
     resolveScriptPullZone({
       profile: args.profile,
@@ -98,5 +102,6 @@ export const scriptsHostnamesCommands = createHostnamesCommands({
       verbose: args.verbose,
       id: args.id as number | undefined,
       "pull-zone": args["pull-zone"] as number | undefined,
+      config: args.config as string | undefined,
     }),
 });

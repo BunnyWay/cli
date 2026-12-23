@@ -4,10 +4,10 @@ import { resolveConfig } from "@/config/index.ts";
 import { clientOptions } from "@/core/client-options.ts";
 import { defineCommand } from "@/core/define-command.ts";
 import { logger } from "@/core/logger.ts";
-import { resolveManifestId } from "@/core/manifest.ts";
 import { confirm, confirmTyped, spinner } from "@/core/ui.ts";
 import { fetchScript } from "./api.ts";
-import { SCRIPT_MANIFEST } from "./constants.ts";
+import { resolveScriptId } from "./config.ts";
+import { CONFIG_OPTION } from "./interactive.ts";
 
 type EdgeScript = components["schemas"]["EdgeScriptModel"];
 
@@ -20,6 +20,7 @@ const ARG_FORCE = "force";
 interface DeleteArgs {
   [ARG_ID]?: EdgeScript["Id"];
   [ARG_FORCE]?: boolean;
+  config?: string;
 }
 
 /**
@@ -61,24 +62,27 @@ export const scriptsDeleteCommand = defineCommand<DeleteArgs>({
     yargs
       .positional(ARG_ID, {
         type: "number",
-        describe: "Edge Script ID (uses linked script if omitted)",
+        describe:
+          "Edge Script ID (default: scripts.id of bunny.jsonc, else the linked script)",
       })
       .option(ARG_FORCE, {
         alias: "f",
         type: "boolean",
         default: false,
         describe: "Skip confirmation prompts",
-      }),
+      })
+      .option("config", CONFIG_OPTION),
 
   handler: async ({
     [ARG_ID]: rawId,
     force,
+    config: configFile,
     profile,
     output,
     verbose,
     apiKey,
   }) => {
-    const id = resolveManifestId(SCRIPT_MANIFEST, rawId, "script");
+    const id = resolveScriptId(rawId, configFile);
     const config = resolveConfig(profile, apiKey, verbose);
     const client = createComputeClient(clientOptions(config, verbose));
 

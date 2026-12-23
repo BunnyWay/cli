@@ -91,12 +91,84 @@ export const AppConfigSchema = z.object({
   containers: z.record(z.string(), ContainerConfigSchema),
 });
 
-// The whole `bunny.jsonc` file; every resource block is optional so app-only, sites-only, and combined files all validate.
+// The runtime a script is written for. One kind today; nothing is sent to the API for it yet.
+export const ScriptsEngineSchema = z.strictObject({
+  kind: z.literal("bunny-deno"),
+  compatibilityDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+});
+
+// One pull zone of the `scripts` block: its id, a name, or both. With an id, the zone is the one the id names and the name is a label; with a name alone, the zone is one to create under that name.
+export const ScriptsPullZoneSchema = z
+  .strictObject({
+    id: z.number().int().positive().optional(),
+    name: z.string().min(1).optional(),
+  })
+  .refine((entry) => entry.id !== undefined || entry.name !== undefined, {
+    message: "a pull zone needs an id or a name",
+  });
+
+// The pull zones of the `scripts` block, in the file's order. No id is listed twice; among the entries with no id (zones to create), no name is listed twice. The issue is placed at the later of the two.
+export const ScriptsPullZonesSchema = z
+  .array(ScriptsPullZoneSchema)
+  .superRefine((entries, context) => {
+    const ids = new Set<number>();
+    const names = new Set<string>();
+    entries.forEach((entry, index) => {
+      if (entry.id !== undefined) {
+        if (ids.has(entry.id)) {
+          context.addIssue({
+            code: "custom",
+            path: [index, "id"],
+            message: `pull zone ${entry.id} is listed twice`,
+          });
+        }
+        ids.add(entry.id);
+      } else if (entry.name !== undefined) {
+        if (names.has(entry.name)) {
+          context.addIssue({
+            code: "custom",
+            path: [index, "name"],
+            message: `pull zone name ${JSON.stringify(entry.name)} is listed twice`,
+          });
+        }
+        names.add(entry.name);
+      }
+    });
+  });
+
+// The static assets of the `scripts` block: `directory` is what is uploaded, `binding` the storage zone's name, `uploadMode` how the zone is brought to the directory (one way today).
+export const ScriptsAssetsSchema = z.strictObject({
+  directory: z.string().min(1),
+  binding: z.string().min(1).optional(),
+  uploadMode: z.literal("in-sync").optional(),
+});
+
+// The `scripts` block (`bunny scripts`), strict: `id` is the Edge Script the project's commands act on, `main` the built file `deploy` uploads. `name` and `type` describe the script to create, `pullZones` its pull zones and `assets` the directory served beside it.
+export const ScriptsConfigSchema = z.strictObject({
+  id: z.number().int().positive().optional(),
+  name: z.string().min(1).optional(),
+  type: z.enum(["standalone", "middleware"]).optional(),
+  main: z.string().min(1).optional(),
+  engine: ScriptsEngineSchema.optional(),
+  pullZones: ScriptsPullZonesSchema.optional(),
+  assets: ScriptsAssetsSchema.optional(),
+});
+
+// The whole `bunny.jsonc` file; every resource block is optional so app-only, sites-only, scripts-only and combined files all validate. `scripts` is carried and not judged here, so the apps and sites commands keep the block when they save a file and never fail on it; the scripts commands validate it with `ScriptsConfigSchema`.
 export const BunnyConfigSchema = z.object({
   $schema: z.string().optional(),
   version: VersionSchema,
   app: AppConfigSchema.optional(),
   sites: SiteConfigSchema.optional(),
+  scripts: z.unknown().optional(),
+});
+
+// The file as an editor should see it: the root with the strict `scripts` block. The JSON Schema is generated from this one.
+export const BunnyConfigDocumentSchema = BunnyConfigSchema.extend({
+  scripts: ScriptsConfigSchema.optional(),
 });
 
 // `BunnyConfigSchema` narrowed to require the `app` block; used by the apps commands and API conversion.
@@ -108,6 +180,7 @@ export type BunnyConfig = z.infer<typeof BunnyConfigSchema>;
 export type AppConfig = z.infer<typeof AppConfigSchema>;
 export type BunnyAppConfig = z.infer<typeof BunnyAppConfigSchema>;
 export type SiteConfig = z.infer<typeof SiteConfigSchema>;
+export type ScriptsConfig = z.infer<typeof ScriptsConfigSchema>;
 export type ContainerConfig = z.infer<typeof ContainerConfigSchema>;
 export type EndpointConfig = z.infer<typeof EndpointConfigSchema>;
 export type VolumeConfig = z.infer<typeof VolumeConfigSchema>;

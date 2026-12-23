@@ -87,6 +87,7 @@ export const scriptsDeploymentsPublishCommand = defineCommand<PublishArgs>({
     id: rawId,
     [ARG_FORCE]: force,
     link,
+    config: configFile,
     profile,
     output,
     verbose,
@@ -99,6 +100,7 @@ export const scriptsDeploymentsPublishCommand = defineCommand<PublishArgs>({
     const { script, id, offerLink } = await selectScript(client, {
       id: rawId,
       link,
+      config: configFile,
       output,
     });
 

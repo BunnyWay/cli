@@ -18,6 +18,7 @@ import { logger } from "@/core/logger.ts";
 import { loadManifest, saveManifest } from "@/core/manifest.ts";
 import { confirm, prompts, spinner } from "@/core/ui.ts";
 import { promptOpenInBrowser } from "./api.ts";
+import { assertCanLink } from "./config.ts";
 import {
   type EdgeScriptTypes,
   parseScriptType,
@@ -233,6 +234,11 @@ export const scriptsCreateCommand = defineCommand<CreateArgs>({
         "--domain requires a linked pull zone.",
         "Drop --no-pull-zone to attach a custom domain.",
       );
+    }
+
+    // Checked before the script is created: linking it would leave a link beside a bunny.jsonc that names another script.
+    if (args[ARG_LINK] !== false) {
+      assertCanLink("pass --no-link to create the script without linking");
     }
 
     const manifest = loadManifest(SCRIPT_MANIFEST);

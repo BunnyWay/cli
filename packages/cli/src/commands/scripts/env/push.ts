@@ -85,6 +85,7 @@ export const scriptsEnvPushCommand = defineCommand<PushArgs>({
     [ARG_PLAIN]: plain,
     id: rawId,
     link,
+    config: configFile,
     profile,
     output,
     verbose,
@@ -96,6 +97,7 @@ export const scriptsEnvPushCommand = defineCommand<PushArgs>({
     const { id, offerLink } = await selectScript(client, {
       id: rawId,
       link,
+      config: configFile,
       output,
     });
 

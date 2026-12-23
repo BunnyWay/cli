@@ -102,6 +102,7 @@ export const scriptsEnvSetCommand = defineCommand<SetArgs>({
     [ARG_SECRET]: secret,
     [ARG_FROM_FILE]: fromFile,
     link,
+    config: configFile,
     profile,
     output,
     verbose,
@@ -113,6 +114,7 @@ export const scriptsEnvSetCommand = defineCommand<SetArgs>({
     const { id, offerLink } = await selectScript(client, {
       id: rawId,
       link,
+      config: configFile,
       output,
     });
 

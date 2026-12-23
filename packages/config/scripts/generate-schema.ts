@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { BunnyConfigSchema } from "../src/schema.ts";
+import { BunnyConfigDocumentSchema } from "../src/schema.ts";
 
-const jsonSchema = z.toJSONSchema(BunnyConfigSchema, {
+// Built from the document schema, with the strict `scripts` block, so editors check that block too.
+const jsonSchema = z.toJSONSchema(BunnyConfigDocumentSchema, {
   target: "draft-2020-12",
 });
 
