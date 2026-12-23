@@ -32,9 +32,9 @@ jobs:
       - name: Build database studio
         run: bun run --filter @bunny.net/database-studio build:client
       - name: Build CLI binary
-        run: bun build packages/cli/src/index.ts --compile --minify --sourcemap --outfile bunny
+        run: bun build packages/cli/src/index.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --minify --sourcemap --outfile bunny
       - name: Build database-shell binary
-        run: bun build packages/database-shell/src/cli.ts --compile --minify --sourcemap --outfile bsql
+        run: bun build packages/database-shell/src/cli.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --minify --sourcemap --outfile bsql
       - name: Lint install.sh (POSIX shellcheck)
         run: shellcheck -s sh install.sh
       - name: Bash syntax check install.sh

@@ -13,7 +13,7 @@
     "dev": "bun run packages/cli/src/index.ts",
     "ny": "bun run packages/cli/src/index.ts",
     "build:studio": "bun run --filter @bunny.net/database-studio build:client",
-    "build": "bun run build:studio && bun build packages/cli/src/index.ts --compile --outfile bunny",
+    "build": "bun run build:studio && bun build packages/cli/src/index.ts --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile bunny",
     "typecheck": "bun run tsc --noEmit",
     "lint": "bun run lint:biome && bun run lint:prettier",
     "lint:ci": "bun run lint:biome:ci && bun run lint:prettier:ci",
