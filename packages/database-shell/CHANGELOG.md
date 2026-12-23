@@ -1,5 +1,11 @@
 # @bunny.net/database-shell
 
+## 0.2.10
+
+### Patch Changes
+
+- [#364](https://github.com/BunnyWay/cli/pull/364) [`7518803`](https://github.com/BunnyWay/cli/commit/7518803073624056ad59bb26ac1e7f7b183db77c) Thanks [@jamie-at-bunny](https://github.com/jamie-at-bunny)! - The standalone binaries no longer load `.env` from the current folder at startup. If you keep `BUNNYNET_API_KEY` in a project's `.env`, export it or run `bunny login`.
+
 ## 0.2.9
 
 ### Patch Changes
