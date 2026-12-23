@@ -1,17 +1,20 @@
-import { Sandbox, SandboxError } from "@bunny.net/sandbox";
+import {
+  RegionLookupError,
+  Sandbox,
+  type SandboxAuth,
+  SandboxError,
+} from "@bunny.net/sandbox";
 import { resolveConfig, setSandbox } from "@/config/index.ts";
 import { defineCommand } from "@/core/define-command.ts";
 import { UserError } from "@/core/errors.ts";
 import { logger } from "@/core/logger.ts";
-import { prompts, spinner } from "@/core/ui.ts";
+import { isInteractive, prompts, spinner } from "@/core/ui.ts";
 import { collectEnv, type EnvOptionArgs, withEnvOptions } from "./env-args.ts";
 import { sandboxAuth } from "./resolve.ts";
 
-const DEFAULT_REGION = "AMS";
-
 interface CreateArgs extends EnvOptionArgs {
   name?: string;
-  region: string;
+  region?: string;
 }
 
 export const sandboxCreateCommand = defineCommand<CreateArgs>({
@@ -39,8 +42,8 @@ export const sandboxCreateCommand = defineCommand<CreateArgs>({
         })
         .option("region", {
           type: "string",
-          default: DEFAULT_REGION,
-          describe: "Region ID to deploy the sandbox in (e.g. AMS, NY, LA)",
+          describe:
+            "Region ID to deploy the sandbox in (e.g. AMS, NY, LA). Defaults to the nearest region with capacity",
         }),
     ),
 
@@ -71,15 +74,18 @@ export const sandboxCreateCommand = defineCommand<CreateArgs>({
     }
     if (!sandboxName) throw new UserError("A sandbox name is required.");
 
+    const auth = sandboxAuth(config, verbose);
+    const sandboxRegion = region ?? (await pickRegion(auth, output));
+
     const spin = spinner("Creating sandbox...");
     spin.start();
 
     let sandbox: Sandbox;
     try {
       sandbox = await Sandbox.create({
-        ...sandboxAuth(config, verbose),
+        ...auth,
         name: sandboxName,
-        region,
+        region: sandboxRegion,
         env: envVars,
       });
     } catch (err) {
@@ -101,7 +107,12 @@ export const sandboxCreateCommand = defineCommand<CreateArgs>({
     if (output === "json") {
       logger.log(
         JSON.stringify(
-          { name: sandboxName, appId: handle.appId, sshHost: handle.sshHost },
+          {
+            name: sandboxName,
+            appId: handle.appId,
+            region: sandboxRegion,
+            sshHost: handle.sshHost,
+          },
           null,
           2,
         ),
@@ -111,9 +122,45 @@ export const sandboxCreateCommand = defineCommand<CreateArgs>({
 
     logger.log(`Sandbox "${sandboxName}" is ready.`);
     logger.log(`  App ID: ${handle.appId}`);
+    logger.log(`  Region: ${sandboxRegion}`);
     logger.log(`  SSH:    ${handle.sshHost}`);
     logger.log(
       `\nRun commands with: bunny sandbox exec ${sandboxName} <command>`,
     );
   },
 });
+
+/**
+ * The nearest region with capacity. When that cannot be determined, ask for
+ * one in an interactive terminal; otherwise fail with a hint to pass --region.
+ */
+export async function pickRegion(
+  auth: SandboxAuth,
+  output?: string,
+): Promise<string> {
+  const spin = spinner("Finding the nearest region...");
+  spin.start();
+  try {
+    return await Sandbox.nearestRegion(auth);
+  } catch (err) {
+    if (!(err instanceof RegionLookupError)) throw err;
+    spin.stop();
+    if (!isInteractive(output)) {
+      throw new UserError(
+        err.message,
+        "Pass a region with --region, e.g. --region AMS.",
+      );
+    }
+    logger.warn(err.message);
+    const { value } = await prompts({
+      type: "text",
+      name: "value",
+      message: "Region ID (e.g. AMS, NY, LA):",
+    });
+    const picked = typeof value === "string" ? value.trim().toUpperCase() : "";
+    if (!picked) throw new UserError("A region is required.");
+    return picked;
+  } finally {
+    spin.stop();
+  }
+}

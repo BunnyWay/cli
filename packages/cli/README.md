@@ -1553,11 +1553,13 @@ bunny sandbox create my-sandbox -e NODE_ENV=production -e PORT=8080
 bunny sandbox create my-sandbox --env-file .env
 ```
 
-| Flag         | Alias | Description                                        | Default |
-| ------------ | ----- | -------------------------------------------------- | ------- |
-| `--region`   |       | Region ID to deploy in (e.g. `AMS`, `NY`, `LA`, …) | `AMS`   |
-| `--env`      | `-e`  | Environment variable as `KEY=VALUE` (repeatable)   |         |
-| `--env-file` |       | Load environment variables from a dotenv file      |         |
+| Flag         | Alias | Description                                        | Default                      |
+| ------------ | ----- | -------------------------------------------------- | ---------------------------- |
+| `--region`   |       | Region ID to deploy in (e.g. `AMS`, `NY`, `LA`, …) | Nearest region with capacity |
+| `--env`      | `-e`  | Environment variable as `KEY=VALUE` (repeatable)   |                              |
+| `--env-file` |       | Load environment variables from a dotenv file      |                              |
+
+Without `--region`, the sandbox goes to the nearest region with capacity. If that cannot be determined, you are asked for a region; in a script or with `--output json`, the command fails and asks you to pass `--region`.
 
 Variables persist; `--env` overrides `--env-file`. Change them with [`bunny sandbox env`](#bunny-sandbox-env); add public URLs with [`bunny sandbox url add`](#bunny-sandbox-url-add).
 

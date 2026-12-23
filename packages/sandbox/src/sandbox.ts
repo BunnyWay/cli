@@ -20,6 +20,7 @@ import {
   waitForPublicHost,
   waitForSshHost,
 } from "./provision.ts";
+import { findNearestRegion } from "./region.ts";
 import { SshTransport } from "./transport.ts";
 import type {
   BlockingCommandOptions,
@@ -35,7 +36,6 @@ import type {
 
 type McClient = ReturnType<typeof createMcClient>;
 
-const DEFAULT_REGION = "AMS";
 const DEFAULT_VOLUME_GB = 10;
 /** Prefix that marks the backing MC app as sandbox-owned. */
 const APP_NAME_PREFIX = "sandbox-";
@@ -95,7 +95,9 @@ export class Sandbox {
 
     const appId = await createApp(client, {
       name: appNameFor(name),
-      region: options.region ?? DEFAULT_REGION,
+      region:
+        options.region ??
+        (await findNearestRegion(client, options, options.signal)),
       agentToken,
       volumeSize: options.volumeSize ?? DEFAULT_VOLUME_GB,
       env: options.env ?? {},
@@ -136,6 +138,17 @@ export class Sandbox {
       throw err;
     }
     return sandbox;
+  }
+
+  /**
+   * The Magic Containers region nearest the caller that has capacity — what
+   * `create` uses when no region is given. Throws RegionLookupError when it
+   * cannot be determined.
+   */
+  static async nearestRegion(
+    options: SandboxAuth & { signal?: AbortSignal } = {},
+  ): Promise<string> {
+    return findNearestRegion(mcClient(options), options, options.signal);
   }
 
   /** Retrieve an existing sandbox by app ID, recovering its connection details and exposed ports. */
